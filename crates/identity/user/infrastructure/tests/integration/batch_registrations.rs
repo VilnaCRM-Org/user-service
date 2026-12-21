@@ -5,6 +5,7 @@ use user_domain::user::{UserRepository as _, UserRepositoryError};
 use user_infrastructure::persistence::PgUserRepository;
 
 use crate::registrations::{count, registration, store};
+use crate::support::drop_table;
 
 /// A registration whose token digest is its own, so that registrations do not collide.
 fn distinct(number: u128) -> Registration {
@@ -159,4 +160,60 @@ async fn a_batch_stores_the_same_rows_as_the_registrations_one_by_one(pool: PgPo
     assert!(users.windows(2).all(|pair| pair[0] == pair[1]));
     assert!(tokens.windows(2).all(|pair| pair[0] == pair[1]));
     assert_eq!(counts(&pool).await, [6, 6, 6, 6]);
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn a_database_that_cannot_begin_a_transaction_reports_unavailable(pool: PgPool) {
+    let batch: Vec<Registration> = (1..=2).map(distinct).collect();
+    let store = store(&pool);
+    pool.close().await;
+
+    let result = store.register_all(&batch).await;
+
+    assert_eq!(result, Err(UserRepositoryError::Unavailable));
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn a_batch_whose_events_cannot_be_appended_writes_no_row(pool: PgPool) {
+    let batch: Vec<Registration> = (1..=3).map(distinct).collect();
+    drop_table(&pool, "outbox_messages").await;
+
+    let result = store(&pool).register_all(&batch).await;
+
+    assert_eq!(result, Err(UserRepositoryError::Unavailable));
+    assert_eq!(count(&pool, "users").await, 0);
+    assert_eq!(count(&pool, "confirmation_tokens").await, 0);
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn a_batch_whose_mails_cannot_be_queued_writes_no_row(pool: PgPool) {
+    let batch: Vec<Registration> = (1..=3).map(distinct).collect();
+    drop_table(&pool, "mail_deliveries").await;
+
+    let result = store(&pool).register_all(&batch).await;
+
+    assert_eq!(result, Err(UserRepositoryError::Unavailable));
+    assert_eq!(count(&pool, "users").await, 0);
+    assert_eq!(count(&pool, "outbox_messages").await, 0);
+}
+
+/// A trigger that is deferred to the commit: every statement of the batch succeeds and the commit
+/// itself fails, which nothing before it can tell.
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn a_commit_that_fails_writes_no_row_and_reports_unavailable(pool: PgPool) {
+    sqlx::raw_sql(
+        "CREATE FUNCTION refuse_at_commit() RETURNS trigger LANGUAGE plpgsql AS \
+         $$ BEGIN RAISE EXCEPTION 'refused at commit'; END $$; \
+         CREATE CONSTRAINT TRIGGER refuse_users AFTER INSERT ON users \
+         DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION refuse_at_commit()",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    let batch: Vec<Registration> = (1..=3).map(distinct).collect();
+
+    let result = store(&pool).register_all(&batch).await;
+
+    assert_eq!(result, Err(UserRepositoryError::Unavailable));
+    assert_eq!(counts(&pool).await, [0, 0, 0, 0]);
 }
