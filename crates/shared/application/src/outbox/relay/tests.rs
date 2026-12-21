@@ -104,6 +104,8 @@ fn report(published: usize, failure: Option<MessagingError>) -> RelayReport {
         published,
         unmarked: 0,
         failure,
+        rejected: 0,
+        settle_failed: false,
     }
 }
 
@@ -288,6 +290,8 @@ async fn messages_published_but_not_marked_are_counted_and_logged() {
         published: 1,
         unmarked: 2,
         failure: None,
+        rejected: 0,
+        settle_failed: false,
     })]);
     let (metrics, beats) = (
         Arc::new(CountingRelayMetrics::default()),
@@ -357,5 +361,71 @@ fn the_registry_reporter_counts_a_failed_publication_by_reason_and_ignores_the_r
             Counter::OutboxPublishFailures,
             vec![(Label::Reason, BROKER_REASON.to_owned())]
         )]
+    );
+}
+
+#[test]
+fn rows_the_broker_refused_and_markings_that_failed_are_counted_and_logged() {
+    let (recorder, _guard) = LogRecorder::install();
+    let store = ScriptedStore::answering(Vec::new());
+    let (metrics, beats) = (
+        Arc::new(CountingRelayMetrics::default()),
+        Arc::new(Beats::default()),
+    );
+
+    relay(&store, &metrics, &beats).account(RelayReport {
+        published: 1,
+        unmarked: 0,
+        failure: None,
+        rejected: 3,
+        settle_failed: true,
+    });
+
+    assert_eq!(metrics.rejected_total(), 3);
+    assert_eq!(metrics.settle_failed_total(), 1);
+    let lines = recorder.lines();
+    assert_eq!(lines.len(), 1);
+    assert_eq!(lines[0].message, "the broker refused outbox rows");
+    assert_eq!(lines[0].field("count"), Some("3"));
+}
+
+#[test]
+fn a_batch_without_refusals_or_marking_failures_counts_neither() {
+    let store = ScriptedStore::answering(Vec::new());
+    let (metrics, beats) = (
+        Arc::new(CountingRelayMetrics::default()),
+        Arc::new(Beats::default()),
+    );
+
+    relay(&store, &metrics, &beats).account(report(2, None));
+
+    assert_eq!(
+        (metrics.rejected_total(), metrics.settle_failed_total()),
+        (0, 0)
+    );
+}
+
+#[test]
+fn the_registry_reporter_counts_refusals_one_by_one_and_a_failed_marking_under_their_reasons() {
+    let seen = Arc::new(Seen::default());
+    let reporter = RegistryRelayMetrics::new(Arc::<Seen>::clone(&seen));
+
+    reporter.rejected(2);
+    reporter.settle_failed();
+
+    let rejected = (
+        Counter::OutboxPublishFailures,
+        vec![(Label::Reason, REJECTED_REASON.to_owned())],
+    );
+    assert_eq!(
+        *seen.0.lock().unwrap(),
+        [
+            rejected.clone(),
+            rejected,
+            (
+                Counter::OutboxPublishFailures,
+                vec![(Label::Reason, SETTLE_FAILED_REASON.to_owned())]
+            )
+        ]
     );
 }

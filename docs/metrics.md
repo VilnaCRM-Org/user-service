@@ -33,7 +33,7 @@ pods and take the `max` over them, because every web pod samples the same tables
 | `user_service_users_updated_total` | none | profile changes | users updated |
 | `user_service_password_reset_requests_total` | none | password reset | requests accepted |
 | `user_service_event_subscriber_failures_total` | `subscriber` | event bus | subscribers that failed |
-| `user_service_outbox_publish_failures_total` | `reason` (`broker`, `lease_lost`) | `outbox-relay` | messages the broker did not take (`broker`), and messages published but not marked because the lease on them ran out and another relay claimed them, so they are published again (`lease_lost`) |
+| `user_service_outbox_publish_failures_total` | `reason` (`broker`, `lease_lost`, `rejected`, `settle_failed`) | `outbox-relay` | messages the broker did not take (`broker`), and messages published but not marked because the lease on them ran out and another relay claimed them, so they are published again (`lease_lost`), a record that the broker refused for good and the relay skipped (`rejected`), and a marking of published rows that failed twice (`settle_failed`) |
 | `user_service_client_address_fallbacks_total` | none | client-address middleware | requests whose client address fell back to the peer address |
 | `user_service_account_lockouts_total` | none | sign-in | accounts locked by the failure that reached the limit (a request refused while the lock stands is not counted again) |
 | `user_service_rate_limit_rejections_total` | `limiter` | rate-limit middleware | requests answered `429`, by limiter of the catalogue |

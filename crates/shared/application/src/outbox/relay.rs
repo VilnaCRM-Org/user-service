@@ -21,6 +21,10 @@ pub trait RelayMetrics: std::fmt::Debug + Send + Sync {
     /// `count` messages were published but not marked, because the lease on them ran out and
     /// another relay claimed them: they will be published again.
     fn lease_lost(&self, count: u64);
+    /// The broker refused `count` messages: each was released and counted as an attempt.
+    fn rejected(&self, count: u64);
+    /// The marking of published rows failed twice.
+    fn settle_failed(&self);
 }
 
 /// The counters of the relay in memory, read by the metrics endpoint.
@@ -29,6 +33,8 @@ pub struct CountingRelayMetrics {
     published: AtomicU64,
     failures: AtomicU64,
     lease_losses: AtomicU64,
+    rejections: AtomicU64,
+    settle_failures: AtomicU64,
 }
 
 impl CountingRelayMetrics {
@@ -49,6 +55,18 @@ impl CountingRelayMetrics {
     pub fn lease_lost_total(&self) -> u64 {
         self.lease_losses.load(Ordering::Relaxed)
     }
+
+    /// Messages the broker refused so far.
+    #[must_use]
+    pub fn rejected_total(&self) -> u64 {
+        self.rejections.load(Ordering::Relaxed)
+    }
+
+    /// Markings that failed twice so far.
+    #[must_use]
+    pub fn settle_failed_total(&self) -> u64 {
+        self.settle_failures.load(Ordering::Relaxed)
+    }
 }
 
 impl RelayMetrics for CountingRelayMetrics {
@@ -63,6 +81,14 @@ impl RelayMetrics for CountingRelayMetrics {
     fn lease_lost(&self, count: u64) {
         self.lease_losses.fetch_add(count, Ordering::Relaxed);
     }
+
+    fn rejected(&self, count: u64) {
+        self.rejections.fetch_add(count, Ordering::Relaxed);
+    }
+
+    fn settle_failed(&self) {
+        self.settle_failures.fetch_add(1, Ordering::Relaxed);
+    }
 }
 
 /// The reason of a publish failure in `user_service_outbox_publish_failures_total`: the broker did
@@ -72,6 +98,14 @@ pub const BROKER_REASON: &str = "broker";
 /// The reason of a message that was published but not marked: the lease on it ran out and another
 /// relay claimed it, so it is published again.
 pub const LEASE_LOST_REASON: &str = "lease_lost";
+
+/// The reason of a message that the broker refused: it is skipped, its attempts are counted and the
+/// relay goes on with the other keys.
+pub const REJECTED_REASON: &str = "rejected";
+
+/// The reason of a marking that failed twice: the published rows stay claimed until their lease
+/// runs out and are published again.
+pub const SETTLE_FAILED_REASON: &str = "settle_failed";
 
 /// The relay reports to the registry of the catalogue, which the metrics endpoint renders.
 #[derive(Debug)]
@@ -107,10 +141,34 @@ impl RelayMetrics for RegistryRelayMetrics {
             );
         }
     }
+
+    fn rejected(&self, count: u64) {
+        for _ in 0..count {
+            self.metrics.increment(
+                Counter::OutboxPublishFailures,
+                &[(Label::Reason, REJECTED_REASON)],
+            );
+        }
+    }
+
+    fn settle_failed(&self) {
+        self.metrics.increment(
+            Counter::OutboxPublishFailures,
+            &[(Label::Reason, SETTLE_FAILED_REASON)],
+        );
+    }
 }
 
 fn log_publish_failed(failure: MessagingError) {
     tracing::warn!(error = %failure, "the outbox relay could not publish a message");
+}
+
+fn count_of(count: usize) -> u64 {
+    u64::try_from(count).unwrap_or(u64::MAX)
+}
+
+fn log_rejected(count: usize) {
+    tracing::warn!(count, "the broker refused outbox rows");
 }
 
 fn log_lease_lost(count: usize) {
@@ -176,17 +234,36 @@ impl OutboxRelay {
         self.ports
             .metrics
             .published(u64::try_from(report.published).unwrap_or(u64::MAX));
-        if report.unmarked > 0 {
-            self.ports
-                .metrics
-                .lease_lost(u64::try_from(report.unmarked).unwrap_or(u64::MAX));
-            log_lease_lost(report.unmarked);
-        }
+        self.account_skipped(&report);
         if let Some(failure) = report.failure {
             self.ports.metrics.publish_failed();
             log_publish_failed(failure);
         }
         report
+    }
+
+    /// Counts the rows that were not published and not lost to a broker outage: the ones whose
+    /// lease ran out, the ones the broker refused and a marking that failed.
+    fn account_skipped(&self, report: &RelayReport) {
+        self.account_lease_lost(report.unmarked);
+        self.account_rejected(report.rejected);
+        if report.settle_failed {
+            self.ports.metrics.settle_failed();
+        }
+    }
+
+    fn account_lease_lost(&self, count: usize) {
+        if count > 0 {
+            self.ports.metrics.lease_lost(count_of(count));
+            log_lease_lost(count);
+        }
+    }
+
+    fn account_rejected(&self, count: usize) {
+        if count > 0 {
+            self.ports.metrics.rejected(count_of(count));
+            log_rejected(count);
+        }
     }
 
     /// How long to wait after `report`: not at all after a batch that published something and
