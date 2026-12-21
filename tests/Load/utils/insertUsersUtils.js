@@ -230,17 +230,15 @@ export default class InsertUsersUtils {
    */
   prepareUsers({ withTokens = false, freshEmails = false, confirmed = false } = {}) {
     const mails = new MailCatcherUtils(this.utils);
-    const readMails = freshEmails || confirmed;
-    if (readMails) {
+    if (freshEmails) {
       mails.clearMessages();
     }
     const users = this.insertUsers(this.countTotalRequest());
-    if (readMails) {
+    if (freshEmails) {
       mails.awaitMails(users.length, 'confirmation emails');
     }
     if (confirmed) {
-      this.confirmUsers(mails.getConfirmationTokens(users.length));
-      mails.clearMessages();
+      this.confirmUsers(mails.getConfirmationTokensFor(users.map(user => user.email)));
     }
     if (withTokens) {
       this.signInUsers(users);

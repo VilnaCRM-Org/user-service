@@ -185,6 +185,52 @@ export default class MailCatcherUtils {
     return tokens;
   }
 
+  /**
+   * The confirmation token of every address in `emails`, from the first mail to that address. Only these recipients
+   * are read, so a mail that an earlier scenario still delivers after the mailbox was emptied (a password reset, say)
+   * is never taken for a confirmation. Waits until every address has a mail.
+   */
+  getConfirmationTokensFor(emails, concurrency = 20) {
+    const wanted = new Set(emails.map(email => email.toLowerCase()));
+    const maxWaitSeconds = this.secondsToDeliver(wanted.size);
+    let firstMails = new Map();
+    for (let waited = 0; waited <= maxWaitSeconds; waited += 0.5) {
+      firstMails = new Map();
+      this.getAllMessages().forEach(message => {
+        const recipient = (message.To?.[0]?.Address ?? '').toLowerCase();
+        if (wanted.has(recipient) && !firstMails.has(recipient)) {
+          firstMails.set(recipient, message.ID);
+        }
+      });
+      if (firstMails.size === wanted.size) {
+        break;
+      }
+      sleep(0.5);
+    }
+    const ids = [...firstMails.values()];
+    const tokens = [];
+    for (let index = 0; index < ids.length; index += concurrency) {
+      const responses = http.batch(
+        ids
+          .slice(index, index + concurrency)
+          .map(id => ['GET', `${this.mailUrl}/message/${id}/raw`, null, { timeout: '60s' }])
+      );
+      responses.forEach(response => {
+        const token = response.status === 200 ? this.extractConfirmationToken(response.body) : null;
+        if (token !== null) {
+          tokens.push(token);
+        }
+      });
+    }
+    if (tokens.length < wanted.size) {
+      throw new Error(
+        `Only ${tokens.length} of ${wanted.size} confirmation tokens could be read from the mails`
+      );
+    }
+
+    return tokens;
+  }
+
   getRawMessage(messageNumber) {
     const id = this.getMessageIds()[messageNumber - 1];
     if (id === undefined) {
