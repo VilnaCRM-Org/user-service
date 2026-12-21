@@ -495,3 +495,17 @@ fn the_url_safe_secrets_count_like_the_others() {
     assert_eq!(secrets.generate_url_safe(8), "secret-1");
     assert_eq!(secrets.generate(8), "secret-2");
 }
+
+#[tokio::test]
+async fn a_store_without_transactions_stores_a_pending_step_whatever_the_password() {
+    let store = MemoryStore::default();
+    let pending =
+        PendingTwoFactor::begin("p".to_owned(), USER_ID.to_owned(), SystemTime::UNIX_EPOCH);
+
+    assert_eq!(
+        store
+            .save_pending_two_factor_if_password(&pending, "any hash")
+            .await,
+        Ok(true)
+    );
+}

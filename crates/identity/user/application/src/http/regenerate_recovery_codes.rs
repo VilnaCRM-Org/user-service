@@ -12,6 +12,7 @@ use shared_application::http::Problem;
 use super::caller::Caller;
 use super::confirm_two_factor::RecoveryCodesOutput;
 use super::setup_two_factor::body::assert_empty_body;
+use super::two_factor::RetryAfterSeconds;
 use super::two_factor::TwoFactorState;
 use crate::problem::two_factor::of_two_factor;
 use body::RegenerateRecoveryCodesBody;
@@ -43,6 +44,7 @@ use body::RegenerateRecoveryCodesBody;
         (status = 401, description = "Authentication required"),
         (status = 403, description = "2FA not enabled or re-authentication required"),
         (status = 500, description = "Internal server error", body = Problem, content_type = "application/problem+json"),
+        (status = 503, description = "The hasher is busy, retry after the delay of Retry-After", body = Problem, content_type = "application/problem+json", headers(("Retry-After" = inline(RetryAfterSeconds), description = "The seconds to wait before a retry"))),
     ),
 )]
 pub async fn regenerate_recovery_codes_http(

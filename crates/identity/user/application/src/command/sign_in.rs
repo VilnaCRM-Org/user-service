@@ -95,6 +95,9 @@ pub enum SignInFailure {
     /// The session store failed.
     #[error("the session store failed")]
     Sessions(#[source] SessionStoreError),
+    /// The password of the account changed after it was verified, so no session or step was stored.
+    #[error("the credentials changed while the sign-in ran")]
+    CredentialsChanged,
     /// A password could not be hashed or checked.
     #[error("the password hasher failed")]
     Hashing(#[source] HashingFailed),
@@ -116,7 +119,7 @@ impl From<SessionStoreError> for SignInError {
 }
 
 /// How long a client is asked to wait when the queue of password hashes is full.
-const HASHER_BUSY_RETRY_AFTER: Duration = Duration::from_secs(1);
+pub(crate) const HASHER_BUSY_RETRY_AFTER: Duration = Duration::from_secs(1);
 
 impl From<HashingFailed> for SignInError {
     fn from(error: HashingFailed) -> Self {

@@ -165,7 +165,10 @@ async fn an_account_that_is_gone_requires_authentication() {
 #[tokio::test]
 async fn a_hasher_that_fails_stores_nothing() {
     let rig = Parts {
-        hasher: PrefixHasher { failing: true },
+        hasher: PrefixHasher {
+            failing: true,
+            ..PrefixHasher::default()
+        },
         ..Parts::started()
     }
     .rig();

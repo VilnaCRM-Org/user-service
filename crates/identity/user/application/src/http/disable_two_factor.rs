@@ -8,6 +8,7 @@ use axum::response::{IntoResponse as _, Response};
 use shared_application::http::{Problem, ValidatedJson};
 
 use super::caller::Caller;
+use super::two_factor::RetryAfterSeconds;
 use super::two_factor::TwoFactorState;
 use crate::problem::two_factor::of_two_factor;
 use body::DisableTwoFactorBody;
@@ -43,6 +44,7 @@ use body::DisableTwoFactorBody;
         (status = 422, description = "Validation error"),
         (status = 423, description = "The second factor of the account is locked after too many wrong codes", body = Problem, content_type = "application/problem+json"),
         (status = 500, description = "Internal server error", body = Problem, content_type = "application/problem+json"),
+        (status = 503, description = "The hasher is busy, retry after the delay of Retry-After", body = Problem, content_type = "application/problem+json", headers(("Retry-After" = inline(RetryAfterSeconds), description = "The seconds to wait before a retry"))),
     ),
 )]
 pub async fn disable_two_factor_http(

@@ -550,23 +550,29 @@ async fn the_passkey_gate_opens_only_in_production_with_traffic_and_monitoring_b
     }
 }
 
-/// Every file of the production sources that builds a pool, with the number of pools it builds.
+/// Every file of the production sources of the workspace that builds a pool, with the number of
+/// pools it builds, relative to the `crates` directory.
 ///
 /// The web process builds its pool in [`Adapters::connect`] and hands clones of it to every
 /// adapter; each worker command builds the one pool of its process. A file that is not listed
-/// here must not call `connect_lazy`, so that a handler can never open a pool of its own and
-/// multiply `DATABASE_MAX_CONNECTIONS` behind the pooler.
+/// here must not call `connect_lazy`, `connect_lazy_as`, `connect_lazy_with` or `PgPool::connect`,
+/// and must not name `PgPoolOptions`, so that a handler can never open a pool of its own and
+/// multiply `DATABASE_MAX_CONNECTIONS` behind the pooler. `shared/infrastructure/src/persistence/pool.rs`
+/// is the one builder that every caller goes through and is not counted.
 const POOL_BUILDERS: [(&str, usize); 9] = [
-    ("bootstrap.rs", 1),
-    ("command/consume.rs", 1),
-    ("command/mail_relay.rs", 1),
-    ("command/migrate.rs", 1),
-    ("command/outbox_relay.rs", 1),
-    ("command/reap.rs", 1),
-    ("command/replay_outbox.rs", 1),
-    ("command/seed_oauth_client.rs", 1),
-    ("command/seed_schemathesis.rs", 1),
+    ("service/src/bootstrap.rs", 1),
+    ("service/src/command/consume.rs", 1),
+    ("service/src/command/mail_relay.rs", 1),
+    ("service/src/command/migrate.rs", 1),
+    ("service/src/command/outbox_relay.rs", 1),
+    ("service/src/command/reap.rs", 1),
+    ("service/src/command/replay_outbox.rs", 1),
+    ("service/src/command/seed_oauth_client.rs", 1),
+    ("service/src/command/seed_schemathesis.rs", 1),
 ];
+
+/// The one file that builds the pools, which every other file goes through.
+const POOL_BUILDER_OF_THE_WORKSPACE: &str = "shared/infrastructure/src/persistence/pool.rs";
 
 /// The production sources under `dir`: no `tests.rs` and no `tests` directory.
 fn production_sources(dir: &std::path::Path, found: &mut Vec<std::path::PathBuf>) {
@@ -582,11 +588,43 @@ fn production_sources(dir: &std::path::Path, found: &mut Vec<std::path::PathBuf>
     }
 }
 
+/// The production sources of every crate under `dir`: the files of each `src` directory.
+fn workspace_sources(dir: &std::path::Path, found: &mut Vec<std::path::PathBuf>) {
+    for entry in std::fs::read_dir(dir).unwrap() {
+        let path = entry.unwrap().path();
+        let name = path.file_name().unwrap().to_str().unwrap().to_owned();
+        if !path.is_dir() || name == "tests" || name == "target" {
+            continue;
+        }
+        if name == "src" {
+            production_sources(&path, found);
+        } else {
+            workspace_sources(&path, found);
+        }
+    }
+}
+
+/// How many pools a line builds: a call of one of the builders of the pool, or of sqlx itself.
+fn pools_built_by(line: &str) -> usize {
+    [
+        "connect_lazy(",
+        "connect_lazy_as(",
+        "connect_lazy_with(",
+        "PgPool::connect",
+        "PgPoolOptions",
+    ]
+    .iter()
+    .filter(|pattern| line.contains(**pattern))
+    .count()
+    .min(1)
+}
+
 #[test]
 fn each_process_role_builds_exactly_one_pool() {
-    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+    let root = root.canonicalize().unwrap();
     let mut sources = Vec::new();
-    production_sources(&root, &mut sources);
+    workspace_sources(&root, &mut sources);
 
     let mut builders: Vec<(String, usize)> = sources
         .iter()
@@ -596,15 +634,15 @@ fn each_process_role_builds_exactly_one_pool() {
                 .lines()
                 .map(str::trim_start)
                 .filter(|line| !line.starts_with("use ") && !line.starts_with("//"))
-                .filter(|line| line.contains("connect_lazy(") || line.contains("connect_lazy_as("))
-                .count();
+                .map(pools_built_by)
+                .sum::<usize>();
             let name = path
                 .strip_prefix(&root)
                 .unwrap()
                 .to_str()
                 .unwrap()
                 .to_owned();
-            (calls > 0).then_some((name, calls))
+            (calls > 0 && name != POOL_BUILDER_OF_THE_WORKSPACE).then_some((name, calls))
         })
         .collect();
     builders.sort();

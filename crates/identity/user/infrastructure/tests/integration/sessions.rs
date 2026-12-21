@@ -1,11 +1,15 @@
-use shared_infrastructure::persistence::MIGRATOR;
+use shared_infrastructure::persistence::{MIGRATOR, UnitOfWork};
 use sqlx::PgPool;
+use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
 use user_domain::session::{
-    ClientContext, RefreshToken, RevocationReason, RevokedCount, Session, SessionStore as _,
+    ClientContext, PendingTwoFactor, RefreshToken, RevocationReason, RevokedCount, Session,
+    SessionStore as _,
 };
-use user_infrastructure::persistence::PgSessionStore;
+use user_domain::user::UserRepository as _;
+use user_infrastructure::persistence::sessions::revoke_on;
+use user_infrastructure::persistence::{PgSessionStore, PgUserRepository};
 
-use crate::support::at;
+use crate::support::{at, busy_pool, id, user};
 
 pub(crate) fn session(id: &str, user_id: &str) -> Session {
     Session::open(
@@ -279,4 +283,236 @@ async fn revoking_by_user_reaches_a_token_by_its_session_or_by_its_own_user(pool
             ("other".to_owned(), None),
         ]
     );
+}
+
+/// A token whose digest is its own, since the digest is unique.
+fn token_numbered(id: &str, session_id: &str, user_id: &str, number: u128) -> RefreshToken {
+    let mut stored = token(id, session_id, user_id, 'a');
+    stored.token_hash = format!("{number:064x}");
+    stored
+}
+
+const SIGNED_IN_HASH: &str = "$2y$12$hash";
+
+/// The user `number` with the password `SIGNED_IN_HASH` and the identifier that sessions name.
+async fn stored_user(pool: &PgPool, number: u128) -> String {
+    PgUserRepository::new(pool.clone())
+        .save(&user(number, &format!("user{number}@example.com")))
+        .await
+        .unwrap();
+    id(number).to_string()
+}
+
+async fn active_rows(pool: &PgPool, user_id: &str) -> (i64, i64) {
+    let sessions = sqlx::query_scalar(
+        "SELECT count(*) FROM auth_sessions WHERE user_id = $1 AND revoked_at IS NULL",
+    )
+    .bind(user_id)
+    .fetch_one(pool)
+    .await
+    .unwrap();
+    let tokens = sqlx::query_scalar(
+        "SELECT count(*) FROM auth_refresh_tokens WHERE user_id = $1 AND revoked_at IS NULL",
+    )
+    .bind(user_id)
+    .fetch_one(pool)
+    .await
+    .unwrap();
+    (sessions, tokens)
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn a_session_opens_only_while_the_password_is_the_one_that_was_verified(pool: PgPool) {
+    let owner = stored_user(&pool, 1).await;
+    let store = PgSessionStore::new(pool.clone());
+
+    let first = store
+        .open_session(
+            &session("s1", &owner),
+            &token("t1", "s1", &owner, 'a'),
+            SIGNED_IN_HASH,
+        )
+        .await
+        .unwrap();
+    sqlx::query("UPDATE users SET password = 'changed' WHERE id = $1::uuid")
+        .bind(&owner)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let after_change = store
+        .open_session(
+            &session("s2", &owner),
+            &token("t2", "s2", &owner, 'b'),
+            SIGNED_IN_HASH,
+        )
+        .await
+        .unwrap();
+    let unknown = store
+        .open_session(
+            &session("s3", "not-a-uuid"),
+            &token("t3", "s3", "not-a-uuid", 'c'),
+            SIGNED_IN_HASH,
+        )
+        .await
+        .unwrap();
+
+    assert!(first);
+    assert!(!after_change);
+    assert!(!unknown);
+    assert!(store.find_session("s1", at(10)).await.unwrap().is_some());
+    assert!(store.find_session("s2", at(10)).await.unwrap().is_none());
+    assert!(
+        store
+            .find_refresh_token(&'b'.to_string().repeat(64), at(10))
+            .await
+            .unwrap()
+            .is_none()
+    );
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn a_pending_step_is_stored_only_while_the_password_is_the_one_that_was_verified(
+    pool: PgPool,
+) {
+    let owner = stored_user(&pool, 1).await;
+    let store = PgSessionStore::new(pool.clone());
+    let step = PendingTwoFactor::begin("p1".to_owned(), owner.clone(), at(0));
+
+    let stored = store
+        .save_pending_two_factor_if_password(&step, SIGNED_IN_HASH)
+        .await
+        .unwrap();
+    let refused = store
+        .save_pending_two_factor_if_password(
+            &PendingTwoFactor::begin("p2".to_owned(), owner, at(0)),
+            "another",
+        )
+        .await
+        .unwrap();
+
+    assert!(stored);
+    assert!(!refused);
+    assert!(
+        store
+            .find_pending_two_factor("p1", at(1))
+            .await
+            .unwrap()
+            .is_some()
+    );
+    assert!(
+        store
+            .find_pending_two_factor("p2", at(1))
+            .await
+            .unwrap()
+            .is_none()
+    );
+}
+
+/// A reset commits its new password and revokes every session in one transaction; a sign-in that
+/// verified the old password opens its session in another. Whatever the order, no session that was
+/// opened with the old password stays active: the sign-in is either revoked by the reset or refused.
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn a_password_change_racing_a_sign_in_leaves_no_active_session_of_the_old_password(
+    options: PgPoolOptions,
+    connect: PgConnectOptions,
+) {
+    const USERS: u128 = 20;
+    let pool = busy_pool(options, connect).await;
+    let store = PgSessionStore::new(pool.clone());
+    let mut tasks = tokio::task::JoinSet::new();
+    let mut owners = Vec::new();
+    for number in 1..=USERS {
+        let owner = stored_user(&pool, number).await;
+        owners.push(owner.clone());
+        let opening = store.clone();
+        let (opened, signed_in) = (owner.clone(), format!("t{number}"));
+        tasks.spawn(async move {
+            opening
+                .open_session(
+                    &session(&format!("s{number}"), &opened),
+                    &token_numbered(&signed_in, &format!("s{number}"), &opened, number),
+                    SIGNED_IN_HASH,
+                )
+                .await
+                .unwrap_or_else(|_| panic!("the sign-in of {opened} failed (deadlock?)"))
+        });
+        let changing = pool.clone();
+        tasks.spawn(async move {
+            let mut work = UnitOfWork::begin(&changing).await.unwrap();
+            sqlx::query("UPDATE users SET password = 'changed' WHERE id = $1::uuid")
+                .bind(&owner)
+                .execute(work.connection())
+                .await
+                .unwrap();
+            revoke_on(
+                work.connection(),
+                &owner,
+                None,
+                at(100),
+                RevocationReason::PasswordChange,
+            )
+            .await
+            .unwrap_or_else(|_| panic!("the change of {owner} failed (deadlock?)"));
+            work.commit().await.unwrap();
+            false
+        });
+    }
+    tasks.join_all().await;
+
+    for owner in owners {
+        assert_eq!(active_rows(&pool, &owner).await, (0, 0), "{owner}");
+    }
+}
+
+/// A sign-out of every session racing a sign-in: the session either exists and is revoked with its
+/// token, or was opened after the revocation and is active with its token; never one without the
+/// other, and no deadlock.
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn a_sign_out_of_all_sessions_racing_a_sign_in_never_splits_a_session_from_its_token(
+    options: PgPoolOptions,
+    connect: PgConnectOptions,
+) {
+    const USERS: u128 = 20;
+    let pool = busy_pool(options, connect).await;
+    let store = PgSessionStore::new(pool.clone());
+    let mut tasks = tokio::task::JoinSet::new();
+    let mut owners = Vec::new();
+    for number in 1..=USERS {
+        let owner = stored_user(&pool, number).await;
+        owners.push(owner.clone());
+        let opening = store.clone();
+        let opened = owner.clone();
+        tasks.spawn(async move {
+            opening
+                .open_session(
+                    &session(&format!("s{number}"), &opened),
+                    &token_numbered(
+                        &format!("t{number}"),
+                        &format!("s{number}"),
+                        &opened,
+                        number,
+                    ),
+                    SIGNED_IN_HASH,
+                )
+                .await
+                .unwrap_or_else(|_| panic!("the sign-in of {opened} failed (deadlock?)"))
+        });
+        let revoking = store.clone();
+        tasks.spawn(async move {
+            revoking
+                .revoke_by_user(&owner, None, at(100), RevocationReason::Logout)
+                .await
+                .unwrap_or_else(|_| panic!("the sign-out of {owner} failed (deadlock?)"));
+            false
+        });
+    }
+    tasks.join_all().await;
+
+    for owner in owners {
+        let (sessions, tokens) = active_rows(&pool, &owner).await;
+        assert_eq!(
+            sessions, tokens,
+            "{owner}: a session is active with its token or not at all"
+        );
+    }
 }

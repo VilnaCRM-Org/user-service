@@ -4,7 +4,7 @@ use user_domain::access_token::{Principal, ROLE_USER};
 use user_domain::user::User;
 
 use super::StepUpError;
-use super::doubles::{recent, step_up};
+use super::doubles::{busy_hasher, recent, step_up};
 use crate::command::regenerate_recovery_codes::SUDO_MODE_TTL;
 use crate::command::two_factor::TwoFactorError;
 use crate::command::two_factor::doubles::{
@@ -186,4 +186,16 @@ fn a_locked_second_factor_is_a_step_up_error_of_its_own() {
         error.to_string(),
         "Too many two-factor attempts. Try again later."
     );
+}
+
+#[tokio::test]
+async fn a_busy_hasher_is_a_retryable_step_up_error() {
+    let result = busy_hasher()
+        .assert_second_factor(&user(true), Some("AAAA-0001"))
+        .await;
+
+    assert!(matches!(
+        result,
+        Err(StepUpError::Unavailable { retry_after }) if retry_after == Duration::from_secs(1)
+    ));
 }

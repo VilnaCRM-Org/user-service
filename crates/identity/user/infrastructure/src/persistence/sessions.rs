@@ -1,12 +1,17 @@
 //! The `auth_sessions` table and the store that joins it with the refresh-token and the
 //! pending-second-factor tables.
 //!
-//! Every revocation takes the row locks of the sessions it covers first, ordered by id, and only
-//! then runs one statement in which a data-modifying common table expression revokes the sessions
-//! and, in the same snapshot, the refresh tokens that belong to them. This is the lock order of
-//! `refresh_tokens::rotate` (session row, then token rows): with one global order, a sign-out and
-//! a refresh of one session cannot wait for each other (PostgreSQL error 40P01). A common table
-//! expression does not order its parts, so the lock is a statement of its own.
+//! The lock order is the same everywhere: the row of the user, then the rows of the sessions
+//! ordered by id, then the rows of the tokens. A revocation of every session of a user takes the
+//! user row `FOR UPDATE`, locks the sessions, and then runs one statement in which a data-modifying
+//! common table expression revokes all the sessions and tokens of the user by `user_id`. The
+//! opening of a session reads the user row `FOR SHARE` in its transaction, so that it is ordered
+//! against a revocation: a session that commits first is revoked by it, one that comes after sees
+//! the changed credentials and is refused, and none escapes. A rotation, a reuse in the grace window
+//! and the revocation of one session start at the session row (they never wait for the user row
+//! after they hold a session or a token), so no cycle is possible and a sign-out and a refresh of
+//! one session cannot wait for each other (PostgreSQL error 40P01). A common table expression does
+//! not order its parts, so each lock is a statement of its own.
 
 use std::time::SystemTime;
 
@@ -25,6 +30,19 @@ use super::{pending_two_factor, refresh_tokens};
 /// Locks one session row; the row that answers is the proof that the session exists.
 pub(super) const LOCK_SESSION: &str = "SELECT id FROM auth_sessions WHERE id = $1 FOR UPDATE";
 
+/// The first lock of a revocation of every session of a user: the user row, first in the lock
+/// order. The id is a text that may not be a UUID (an unknown user locks nothing).
+const LOCK_USER: &str = "SELECT 1 FROM users WHERE id = CASE WHEN $1::varchar ~ \
+    '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' THEN $1::varchar::uuid END \
+    FOR UPDATE";
+
+/// The password of the user, read `FOR SHARE` by the transaction that opens a session, so that a
+/// change of the credentials (which updates the row and then revokes the sessions) is ordered
+/// against it.
+const READ_PASSWORD_FOR_SHARE: &str = "SELECT password FROM users WHERE id = CASE WHEN $1::varchar ~ \
+    '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' THEN $1::varchar::uuid END \
+    FOR SHARE";
+
 /// Locks, ordered by id, the sessions of a user that a revocation can touch: the sessions that are
 /// not revoked yet and the revoked ones that still hold an active token (a session revoked alone
 /// leaves its tokens), but not the spared session.
@@ -42,12 +60,12 @@ pub(super) const REVOKE_SESSION_AND_TOKENS: &str = "WITH revoked_session AS ( \
     UPDATE auth_refresh_tokens SET revoked_at = $2, revoked_reason = $3 \
     WHERE session_id = $1 AND revoked_at IS NULL";
 
-/// Revokes the sessions of a user, but the spared one, and their tokens. Run it after
-/// [`LOCK_SESSIONS_OF_USER`], on the same transaction; `$5` holds the ids that it locked.
+/// Revokes the sessions of a user, but the spared one, and their tokens, all by `user_id`. Run it
+/// after [`LOCK_USER`] and [`LOCK_SESSIONS_OF_USER`], on the same transaction: no session of the
+/// user can be committed meanwhile, so none escapes.
 const REVOKE_BY_USER: &str = "WITH revoked AS ( \
         UPDATE auth_sessions SET revoked_at = $3, revoked_reason = $4 \
         WHERE user_id = $1 AND revoked_at IS NULL AND ($2::varchar IS NULL OR id <> $2) \
-        AND id = ANY($5::varchar[]) \
         RETURNING id), \
     tokens AS ( \
         UPDATE auth_refresh_tokens SET revoked_at = $3, revoked_reason = $4 \
@@ -91,6 +109,42 @@ impl PgSessionStore {
         .transpose()
     }
 
+    /// Stores the first token and the session of a sign-in, when the password is still the one that
+    /// was verified; the row of the user is read `FOR SHARE` for the whole transaction.
+    async fn open_guarded(
+        &self,
+        session: &Session,
+        token: &RefreshToken,
+        expected_password_hash: &str,
+    ) -> Result<bool, sqlx::Error> {
+        let mut work = UnitOfWork::begin(&self.pool).await?;
+        if !password_is_unchanged(work.connection(), &session.user_id, expected_password_hash)
+            .await?
+        {
+            return Ok(false);
+        }
+        refresh_tokens::insert(work.connection(), token).await?;
+        insert_session_on(work.connection(), session).await?;
+        work.commit().await?;
+        Ok(true)
+    }
+
+    async fn save_pending_guarded(
+        &self,
+        pending: &PendingTwoFactor,
+        expected_password_hash: &str,
+    ) -> Result<bool, sqlx::Error> {
+        let mut work = UnitOfWork::begin(&self.pool).await?;
+        if !password_is_unchanged(work.connection(), &pending.user_id, expected_password_hash)
+            .await?
+        {
+            return Ok(false);
+        }
+        pending_two_factor::save(work.connection(), pending).await?;
+        work.commit().await?;
+        Ok(true)
+    }
+
     async fn revoke_one(
         &self,
         id: &str,
@@ -132,6 +186,20 @@ impl PgSessionStore {
         work.commit().await?;
         Ok(revoked)
     }
+}
+
+/// Reads the password of the user `FOR SHARE` on `connection`, which is the connection of a
+/// transaction, and answers whether it still equals `expected`. A user that is gone is a change.
+async fn password_is_unchanged(
+    connection: &mut PgConnection,
+    user_id: &str,
+    expected: &str,
+) -> Result<bool, sqlx::Error> {
+    let stored: Option<String> = sqlx::query_scalar(READ_PASSWORD_FOR_SHARE)
+        .bind(user_id)
+        .fetch_optional(connection)
+        .await?;
+    Ok(stored.as_deref() == Some(expected))
 }
 
 /// Stores a new session on `executor`, which is a pool or the connection of a transaction.
@@ -188,7 +256,8 @@ pub(super) async fn revoke_session_on(
 /// Revokes the sessions and the refresh tokens of `user_id` on `connection`, so that the
 /// revocation can share the transaction of a larger change. See [`SessionStore::revoke_by_user`].
 ///
-/// The sessions are locked first, ordered by id, and then revoked together with their tokens.
+/// The user row is locked first, then the sessions ordered by id, and then every session and token
+/// of the user is revoked.
 ///
 /// # Errors
 ///
@@ -200,17 +269,20 @@ pub async fn revoke_on(
     at: SystemTime,
     reason: RevocationReason,
 ) -> Result<RevokedCount, sqlx::Error> {
-    let locked: Vec<String> = sqlx::query_scalar(LOCK_SESSIONS_OF_USER)
+    sqlx::query(LOCK_USER)
+        .bind(user_id)
+        .execute(&mut *connection)
+        .await?;
+    sqlx::query(LOCK_SESSIONS_OF_USER)
         .bind(user_id)
         .bind(except_session_id)
-        .fetch_all(&mut *connection)
+        .execute(&mut *connection)
         .await?;
     let row = sqlx::query(REVOKE_BY_USER)
         .bind(user_id)
         .bind(except_session_id)
         .bind(OffsetDateTime::from(at))
         .bind(reason.as_str())
-        .bind(&locked)
         .fetch_one(connection)
         .await?;
     Ok(RevokedCount {
@@ -379,6 +451,39 @@ impl SessionStore for PgSessionStore {
         now: SystemTime,
     ) -> Result<bool, SessionStoreError> {
         refresh_tokens::mark_grace_used(&self.pool, token_hash, window_started_at, now)
+            .await
+            .map_err(|error| store_failed(&error))
+    }
+
+    async fn reuse_refresh_token_in_grace(
+        &self,
+        token_hash: &str,
+        window_started_at: SystemTime,
+        successor: &RefreshToken,
+        now: SystemTime,
+    ) -> Result<bool, SessionStoreError> {
+        refresh_tokens::reuse_in_grace(&self.pool, token_hash, window_started_at, successor, now)
+            .await
+            .map_err(|error| store_failed(&error))
+    }
+
+    async fn open_session(
+        &self,
+        session: &Session,
+        refresh_token: &RefreshToken,
+        expected_password_hash: &str,
+    ) -> Result<bool, SessionStoreError> {
+        self.open_guarded(session, refresh_token, expected_password_hash)
+            .await
+            .map_err(|error| store_failed(&error))
+    }
+
+    async fn save_pending_two_factor_if_password(
+        &self,
+        pending: &PendingTwoFactor,
+        expected_password_hash: &str,
+    ) -> Result<bool, SessionStoreError> {
+        self.save_pending_guarded(pending, expected_password_hash)
             .await
             .map_err(|error| store_failed(&error))
     }

@@ -4,7 +4,7 @@ use argon2::password_hash::{PasswordHasher as _, PasswordVerifier as _, generate
 use argon2::{Algorithm, Argon2, Params, Version};
 use user_domain::credential::{HashingFailed, RecoveryCodeHasher};
 
-use super::password::{failed, run_blocking};
+use super::password::{default_max_waiters, failed, run_blocking, run_queued};
 
 /// The memory cost, in KiB.
 const MEMORY_KIB: u32 = 19_456;
@@ -26,6 +26,8 @@ pub struct Argon2RecoveryCodeHasher {
     memory_kib: u32,
     iterations: u32,
     parallelism: u32,
+    /// How many checks may wait for a CPU; `None` is the default of the password hasher.
+    max_waiters: Option<usize>,
 }
 
 impl Default for Argon2RecoveryCodeHasher {
@@ -48,7 +50,16 @@ impl Argon2RecoveryCodeHasher {
             memory_kib,
             iterations,
             parallelism,
+            max_waiters: None,
         }
+    }
+
+    /// Bounds the checks that wait for a CPU to `max_waiters`; the next one fails at once with a
+    /// busy [`HashingFailed`].
+    #[must_use]
+    pub const fn with_max_waiters(mut self, max_waiters: usize) -> Self {
+        self.max_waiters = Some(max_waiters);
+        self
     }
 
     async fn hash_blocking(&self, code: &str) -> Result<String, HashingFailed> {
@@ -69,7 +80,10 @@ impl Argon2RecoveryCodeHasher {
     async fn matches_blocking(&self, code: &str, hash: &str) -> Result<bool, HashingFailed> {
         let normalised = code.to_lowercase();
         let hash = hash.to_owned();
-        run_blocking(move || {
+        // The check of a code of sign-in is bounded like the check of a password: up to eight of
+        // them run per attempt, and an overload must be refused, not queued without limit.
+        let queue = self.max_waiters.unwrap_or_else(default_max_waiters);
+        run_queued(queue, move || {
             Argon2::default()
                 .verify_password(normalised.as_bytes(), hash.as_str())
                 .is_ok()

@@ -130,3 +130,20 @@ fn the_other_refusals_carry_no_retry_after() {
 
     assert!(!response.headers().contains_key("retry-after"));
 }
+
+#[test]
+fn a_busy_hasher_is_a_503_with_retry_after_and_no_challenge() {
+    let rejection = of_two_factor(&TwoFactorError::Unavailable {
+        retry_after: std::time::Duration::from_secs(1),
+    });
+
+    let response = rejection.clone().into_response();
+    let problem = rejection.into_problem();
+    assert_eq!(problem.status, 503);
+    assert_eq!(
+        problem.detail.as_deref(),
+        Some("The service is temporarily unavailable. Please try again later.")
+    );
+    assert_eq!(response.headers()["retry-after"], "1");
+    assert!(!response.headers().contains_key(WWW_AUTHENTICATE));
+}

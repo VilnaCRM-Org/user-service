@@ -229,8 +229,9 @@ impl RefreshTokenHandler {
         }
     }
 
-    /// Spends the one reuse of the token; the guard lets exactly one of several parallel reuses
-    /// win, and the loser has presented a token whose reuse is spent: theft.
+    /// Spends the one reuse of the token and stores its successor, in one transaction of the store
+    /// under the session lock; the guard lets exactly one of several parallel reuses win, and the
+    /// loser has presented a token whose reuse is spent: theft.
     async fn reuse_in_grace(
         &self,
         context: &Context,
@@ -239,13 +240,19 @@ impl RefreshTokenHandler {
         let window_started_at = now
             .checked_sub(self.settings.grace_window)
             .unwrap_or(SystemTime::UNIX_EPOCH);
+        let (secret, successor) = self.successor(&context.user, &context.session, now);
         let spent = self
             .ports
             .sessions
-            .mark_grace_used_if_eligible(&context.token.token_hash, window_started_at, now)
+            .reuse_refresh_token_in_grace(
+                &context.token.token_hash,
+                window_started_at,
+                &successor,
+                now,
+            )
             .await?;
         if spent {
-            self.issue(&context.user, &context.session, now).await
+            self.answer(&context.user, &context.session, secret)
         } else {
             Err(self
                 .revoke_for_theft(context, RevocationReason::DoubleGraceUse, now)
@@ -276,27 +283,6 @@ impl RefreshTokenHandler {
         );
         self.audit.record(&event.with_reason(reason.as_str()));
         RefreshError::Invalid
-    }
-
-    /// Stores a new token for the session, supersedes the others and signs the access token.
-    ///
-    /// The new token is stored first, then every other active token of the session is superseded:
-    /// the last supersede to run leaves only its own token active, and under true concurrency both
-    /// may end up superseded, which fails closed (theft on the next refresh) instead of forking
-    /// the session.
-    async fn issue(
-        &self,
-        user: &User,
-        session: &Session,
-        now: SystemTime,
-    ) -> Result<IssuedTokens, RefreshError> {
-        let (secret, token) = self.successor(user, session, now);
-        self.ports.sessions.insert_refresh_token(&token).await?;
-        self.ports
-            .sessions
-            .supersede_active(&session.id, &token.id, now)
-            .await?;
-        self.answer(user, session, secret)
     }
 
     /// A new secret for the session and the token that stores its digest.

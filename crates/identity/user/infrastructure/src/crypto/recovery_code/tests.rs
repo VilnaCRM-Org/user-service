@@ -2,6 +2,7 @@ use user_domain::credential::{RecoveryCodeHasher as _, TokenHash as _};
 
 use super::Argon2RecoveryCodeHasher;
 use crate::crypto::Sha256TokenHash;
+use crate::crypto::password::limiter_for_tests;
 
 /// `password_hash("abcd-1234", PASSWORD_ARGON2ID, [...])` of PHP 8.3 with the recovery-code
 /// parameters of the PHP service: 19,456 KiB, four passes, one thread.
@@ -113,4 +114,21 @@ async fn recovery_code_timing() {
         "RSS before {before} KiB, after 25 batches {} KiB",
         resident_kib()
     );
+}
+
+#[tokio::test]
+async fn a_recovery_code_check_is_refused_at_once_when_every_cpu_is_busy_and_the_queue_is_full() {
+    let hasher = Argon2RecoveryCodeHasher::with_params(8, 1, 1).with_max_waiters(0);
+    let stored = hasher.hash("abcd-1234").await.unwrap();
+    let cpus = std::thread::available_parallelism().map_or(1, std::num::NonZeroUsize::get);
+    let held = limiter_for_tests()
+        .acquire_many(u32::try_from(cpus).unwrap())
+        .await
+        .unwrap();
+
+    let error = hasher.matches("abcd-1234", &stored).await.unwrap_err();
+    drop(held);
+
+    assert!(error.is_busy());
+    assert!(hasher.matches("abcd-1234", &stored).await.unwrap());
 }

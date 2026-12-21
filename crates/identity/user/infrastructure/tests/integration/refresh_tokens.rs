@@ -792,3 +792,176 @@ async fn a_sign_out_of_all_sessions_racing_a_rotation_never_deadlocks(
         }
     }
 }
+
+/// A rotated token of the session, inside the grace window, and an active sibling: the rows that a
+/// reuse and a rotation both touch.
+async fn grace_session(
+    store: &PgSessionStore,
+    session_id: &str,
+    session_index: usize,
+) -> (RefreshToken, RefreshToken) {
+    store
+        .insert_session(&session(session_id, "u1"))
+        .await
+        .unwrap();
+    let rotated = numbered(
+        &format!("{session_id}-a"),
+        session_id,
+        number_of(session_index, 0),
+    );
+    let active = numbered(
+        &format!("{session_id}-b"),
+        session_id,
+        number_of(session_index, 1),
+    );
+    store.insert_refresh_token(&rotated).await.unwrap();
+    store.insert_refresh_token(&active).await.unwrap();
+    assert!(
+        store
+            .mark_rotated_if_active(&rotated.token_hash, at(100))
+            .await
+            .unwrap()
+    );
+    (rotated, active)
+}
+
+/// A reuse inside the grace window stores its successor and supersedes the other tokens, and a
+/// rotation of the sibling does the same: with the session lock first in both, neither waits for the
+/// other's token rows, so none ends with a deadlock error (40P01) and one active token is left.
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn a_grace_reuse_racing_a_rotation_of_the_same_session_never_deadlocks(
+    options: PgPoolOptions,
+    connect: PgConnectOptions,
+) {
+    const SESSIONS: usize = 20;
+    const ROUNDS: usize = 10;
+    let store = PgSessionStore::new(busy_pool(options, connect).await);
+    let window_started_at = at(130).checked_sub(GRACE_WINDOW).unwrap();
+
+    for round in 0..ROUNDS {
+        let mut tasks = tokio::task::JoinSet::new();
+        let mut sessions = Vec::new();
+        for index in 0..SESSIONS {
+            let session_id = format!("s{round}-{index}");
+            let session_index = round.saturating_mul(SESSIONS).saturating_add(index);
+            let (rotated, active) = grace_session(&store, &session_id, session_index).await;
+            let reuse_successor = numbered(
+                &format!("{session_id}-r"),
+                &session_id,
+                number_of(session_index, 2),
+            );
+            let rotation_successor = numbered(
+                &format!("{session_id}-n"),
+                &session_id,
+                number_of(session_index, 3),
+            );
+            let reusing = store.clone();
+            let reused_session = session_id.clone();
+            tasks.spawn(async move {
+                reusing
+                    .reuse_refresh_token_in_grace(
+                        &rotated.token_hash,
+                        window_started_at,
+                        &reuse_successor,
+                        at(130),
+                    )
+                    .await
+                    .unwrap_or_else(|_| panic!("the reuse in {reused_session} failed (deadlock?)"));
+            });
+            let rotating = store.clone();
+            let rotated_session = session_id.clone();
+            tasks.spawn(async move {
+                rotating
+                    .rotate_refresh_token(&active.token_hash, &rotation_successor, at(130))
+                    .await
+                    .unwrap_or_else(|_| {
+                        panic!("the rotation in {rotated_session} failed (deadlock?)")
+                    });
+            });
+            sessions.push(session_id);
+        }
+        tasks.join_all().await;
+        for session_id in sessions {
+            let stored = store.refresh_tokens_of_session(&session_id).await.unwrap();
+            let active = stored
+                .iter()
+                .filter(|stored| stored.rotated_at.is_none() && stored.revoked_at.is_none())
+                .count();
+            assert_eq!(active, 1, "{session_id}: exactly one active token");
+        }
+    }
+}
+
+/// A reuse inside the grace window and a sign-out of the session at once: the sign-out must leave
+/// no active token, whatever the order (the reuse used to run outside the session lock, so a
+/// successor could be stored after the revocation read the tokens).
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn a_grace_reuse_racing_a_sign_out_never_leaves_an_active_token_on_a_revoked_session(
+    options: PgPoolOptions,
+    connect: PgConnectOptions,
+) {
+    const SESSIONS: usize = 20;
+    const ROUNDS: usize = 10;
+    let store = PgSessionStore::new(busy_pool(options, connect).await);
+    let window_started_at = at(130).checked_sub(GRACE_WINDOW).unwrap();
+
+    for round in 0..ROUNDS {
+        let mut tasks = tokio::task::JoinSet::new();
+        for index in 0..SESSIONS {
+            let session_id = format!("s{round}-{index}");
+            let session_index = round.saturating_mul(SESSIONS).saturating_add(index);
+            store
+                .insert_session(&session(&session_id, "u1"))
+                .await
+                .unwrap();
+            let rotated = numbered(
+                &format!("{session_id}-a"),
+                &session_id,
+                number_of(session_index, 0),
+            );
+            store.insert_refresh_token(&rotated).await.unwrap();
+            assert!(
+                store
+                    .mark_rotated_if_active(&rotated.token_hash, at(100))
+                    .await
+                    .unwrap()
+            );
+            let successor = numbered(
+                &format!("{session_id}-r"),
+                &session_id,
+                number_of(session_index, 2),
+            );
+            let reusing = store.clone();
+            let reused_session = session_id.clone();
+            tasks.spawn(async move {
+                let won = reusing
+                    .reuse_refresh_token_in_grace(
+                        &rotated.token_hash,
+                        window_started_at,
+                        &successor,
+                        at(130),
+                    )
+                    .await
+                    .unwrap_or_else(|_| panic!("the reuse in {reused_session} failed (deadlock?)"));
+                (reused_session, Some(won))
+            });
+            let revoking = store.clone();
+            tasks.spawn(async move {
+                revoking
+                    .revoke_session_and_tokens(&session_id, at(100), RevocationReason::Logout)
+                    .await
+                    .unwrap_or_else(|_| panic!("the sign-out of {session_id} failed (deadlock?)"));
+                (session_id, None)
+            });
+        }
+        let mut won = std::collections::BTreeMap::<String, bool>::new();
+        for (session, outcome) in tasks.join_all().await {
+            if let Some(outcome) = outcome {
+                won.insert(session, outcome);
+            }
+        }
+        for (session, won) in won {
+            assert_revoked_whatever_the_rotation_did(&store, &session, won).await;
+        }
+    }
+}

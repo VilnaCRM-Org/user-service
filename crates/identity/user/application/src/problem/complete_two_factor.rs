@@ -9,7 +9,7 @@ use axum::response::{IntoResponse, Response};
 use shared_application::http::Problem;
 
 use crate::command::complete_two_factor::CompleteTwoFactorError;
-use crate::problem::sign_in::retry_after_seconds;
+use crate::problem::sign_in::{TEMPORARILY_UNAVAILABLE, retry_after_seconds};
 
 /// The challenge of a 401: the access token is a bearer token.
 const BEARER: &str = "Bearer";
@@ -51,9 +51,11 @@ fn unauthorized(error: &CompleteTwoFactorError, code: &'static str) -> Problem {
         .with_code(code)
 }
 
-/// The rejection of a failed completion: 401 for a step or a code that is not valid, 423 with
-/// `Retry-After` while the second factor of the account is locked, or the 500 problem, whose cause
-/// is logged once.
+/// The rejection of a failed completion: 401, 423 or 503, the last two with `Retry-After`, or the
+/// 500 problem, whose cause is logged once.
+///
+/// 401 answers a step or a code that is not valid, 423 a locked second factor and 503 a full queue
+/// of the hasher.
 #[must_use]
 pub fn of_complete(error: &CompleteTwoFactorError) -> CompleteRejection {
     let problem = match error {
@@ -66,9 +68,14 @@ pub fn of_complete(error: &CompleteTwoFactorError) -> CompleteRejection {
         CompleteTwoFactorError::Locked { .. } => Problem::new(StatusCode::LOCKED)
             .with_detail(error.to_string())
             .with_code(CompleteTwoFactorError::LOCKED_CODE),
+        CompleteTwoFactorError::Unavailable { .. } => {
+            Problem::new(StatusCode::SERVICE_UNAVAILABLE).with_detail(TEMPORARILY_UNAVAILABLE)
+        }
         CompleteTwoFactorError::Failed(_) => Problem::internal(error),
     };
-    let wait = if let CompleteTwoFactorError::Locked { retry_after } = error {
+    let wait = if let CompleteTwoFactorError::Locked { retry_after }
+    | CompleteTwoFactorError::Unavailable { retry_after } = error
+    {
         Some(*retry_after)
     } else {
         None
