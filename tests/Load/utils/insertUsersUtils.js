@@ -223,23 +223,50 @@ export default class InsertUsersUtils {
   /**
    * Creates the users that the scenario needs, in the setup stage, and returns them.
    *
-   * @param {{withTokens?: boolean, freshEmails?: boolean}} options `withTokens` signs every user in and keeps
-   *   the tokens; `freshEmails` empties the mailbox first and waits until every confirmation mail arrived and the mailbox is quiet.
+   * @param {{withTokens?: boolean, freshEmails?: boolean, confirmed?: boolean}} options `withTokens` signs every
+   *   user in and keeps the tokens; `freshEmails` empties the mailbox first and waits until every confirmation mail
+   *   arrived and the mailbox is quiet; `confirmed` also confirms every account with the token of its mail, for the
+   *   scenarios (two-factor setup, passkey registration) that refuse an unconfirmed account.
    */
-  prepareUsers({ withTokens = false, freshEmails = false } = {}) {
+  prepareUsers({ withTokens = false, freshEmails = false, confirmed = false } = {}) {
     const mails = new MailCatcherUtils(this.utils);
-    if (freshEmails) {
+    const readMails = freshEmails || confirmed;
+    if (readMails) {
       mails.clearMessages();
     }
     const users = this.insertUsers(this.countTotalRequest());
+    if (readMails) {
+      mails.awaitMails(users.length, 'confirmation emails');
+    }
+    if (confirmed) {
+      this.confirmUsers(mails.getConfirmationTokens(users.length));
+      mails.clearMessages();
+    }
     if (withTokens) {
       this.signInUsers(users);
     }
-    if (freshEmails) {
-      mails.awaitMails(users.length, 'confirmation emails');
-    }
 
     return users;
+  }
+
+  confirmUsers(tokens) {
+    for (let index = 0; index < tokens.length; index += this.seedRequestConcurrency) {
+      const responses = http.batch(
+        tokens.slice(index, index + this.seedRequestConcurrency).map(token => ({
+          method: 'PATCH',
+          url: `${this.utils.getBaseUsersUrl()}/confirm`,
+          body: JSON.stringify({ token }),
+          params: { ...this.utils.getMergePatchHeader(), timeout: this.seedRequestTimeout },
+        }))
+      );
+      responses.forEach(response => {
+        if (response.status !== 200) {
+          throw new Error(
+            `Confirming a seeded user failed with status ${response.status}: ${response.body}`
+          );
+        }
+      });
+    }
   }
 
   signInUsers(users) {

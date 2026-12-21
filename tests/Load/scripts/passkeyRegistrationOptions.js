@@ -20,7 +20,7 @@ let users = [];
 export const options = scenarioUtils.getOptions();
 
 export function setup() {
-  return { users: insertUsersUtils.prepareUsers({ withTokens: true }) };
+  return { users: insertUsersUtils.prepareUsers({ withTokens: true, confirmed: true }) };
 }
 
 export default function passkeyRegistrationOptions(data) {
