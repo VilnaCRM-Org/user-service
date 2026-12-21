@@ -193,8 +193,11 @@ export default class MailCatcherUtils {
   getConfirmationTokensFor(emails, concurrency = 20) {
     const wanted = new Set(emails.map(email => email.toLowerCase()));
     const maxWaitSeconds = this.secondsToDeliver(wanted.size);
+    // The count is one cheap request: the whole mailbox is listed only once it holds enough mails, and then at
+    // most every 2 s, so that a large mailbox does not keep Mailpit busy.
+    this.waitForEmails(wanted.size, maxWaitSeconds);
     let firstMails = new Map();
-    for (let waited = 0; waited <= maxWaitSeconds; waited += 0.5) {
+    for (let waited = 0; waited <= maxWaitSeconds; waited += 2) {
       firstMails = new Map();
       this.getAllMessages().forEach(message => {
         const recipient = (message.To?.[0]?.Address ?? '').toLowerCase();
@@ -205,7 +208,7 @@ export default class MailCatcherUtils {
       if (firstMails.size === wanted.size) {
         break;
       }
-      sleep(0.5);
+      sleep(2);
     }
     const ids = [...firstMails.values()];
     const tokens = [];
