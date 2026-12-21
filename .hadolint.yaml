@@ -1,0 +1,4 @@
+# .hadolint.yaml
+trustedRegistries:
+  - docker.io
+  - gcr.io

@@ -1,0 +1,317 @@
+//! The metric catalogue (FR-18) and the port that records it.
+//!
+//! Names, help texts and label names are fixed here, so no caller can invent a metric or a label
+//! and every exposed series stays bounded.
+
+/// A label of a counter.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum Label {
+    /// Route template of the endpoint, never the concrete path.
+    Endpoint,
+    /// HTTP method of the request, in lower case.
+    Operation,
+    /// Class of the response status: `2xx`, `3xx`, `4xx` or `5xx`.
+    Status,
+    /// Name of an event subscriber.
+    Subscriber,
+    /// Short, fixed reason of a failure.
+    Reason,
+    /// Name of a Kafka topic, without the retry or dead-letter suffix.
+    Topic,
+    /// Name of a rate limiter of the catalogue.
+    Limiter,
+}
+
+impl Label {
+    /// The label name in the exposition format.
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Endpoint => "endpoint",
+            Self::Operation => "operation",
+            Self::Status => "status",
+            Self::Subscriber => "subscriber",
+            Self::Reason => "reason",
+            Self::Topic => "topic",
+            Self::Limiter => "limiter",
+        }
+    }
+}
+
+/// A counter of the catalogue.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum Counter {
+    /// Requests to an endpoint.
+    EndpointInvocations,
+    /// Completed requests to an endpoint by status class.
+    EndpointOperations,
+    /// Users registered.
+    UsersRegistered,
+    /// Users updated.
+    UsersUpdated,
+    /// Password-reset requests accepted.
+    PasswordResetRequests,
+    /// Event subscribers that failed.
+    EventSubscriberFailures,
+    /// Outbox messages that could not be published.
+    OutboxPublishFailures,
+    /// Requests whose client address fell back to the peer address (FR-35).
+    ClientAddressFallbacks,
+    /// Accounts locked by too many failed sign-ins.
+    AccountLockouts,
+    /// Requests refused by a rate limiter.
+    RateLimitRejections,
+    /// Requests refused because the store of the rate limiters could not answer.
+    RateLimitStoreFailures,
+    /// Messages a consumer handled, by topic.
+    ConsumerMessagesConsumed,
+    /// Messages a consumer could not handle and sent to a retry or dead-letter topic, by topic.
+    ConsumerMessagesFailed,
+}
+
+impl Counter {
+    /// Every counter, in the order of the exposition.
+    pub const ALL: [Self; 13] = [
+        Self::EndpointInvocations,
+        Self::EndpointOperations,
+        Self::UsersRegistered,
+        Self::UsersUpdated,
+        Self::PasswordResetRequests,
+        Self::EventSubscriberFailures,
+        Self::OutboxPublishFailures,
+        Self::ClientAddressFallbacks,
+        Self::AccountLockouts,
+        Self::RateLimitRejections,
+        Self::RateLimitStoreFailures,
+        Self::ConsumerMessagesConsumed,
+        Self::ConsumerMessagesFailed,
+    ];
+
+    /// The metric name in the exposition format.
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::EndpointInvocations => "user_service_endpoint_invocations_total",
+            Self::EndpointOperations => "user_service_endpoint_operations_total",
+            Self::UsersRegistered => "user_service_users_registered_total",
+            Self::UsersUpdated => "user_service_users_updated_total",
+            Self::PasswordResetRequests => "user_service_password_reset_requests_total",
+            Self::EventSubscriberFailures => "user_service_event_subscriber_failures_total",
+            Self::OutboxPublishFailures => "user_service_outbox_publish_failures_total",
+            Self::ClientAddressFallbacks => "user_service_client_address_fallbacks_total",
+            Self::AccountLockouts => "user_service_account_lockouts_total",
+            Self::RateLimitRejections => "user_service_rate_limit_rejections_total",
+            Self::RateLimitStoreFailures => "user_service_rate_limit_store_failures_total",
+            Self::ConsumerMessagesConsumed => "user_service_consumer_messages_consumed_total",
+            Self::ConsumerMessagesFailed => "user_service_consumer_messages_failed_total",
+        }
+    }
+
+    /// The help text.
+    #[must_use]
+    pub const fn help(self) -> &'static str {
+        match self {
+            Self::EndpointInvocations => "Requests to an endpoint.",
+            Self::EndpointOperations => "Completed requests to an endpoint by status class.",
+            Self::UsersRegistered => "Users registered.",
+            Self::UsersUpdated => "Users updated.",
+            Self::PasswordResetRequests => "Password reset requests accepted.",
+            Self::EventSubscriberFailures => "Event subscribers that failed.",
+            Self::OutboxPublishFailures => "Outbox messages that could not be published.",
+            Self::ClientAddressFallbacks => {
+                "Requests whose client address fell back to the peer address."
+            }
+            Self::AccountLockouts => "Accounts locked by too many failed sign-ins.",
+            Self::RateLimitRejections => "Requests refused by a rate limiter.",
+            Self::RateLimitStoreFailures => {
+                "Requests refused because the store of the rate limiters could not answer."
+            }
+            Self::ConsumerMessagesConsumed => "Messages a consumer handled.",
+            Self::ConsumerMessagesFailed => {
+                "Messages a consumer could not handle and sent to a retry or dead-letter topic."
+            }
+        }
+    }
+
+    /// The labels of the counter; nothing else may be attached to it.
+    #[must_use]
+    pub const fn labels(self) -> &'static [Label] {
+        match self {
+            Self::EndpointInvocations => &[Label::Endpoint, Label::Operation],
+            Self::EndpointOperations => &[Label::Endpoint, Label::Operation, Label::Status],
+            Self::EventSubscriberFailures => &[Label::Subscriber],
+            Self::OutboxPublishFailures => &[Label::Reason],
+            Self::RateLimitRejections => &[Label::Limiter],
+            Self::ConsumerMessagesConsumed | Self::ConsumerMessagesFailed => &[Label::Topic],
+            Self::UsersRegistered
+            | Self::UsersUpdated
+            | Self::PasswordResetRequests
+            | Self::ClientAddressFallbacks
+            | Self::AccountLockouts
+            | Self::RateLimitStoreFailures => &[],
+        }
+    }
+}
+
+/// A gauge of the catalogue; none has labels.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum Gauge {
+    /// Outbox messages not yet published.
+    OutboxPending,
+    /// Age in seconds of the oldest unpublished outbox message.
+    OutboxOldestAgeSeconds,
+    /// Mail deliveries waiting to be sent.
+    MailDeliveryBacklog,
+    /// Failed mail deliveries nobody has acknowledged.
+    MailDeliveriesFailedUnacknowledged,
+    /// Most connections the database pool opens.
+    DbPoolMaxConnections,
+    /// Connections the database pool holds open, idle or not.
+    DbPoolOpenConnections,
+    /// Open connections of the database pool that nobody uses.
+    DbPoolIdleConnections,
+    /// Open connections of the database pool that a query uses.
+    DbPoolInUseConnections,
+    /// Unix time in seconds of the last successful poll of the consumer.
+    ConsumerLastPollTimestampSeconds,
+    /// Unix time in seconds of the last message the consumer handled.
+    ConsumerLastProcessedTimestampSeconds,
+}
+
+impl Gauge {
+    /// Every gauge, in the order of the exposition.
+    pub const ALL: [Self; 10] = [
+        Self::OutboxPending,
+        Self::OutboxOldestAgeSeconds,
+        Self::MailDeliveryBacklog,
+        Self::MailDeliveriesFailedUnacknowledged,
+        Self::DbPoolMaxConnections,
+        Self::DbPoolOpenConnections,
+        Self::DbPoolIdleConnections,
+        Self::DbPoolInUseConnections,
+        Self::ConsumerLastPollTimestampSeconds,
+        Self::ConsumerLastProcessedTimestampSeconds,
+    ];
+
+    /// The metric name in the exposition format.
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::OutboxPending => "user_service_outbox_pending",
+            Self::OutboxOldestAgeSeconds => "user_service_outbox_oldest_age_seconds",
+            Self::MailDeliveryBacklog => "user_service_mail_delivery_backlog",
+            Self::MailDeliveriesFailedUnacknowledged => {
+                "user_service_mail_deliveries_failed_unacknowledged"
+            }
+            Self::DbPoolMaxConnections => "user_service_db_pool_max_connections",
+            Self::DbPoolOpenConnections => "user_service_db_pool_open_connections",
+            Self::DbPoolIdleConnections => "user_service_db_pool_idle_connections",
+            Self::DbPoolInUseConnections => "user_service_db_pool_in_use_connections",
+            Self::ConsumerLastPollTimestampSeconds => {
+                "user_service_consumer_last_poll_timestamp_seconds"
+            }
+            Self::ConsumerLastProcessedTimestampSeconds => {
+                "user_service_consumer_last_processed_timestamp_seconds"
+            }
+        }
+    }
+
+    /// The help text.
+    #[must_use]
+    pub const fn help(self) -> &'static str {
+        match self {
+            Self::OutboxPending => "Outbox messages not yet published.",
+            Self::OutboxOldestAgeSeconds => {
+                "Age in seconds of the oldest unpublished outbox message."
+            }
+            Self::MailDeliveryBacklog => "Mail deliveries waiting to be sent.",
+            Self::MailDeliveriesFailedUnacknowledged => {
+                "Failed mail deliveries nobody has acknowledged."
+            }
+            Self::DbPoolMaxConnections => "Most connections the database pool opens.",
+            Self::DbPoolOpenConnections => "Connections the database pool holds open.",
+            Self::DbPoolIdleConnections => "Open database connections that nobody uses.",
+            Self::DbPoolInUseConnections => "Open database connections that a query uses.",
+            Self::ConsumerLastPollTimestampSeconds => {
+                "Unix time in seconds of the last successful poll of the consumer."
+            }
+            Self::ConsumerLastProcessedTimestampSeconds => {
+                "Unix time in seconds of the last message the consumer handled."
+            }
+        }
+    }
+}
+
+/// A histogram of the catalogue.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum Histogram {
+    /// Seconds from the arrival of an API request to its response.
+    HttpRequestDuration,
+}
+
+impl Histogram {
+    /// Every histogram, in the order of the exposition.
+    pub const ALL: [Self; 1] = [Self::HttpRequestDuration];
+
+    /// Upper bounds of the buckets in seconds, ascending; the `+Inf` bucket is implied.
+    pub const BUCKETS: [f64; 11] = [
+        0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1.0, 2.5, 5.0, 10.0,
+    ];
+
+    /// The metric name in the exposition format (the base of `_bucket`, `_sum` and `_count`).
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::HttpRequestDuration => "user_service_http_request_duration_seconds",
+        }
+    }
+
+    /// The help text.
+    #[must_use]
+    pub const fn help(self) -> &'static str {
+        match self {
+            Self::HttpRequestDuration => {
+                "Seconds from the arrival of an API request to its response."
+            }
+        }
+    }
+
+    /// The labels of the histogram; nothing else may be attached to it.
+    #[must_use]
+    pub const fn labels(self) -> &'static [Label] {
+        match self {
+            Self::HttpRequestDuration => &[Label::Endpoint, Label::Operation, Label::Status],
+        }
+    }
+}
+
+/// Records the metrics of the catalogue.
+///
+/// Recording never fails and never blocks a request.
+pub trait Metrics: std::fmt::Debug + Send + Sync {
+    /// Adds one to the series of `counter` with `labels`; a label the counter does not have is
+    /// ignored, a label it has but is not given reads as empty.
+    fn increment(&self, counter: Counter, labels: &[(Label, &str)]);
+
+    /// Sets `gauge` to `value`.
+    fn set(&self, gauge: Gauge, value: f64);
+
+    /// Adds `value` to the series of `histogram` with `labels`, with the same rules for labels as
+    /// [`Metrics::increment`].
+    fn observe(&self, histogram: Histogram, labels: &[(Label, &str)], value: f64);
+}
+
+/// Records nothing; the default of a component that is not wired to a registry.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct NoMetrics;
+
+impl Metrics for NoMetrics {
+    fn increment(&self, _counter: Counter, _labels: &[(Label, &str)]) {}
+
+    fn set(&self, _gauge: Gauge, _value: f64) {}
+
+    fn observe(&self, _histogram: Histogram, _labels: &[(Label, &str)], _value: f64) {}
+}
+
+#[cfg(test)]
+mod tests;

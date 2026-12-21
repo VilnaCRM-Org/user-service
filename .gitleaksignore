@@ -1,0 +1,79 @@
+# Accepted secret-scan findings: one fingerprint per line, with the comment lines directly above it.
+# Entry format (the fingerprint is printed by `make secrets-scan`):
+#   # <date of acceptance>: <reason>. Review by <review date, at most three months later>.
+#   <commit>:<file>:<rule>:<line>      (history finding) or <file>:<rule>:<line> (working file)
+# A real secret is never accepted: revoke and rotate it, then remove it from the history.
+
+# 2026-12-19: the APP_SECRET value is a development-secret case of a configuration test that must be rejected. Review by 2027-03-19.
+crates/service/tests/integration/check_config.rs:generic-api-key:139
+# 2026-12-19: a JWT with an empty signature, a negative scenario; it holds no key. Review by 2027-03-19.
+features/jwt_validation.feature:jwt:173
+# 2026-12-19: the test key pairs of tests/support/fixtures/jwt, used by the tests and the development override only. Review by 2027-03-19.
+tests/support/fixtures/jwt/other-private.pem:private-key:1
+tests/support/fixtures/jwt/private.pem:private-key:1
+# 2026-12-19: a commit hash of the run summary, not a credential. Review by 2027-03-19.
+specs/passkey-authentication/run-summary.md:generic-api-key:163
+# 2026-12-19: the example token, secret and refresh-token values of the generated OpenAPI contract and its copy. Review by 2027-03-19.
+.github/openapi-spec/spec.yaml:generic-api-key:1564
+.github/openapi-spec/spec.yaml:generic-api-key:1565
+.github/openapi-spec/spec.yaml:generic-api-key:1665
+.github/openapi-spec/spec.yaml:generic-api-key:1668
+deploy/helm/user-service/files/openapi-spec.txt:generic-api-key:1564
+deploy/helm/user-service/files/openapi-spec.txt:generic-api-key:1565
+deploy/helm/user-service/files/openapi-spec.txt:generic-api-key:1665
+deploy/helm/user-service/files/openapi-spec.txt:generic-api-key:1668
+# 2026-12-19: test-fixture, example and development-default values from the history of the rewrite (the legacy PHP service committed dotenv defaults, test constants, OpenAPI examples, a test JWT key, a minified bundle and commit hashes). Each was checked and none is a deployed credential. Review by 2027-03-19.
+0f67191630a4e792ea84070da4cc66f30c114ea3:Makefile:generic-api-key:16
+2c88e2b61a2c77b4af8f6025c68957853dc1457c:docs/security.md:generic-api-key:49
+2c88e2b61a2c77b4af8f6025c68957853dc1457c:src/Shared/Application/EventListener/ProductionSecretsConfigurationListener.php:generic-api-key:18
+2c88e2b61a2c77b4af8f6025c68957853dc1457c:tests/Unit/Shared/Application/EventListener/ProductionSecretsConfigurationListenerTest.php:generic-api-key:21
+2c88e2b61a2c77b4af8f6025c68957853dc1457c:tests/Unit/User/Infrastructure/Command/EncryptPlaintextTwoFactorSecretsBackfillerTest.php:generic-api-key:19
+2c88e2b61a2c77b4af8f6025c68957853dc1457c:tests/Unit/User/Infrastructure/Command/EncryptPlaintextTwoFactorSecretsBackfillerTest.php:generic-api-key:231
+3cddae6da7322dca28cddc492ba3ff20dff507ae:.github/openapi-spec/spec.yaml:generic-api-key:193
+3cddae6da7322dca28cddc492ba3ff20dff507ae:.github/openapi-spec/spec.yaml:generic-api-key:194
+3cddae6da7322dca28cddc492ba3ff20dff507ae:.github/openapi-spec/spec.yaml:generic-api-key:300
+3cddae6da7322dca28cddc492ba3ff20dff507ae:.github/openapi-spec/spec.yaml:generic-api-key:303
+3d5f869baad5cb0d91e57ddfb08bcf1c4db93936:Makefile:generic-api-key:48
+4004cf70b77bec304b4db830f3bfe99067e86ca8:.env:generic-api-key:3
+4004cf70b77bec304b4db830f3bfe99067e86ca8:public/bundles/apiplatform/redoc/redoc.standalone.js:generic-api-key:8
+4e0e822374db79b285011624e48ad6bbc68b6db0:src/Shared/Application/OpenApi/Factory/Endpoint/AvatarServeEndpointFactory.php:generic-api-key:15
+4e0e822374db79b285011624e48ad6bbc68b6db0:tests/Unit/User/Infrastructure/Adapter/LocalFilesystemAvatarStorageTest.php:generic-api-key:16
+4e0e822374db79b285011624e48ad6bbc68b6db0:tests/Unit/User/Infrastructure/Adapter/S3AvatarStorageTest.php:generic-api-key:23
+4e5319ee021358376d803b3c9ed2cad32e71ddac:deploy/helm/user-service/files/openapi-spec.yaml:generic-api-key:1564
+4e5319ee021358376d803b3c9ed2cad32e71ddac:deploy/helm/user-service/files/openapi-spec.yaml:generic-api-key:1565
+4e5319ee021358376d803b3c9ed2cad32e71ddac:deploy/helm/user-service/files/openapi-spec.yaml:generic-api-key:1665
+4e5319ee021358376d803b3c9ed2cad32e71ddac:deploy/helm/user-service/files/openapi-spec.yaml:generic-api-key:1668
+57d7712a1b4004f8cc0ad133c3e781e3cc3259b2:tests/Memory/Fixtures/Jwt/private.pem:private-key:1
+63041e4a65bbb5c44426bdb1b41f484f667d56f5:docs/user-guide.md:curl-auth-header:88
+63041e4a65bbb5c44426bdb1b41f484f667d56f5:src/Shared/Infrastructure/Fixture/SchemathesisFixtures.php:generic-api-key:57
+77e476bc9ccef5d34b63aba35a25d44551f380d6:.github/openapi-spec/spec.yaml:generic-api-key:270
+77e476bc9ccef5d34b63aba35a25d44551f380d6:.github/openapi-spec/spec.yaml:generic-api-key:271
+77e476bc9ccef5d34b63aba35a25d44551f380d6:.github/openapi-spec/spec.yaml:generic-api-key:376
+77e476bc9ccef5d34b63aba35a25d44551f380d6:.github/openapi-spec/spec.yaml:generic-api-key:379
+c03701d6ab946915b4049b704eaf75ed307d8bb6:deploy/helm/user-service/files/openapi-spec.yaml:generic-api-key:1564
+c03701d6ab946915b4049b704eaf75ed307d8bb6:deploy/helm/user-service/files/openapi-spec.yaml:generic-api-key:1565
+c03701d6ab946915b4049b704eaf75ed307d8bb6:deploy/helm/user-service/files/openapi-spec.yaml:generic-api-key:1665
+c03701d6ab946915b4049b704eaf75ed307d8bb6:deploy/helm/user-service/files/openapi-spec.yaml:generic-api-key:1668
+d13886253de539cfaf013d10d4a6d2f8652020a5:specs/passkey-authentication/run-summary.md:generic-api-key:105
+e01151e1e6643a7db7aca6353b1a31b042d0d551:.env.dev:generic-api-key:3
+e01151e1e6643a7db7aca6353b1a31b042d0d551:.env.load_test:generic-api-key:63
+e01151e1e6643a7db7aca6353b1a31b042d0d551:.env.schemathesis:generic-api-key:4
+e01151e1e6643a7db7aca6353b1a31b042d0d551:.env.test:generic-api-key:101
+e01151e1e6643a7db7aca6353b1a31b042d0d551:.env:generic-api-key:3
+e01151e1e6643a7db7aca6353b1a31b042d0d551:.github/openapi-spec/spec.yaml:generic-api-key:1083
+e01151e1e6643a7db7aca6353b1a31b042d0d551:.github/openapi-spec/spec.yaml:generic-api-key:1086
+e01151e1e6643a7db7aca6353b1a31b042d0d551:.github/openapi-spec/spec.yaml:generic-api-key:972
+e01151e1e6643a7db7aca6353b1a31b042d0d551:.github/openapi-spec/spec.yaml:generic-api-key:973
+e01151e1e6643a7db7aca6353b1a31b042d0d551:Makefile:generic-api-key:30
+e01151e1e6643a7db7aca6353b1a31b042d0d551:docs/user-guide.md:curl-auth-header:88
+e01151e1e6643a7db7aca6353b1a31b042d0d551:src/Shared/Infrastructure/Fixture/SchemathesisFixtures.php:generic-api-key:57
+e01151e1e6643a7db7aca6353b1a31b042d0d551:tests/Memory/Fixtures/Jwt/private.pem:private-key:1
+e8437d752b438e0a497739946513fb089579efd9:tests/Memory/Fixtures/Jwt/private.pem:private-key:1
+f2f20df8f83c0830ad3864d08e96e4ae94dfe1f0:src/features/swagger/components/ApiDocumentation/spec.yaml:generic-api-key:192
+f2f20df8f83c0830ad3864d08e96e4ae94dfe1f0:src/features/swagger/components/ApiDocumentation/spec.yaml:generic-api-key:193
+f2f20df8f83c0830ad3864d08e96e4ae94dfe1f0:src/features/swagger/components/ApiDocumentation/spec.yaml:generic-api-key:299
+f2f20df8f83c0830ad3864d08e96e4ae94dfe1f0:src/features/swagger/components/ApiDocumentation/spec.yaml:generic-api-key:302
+f82bbef5b235c95528d736a4078a42070fcdcec7:.env.dev:generic-api-key:3
+f82bbef5b235c95528d736a4078a42070fcdcec7:.env.load_test:generic-api-key:43
+f82bbef5b235c95528d736a4078a42070fcdcec7:.env.schemathesis:generic-api-key:3
+f82bbef5b235c95528d736a4078a42070fcdcec7:.env.test:generic-api-key:92

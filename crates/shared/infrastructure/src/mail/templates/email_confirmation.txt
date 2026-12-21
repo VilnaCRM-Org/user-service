@@ -1,0 +1,7 @@
+{{ t.title }}
+
+{{ t.message }}
+
+{{ t.button }}: {{ confirmationUrl }}
+
+{{ t.expires_info }}

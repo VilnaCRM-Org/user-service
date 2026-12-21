@@ -1,0 +1,63 @@
+[package]
+name = "service"
+description.workspace = true
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+repository.workspace = true
+
+[features]
+# Subcommands that seed fixtures for the Schemathesis, load and end-to-end runs. Never in the
+# production image (FR-36).
+test-fixtures = []
+
+[dependencies]
+async-graphql.workspace = true
+async-trait.workspace = true
+axum.workspace = true
+clap.workspace = true
+dotenvy.workspace = true
+health-check-application.workspace = true
+health-check-domain.workspace = true
+health-check-infrastructure.workspace = true
+humantime.workspace = true
+hyper-util.workspace = true
+jsonwebtoken.workspace = true
+mimalloc.workspace = true
+oauth-application.workspace = true
+oauth-domain.workspace = true
+oauth-infrastructure.workspace = true
+base64.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+shared-application.workspace = true
+shared-domain.workspace = true
+shared-infrastructure.workspace = true
+sqlx.workspace = true
+thiserror.workspace = true
+time = { workspace = true, features = ["parsing"] }
+tokio.workspace = true
+tower.workspace = true
+regex.workspace = true
+tower-http.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+utoipa.workspace = true
+utoipa-axum.workspace = true
+utoipa-swagger-ui.workspace = true
+user-application.workspace = true
+user-domain.workspace = true
+user-infrastructure.workspace = true
+
+[dev-dependencies]
+http-body-util.workspace = true
+rstest.workspace = true
+test-support.workspace = true
+tokio = { workspace = true, features = ["io-util", "test-util"] }
+totp-rs.workspace = true
+uuid.workspace = true
+
+[lints]
+workspace = true

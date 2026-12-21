@@ -1,0 +1,162 @@
+suite: observability
+templates:
+  - servicemonitor.yaml.txt
+  - prometheusrule.yaml.txt
+values:
+  - ../values-prod.yaml
+release:
+  name: rel
+  namespace: users
+tests:
+  - it: gives the management port a headless Service of its own
+    template: servicemonitor.yaml.txt
+    documentIndex: 0
+    asserts:
+      - isKind:
+          of: Service
+      - equal:
+          path: metadata.name
+          value: rel-user-service-metrics
+      - equal:
+          path: spec.clusterIP
+          value: None
+      - equal:
+          path: spec.ports[0].port
+          value: 9090
+      - equal:
+          path: spec.selector["app.kubernetes.io/component"]
+          value: web
+
+  - it: scrapes /metrics on the management port of the web pods
+    template: servicemonitor.yaml.txt
+    documentIndex: 1
+    asserts:
+      - isKind:
+          of: ServiceMonitor
+      - equal:
+          path: spec.endpoints[0].port
+          value: management
+      - equal:
+          path: spec.endpoints[0].path
+          value: /metrics
+      - equal:
+          path: spec.namespaceSelector.matchNames
+          value: [users]
+      - equal:
+          path: spec.selector.matchLabels["app.kubernetes.io/part-of"]
+          value: observability
+
+  - it: adds the labels the platform Prometheus selects by
+    template: servicemonitor.yaml.txt
+    documentIndex: 1
+    set:
+      observability.serviceMonitor.labels:
+        release: kube-prometheus-stack
+    asserts:
+      - equal:
+          path: metadata.labels.release
+          value: kube-prometheus-stack
+
+  - it: has a fast and a slow burn alert for sign-in and for registration on the 99.5 percent SLO
+    template: prometheusrule.yaml.txt
+    asserts:
+      - matchRegex:
+          path: spec.groups[1].rules[0].alert
+          pattern: ^UserServiceSigninErrorBudgetBurnFast$
+      - matchRegex:
+          path: spec.groups[1].rules[1].alert
+          pattern: ^UserServiceSigninErrorBudgetBurnSlow$
+      - matchRegex:
+          path: spec.groups[1].rules[2].alert
+          pattern: ^UserServiceRegistrationErrorBudgetBurnFast$
+      - matchRegex:
+          path: spec.groups[1].rules[3].alert
+          pattern: ^UserServiceRegistrationErrorBudgetBurnSlow$
+      - equal:
+          path: spec.groups[1].rules[0].expr
+          value: user_service:endpoint_error_ratio:rate1h{endpoint="/api/signin"} > (14.4 * 0.005) and user_service:endpoint_error_ratio:rate5m{endpoint="/api/signin"} > (14.4 * 0.005)
+      - equal:
+          path: spec.groups[1].rules[3].expr
+          value: user_service:endpoint_error_ratio:rate6h{endpoint="/api/users"} > (6 * 0.005) and user_service:endpoint_error_ratio:rate30m{endpoint="/api/users"} > (6 * 0.005)
+
+  - it: scopes the web series to this release and the worker series to its namespace
+    template: prometheusrule.yaml.txt
+    asserts:
+      - matchRegex:
+          path: spec.groups[2].rules[0].expr
+          pattern: namespace="users", service="rel-user-service-metrics"
+      - matchRegex:
+          path: spec.groups[3].rules[0].expr
+          pattern: user_service_outbox_pending\{ namespace="users" \}
+      - notMatchRegex:
+          path: spec.groups[3].rules[0].expr
+          pattern: service=
+
+  - it: scrapes the management port of every worker container with a PodMonitor
+    template: servicemonitor.yaml.txt
+    documentIndex: 2
+    asserts:
+      - isKind:
+          of: PodMonitor
+      - equal:
+          path: metadata.name
+          value: rel-user-service-workers
+      - equal:
+          path: spec.podMetricsEndpoints[0].port
+          value: outbox-metrics
+      - equal:
+          path: spec.podMetricsEndpoints[1].port
+          value: mail-metrics
+      - equal:
+          path: spec.podMetricsEndpoints[2].port
+          value: events-metrics
+      - equal:
+          path: spec.selector.matchExpressions[0].values
+          value: [worker-outbox, worker-events]
+      - equal:
+          path: spec.namespaceSelector.matchNames
+          value: [users]
+
+  - it: follows the budget and the thresholds of the values
+    template: prometheusrule.yaml.txt
+    set:
+      observability.slo.errorBudget: 0.01
+      observability.thresholds.outboxPending: 7
+    asserts:
+      - matchRegex:
+          path: spec.groups[1].rules[0].expr
+          pattern: \(14\.4 \* 0\.01\)
+      - matchRegex:
+          path: spec.groups[3].rules[0].expr
+          pattern: '> 7$'
+
+  - it: links the runbook of every alert under the base URL
+    template: prometheusrule.yaml.txt
+    set:
+      observability.prometheusRule.runbookBaseUrl: https://runbooks.example.com/user-service/
+    asserts:
+      - equal:
+          path: spec.groups[1].rules[0].annotations.runbook_url
+          value: https://runbooks.example.com/user-service/UserServiceSigninErrorBudgetBurnFast.md
+      - equal:
+          path: spec.groups[3].rules[0].annotations.runbook_url
+          value: https://runbooks.example.com/user-service/UserServiceOutboxBacklog.md
+
+  - it: renders nothing when observability is off
+    set:
+      observability.enabled: false
+    asserts:
+      - hasDocuments:
+          count: 0
+        template: prometheusrule.yaml.txt
+      - hasDocuments:
+          count: 0
+        template: servicemonitor.yaml.txt
+
+  - it: refuses an error budget outside (0, 1]
+    template: prometheusrule.yaml.txt
+    set:
+      observability.slo.errorBudget: 0
+    asserts:
+      - failedTemplate:
+          errorPattern: observability

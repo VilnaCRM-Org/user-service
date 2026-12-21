@@ -1,0 +1,146 @@
+name: Release image
+
+# Builds, signs and attests the multi-arch production image of a release tag. release.yml starts it after it has made
+# a tag; a maintainer can start it again for a tag that has no image. No cloud credential is used: the image goes to
+# GitHub Packages with the token of the run, and the signature is keyless (the OIDC identity of this workflow).
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag to publish (vX.Y.Z)'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-image-${{ inputs.tag }}
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  release:
+    name: Release image (${{ matrix.arch }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    # The Environment is the boundary: it allows only the main branch (docs/repository-settings.md), so a branch that
+    # edits this workflow cannot publish. The condition below is defence in depth.
+    environment: release
+    if: ${{ github.ref == 'refs/heads/main' }}
+    permissions:
+      contents: read
+      packages: write # push the image to ghcr.io
+      id-token: write # keyless signature and attestation identity
+      attestations: write # provenance and SBOM attestations
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - { arch: amd64, runner: ubuntu-24.04 }
+          - { arch: arm64, runner: ubuntu-24.04-arm }
+    env:
+      TAG: ${{ inputs.tag }}
+    steps:
+      - name: Check the tag
+        run: |
+          if ! [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::The tag must be vX.Y.Z, got: ${TAG}"
+            exit 1
+          fi
+
+      - name: Check out the tag
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: refs/tags/${{ inputs.tag }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Check that the tag is on main
+        run: |
+          git fetch --no-tags origin main
+          git merge-base --is-ancestor HEAD FETCH_HEAD
+
+      - name: Name the image
+        id: image
+        run: |
+          echo "name=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_OUTPUT"
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Log in to GitHub Packages
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+
+      - name: Build and push the image of this architecture
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          target: prod
+          platforms: linux/${{ matrix.arch }}
+          push: true
+          provenance: false
+          sbom: false
+          tags: ${{ steps.image.outputs.name }}:${{ inputs.tag }}-${{ matrix.arch }}
+
+      # Both architectures build natively in parallel. The run that finds the image of the other architecture
+      # publishes the multi-arch index; when both find it, both publish the same index, which is harmless.
+      - name: Publish the multi-arch index
+        id: index
+        env:
+          IMAGE: ${{ steps.image.outputs.name }}
+        run: |
+          for arch in amd64 arm64; do
+            if ! docker buildx imagetools inspect "${IMAGE}:${TAG}-${arch}" > /dev/null 2>&1; then
+              echo "::notice::The ${arch} image is not published yet; the run of that architecture publishes the index"
+              echo 'ready=false' >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+          done
+          docker buildx imagetools create --tag "${IMAGE}:${TAG}" "${IMAGE}:${TAG}-amd64" "${IMAGE}:${TAG}-arm64"
+          digest="$(docker buildx imagetools inspect "${IMAGE}:${TAG}" --format '{{json .Manifest.Digest}}' | tr -d '"')"
+          echo 'ready=true' >> "$GITHUB_OUTPUT"
+          echo "digest=${digest}" >> "$GITHUB_OUTPUT"
+
+      - name: Install cosign
+        if: ${{ steps.index.outputs.ready == 'true' }}
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+
+      - name: Sign the image
+        if: ${{ steps.index.outputs.ready == 'true' }}
+        env:
+          REFERENCE: ${{ steps.image.outputs.name }}@${{ steps.index.outputs.digest }}
+        run: cosign sign --yes "$REFERENCE"
+
+      - name: Write the SBOM
+        if: ${{ steps.index.outputs.ready == 'true' }}
+        uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
+        with:
+          image: ${{ steps.image.outputs.name }}@${{ steps.index.outputs.digest }}
+          format: spdx-json
+          output-file: sbom.spdx.json
+          upload-artifact: false
+
+      - name: Attest the SBOM
+        if: ${{ steps.index.outputs.ready == 'true' }}
+        uses: actions/attest-sbom@c604332985a26aa8cf1bdc465b92731239ec6b9e # v4.1.0
+        with:
+          subject-name: ${{ steps.image.outputs.name }}
+          subject-digest: ${{ steps.index.outputs.digest }}
+          sbom-path: sbom.spdx.json
+          push-to-registry: true
+
+      - name: Attest the provenance
+        if: ${{ steps.index.outputs.ready == 'true' }}
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ${{ steps.image.outputs.name }}
+          subject-digest: ${{ steps.index.outputs.digest }}
+          push-to-registry: true

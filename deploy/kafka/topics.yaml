@@ -1,0 +1,17 @@
+# The Kafka topics of user-service. The compose service `kafka-init` creates them on the local broker, and the chart
+# Job creates them in the cluster (the platform runs Kafka without Strimzi), both through scripts/compose/kafka-init.sh
+# semantics: create if absent, never alter. Replication comes from the environment (1 locally, 3 in the cluster).
+# The format is read by a line parser: keep one `- name:` per topic and one `key: value` per line below it.
+topics:
+  - name: user.events.v1
+    partitions: 3
+    retention.ms: 1209600000 # 14 days
+  - name: user.events.v1.retry
+    partitions: 3
+    retention.ms: 1209600000
+  - name: user.events.v1.dlq
+    partitions: 3
+    retention.ms: 2592000000 # 30 days: dead letters wait for redrive
+  - name: notifications
+    partitions: 1
+    retention.ms: 604800000 # 7 days: the notification-service reads it live

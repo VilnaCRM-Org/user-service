@@ -1,40 +1,45 @@
 ---
 name: Bug report
-about: Create a report to help us improve
+about: Report something that does not work as documented
 title: ''
 labels: bug
 assignees: ''
 ---
 
-**Describe the bug**
-A clear and concise description of what the bug is.
+## Summary
 
-**To Reproduce**
-Steps to reproduce the behavior:
+A clear and concise description of the bug.
 
-1. Go to '...'
-2. Click on '....'
-3. Scroll down to '....'
-4. See error
+## Steps to reproduce
 
-**Expected behavior**
-A clear and concise description of what you expected to happen.
+The request, Make target or command that triggers it:
 
-**Screenshots**
-If applicable, add screenshots to help explain your problem.
+- Endpoint (method and path):
+- Request (headers and body, secrets removed):
 
-**Desktop (please complete the following information):**
+1. ...
+2. ...
 
-- OS: [e.g. iOS]
-- Browser [e.g. chrome, safari]
-- Version [e.g. 22]
+## Expected behaviour
 
-**Smartphone (please complete the following information):**
+What you expected to happen.
 
-- Device: [e.g. iPhone6]
-- OS: [e.g. iOS8.1]
-- Browser [e.g. stock browser, safari]
-- Version [e.g. 22]
+## Actual behaviour
 
-**Additional context**
-Add any other context about the problem here.
+What happened instead:
+
+- Status code:
+- Problem body:
+- `x-request-id`:
+- Log lines:
+
+## Environment
+
+- Commit or version:
+- Output of `make doctor`:
+- Operating system:
+- Docker and Compose versions:
+
+## Additional context
+
+Anything else that helps.

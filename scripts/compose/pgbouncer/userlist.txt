@@ -1,0 +1,2 @@
+"app" "local-dev-only"
+"app_tester" "local-dev-only"

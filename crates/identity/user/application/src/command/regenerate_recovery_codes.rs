@@ -1,0 +1,111 @@
+//! Replaces the recovery codes (`RegenerateRecoveryCodesCommandHandler`): every old code stops
+//! working and eight new ones are shown once. It needs a recent sign-in (sudo mode).
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use shared_domain::Clock;
+use user_domain::access_token::Principal;
+use user_domain::session::{SessionStore, SessionStoreError};
+use user_domain::two_factor::TwoFactorStore;
+use user_domain::user::UserRepository;
+
+use super::two_factor::{RecoveryCodeIssuer, TwoFactorError, resolve};
+
+/// How long after the sign-in a sensitive change is allowed (`SUDO_MODE_TTL_SECONDS`).
+pub const SUDO_MODE_TTL: Duration = Duration::from_secs(300);
+
+/// What the regeneration reads and writes.
+#[derive(Debug, Clone)]
+pub struct RegeneratePorts {
+    /// The users.
+    pub users: Arc<dyn UserRepository>,
+    /// The session of the caller.
+    pub sessions: Arc<dyn SessionStore>,
+    /// The recovery codes.
+    pub store: Arc<dyn TwoFactorStore>,
+    /// Issues the recovery codes.
+    pub issuer: RecoveryCodeIssuer,
+    /// The time.
+    pub clock: Arc<dyn Clock>,
+}
+
+/// Regenerates the recovery codes of the caller.
+#[derive(Debug, Clone)]
+pub struct RegenerateRecoveryCodesHandler {
+    ports: RegeneratePorts,
+}
+
+impl RegenerateRecoveryCodesHandler {
+    /// The handler over `ports`.
+    #[must_use]
+    pub const fn new(ports: RegeneratePorts) -> Self {
+        Self { ports }
+    }
+
+    /// Replaces the recovery codes of the caller by eight new ones and returns them.
+    ///
+    /// # Errors
+    ///
+    /// [`TwoFactorError::AuthenticationRequired`] when the account is gone,
+    /// [`TwoFactorError::NotEnabled`] when two-factor authentication is off,
+    /// [`TwoFactorError::ReauthenticationRequired`] when the session is older than
+    /// [`SUDO_MODE_TTL`] or unknown and [`TwoFactorError::Failed`] when a dependency fails.
+    pub async fn regenerate(&self, caller: &Principal) -> Result<Vec<String>, TwoFactorError> {
+        let user = resolve(self.ports.users.as_ref(), caller).await?;
+        if !user.is_two_factor_enabled() {
+            return Err(TwoFactorError::NotEnabled);
+        }
+        self.assert_recent_sign_in(caller).await?;
+        let user_id = user.id().to_string();
+        let issued = self.ports.issuer.issue(&user_id).await?;
+        self.ports
+            .store
+            .replace_recovery_codes(&user_id, &issued.hashed)
+            .await?;
+        Ok(issued.plain)
+    }
+
+    /// The session of the access token must exist and be no older than the sudo-mode window; a
+    /// revoked session still counts, as it did in PHP.
+    async fn assert_recent_sign_in(&self, caller: &Principal) -> Result<(), TwoFactorError> {
+        if has_recent_session(
+            self.ports.sessions.as_ref(),
+            self.ports.clock.as_ref(),
+            caller,
+        )
+        .await?
+        {
+            Ok(())
+        } else {
+            Err(TwoFactorError::ReauthenticationRequired)
+        }
+    }
+}
+
+/// Whether the session of `caller` exists and is no older than [`SUDO_MODE_TTL`]: the one rule of
+/// the sudo mode, shared by the regeneration and the step-up checks.
+///
+/// # Errors
+///
+/// [`SessionStoreError`] when the session store fails.
+pub(crate) async fn has_recent_session(
+    sessions: &dyn SessionStore,
+    clock: &dyn Clock,
+    caller: &Principal,
+) -> Result<bool, SessionStoreError> {
+    let now = clock.now();
+    let session = match caller.session_id() {
+        Some(id) => sessions.find_session(id, now).await?,
+        None => None,
+    };
+    Ok(session.is_some_and(|session| {
+        session
+            .created_at
+            .checked_add(SUDO_MODE_TTL)
+            .is_none_or(|expires| expires >= now)
+    }))
+}
+
+#[cfg(test)]
+mod tests;

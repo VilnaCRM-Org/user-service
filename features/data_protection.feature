@@ -139,10 +139,10 @@ Feature: Data Protection and Sensitive Data Handling
     And the response should not contain "$2a$"
     And the response should not contain "$2b$"
 
-  # DR-07: No internal MongoDB IDs leaked
+  # DR-07: No internal database IDs leaked
 
-  Scenario: User response does not expose MongoDB internal ID
-    Given I am authenticated as user "dp-mongo-id@test.com"
+  Scenario: User response does not expose a database internal ID
+    Given I am authenticated as user "dp-db-id@test.com"
     When GET request is send to "/api/users?page=1&itemsPerPage=10"
     Then the response status code should be 200
     And the response should not contain "ObjectId"

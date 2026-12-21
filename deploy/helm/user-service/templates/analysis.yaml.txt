@@ -1,0 +1,110 @@
+{{- if and .Values.rollout.enabled .Values.analysis.enabled }}
+{{- $a := .Values.analysis }}
+{{- $full := include "user-service.fullname" . }}
+{{- $web := include "user-service.webName" . }}
+{{- $port := int .Values.service.port }}
+# The AnalysisTemplates of the canary (story 15.7). The arguments come from the Rollout step: the name of the canary
+# Service, of the Rollout and of the namespace, and the pod-template-hash of the new ReplicaSet (the controller fills it).
+# lane: canary-smoke
+# A read-only GET smoke (tests/deployed-smoke/read-only.js) against the canary Service. The Job is created by the
+# controller; its failure, or a deadline overrun, fails the analysis and aborts the Rollout.
+apiVersion: argoproj.io/v1alpha1
+kind: AnalysisTemplate
+metadata:
+  name: {{ $full }}-canary-smoke
+  labels:
+    {{- include "user-service.labels" . | nindent 4 }}
+spec:
+  args:
+    - name: canary-service
+    - name: rollout
+    - name: namespace
+    - name: canary-hash
+  metrics:
+    - name: read-only-smoke
+      # One run, no retry: a smoke that needs a retry is a finding.
+      count: 1
+      failureLimit: 0
+      provider:
+        job:
+          metadata:
+            labels:
+              {{- include "user-service.roleLabels" (dict "root" . "component" "analysis") | nindent 14 }}
+          spec:
+            backoffLimit: 0
+            activeDeadlineSeconds: {{ $a.smoke.deadlineSeconds }}
+            ttlSecondsAfterFinished: 600
+            template:
+              {{- $env := dict "BASE_URL" (printf "http://%s.%s.svc:%d" (print `{{args.canary-service}}`) .Release.Namespace $port) }}
+              {{- include "user-service.gatePod" (dict "root" . "component" "analysis" "name" "read-only-smoke" "image" $a.smoke.image "args" (list "run" "/scripts/read-only.js") "env" $env "resources" $a.smoke.resources) | nindent 14 }}
+---
+# lane: canary-health
+# The metrics of the canary pods only (the pod name is <rollout>-<pod-template-hash>-<suffix>): the web pods export the
+# request counter by status class and the pool gauges. The outbox and event-subscriber counters are exported by the
+# workers, which the canary never replaces, so they are alerts (prometheusrule), not part of this gate. More checks,
+# for example the gateway's error ratio, come from analysis.prometheus.extraMetrics.
+apiVersion: argoproj.io/v1alpha1
+kind: AnalysisTemplate
+metadata:
+  name: {{ $full }}-canary-health
+  labels:
+    {{- include "user-service.labels" . | nindent 4 }}
+spec:
+  args:
+    - name: canary-service
+    - name: rollout
+    - name: namespace
+    - name: canary-hash
+  metrics:
+    {{- $p := $a.prometheus }}
+    {{- $address := required "analysis.prometheus.address is required: the Prometheus that scrapes the pods, for the canary-health analysis" $p.address }}
+    {{- $pods := `pod=~"{{args.rollout}}-{{args.canary-hash}}-.*",namespace="{{args.namespace}}"` }}
+    # Every canary pod is scraped and up.
+    - name: canary-pods-up
+      interval: {{ $p.interval }}
+      count: {{ $p.count }}
+      failureLimit: 0
+      successCondition: result[0] == 1
+      provider:
+        prometheus:
+          address: {{ $p.address | quote }}
+          query: >-
+            min(up{ {{- $pods -}} }) or vector(0)
+    # The canary answers without a 5xx: the share of 5xx among the requests it completed over the window stays under 1 %
+    # (user_service_endpoint_operations_total, label status = the class of the status code). No request in the window
+    # gives no ratio, which passes: the read-only smoke before this step sends the traffic.
+    - name: http-5xx-ratio
+      interval: {{ $p.interval }}
+      count: {{ $p.count }}
+      failureLimit: 0
+      successCondition: result[0] < 0.01
+      provider:
+        prometheus:
+          address: {{ $p.address | quote }}
+          query: >-
+            sum(increase(user_service_endpoint_operations_total{ {{- $pods -}}, status="5xx" }[{{ $p.window }}]))
+            / sum(increase(user_service_endpoint_operations_total{ {{- $pods -}} }[{{ $p.window }}])) or vector(0)
+    # The connection pool of every canary pod keeps room: in use over the maximum stays under 90 %
+    # (user_service_db_pool_in_use_connections, user_service_db_pool_max_connections).
+    - name: db-pool-saturation
+      interval: {{ $p.interval }}
+      count: {{ $p.count }}
+      failureLimit: 0
+      successCondition: result[0] < 0.9
+      provider:
+        prometheus:
+          address: {{ $p.address | quote }}
+          query: >-
+            max(user_service_db_pool_in_use_connections{ {{- $pods -}} } / user_service_db_pool_max_connections{ {{- $pods -}} }) or vector(0)
+    {{- range $p.extraMetrics }}
+    - name: {{ .name }}
+      interval: {{ $p.interval }}
+      count: {{ $p.count }}
+      failureLimit: 0
+      successCondition: {{ .successCondition | quote }}
+      provider:
+        prometheus:
+          address: {{ $p.address | quote }}
+          query: {{ .query | quote }}
+    {{- end }}
+{{- end }}

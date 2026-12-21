@@ -5,10 +5,10 @@ export default class GraphQLAuthFlowUtils {
     this.utils = utils;
   }
 
-  signIn(email, password) {
+  signIn(email, password, tags = {}) {
     const mutation = `mutation { signInUser(input: { email: "${email}", password: "${password}" }) { user { success twoFactorEnabled accessToken refreshToken pendingSessionId } } }`;
 
-    return this.post(mutation);
+    return this.post(mutation, tags);
   }
 
   completeTwoFactor(pendingSessionId, twoFactorCode) {
@@ -53,16 +53,16 @@ export default class GraphQLAuthFlowUtils {
     return this.postWithAuth(mutation, accessToken);
   }
 
-  signOut(accessToken) {
+  signOut(accessToken, tags = {}) {
     const mutation = `mutation { signOutUser(input: {}) { user { success } } }`;
 
-    return this.postWithAuth(mutation, accessToken);
+    return this.postWithAuth(mutation, accessToken, tags);
   }
 
-  signOutAll(accessToken) {
+  signOutAll(accessToken, tags = {}) {
     const mutation = `mutation { signOutAllUser(input: {}) { user { success } } }`;
 
-    return this.postWithAuth(mutation, accessToken);
+    return this.postWithAuth(mutation, accessToken, tags);
   }
 
   requestPasswordReset(email) {
@@ -77,11 +77,11 @@ export default class GraphQLAuthFlowUtils {
     return this.post(mutation);
   }
 
-  post(mutation) {
+  post(mutation, tags = {}) {
     const response = http.post(
       this.utils.getBaseGraphQLUrl(),
       JSON.stringify({ query: mutation }),
-      this.utils.getJsonHeader()
+      this.utils.withTags(this.utils.getJsonHeader(), tags)
     );
 
     return {
@@ -90,11 +90,11 @@ export default class GraphQLAuthFlowUtils {
     };
   }
 
-  postWithAuth(mutation, accessToken) {
+  postWithAuth(mutation, accessToken, tags = {}) {
     const response = http.post(
       this.utils.getBaseGraphQLUrl(),
       JSON.stringify({ query: mutation }),
-      this.utils.getJsonHeaderWithAuth(accessToken)
+      this.utils.withTags(this.utils.getJsonHeaderWithAuth(accessToken), tags)
     );
 
     return {
@@ -110,7 +110,7 @@ export default class GraphQLAuthFlowUtils {
 
     try {
       return JSON.parse(response.body);
-    } catch (error) {
+    } catch {
       return null;
     }
   }

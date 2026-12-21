@@ -1,9 +1,89 @@
-# Production environment override
+# Run with an explicit env file so that the committed development .env is not read:
+#   docker compose --env-file /etc/service/prod.env -f docker-compose.yml -f docker-compose.prod.yml up --detach --wait
 services:
-  php:
+  app:
+    depends_on: !override
+      migrate:
+        condition: service_completed_successfully
     environment:
-      APP_SECRET: ${APP_SECRET}
-      FRANKENPHP_CONFIG: import worker.Caddyfile
-      FRANKENPHP_LOOP_MAX: ${FRANKENPHP_LOOP_MAX:-500}
-      PASSKEY_PRODUCTION_TRAFFIC_ENABLED: ${PASSKEY_PRODUCTION_TRAFFIC_ENABLED:-false}
-      PASSKEY_PRODUCTION_MONITORING_READY: ${PASSKEY_PRODUCTION_MONITORING_READY:-false}
+      APP_ENV: prod
+      DATABASE_URL: ${DATABASE_URL:?DATABASE_URL is required}
+      # Declare whether DATABASE_URL goes through a pooler (`true`, PgBouncer) or is direct (`false`) by setting
+      # DATABASE_POOLED in the environment file. Left empty, the service guesses from the host name and the port, and a
+      # pooler under another name is not recognised: declare it.
+      DATABASE_POOLED: ${DATABASE_POOLED:-}
+      # The platform services of the production environment, which this reference file expects from the environment
+      # and not from the local stack.
+      VALKEY_URL: ${VALKEY_URL:?VALKEY_URL is required}
+      KAFKA_BOOTSTRAP_SERVERS: ${KAFKA_BOOTSTRAP_SERVERS:?KAFKA_BOOTSTRAP_SERVERS is required}
+      # Production refuses every cleartext connection: VALKEY_URL must be rediss://, DATABASE_URL must carry
+      # sslmode=require (or verify-ca, verify-full), Kafka runs over TLS (with SASL: set KAFKA_SASL_MECHANISM,
+      # KAFKA_SASL_USERNAME and KAFKA_SASL_PASSWORD and KAFKA_SECURITY_PROTOCOL=sasl_ssl) and SMTP over STARTTLS or TLS.
+      KAFKA_SECURITY_PROTOCOL: ${KAFKA_SECURITY_PROTOCOL:-ssl}
+      SMTP_HOST: ${SMTP_HOST:?SMTP_HOST is required}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_ENCRYPTION: ${SMTP_ENCRYPTION:-starttls}
+      AVATAR_S3_ENDPOINT: ${AVATAR_S3_ENDPOINT:?AVATAR_S3_ENDPOINT is required}
+      AVATAR_S3_USE_PATH_STYLE: 'false'
+      AVATAR_S3_ACCESS_KEY_ID: ${AVATAR_S3_ACCESS_KEY_ID:?AVATAR_S3_ACCESS_KEY_ID is required}
+      AVATAR_S3_SECRET_ACCESS_KEY: ${AVATAR_S3_SECRET_ACCESS_KEY:?AVATAR_S3_SECRET_ACCESS_KEY is required}
+      FEATURE_FLAGS_OFREP_URL: ${FEATURE_FLAGS_OFREP_URL:?FEATURE_FLAGS_OFREP_URL is required}
+    deploy:
+      resources:
+        limits:
+          cpus: '1.0'
+          memory: 256M
+          pids: 256
+        reservations:
+          memory: 64M
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: '3'
+
+  migrate:
+    depends_on: !reset null
+    environment:
+      # The migration connection is direct (never the pooler: the migrator holds an advisory lock) and encrypted
+      # (sslmode=require or stronger), so it has its own URL, as the migrate Job of the chart has. DATABASE_URL, which may
+      # name the pooler, is not used here.
+      APP_ENV: prod
+      DATABASE_URL: !reset null
+      DATABASE_MIGRATION_URL: ${DATABASE_MIGRATION_URL:?DATABASE_MIGRATION_URL is required}
+      DATABASE_POOLED: 'false'
+    deploy:
+      resources:
+        limits:
+          cpus: '0.5'
+          memory: 128M
+
+  database:
+    profiles: [local]
+
+  pooler:
+    profiles: [local]
+
+  valkey:
+    profiles: [local]
+
+  kafka:
+    profiles: [local]
+
+  kafka-init:
+    profiles: [local]
+
+  mailpit:
+    profiles: [local]
+
+  minio:
+    profiles: [local]
+
+  minio-init:
+    profiles: [local]
+
+  flags:
+    profiles: [local]
+
+  flags-ready:
+    profiles: [local]

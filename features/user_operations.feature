@@ -181,7 +181,37 @@ Feature: User Operations
   Scenario: Deleting a user
     Given I am authenticated as user "del-auth@test.com" with id "8be90127-9840-4235-a6da-39b8debfb220"
     And user with id "8be90127-9840-4235-a6da-39b8debfb220" exists
+    And user "del-auth@test.com" has completed high-trust re-auth within 5 minutes
     When DELETE request is send to "/api/users/8be90127-9840-4235-a6da-39b8debfb220"
+    Then the response status code should be 204
+
+  Scenario: Deleting a user needs a recent sign-in
+    Given I am authenticated as user "del-stale@test.com" with id "8be90127-9840-4235-a6da-39b8debfb230"
+    And user with id "8be90127-9840-4235-a6da-39b8debfb230" exists
+    And user "del-stale@test.com" has not completed high-trust re-auth recently
+    When DELETE request is send to "/api/users/8be90127-9840-4235-a6da-39b8debfb230"
+    Then the response status code should be 403
+    And the error message should be "Re-authentication required."
+    And user with id "8be90127-9840-4235-a6da-39b8debfb230" should have email "del-stale@test.com"
+
+  Scenario: Deleting a user with two-factor authentication needs the code in the body
+    Given I am authenticated as user "del-2fa@test.com" with id "8be90127-9840-4235-a6da-39b8debfb231"
+    And user with id "8be90127-9840-4235-a6da-39b8debfb231" exists
+    And user "del-2fa@test.com" has 2FA enabled with recovery codes
+    When DELETE request is send to "/api/users/8be90127-9840-4235-a6da-39b8debfb231"
+    Then the response status code should be 403
+    And the error message should be "Two-factor code required."
+    When DELETE request is send to "/api/users/8be90127-9840-4235-a6da-39b8debfb231" with body:
+      """
+      {"twoFactorCode": "WRNG-CODE"}
+      """
+    Then the response status code should be 401
+    And the error message should be "Invalid two-factor code."
+    And user with id "8be90127-9840-4235-a6da-39b8debfb231" should have email "del-2fa@test.com"
+    When DELETE request is send to "/api/users/8be90127-9840-4235-a6da-39b8debfb231" with body:
+      """
+      {"twoFactorCode": "ABCD-EFGH"}
+      """
     Then the response status code should be 204
 
   Scenario: Deleting a non-existing user

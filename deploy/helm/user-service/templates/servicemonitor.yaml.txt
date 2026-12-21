@@ -1,0 +1,80 @@
+{{- if .Values.observability.enabled }}
+# Story 15.5: the management port (/metrics) of the web pods. The API Service routes the gateway only to the API port,
+# so the metrics get a headless Service of their own, which no gateway route names. The workers serve no API port and
+# no Service (their liveness is a heartbeat file), but each container runs a management listener of its own, scraped
+# by the PodMonitor at the end of this file: the outbox and mail relay gauges and failure counters live there.
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "user-service.metricsName" . }}
+  labels:
+    {{- include "user-service.labels" . | nindent 4 }}
+    app.kubernetes.io/part-of: observability
+spec:
+  clusterIP: None
+  ports:
+    - name: management
+      port: {{ .Values.managementPort }}
+      targetPort: management
+      protocol: TCP
+  selector:
+    {{- include "user-service.selectorLabels" . | nindent 4 }}
+---
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: {{ include "user-service.metricsName" . }}
+  labels:
+    {{- include "user-service.labels" . | nindent 4 }}
+    {{- with .Values.observability.serviceMonitor.labels }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+spec:
+  selector:
+    matchLabels:
+      {{- include "user-service.selectorLabels" . | nindent 6 }}
+      app.kubernetes.io/part-of: observability
+  namespaceSelector:
+    matchNames:
+      - {{ .Release.Namespace }}
+  endpoints:
+    - port: management
+      path: /metrics
+      scheme: http
+      interval: {{ .Values.observability.serviceMonitor.interval }}
+      scrapeTimeout: {{ .Values.observability.serviceMonitor.scrapeTimeout }}
+---
+# The workers: one management port per container (outbox-relay, mail-relay, consume), so a PodMonitor names the ports.
+# A port a pod does not have (the mail relay of worker-events) yields no target.
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: {{ include "user-service.fullname" . }}-workers
+  labels:
+    {{- include "user-service.labels" . | nindent 4 }}
+    {{- with .Values.observability.serviceMonitor.labels }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: {{ include "user-service.name" . }}
+      app.kubernetes.io/instance: {{ .Release.Name }}
+    matchExpressions:
+      - key: app.kubernetes.io/component
+        operator: In
+        values:
+          - worker-outbox
+          - worker-events
+  namespaceSelector:
+    matchNames:
+      - {{ .Release.Namespace }}
+  podMetricsEndpoints:
+    {{- range $port := list "outbox-metrics" "mail-metrics" "events-metrics" }}
+    - port: {{ $port }}
+      path: /metrics
+      scheme: http
+      interval: {{ $.Values.observability.serviceMonitor.interval }}
+      scrapeTimeout: {{ $.Values.observability.serviceMonitor.scrapeTimeout }}
+    {{- end }}
+{{- end }}

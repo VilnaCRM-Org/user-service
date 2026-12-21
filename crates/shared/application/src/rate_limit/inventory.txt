@@ -1,0 +1,31 @@
+# The inventory of the PHP rate limiters: name and the prefix of its two variables, one per line, in the order
+# of config/packages/rate_limiter.yaml. `refresh_token` shares the variables of `oauth_token`.
+global_api_anonymous GLOBAL_API_ANONYMOUS
+global_api_authenticated GLOBAL_API_AUTHENTICATED
+registration REGISTRATION
+oauth_token OAUTH_TOKEN
+refresh_token OAUTH_TOKEN
+signin_ip SIGNIN_IP
+signin_email SIGNIN_EMAIL
+twofa_verification_user TWOFA_VERIFICATION_USER
+twofa_verification_ip TWOFA_VERIFICATION_IP
+twofa_setup TWOFA_SETUP
+twofa_confirm TWOFA_CONFIRM
+twofa_disable TWOFA_DISABLE
+email_confirmation EMAIL_CONFIRMATION
+user_collection USER_COLLECTION
+user_update USER_UPDATE
+user_avatar USER_AVATAR
+user_delete USER_DELETE
+resend_confirmation RESEND_CONFIRMATION
+resend_confirmation_target RESEND_CONFIRMATION_TARGET
+password_reset PASSWORD_RESET
+password_reset_ip PASSWORD_RESET_IP
+password_reset_confirm PASSWORD_RESET_CONFIRM
+recovery_codes RECOVERY_CODES
+signout SIGNOUT
+signout_all SIGNOUT_ALL
+oauth_social_initiate OAUTH_SOCIAL_INITIATE
+oauth_social_callback OAUTH_SOCIAL_CALLBACK
+social_link_start SOCIAL_LINK_START
+social_unlink SOCIAL_UNLINK

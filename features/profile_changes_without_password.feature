@@ -78,11 +78,11 @@ Feature: Profile changes without the current password
     And user with id "8be90127-9840-4235-a6da-39b8debfb507" should have no known password
     And the password hash of user with id "8be90127-9840-4235-a6da-39b8debfb507" should be unchanged
 
-  # E-mail change needs a recent sign-in and a confirmation
+  # E-mail change needs a recent sign-in, the current password and a confirmation
 
-  Scenario: An e-mail change without a password with a recent sign-in only becomes pending
+  Scenario: An e-mail change of an account without a known password with a recent sign-in only becomes pending
     Given I am authenticated as user "profile-gql-email@test.com" with id "8be90127-9840-4235-a6da-39b8debfb510"
-    And user with id "8be90127-9840-4235-a6da-39b8debfb510" and password "passWORD1" exists
+    And user with id "8be90127-9840-4235-a6da-39b8debfb510" exists without a known password
     And user with id "8be90127-9840-4235-a6da-39b8debfb510" is confirmed
     And user "profile-gql-email@test.com" has completed high-trust re-auth within 5 minutes
     And requesting to return user's id
@@ -97,6 +97,28 @@ Feature: Profile changes without the current password
     And user with id "8be90127-9840-4235-a6da-39b8debfb510" should be confirmed
     And an email change request of user with id "8be90127-9840-4235-a6da-39b8debfb510" to "profile-gql-email-new@test.com" should exist
 
+  Scenario: An e-mail change through GraphQL without the current password is rejected and nothing changes
+    Given I am authenticated as user "profile-gql-email-nopass@test.com" with id "8be90127-9840-4235-a6da-39b8debfb514"
+    And user with id "8be90127-9840-4235-a6da-39b8debfb514" and password "passWORD1" exists
+    And user "profile-gql-email-nopass@test.com" has completed high-trust re-auth within 5 minutes
+    And requesting to return user's id
+    And updating user with id "8be90127-9840-4235-a6da-39b8debfb514" to new email "profile-gql-email-nopass-new@test.com" without password
+    When graphQL request is send
+    Then graphql error message should be "Old password is invalid"
+    And user with id "8be90127-9840-4235-a6da-39b8debfb514" should have no pending email
+    And no email change request of user with id "8be90127-9840-4235-a6da-39b8debfb514" should exist
+
+  Scenario: An e-mail change through GraphQL with the current password becomes pending
+    Given I am authenticated as user "profile-gql-email-pass@test.com" with id "8be90127-9840-4235-a6da-39b8debfb515"
+    And user with id "8be90127-9840-4235-a6da-39b8debfb515" and password "passWORD1" exists
+    And user "profile-gql-email-pass@test.com" has completed high-trust re-auth within 5 minutes
+    And requesting to return user's id
+    And requesting to additionally return user's pendingEmail field
+    And updating user with id "8be90127-9840-4235-a6da-39b8debfb515" and password "passWORD1" to new email "profile-gql-email-pass-new@test.com"
+    When graphQL request is send
+    Then mutation response user "pendingEmail" should be "profile-gql-email-pass-new@test.com"
+    And user with id "8be90127-9840-4235-a6da-39b8debfb515" should have pending email "profile-gql-email-pass-new@test.com"
+
   Scenario: Submitting the current address withdraws a pending e-mail change
     Given I am authenticated as user "profile-gql-withdraw@test.com" with id "8be90127-9840-4235-a6da-39b8debfb560"
     And user with id "8be90127-9840-4235-a6da-39b8debfb560" and password "passWORD1" exists
@@ -107,15 +129,43 @@ Feature: Profile changes without the current password
     Then user with id "8be90127-9840-4235-a6da-39b8debfb560" should have no pending email
     And no email change request of user with id "8be90127-9840-4235-a6da-39b8debfb560" should exist
 
-  Scenario: An e-mail change through REST with a recent sign-in only becomes pending
+  Scenario: An e-mail change through REST of an account without a known password with a recent sign-in only becomes pending
     Given I am authenticated as user "profile-rest-email@test.com" with id "8be90127-9840-4235-a6da-39b8debfb511"
-    And user with id "8be90127-9840-4235-a6da-39b8debfb511" and password "passWORD1" exists
+    And user with id "8be90127-9840-4235-a6da-39b8debfb511" exists without a known password
     And user "profile-rest-email@test.com" has completed high-trust re-auth within 5 minutes
     And updating user with email "profile-rest-email-new@test.com" only
     When PATCH request is send to "/api/users/8be90127-9840-4235-a6da-39b8debfb511"
     Then the response status code should be 200
     And user with id "8be90127-9840-4235-a6da-39b8debfb511" should have email "profile-rest-email@test.com"
     And user with id "8be90127-9840-4235-a6da-39b8debfb511" should have pending email "profile-rest-email-new@test.com"
+
+  Scenario: An e-mail change through REST without the current password is rejected and nothing changes
+    Given I am authenticated as user "profile-rest-email-nopass@test.com" with id "8be90127-9840-4235-a6da-39b8debfb516"
+    And user with id "8be90127-9840-4235-a6da-39b8debfb516" and password "passWORD1" exists
+    And user "profile-rest-email-nopass@test.com" has completed high-trust re-auth within 5 minutes
+    And updating user with email "profile-rest-email-nopass-new@test.com" only
+    When PATCH request is send to "/api/users/8be90127-9840-4235-a6da-39b8debfb516"
+    Then the response status code should be 400
+    And the error message should be "Old password is invalid"
+    And user with id "8be90127-9840-4235-a6da-39b8debfb516" should have no pending email
+
+  Scenario: An e-mail change through REST with a wrong current password is rejected and nothing changes
+    Given I am authenticated as user "profile-rest-email-wrong@test.com" with id "8be90127-9840-4235-a6da-39b8debfb517"
+    And user with id "8be90127-9840-4235-a6da-39b8debfb517" and password "passWORD1" exists
+    And user "profile-rest-email-wrong@test.com" has completed high-trust re-auth within 5 minutes
+    And updating user with email "profile-rest-email-wrong-new@test.com" and oldPassword "notMyPassword1"
+    When PATCH request is send to "/api/users/8be90127-9840-4235-a6da-39b8debfb517"
+    Then the response status code should be 400
+    And user with id "8be90127-9840-4235-a6da-39b8debfb517" should have no pending email
+
+  Scenario: An e-mail change through REST with the current password becomes pending
+    Given I am authenticated as user "profile-rest-email-pass@test.com" with id "8be90127-9840-4235-a6da-39b8debfb518"
+    And user with id "8be90127-9840-4235-a6da-39b8debfb518" and password "passWORD1" exists
+    And user "profile-rest-email-pass@test.com" has completed high-trust re-auth within 5 minutes
+    And updating user with email "profile-rest-email-pass-new@test.com" and oldPassword "passWORD1"
+    When PATCH request is send to "/api/users/8be90127-9840-4235-a6da-39b8debfb518"
+    Then the response status code should be 200
+    And user with id "8be90127-9840-4235-a6da-39b8debfb518" should have pending email "profile-rest-email-pass-new@test.com"
 
   Scenario: An e-mail change through GraphQL with a stale sign-in is rejected and nothing changes
     Given I am authenticated as user "profile-gql-stale@test.com" with id "8be90127-9840-4235-a6da-39b8debfb512"
@@ -175,6 +225,21 @@ Feature: Profile changes without the current password
     When PATCH request is send to "/api/users/8be90127-9840-4235-a6da-39b8debfb517"
     Then the response status code should be 200
     And user with id "8be90127-9840-4235-a6da-39b8debfb517" should have pending email "profile-rest-2fa-ok-new@test.com"
+
+  Scenario: A code that served as the step-up of an e-mail change cannot complete a sign-in
+    Given I am authenticated as user "profile-totp-replay@test.com" with id "8be90127-9840-4235-a6da-39b8debfb540"
+    And user with id "8be90127-9840-4235-a6da-39b8debfb540" and password "passWORD1" exists
+    And user "profile-totp-replay@test.com" has 2FA enabled with recovery codes
+    And updating user with email "profile-totp-replay-new@test.com" and the current TOTP code
+    When PATCH request is send to "/api/users/8be90127-9840-4235-a6da-39b8debfb540"
+    Then the response status code should be 200
+    And signing in with email "profile-totp-replay@test.com" and password "passWORD1"
+    When POST request is send to "/api/signin"
+    Then the response status code should be 200
+    And the response should contain "pending_session_id"
+    And completing 2FA with stored pending session and secret "JBSWY3DPEHPK3PXP"
+    When POST request is send to "/api/signin/2fa"
+    Then the response status code should be 401
 
   # The switch happens only after the new address is confirmed
 

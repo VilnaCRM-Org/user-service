@@ -1,0 +1,35 @@
+# _typos.toml
+[files]
+# Read the hidden directories too (.github/, .claude/, .githooks/, .devcontainer/): typos skips them by
+# default. The walker then no longer skips .git (a directory, or a file in a worktree), so it is excluded.
+ignore-hidden = false
+extend-exclude = [
+    ".git",
+    ".github/openapi-spec/",
+    ".github/graphql-spec/",
+    ".sqlx/",
+    "Cargo.lock",
+    "CHANGELOG.md",
+    "LICENSE",
+    "specs/",
+    "tests/Load/pnpm-lock.yaml",
+    "tests/CLI/bats/fixtures/",
+    # Third-party data (the Public Suffix List, refreshed from publicsuffix.org): its names are not English words.
+    "crates/identity/user/infrastructure/data/public_suffix_list.dat",
+]
+
+[default]
+# Hexadecimal test vectors: digests, UUIDs and their prefixes (`ba7816bf`, `018dd6ba-...`).
+extend-ignore-re = ["\\b[0-9a-f]{8}(-[0-9a-f]{4}){0,3}(-[0-9a-f]{1,12})?\\b"]
+
+[default.extend-words]
+# COSE: the CBOR Object Signing and Encryption key format of WebAuthn (RFC 9052).
+cose = "cose"
+# `SignOutAlls a AuthPayload.`: the GraphQL description of the PHP contract, kept word for word.
+alls = "alls"
+
+[default.extend-identifiers]
+# Deliberate misspellings and RFC 4648 vectors in tests: `confict` makes GraphQL suggest a field, `fo` is base64 `Zm8=`, `abd` is a token that is not `abc`.
+confict = "confict"
+fo = "fo"
+abd = "abd"

@@ -16,19 +16,30 @@ export default class Utils {
     const port = this.getEnv('API_PORT') ?? config.apiPort;
 
     this.baseUrl = `http://${host}:${port}/api`;
-    this.baseHttpUrl = this.baseUrl + '/users';
-    this.baseGraphQLUrl = this.baseUrl + '/graphql';
+    this.baseHttpUrl = this.baseUrl;
+    this.baseUsersUrl = `${this.baseUrl}/users`;
+    this.baseGraphQLUrl = `${this.baseUrl}/graphql`;
     this.graphQLIdPrefix = '/api/users/';
   }
 
   getConfig() {
+    // `open` works in the init stage only: the first call, made by the constructor there, keeps the result.
+    this.config ??= this.loadConfig();
+
+    return this.config;
+  }
+
+  loadConfig() {
     try {
-      return JSON.parse(open('/loadTests/config.json'));
-    } catch (error) {
+      return JSON.parse(open('../config.json'));
+    } catch (configError) {
       try {
-        return JSON.parse(open('/loadTests/config.json.dist'));
-      } catch (error) {
-        return undefined;
+        return JSON.parse(open('../config.json.dist'));
+      } catch (fallbackError) {
+        throw new Error(
+          `Failed to load configuration from config.json and config.json.dist: ${configError.message}; ${fallbackError.message}`,
+          { cause: fallbackError }
+        );
       }
     }
   }
@@ -41,12 +52,25 @@ export default class Utils {
     return this.baseHttpUrl;
   }
 
+  getBaseUsersUrl() {
+    return this.baseUsersUrl;
+  }
+
   getBaseGraphQLUrl() {
     return this.baseGraphQLUrl;
   }
 
   getGraphQLIdPrefix() {
     return this.graphQLIdPrefix;
+  }
+
+  // Returns the params with the request tags merged over the tags they already carry; no tags: the params as they are.
+  withTags(params, tags = {}) {
+    if (Object.keys(tags).length === 0) {
+      return params;
+    }
+
+    return { ...params, tags: { ...(params.tags || {}), ...tags } };
   }
 
   getJsonHeader() {
@@ -182,16 +206,10 @@ export default class Utils {
   }
 
   getMicroseconds() {
-    if (typeof performance !== 'undefined' && performance.now) {
-      return performance.now().toString().replace('.', '').substring(0, 8);
-    }
     return Math.random().toString().replace('.', '').substring(0, 8);
   }
 
   getProcessEntropy() {
-    if (typeof process !== 'undefined' && process.hrtime) {
-      return process.hrtime()[1].toString().substring(0, 6);
-    }
     return Math.floor(Math.random() * 1000000)
       .toString()
       .padStart(6, '0');
@@ -204,6 +222,6 @@ export default class Utils {
   registerUser(user) {
     const payload = JSON.stringify(user);
 
-    return http.post(this.getBaseHttpUrl(), payload, this.getJsonHeader());
+    return http.post(this.getBaseUsersUrl(), payload, this.getJsonHeader());
   }
 }

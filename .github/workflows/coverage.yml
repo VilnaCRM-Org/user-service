@@ -1,0 +1,72 @@
+name: Coverage upload
+
+# The upload needs CODECOV_TOKEN, a secret, which no pull-request job may read (scripts/service/secret-isolation.py).
+# The pull requests enforce the 100 percent gate in tests.yml; this workflow measures the merged result on main and
+# publishes it. The secret belongs to the Environment `coverage`, which allows only the main branch.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: coverage
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: '0'
+  # CI needs no debuginfo: panics keep file:line, and caches get smaller and links faster.
+  CARGO_PROFILE_DEV_DEBUG: '0'
+  CARGO_PROFILE_TEST_DEBUG: '0'
+
+jobs:
+  coverage:
+    name: Coverage upload
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    environment: coverage
+    if: ${{ github.ref == 'refs/heads/main' }}
+    steps:
+      - id: codecov
+        env:
+          CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
+        run: |
+          if [ -n "$CODECOV_TOKEN" ]; then
+            echo 'available=true' >> "$GITHUB_OUTPUT"
+          else
+            echo '::notice::Coverage upload skipped: CODECOV_TOKEN is not available'
+            echo 'available=false' >> "$GITHUB_OUTPUT"
+          fi
+      - if: ${{ steps.codecov.outputs.available == 'true' }}
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - if: ${{ steps.codecov.outputs.available == 'true' }}
+        uses: actions-rust-lang/setup-rust-toolchain@a188e68d0fd2bd36ad51dccb2b07ba6e75105f30 # v2.0.1
+        with:
+          cache-shared-key: tests
+          cache-save-if: false
+      - if: ${{ steps.codecov.outputs.available == 'true' }}
+        uses: taiki-e/install-action@cfdb7ed4ccc7c7dce37759eae89dc5674b469b39 # v2.90.3
+        with:
+          tool: cargo-nextest@0.9.151,cargo-llvm-cov@0.9.1
+          fallback: none
+      - if: ${{ steps.codecov.outputs.available == 'true' }}
+        uses: taiki-e/install-action@cfdb7ed4ccc7c7dce37759eae89dc5674b469b39 # v2.90.3
+        with:
+          tool: sqlx-cli@0.9.0
+          fallback: cargo-binstall
+      - if: ${{ steps.codecov.outputs.available == 'true' }}
+        run: make tests-with-coverage
+      - if: ${{ steps.codecov.outputs.available == 'true' }}
+        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
+        with:
+          token: ${{ secrets.CODECOV_TOKEN }}
+          files: target/coverage/lcov.info
+          disable_search: true
+          fail_ci_if_error: false
+      - if: ${{ failure() }}
+        run: docker compose logs --no-color

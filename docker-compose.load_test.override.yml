@@ -1,0 +1,252 @@
+# Always used with its own project name and an explicit file list (see DD-19).
+services:
+  # Ephemeral signing keys of the load-test stack: the image holds none, and the readiness probe of the app
+  # (key_material) fails without them. They live in a volume that is removed with the project.
+  keygen:
+    image: mirror.gcr.io/alpine/openssl:3.5.10@sha256:5a8034c63380257ea9aa9b7e3f34a0c3a454103cadc1ac5f401a11ead041736c
+    entrypoint: ['sh', '-ec']
+    command:
+      - |
+        for name in jwt oauth; do
+          mkdir -p "/secrets/$$name"
+          openssl genrsa -out "/secrets/$$name/private.pem" 2048
+          openssl rsa -in "/secrets/$$name/private.pem" -pubout -out "/secrets/$$name/public.pem"
+        done
+        chmod -R a+rX /secrets
+    volumes:
+      - load_test_keys:/secrets
+    restart: 'no'
+  # The OAuth client of the `oauth` load scenario (`clientID` and `clientSecret` of tests/Load/config.json.dist; the
+  # secret is stored as its SHA-256). The production image has no command that creates a client.
+  seed-oauth-client:
+    image: postgres:19-alpine@sha256:c11abae8b93955fd349fc6aa13cb13b950b8dd7a9317ed11d48f87446a2e641b # the psql client only; the server keeps DB_VERSION
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    environment:
+      PGPASSWORD: ${DB_PASSWORD:-local-dev-only}
+    command:
+      - psql
+      - --host=database
+      - --username=${DB_USER:-app}
+      - --dbname=${DB_NAME:-app}
+      - --set=ON_ERROR_STOP=1
+      - --command=INSERT INTO oauth2_clients (identifier, name, secret, redirect_uris, grants, scopes, active, allow_plain_text_pkce) VALUES ('ID123', 'ClientName', '64340506142b0e1babcb02c342d76a854469d5d61edf4bd6cb1c249ac009726e', '["https://example.com"]', '["client_credentials"]', '[]', true, false) ON CONFLICT DO NOTHING
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ['no-new-privileges:true']
+    tmpfs: [/tmp]
+    restart: 'no'
+  # A stand-in for the four social providers (tests/schemathesis/provider_stub.py): the Schemathesis run sends the
+  # callback of a real flow, whose code exchange and account reads the app sends here (OAUTH_PROVIDER_BASE_URL).
+  provider-stub:
+    image: python:3.13-alpine@sha256:1e1f6334529d1fb26a2ef619d7cffb30a7c7d7cc1cc7338ebee283a58d1aeaca # PYTHON_IMAGE of make/tool-versions.mk
+    command: ['python', '-u', '/stub/provider_stub.py']
+    volumes:
+      - ./tests/schemathesis/provider_stub.py:/stub/provider_stub.py:ro
+    healthcheck:
+      test:
+        [
+          'CMD',
+          'python',
+          '-c',
+          "import urllib.request as u; u.urlopen('http://127.0.0.1:8080/github/token')",
+        ]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 3s
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ['no-new-privileges:true']
+    restart: 'no'
+  # PgBouncer in transaction mode with the values of the production Pooler: the app and every worker reach the database
+  # through it, as in production. It is part of this stack (the base file starts it only with the `pooler` profile), and
+  # the migrations stay on the direct connection.
+  pooler:
+    profiles: !reset []
+    volumes: !override
+      - ./scripts/compose/pgbouncer/pgbouncer.load.ini:/etc/pgbouncer/pgbouncer.ini:ro
+      - ./scripts/compose/pgbouncer/userlist.txt:/etc/pgbouncer/userlist.txt:ro
+    restart: 'no'
+  app:
+    depends_on:
+      pooler:
+        condition: service_healthy
+      provider-stub:
+        condition: service_healthy
+      keygen:
+        condition: service_completed_successfully
+      seed-oauth-client:
+        condition: service_completed_successfully
+    volumes:
+      - load_test_keys:/run/secrets:ro
+    environment:
+      APP_ENV: test
+      # Through the pooler, as production: the URL names it and the declaration says so.
+      DATABASE_URL: postgres://${DB_USER:-app}:${DB_PASSWORD:-local-dev-only}@pooler:6432/${DB_NAME:-app}
+      DATABASE_POOLED: 'true'
+      # The pool size of the web role, as the Helm chart sets it (database.maxConnections.web in values.yaml,
+      # docs/environment.md, docs/operations.md "Connection budget"); the default of 10 is not what production runs.
+      DATABASE_MAX_CONNECTIONS: '8'
+      # No legacy bcrypt hash exists in this environment: refused sign-ins are not padded (PASSWORD_LEGACY_TIMING_FLOOR_MS).
+      PASSWORD_LEGACY_TIMING_FLOOR_MS: '0'
+      # The getAvatar scenario measures the avatar-serving path of the service, which only the local driver has
+      # (production serves avatars from the CDN of AVATAR_PUBLIC_BASE_URL, and the service answers 404 for them).
+      # The directory is a tmpfs, because the root filesystem is read-only.
+      AVATAR_STORAGE_DRIVER: local
+      AVATAR_STORAGE_PATH: /srv/app/var/avatars
+      # Test-only key: 32 bytes in base64 (the letter a 32 times).
+      TWO_FACTOR_ENCRYPTION_KEY: YWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWE=
+      MAIL_PAYLOAD_ENCRYPTION_KEY: YWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWE=
+      # Schemathesis sends bodies just over the default 64 KiB limit, which answers 413 (an answer the snapshot does not
+      # document); the limit is raised for the run only.
+      HTTP_MAX_BODY_BYTES: '1048576'
+      # The social providers are the stand-in below: the callback of a real flow exchanges its code there.
+      OAUTH_PROVIDER_BASE_URL: http://provider-stub:8080
+      # The in-app limits are lifted for the run: the Schemathesis phases send far more requests than any
+      # production limit allows. Production defaults are untouched.
+      EMAIL_CONFIRMATION_RATE_LIMIT_MAX_REQUESTS: '1000000'
+      GLOBAL_API_ANONYMOUS_RATE_LIMIT_MAX_REQUESTS: '1000000'
+      GLOBAL_API_AUTHENTICATED_RATE_LIMIT_MAX_REQUESTS: '1000000'
+      OAUTH_SOCIAL_CALLBACK_RATE_LIMIT_MAX_REQUESTS: '1000000'
+      OAUTH_SOCIAL_INITIATE_RATE_LIMIT_MAX_REQUESTS: '1000000'
+      OAUTH_TOKEN_RATE_LIMIT_MAX_REQUESTS: '1000000'
+      PASSWORD_RESET_CONFIRM_RATE_LIMIT_MAX_REQUESTS: '1000000'
+      PASSWORD_RESET_IP_RATE_LIMIT_MAX_REQUESTS: '1000000'
+      PASSWORD_RESET_RATE_LIMIT_MAX_REQUESTS: '1000000'
+      RECOVERY_CODES_RATE_LIMIT_MAX_REQUESTS: '1000000'
+      REGISTRATION_RATE_LIMIT_MAX_REQUESTS: '1000000'
+      RESEND_CONFIRMATION_RATE_LIMIT_MAX_REQUESTS: '1000000'
+      RESEND_CONFIRMATION_TARGET_RATE_LIMIT_MAX_REQUESTS: '1000000'
+      SIGNIN_EMAIL_RATE_LIMIT_MAX_REQUESTS: '1000000'
+      SIGNIN_IP_RATE_LIMIT_MAX_REQUESTS: '1000000'
+      SIGNOUT_ALL_RATE_LIMIT_MAX_REQUESTS: '1000000'
+      SIGNOUT_RATE_LIMIT_MAX_REQUESTS: '1000000'
+      SOCIAL_LINK_START_RATE_LIMIT_MAX_REQUESTS: '1000000'
+      SOCIAL_UNLINK_RATE_LIMIT_MAX_REQUESTS: '1000000'
+      TWOFA_CONFIRM_RATE_LIMIT_MAX_REQUESTS: '1000000'
+      TWOFA_DISABLE_RATE_LIMIT_MAX_REQUESTS: '1000000'
+      TWOFA_SETUP_RATE_LIMIT_MAX_REQUESTS: '1000000'
+      TWOFA_VERIFICATION_IP_RATE_LIMIT_MAX_REQUESTS: '1000000'
+      TWOFA_VERIFICATION_USER_RATE_LIMIT_MAX_REQUESTS: '1000000'
+      USER_AVATAR_RATE_LIMIT_MAX_REQUESTS: '1000000'
+      USER_COLLECTION_RATE_LIMIT_MAX_REQUESTS: '1000000'
+      USER_DELETE_RATE_LIMIT_MAX_REQUESTS: '1000000'
+      USER_UPDATE_RATE_LIMIT_MAX_REQUESTS: '1000000'
+    tmpfs: ['/srv/app/var/avatars:uid=10001,gid=10001,mode=0700']
+    ports: !override
+      - '127.0.0.1:${LOAD_TEST_APP_PORT:-18081}:8081'
+    restart: 'no'
+  # The workers that the mail scenarios and the soak run need: the outbox relay turns the events of the requests into
+  # Kafka messages and mail intents, and the mail relay sends the mails that the scenarios read from Mailpit. They run
+  # the image of the app against the same stand-ins.
+  outbox-relay:
+    image: ${APP_IMAGE:-service:prod}
+    command: ['outbox-relay']
+    # The image's health check probes the HTTP service; a worker serves none, so it checks its heartbeat file instead,
+    # as the Helm chart does.
+    healthcheck: &worker-healthcheck
+      test: ['CMD', '/app/service', 'healthcheck', '--worker'] # exec form: the image has no shell
+      interval: 10s
+      timeout: 3s
+      retries: 3
+      start_period: 10s
+      start_interval: 1s
+    depends_on:
+      app:
+        condition: service_healthy
+    environment: &worker-environment
+      APP_ENV: test
+      # Pool sizes per role, as the Helm chart sets them (database.maxConnections: outboxRelay 3, mailRelay 10,
+      # events 4). The anchor carries the 3 of the outbox relay, which is serial; the mail relay and the consumer
+      # override it below.
+      DATABASE_MAX_CONNECTIONS: '3'
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      DATABASE_URL: postgres://${DB_USER:-app}:${DB_PASSWORD:-local-dev-only}@pooler:6432/${DB_NAME:-app}
+      DATABASE_POOLED: 'true'
+      VALKEY_URL: redis://valkey:6379/0
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      SMTP_HOST: mailpit
+      SMTP_PORT: '1025'
+      AVATAR_S3_ENDPOINT: http://minio:9000
+      AVATAR_S3_BUCKET: ${AVATAR_S3_BUCKET:-avatars}
+      AVATAR_S3_USE_PATH_STYLE: 'true'
+      AVATAR_S3_ACCESS_KEY_ID: ${OBJECT_STORE_USER:-users-dev}
+      AVATAR_S3_SECRET_ACCESS_KEY: ${OBJECT_STORE_PASSWORD:-local-dev-only}
+      MAIL_PAYLOAD_ENCRYPTION_KEY: YWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWE=
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ['no-new-privileges:true']
+    tmpfs: [/tmp]
+    restart: 'no'
+  mail-relay:
+    image: ${APP_IMAGE:-service:prod}
+    command: ['mail-relay']
+    healthcheck: *worker-healthcheck
+    depends_on:
+      app:
+        condition: service_healthy
+    environment:
+      <<: *worker-environment
+      # MAIL_RELAY_CONCURRENCY (8) deliveries at once, each taking a pooled connection per statement, plus one for the
+      # claim loop and one of headroom. A pool of 3 made the deliveries time out on the pool (2 s) and wait 30 s to retry.
+      DATABASE_MAX_CONNECTIONS: '10'
+      MAIL_RELAY_CONCURRENCY: ${MAIL_RELAY_CONCURRENCY:-8}
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ['no-new-privileges:true']
+    tmpfs: [/tmp]
+    restart: 'no'
+  # The consumer applies the events of the events topic; with the notifications on, a profile update becomes a
+  # notification that the outbox relay publishes (the `notificationPublish` soak flow).
+  consumer:
+    image: ${APP_IMAGE:-service:prod}
+    command: ['consume']
+    healthcheck: *worker-healthcheck
+    depends_on:
+      app:
+        condition: service_healthy
+    environment:
+      <<: *worker-environment
+      DATABASE_MAX_CONNECTIONS: '4' # events
+      ACCOUNT_NOTIFICATIONS_ENABLED: 'true'
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ['no-new-privileges:true']
+    tmpfs: [/tmp]
+    restart: 'no'
+  database:
+    ports: !reset []
+    restart: 'no'
+  valkey:
+    ports: !reset []
+    restart: 'no'
+  kafka:
+    ports: !reset []
+    # The probe starts a JVM (kafka-topics.sh) and burned 55-190% CPU of the 4-vCPU host every 10 s during a profile,
+    # which delays the requests that k6 sends. Probe quickly until the broker is healthy, so that `up --wait` stays
+    # fast, then rarely: start_interval applies only during start_period, interval after it.
+    healthcheck:
+      start_period: 180s
+      start_interval: 5s
+      interval: 5m
+    restart: 'no'
+  mailpit:
+    # The mail scenarios of tests/Load read the mails that the mail relay sends through the web API of Mailpit.
+    # Mailpit keeps 500 messages by default and prunes the oldest: the average profile needs about 1,400 mails, so
+    # the tokens of the early mails would vanish while the scenario reads them. 0 is unlimited.
+    environment:
+      MP_MAX_MESSAGES: '0'
+    ports: !override
+      - '127.0.0.1:${LOAD_TEST_MAILPIT_PORT:-18025}:8025'
+    restart: 'no'
+  minio:
+    ports: !reset []
+    restart: 'no'
+  flags:
+    ports: !reset []
+    restart: 'no'
+
+volumes:
+  load_test_keys:

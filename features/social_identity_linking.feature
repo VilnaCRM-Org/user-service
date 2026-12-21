@@ -7,12 +7,13 @@ Feature: Social identity linking
 
   Scenario: A signed-in user links a provider whose e-mail differs from the account's
     Given user with email "link-owner@test.com" and password "passWORD1" exists
+    And user with email "link-owner@test.com" is confirmed
     And I am authenticated as user "link-owner@test.com"
     When POST request is send to "/api/social-identities/github/link"
     Then the response status code should be 200
     And the response should contain "authorization_url"
     And I store the OAuth state from the authorization URL as "link_state"
-    And I store the "oauth_flow_binding" cookie from the response as "link_cookie"
+    And I store the "__Host-oauth_flow_binding" cookie from the response as "link_cookie"
     When I complete social OAuth for provider "github" with code "link-different-email" using stored state "link_state" and cookie "link_cookie"
     Then the response status code should be 302
     And the response should redirect to the frontend with social link result "linked"
@@ -23,11 +24,12 @@ Feature: Social identity linking
 
   Scenario Outline: Facebook and X link by provider account id, they never vouch for the e-mail
     Given user with email "link-<provider>@test.com" and password "passWORD1" exists
+    And user with email "link-<provider>@test.com" is confirmed
     And I am authenticated as user "link-<provider>@test.com"
     When POST request is send to "/api/social-identities/<provider>/link"
     Then the response status code should be 200
     And I store the OAuth state from the authorization URL as "<provider>_state"
-    And I store the "oauth_flow_binding" cookie from the response as "<provider>_cookie"
+    And I store the "__Host-oauth_flow_binding" cookie from the response as "<provider>_cookie"
     When I complete social OAuth for provider "<provider>" with code "link-<provider>-account" using stored state "<provider>_state" and cookie "<provider>_cookie"
     Then the response should redirect to the frontend with social link result "linked" for provider "<provider>"
     And the response should not carry any token or session cookie
@@ -46,7 +48,7 @@ Feature: Social identity linking
     When GET request is send to "/api/auth/social/github"
     Then the response status code should be 302
     And I store the OAuth state from the redirect location as "signin_state"
-    And I store the "oauth_flow_binding" cookie from the response as "signin_cookie"
+    And I store the "__Host-oauth_flow_binding" cookie from the response as "signin_cookie"
     When I complete social OAuth for provider "github" with code "link-then-signin" using stored state "signin_state" and cookie "signin_cookie"
     Then the response status code should be 200
     And the response should contain "access_token"
@@ -55,13 +57,15 @@ Feature: Social identity linking
 
   Scenario: Linking a provider account that belongs to another user fails and changes nothing
     Given user with email "link-taken-owner@test.com" and password "passWORD1" exists
+    And user with email "link-taken-owner@test.com" is confirmed
     And the "github" account "link-taken" is linked to user "link-taken-owner@test.com"
     And user with email "link-taken-intruder@test.com" and password "passWORD1" exists
+    And user with email "link-taken-intruder@test.com" is confirmed
     And I am authenticated as user "link-taken-intruder@test.com"
     When POST request is send to "/api/social-identities/github/link"
     Then the response status code should be 200
     And I store the OAuth state from the authorization URL as "taken_state"
-    And I store the "oauth_flow_binding" cookie from the response as "taken_cookie"
+    And I store the "__Host-oauth_flow_binding" cookie from the response as "taken_cookie"
     When I complete social OAuth for provider "github" with code "link-taken" using stored state "taken_state" and cookie "taken_cookie"
     Then the response should redirect to the frontend with social link result "provider_account_already_linked"
     And user "link-taken-intruder@test.com" should not have a linked "github" identity
@@ -70,6 +74,7 @@ Feature: Social identity linking
 
   Scenario: Linking a second account of a provider the user already has fails
     Given user with email "link-twice@test.com" and password "passWORD1" exists
+    And user with email "link-twice@test.com" is confirmed
     And the "github" account "link-twice-first" is linked to user "link-twice@test.com"
     And I am authenticated as user "link-twice@test.com"
     When POST request is send to "/api/social-identities/github/link"
@@ -79,14 +84,38 @@ Feature: Social identity linking
 
   Scenario: A link that races with another link of the same provider is refused at the callback
     Given user with email "link-race@test.com" and password "passWORD1" exists
+    And user with email "link-race@test.com" is confirmed
     And I am authenticated as user "link-race@test.com"
     When POST request is send to "/api/social-identities/github/link"
     Then I store the OAuth state from the authorization URL as "race_state"
-    And I store the "oauth_flow_binding" cookie from the response as "race_cookie"
+    And I store the "__Host-oauth_flow_binding" cookie from the response as "race_cookie"
     And the "github" account "link-race-first" is linked to user "link-race@test.com"
     When I complete social OAuth for provider "github" with code "link-race-second" using stored state "race_state" and cookie "race_cookie"
     Then the response should redirect to the frontend with social link result "provider_already_linked"
     And user "link-race@test.com" should have 1 linked social identities
+
+  Scenario: An unconfirmed account cannot start a link
+    Given user with email "link-unconfirmed@test.com" and password "passWORD1" exists
+    And I am authenticated as user "link-unconfirmed@test.com"
+    And user with email "link-unconfirmed@test.com" is not confirmed
+    When POST request is send to "/api/social-identities/github/link"
+    Then the response status code should be 403
+    And the response should contain "account_unconfirmed"
+    And user "link-unconfirmed@test.com" should not have a linked "github" identity
+
+  Scenario: A link whose account is not confirmed at the callback is refused and links nothing
+    Given user with email "link-unconfirmed-late@test.com" and password "passWORD1" exists
+    And user with email "link-unconfirmed-late@test.com" is confirmed
+    And I am authenticated as user "link-unconfirmed-late@test.com"
+    When POST request is send to "/api/social-identities/github/link"
+    Then the response status code should be 200
+    And I store the OAuth state from the authorization URL as "late_state"
+    And I store the "__Host-oauth_flow_binding" cookie from the response as "late_cookie"
+    Given user with email "link-unconfirmed-late@test.com" is not confirmed
+    When I complete social OAuth for provider "github" with code "link-unconfirmed-late" using stored state "late_state" and cookie "late_cookie"
+    Then the response should redirect to the frontend with social link result "account_unconfirmed"
+    And user "link-unconfirmed-late@test.com" should not have a linked "github" identity
+    And no social identity linked event should have been published
 
   Scenario: Starting a link requires a signed-in user
     When POST request is send to "/api/social-identities/github/link"
@@ -98,7 +127,9 @@ Feature: Social identity linking
     Then the response status code should be 401
 
   Scenario: Starting a link requires a recent sign-in
-    Given I am authenticated as user "link-stale@test.com"
+    Given user with email "link-stale@test.com" and password "passWORD1" exists
+    And user with email "link-stale@test.com" is confirmed
+    And I am authenticated as user "link-stale@test.com"
     And user "link-stale@test.com" has not completed high-trust re-auth recently
     When POST request is send to "/api/social-identities/github/link"
     Then the response status code should be 403
@@ -106,6 +137,7 @@ Feature: Social identity linking
 
   Scenario: With two-factor authentication on, starting a link needs the second factor
     Given user with email "link-2fa@test.com" and password "passWORD1" exists
+    And user with email "link-2fa@test.com" is confirmed
     And user "link-2fa@test.com" has 2FA enabled with recovery codes
     And I am authenticated as user "link-2fa@test.com"
     When POST request is send to "/api/social-identities/github/link"
@@ -114,10 +146,11 @@ Feature: Social identity linking
 
   Scenario: A link is refused when the session that started it was signed out before the callback
     Given user with email "link-signout@test.com" and password "passWORD1" exists
+    And user with email "link-signout@test.com" is confirmed
     And I am authenticated as user "link-signout@test.com"
     When POST request is send to "/api/social-identities/github/link"
     Then I store the OAuth state from the authorization URL as "signout_state"
-    And I store the "oauth_flow_binding" cookie from the response as "signout_cookie"
+    And I store the "__Host-oauth_flow_binding" cookie from the response as "signout_cookie"
     When POST request is send to "/api/signout"
     Then the response status code should be 204
     When I complete social OAuth for provider "github" with code "link-signout" using stored state "signout_state" and cookie "signout_cookie"
@@ -127,23 +160,27 @@ Feature: Social identity linking
 
   Scenario: An account without a verified e-mail is linked by provider account id
     Given user with email "link-unverified@test.com" and password "passWORD1" exists
+    And user with email "link-unverified@test.com" is confirmed
     And I am authenticated as user "link-unverified@test.com"
     When POST request is send to "/api/social-identities/github/link"
     Then I store the OAuth state from the authorization URL as "unverified_state"
-    And I store the "oauth_flow_binding" cookie from the response as "unverified_cookie"
+    And I store the "__Host-oauth_flow_binding" cookie from the response as "unverified_cookie"
     When I complete social OAuth for provider "github" with code "unverified-email" using stored state "unverified_state" and cookie "unverified_cookie"
     Then the response should redirect to the frontend with social link result "linked"
     And user "link-unverified@test.com" should have a linked "github" identity
     And a social identity linked event should have been published for user "link-unverified@test.com" and provider "github"
 
   Scenario: Starting a link for an unsupported provider is rejected
-    Given I am authenticated as user "link-unsupported@test.com"
+    Given user with email "link-unsupported@test.com" and password "passWORD1" exists
+    And user with email "link-unsupported@test.com" is confirmed
+    And I am authenticated as user "link-unsupported@test.com"
     When POST request is send to "/api/social-identities/myspace/link"
     Then the response status code should be 400
     And the response should contain "unsupported_provider"
 
   Scenario: The link flow is bound to the browser that started it
     Given user with email "link-csrf@test.com" and password "passWORD1" exists
+    And user with email "link-csrf@test.com" is confirmed
     And I am authenticated as user "link-csrf@test.com"
     When POST request is send to "/api/social-identities/github/link"
     Then I store the OAuth state from the authorization URL as "csrf_state"
@@ -155,10 +192,11 @@ Feature: Social identity linking
 
   Scenario: A consumed link flow cannot be replayed
     Given user with email "link-replay@test.com" and password "passWORD1" exists
+    And user with email "link-replay@test.com" is confirmed
     And I am authenticated as user "link-replay@test.com"
     When POST request is send to "/api/social-identities/github/link"
     Then I store the OAuth state from the authorization URL as "replay_state"
-    And I store the "oauth_flow_binding" cookie from the response as "replay_cookie"
+    And I store the "__Host-oauth_flow_binding" cookie from the response as "replay_cookie"
     When I complete social OAuth for provider "github" with code "link-replay" using stored state "replay_state" and cookie "replay_cookie"
     Then the response should redirect to the frontend with social link result "linked"
     When I complete social OAuth for provider "github" with code "link-replay-again" using stored state "replay_state" and cookie "replay_cookie"
@@ -168,17 +206,20 @@ Feature: Social identity linking
 
   Scenario: A provider failure during a link flow redirects with a result code
     Given user with email "link-provider-error@test.com" and password "passWORD1" exists
+    And user with email "link-provider-error@test.com" is confirmed
     And I am authenticated as user "link-provider-error@test.com"
     When POST request is send to "/api/social-identities/github/link"
     Then I store the OAuth state from the authorization URL as "error_state"
-    And I store the "oauth_flow_binding" cookie from the response as "error_cookie"
+    And I store the "__Host-oauth_flow_binding" cookie from the response as "error_cookie"
     When I complete social OAuth for provider "github" with code "provider-error" using stored state "error_state" and cookie "error_cookie"
     Then the response should redirect to the frontend with social link result "provider_unavailable"
     And user "link-provider-error@test.com" should not have a linked "github" identity
     And the response should not carry any token or session cookie
 
   Scenario: Social link start rate limit is enforced per user
-    Given I am authenticated as user "link-rate@test.com"
+    Given user with email "link-rate@test.com" and password "passWORD1" exists
+    And user with email "link-rate@test.com" is confirmed
+    And I am authenticated as user "link-rate@test.com"
     And 5 social link start requests have been sent within 1 minute
     When POST request is send to "/api/social-identities/github/link"
     Then the response status code should be 429
@@ -265,18 +306,37 @@ Feature: Social identity linking
     Then the GraphQL auth response should indicate success
     When GET request is send to "/api/auth/social/github"
     Then I store the OAuth state from the redirect location as "resignin_state"
-    And I store the "oauth_flow_binding" cookie from the response as "resignin_cookie"
+    And I store the "__Host-oauth_flow_binding" cookie from the response as "resignin_cookie"
     When I complete social OAuth for provider "github" with code "unlink-resignin" using stored state "resignin_state" and cookie "resignin_cookie"
     Then the response status code should be 409
     And the response should contain "social_identity_unlinked"
     And user "github-unlink-resignin@oauth.example.test" should not have a linked "github" identity
+
+  Scenario: A password reset unlinks the provider accounts, which do not sign in as the account afterwards
+    Given user with email "github-reset-linked@oauth.example.test" and password "passWORD1" exists
+    And user with email "github-reset-linked@oauth.example.test" is confirmed
+    And the "github" account "reset-linked" is linked to user "github-reset-linked@oauth.example.test"
+    And password reset token exists for user "github-reset-linked@oauth.example.test"
+    And confirming password reset with valid token and password "newPassWORD1"
+    When POST request is send to "/api/reset-password/confirm"
+    Then the response status code should be 204
+    And user "github-reset-linked@oauth.example.test" should not have a linked "github" identity
+    And a social identity unlinked event should have been published for user "github-reset-linked@oauth.example.test" and provider "github"
+    When GET request is send to "/api/auth/social/github"
+    Then I store the OAuth state from the redirect location as "reset_state"
+    And I store the "__Host-oauth_flow_binding" cookie from the response as "reset_cookie"
+    When I complete social OAuth for provider "github" with code "reset-linked" using stored state "reset_state" and cookie "reset_cookie"
+    Then the response status code should be 409
+    And the response should contain "social_identity_unlinked"
+    And the response should not carry any token or session cookie
+    And user "github-reset-linked@oauth.example.test" should not have a linked "github" identity
 
   Scenario: A sign-in never links a provider to an unconfirmed account that shares its e-mail
     Given user with email "github-prehijack@oauth.example.test" and password "attackerPASS1" exists
     When GET request is send to "/api/auth/social/github"
     Then the response status code should be 302
     And I store the OAuth state from the redirect location as "prehijack_state"
-    And I store the "oauth_flow_binding" cookie from the response as "prehijack_cookie"
+    And I store the "__Host-oauth_flow_binding" cookie from the response as "prehijack_cookie"
     When I complete social OAuth for provider "github" with code "prehijack" using stored state "prehijack_state" and cookie "prehijack_cookie"
     Then the response status code should be 409
     And the response should contain "unconfirmed_account_link"
@@ -288,13 +348,14 @@ Feature: Social identity linking
 
   Scenario: An unlinked provider can be linked again explicitly
     Given user with email "relink@test.com" and password "passWORD1" exists
+    And user with email "relink@test.com" is confirmed
     And the "github" account "relink" is linked to user "relink@test.com"
     And I am authenticated as user "relink@test.com"
     When I unlink the "github" social identity through GraphQL
     Then the GraphQL auth response should indicate success
     When POST request is send to "/api/social-identities/github/link"
     Then I store the OAuth state from the authorization URL as "relink_state"
-    And I store the "oauth_flow_binding" cookie from the response as "relink_cookie"
+    And I store the "__Host-oauth_flow_binding" cookie from the response as "relink_cookie"
     When I complete social OAuth for provider "github" with code "relink" using stored state "relink_state" and cookie "relink_cookie"
     Then the response should redirect to the frontend with social link result "linked"
     And the "github" account "relink" should belong to user "relink@test.com"

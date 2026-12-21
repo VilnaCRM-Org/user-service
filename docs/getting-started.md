@@ -1,211 +1,118 @@
-Welcome to the User Service, a modern PHP microservice for user management, including registration and authentication. This guide will help you set up the service, configure it, and quickly get started with its basic functionalities.
+# Getting started
 
-## Installation Instructions
+This guide takes a fresh clone to a running service and a first request. Every command is a Make target; `make help` lists them all and [`make-targets.md`](make-targets.md) explains each one.
 
-### Prerequisites
+## Prerequisites
 
-Before you begin, ensure you have the following installed on your system:
+Required on the host in every mode:
 
-- Docker 25.0.3+
-- Docker Compose 2.24.5+
-- Git 2.34.1+
+- GNU Make 4.0 or newer (on macOS: `brew install make` and run `gmake`, or put its `gnubin` directory first on `PATH`), Bash 4.4 or newer, git 2.30 or newer and curl 7.76 or newer.
+- Docker Engine 25.0 or newer, the Compose plugin 2.24 or newer and the Buildx plugin 0.12 or newer. The engine must be reachable (`docker info` succeeds).
 
-If you prefer a workspace-managed environment, use the included devcontainer setup in `.devcontainer/` and skip local prerequisite installation.
+Required for native mode only (the default):
 
-### CLI commands
+- rustup 1.26 or newer.
+- The toolchain pinned in `rust-toolchain.toml`: Rust 1.100.1, profile `minimal`, with the components `rustfmt`, `clippy` and `llvm-tools-preview`. Install it in the checkout before the first `make bootstrap`:
 
-As you will see, we use Make commands to manage the project. Run `make help` after setting up User Service to see a list of all available commands.
+  ```bash
+  rustup toolchain install 1.100.1
+  rustup component add llvm-tools-preview --toolchain 1.100.1
+  ```
 
-### Steps
+  The first command is the one `make doctor` prints. It installs rustup's default profile, which includes `rustfmt` and `clippy` but not `llvm-tools-preview`; the coverage targets need that component, so the second command adds it. While the toolchain is missing, `make bootstrap` stops at its first line with `[MISSING] toolchain 1.100.1` when rustup's automatic installation is turned off (`rustup set auto-install disable`, or `RUSTUP_AUTO_INSTALL=0`) or cannot download the toolchain, for example without network access. With automatic installation on, which is rustup's default setting, the first rustup call of the doctor installs the toolchain with the profile and components of `rust-toolchain.toml` instead.
 
-1. **Clone the Repository**
+Every other tool is installed by `make bootstrap` at its pinned version.
 
-   We recommend using Linux to set up this service.
+Optional: Node and npm, only for the `bmalph-*` targets.
 
-   Then, start by cloning the repository to your local machine. Note, that the recommended way of doing it is using SSH. Check [this link](https://docs.github.com/en/authentication/connecting-to-github-with-ssh/adding-a-new-ssh-key-to-your-github-account) for more information.
+Supported host platforms: Linux x86_64 is verified in CI. Linux aarch64 and macOS work through container mode (`RUN_IN_CONTAINER=1`, below), and Windows works through WSL 2; none of the three is verified in CI.
 
-   ```bash
-   git clone git@github.com:VilnaCRM-Org/user-service.git
-   cd user-service
-   ```
-
-2. **Configuration**
-
-   Configuration is managed through environment variables. You can copy `.env` to `.env.local` and customize the environment variables for local development.
-   Here's an example configuration:
-
-   ```bash
-   MONGODB_URL="mongodb://user:password@database:27017/db"
-   REDIS_URL=redis://redis:6379/0
-   MAILER_DSN=smtp://mailer:1025
-   API_BASE_URL=https://localhost
-   FRONTEND_BASE_URL=http://localhost:3000
-   ```
-
-3. **Start the project**
-
-   Use the make command to start the project. It will up the container, install dependencies, and run migrations to the DB.
-
-   ```bash
-   make start
-   ```
-
-   **It will be better to wait a few minutes after this command executes, before moving further. You can run `make logs` to check the state of service**
-
-   That's it! Now the service is ready for work.
-
-4. **Quick start guide**
-
-   Once the service runs, you can check these **local** URLs for a list of available endpoints and detailed info about them.
-
-   [REST API docs](https://localhost/api/docs) (available when running locally)
-
-   [GraphQL docs](https://localhost/api/graphql/graphql_playground) (available when running locally)
-
-   You can also view the API specifications directly on GitHub:
-   [OpenAPI Specification](https://github.com/VilnaCRM-Org/user-service/blob/main/.github/openapi-spec/spec.yaml)
-   and
-   [GraphQL Specification](https://github.com/VilnaCRM-Org/user-service/blob/main/.github/graphql-spec/spec).
-
-5. **FAQ**
-
-   MongoDB is schemaless, so no migrations are needed. Document structures are defined in XML mappings in `config/doctrine/*.mongodb.xml`.
-
-   If something goes wrong, try executing this sequence of commands:
-
-   ```bash
-   make cache-clear
-   make install
-   ```
-
-Learn more about [Design and Architecture Documentation](design-and-architecture.md).
-
-## Local Coder Workspace Setup
-
-This repository includes a ready-to-use devcontainer environment in `.devcontainer/devcontainer.json` for local Coder workspaces.
-
-### What you get in a local workspace
-
-- Docker support so all existing `make` commands continue to work
-- GitHub CLI (`gh`)
-- Codex CLI (`codex`)
-- BMALPH CLI (`bmalph`)
-- Bats CLI (`bats`) for `make bats`
-- Automatic bootstrap on create:
-  - secure agent bootstrap (`scripts/local-coder/setup-secure-agent-env.sh`)
-  - `make start`
-  - `make install` (when `vendor/autoload.php` is missing)
-
-### How to start
-
-1. Create or start the local Coder workspace for this repository.
-2. Wait for the post-create setup to finish.
-3. Verify tools:
+## Check the host
 
 ```bash
-gh --version
-codex --version
-bmalph --version
-make help
+make doctor
 ```
 
-For autonomous AI coding in local workspaces, set workspace secrets:
+The first line names the platform. Every later line is `[OK]`, `[MISSING]`, `[OUTDATED]`, `[OPTIONAL]` or `[SKIP]`. A `[MISSING]` or `[OUTDATED]` line says which targets need the tool and how to install it, and the command exits with status 1. [`troubleshooting.md`](troubleshooting.md) covers the common findings.
 
-- `OPENAI_API_KEY`
-- `GH_AUTOMATION_TOKEN`
-- bootstrap sets git identity for automated commits to `vilnacrm ai bot <info@vilnacrm.com>`
-
-The default devcontainer bind mounts look for host-side directories under `${HOME}/.openclaw-host-secrets` and `${HOME}/.openclaw-host-codex`; in local Coder that usually resolves to `/home/coder/...`, and the bootstrap skips host secret or Codex auth sync when those sources are absent.
-
-These secrets are provided directly to the container runtime, so `gh`, `git`, and `codex` can use them in normal terminal sessions.
-The bootstrap persists required credentials into `~/.config/user-service/agent-secrets.env` with `chmod 600` so future login shells in the same workspace keep the same auth state.
-
-Non-secret defaults for GitHub CLI and Codex are persisted in git:
-
-- `.devcontainer/workspace-settings.env`
-- `.devcontainer/post-create.sh`
-- `scripts/local-coder/setup-secure-agent-env.sh`
-
-If you prefer manual authentication inside the workspace:
+## Bootstrap
 
 ```bash
-gh auth login -h github.com -w
-gh auth setup-git
+make bootstrap
 ```
 
-Then run:
+This checks the prerequisites, installs the pinned tools and the Bats libraries, activates the git hooks, builds the images, starts the environment and waits until it is healthy, and prints the entry-point URLs. No environment file has to be created: `.env` and `.env.test` are committed and hold local-only placeholders (see [`environment.md`](environment.md)).
+
+The first start is slow because the development image compiles the workspace; `make start` waits at most 900 seconds.
+
+## First request
+
+When `make bootstrap` has finished, the service listens on port 8081:
 
 ```bash
-make bmalph-codex
-bash scripts/local-coder/startup-smoke-tests.sh VilnaCRM-Org
-bash scripts/local-coder/verify-gh-codex.sh VilnaCRM-Org
+curl http://localhost:8081/ping
+curl -i http://localhost:8081/api/health
 ```
 
-`startup-smoke-tests.sh` runs the default startup checks:
+`/ping` answers `pong` (liveness). `/api/health` answers 204 when the database, the cache and the message broker respond, and a 500 problem document that lists every failing dependency otherwise.
 
-- `gh` is authenticated
-- org repository listing works
-- `bats` CLI is available
-- `bmalph` is installed and its Codex dry-run init succeeds
-- `codex` can execute one non-interactive task
+| URL | Content |
+| --- | --- |
+| `http://localhost:8081/api/docs` | REST API documentation |
+| `http://localhost:8081/api/graphql` | GraphQL endpoint and, in `APP_ENV=dev`, the explorer |
+| `http://localhost:8081/api/health` | health check |
+| `http://localhost:8081/ping` | liveness |
+| `http://localhost:8080` | architecture model (Structurizr viewer) |
 
-`verify-gh-codex.sh` includes the Codex basic smoke check by default.
-Tool-calling smoke checks are skipped by default and only run when autonomous mode is explicitly enabled.
-This setup uses Codex with:
+The file [`requests.http`](requests.http) holds one ready-made request for every endpoint, for editors that read the `.http` format.
 
-- local login profile or `OPENAI_API_KEY`
-- `CODEX_TOOL_SMOKE_MODE=skip` by default
+## Native mode
 
-If you need to adjust autonomous Codex tool checks in a workspace, set overrides before bootstrap:
+By default every target runs its tools directly on the host. The backing services (PostgreSQL, Valkey, Kafka, Mailpit, MinIO and the GO Feature Flag relay) run in Docker; targets that need them start them through `ensure-deps` and `ensure-database` and never stop a service that already runs. To work without the containerised service:
 
 ```bash
-export CODEX_TOOL_SMOKE_MODE=enforce
+make start-deps
+make migrate
+cargo run -p service -- serve
 ```
 
-### BMALPH and BMAD planning
+The binary loads `.env` itself, so no wrapper is needed. `make start-deps` starts only the services named in `DEPS`.
 
-Use the repository make targets to install or verify BMALPH manually:
+## Container mode
+
+With `RUN_IN_CONTAINER=1` (or `true`), every target of class TOOL runs inside the development container, so the host needs no Rust toolchain:
 
 ```bash
-make bmalph-codex
-make bmalph-claude
-make bmalph-init BMALPH_PLATFORM=codex BMALPH_DRY_RUN=true
-make bmalph-setup
+export RUN_IN_CONTAINER=1
+make bootstrap
+make format-check
 ```
 
-Canonical BMAD planning artifacts under `specs/` remain the source of truth.
-For the current implementation transition, expose the active bundle through
-`docs/planning` or set `BMALPH_ACTIVE_SPEC_BUNDLE=<bundle-dir>` before
-`make bmalph-setup` to refresh the ignored `_bmad-output/planning-artifacts`
-mirror. `make bmalph-setup` also rewrites the local `_bmad/config.yaml` so
-planning runs use `specs/`; rerun it after any direct `bmalph upgrade --force`
-to restore the repository defaults.
+In this mode `make doctor` skips the toolchain checks and `make bootstrap` installs only Bats and the git hooks. The environment must be up (`make start`) before a TOOL target runs. The switch is ignored, and targets run natively, when `CI` is non-empty or when `IN_DEV_CONTAINER=1`. Reports still land in the checkout under `target/`.
 
-For autonomous specs-first planning from a short request, use the `bmad-autonomous-planning` skill in the current AI session. The canonical workflow lives in `.claude/skills/bmad-autonomous-planning/SKILL.md`, and Codex can start from `.agents/skills/bmad-autonomous-planning/SKILL.md`.
+## The development container
 
-After implementing a BMAD-scoped PR, feature, or bugfix, run:
+Two things carry the name.
 
-```bash
-BMAD_REVIEW_SPEC_PATH=specs/my-bundle make bmad-fr-nfr-review-gate
-```
+- The `app` container of the compose environment. It runs the service with a file watcher, as your user, with the repository bind-mounted at `/app`. `make sh` opens a shell in it, `make logs` follows all logs and `make new-logs` follows only new lines.
+- The editor development container defined in `.devcontainer/devcontainer.json`. It builds the same image and adds Docker inside, so it behaves like a host with the pinned toolchain: `make bootstrap`, `make start` and `make ci` run natively in it. Open the folder in a development-container-aware editor and the post-create command activates the hooks and runs the doctor.
 
-This gate requires 5/5 evidence for every applicable FR/NFR, pinned NFR catalog
-category, expanded quality dimension, graph-backed whole-codebase impact
-surface, manual-test expectation, GitHub review gate, and CI gate. You can
-pass Graphify, codebase-memory, Deptrac, or manual relationship context with
-`BMAD_REVIEW_IMPACT_CONTEXT=path/to/context.md`; otherwise the wrapper creates
-a bounded local graph/relationship impact context.
+## Structurizr and plain Compose
 
-`bmalph init` writes local `_bmad/` and `.ralph/` assets into the workspace. Those directories are ignored in git here, so prefer the dry-run preview before enabling the local workflow files.
+`make start` sets `COMPOSE_PROFILES=docs`, which starts the Structurizr viewer on port 8080. Running `docker compose up` without Make does not start the viewer, because the profile is set by the Makefile and not by a file. Use `make start`, or set `COMPOSE_PROFILES=docs` yourself.
 
-### Working in Local Coder Workspaces
+## Stopping and cleaning
 
-All project operations remain the same as local usage:
+| Command | Effect |
+| --- | --- |
+| `make stop` | stops the development environment and keeps its containers |
+| `make down` | removes the containers and the network; the volumes (database, caches) are kept |
+| `make purge` | removes generated reports and load-test results; `make clean` is an alias |
 
-```bash
-make start
-make install
-make ci
-```
+`make down` is the safe way to free the ports. To remove the data volumes as well, use Docker Compose directly, for example `docker compose down --volumes`; the target never does it, so a restart keeps your database.
 
-Use the forwarded ports/features in your Coder client to access the service endpoints exposed by Docker Compose.
+## Next steps
+
+- Run every quality gate with `make ci`. The ordered list of gates is in the verification section of [`AGENTS.md`](../AGENTS.md#verification).
+- Add a bounded context or a Make target: [`new-service.md`](new-service.md).
+- Look up a variable or a target: [`environment.md`](environment.md), [`make-targets.md`](make-targets.md).

@@ -142,8 +142,18 @@ Feature: Authentication Gate and Access Control
   Scenario: User can DELETE their own resource
     Given I am authenticated as user "owner-delete@test.com" with id "8be90127-9840-4235-a6da-39b8debfb233"
     And user with id "8be90127-9840-4235-a6da-39b8debfb233" exists
+    And user "owner-delete@test.com" has completed high-trust re-auth within 5 minutes
     When DELETE request is send to "/api/users/8be90127-9840-4235-a6da-39b8debfb233"
     Then the response status code should be 204
+
+  Scenario: User cannot DELETE their own resource without a recent sign-in
+    Given I am authenticated as user "owner-delete-stale@test.com" with id "8be90127-9840-4235-a6da-39b8debfb243"
+    And user with id "8be90127-9840-4235-a6da-39b8debfb243" exists
+    And user "owner-delete-stale@test.com" has not completed high-trust re-auth recently
+    When DELETE request is send to "/api/users/8be90127-9840-4235-a6da-39b8debfb243"
+    Then the response status code should be 403
+    And the error message should be "Re-authentication required."
+    And user with id "8be90127-9840-4235-a6da-39b8debfb243" should have email "owner-delete-stale@test.com"
 
   Scenario: User cannot DELETE another user's resource
     Given I am authenticated as user "attacker-delete@test.com" with id "8be90127-9840-4235-a6da-39b8debfb234"
@@ -351,3 +361,11 @@ Feature: Authentication Gate and Access Control
     And user "recovery-own@test.com" has completed high-trust re-auth within 5 minutes
     When POST request is send to "/api/2fa/recovery-codes"
     Then the response status code should be 200
+
+  Scenario: Batch endpoint refuses a service token without the users:create scope
+    Given I am authenticated with role "ROLE_SERVICE" and scopes "email"
+    And sending a batch of users
+    And with user with email "batch-noscope@mail.com", initials "name surname", password "passWORD1"
+    When POST request is send to "/api/users/batch"
+    Then the response status code should be 403
+    And the response should be RFC 7807 problem+json

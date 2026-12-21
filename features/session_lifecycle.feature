@@ -193,6 +193,25 @@ Feature: Session Lifecycle and Observability
     Then the response status code should be 200
     And the response should contain "access_token"
 
+  # Integration: the code that confirmed 2FA cannot sign in (RFC 6238 section 5.2)
+
+  Scenario: The code that confirmed 2FA is refused at sign-in as a replay
+    Given user with email "lifecycle-confirm-replay@test.com" and password "passWORD1" exists
+    And I am authenticated as user "lifecycle-confirm-replay@test.com"
+    And POST request is send to "/api/2fa/setup"
+    And the response status code should be 200
+    And confirming 2FA with a valid TOTP code
+    And POST request is send to "/api/2fa/confirm"
+    And the response status code should be 200
+    And signing in with email "lifecycle-confirm-replay@test.com" and password "passWORD1"
+    And POST request is send to "/api/signin"
+    And the response status code should be 200
+    And I store the pending_session_id from the response
+    And completing 2FA with the stored pending_session_id and the TOTP code that confirmed 2FA
+    When POST request is send to "/api/signin/2fa"
+    Then the response status code should be 401
+    And the error message should be "Invalid two-factor code."
+
   # Integration: Password change invalidates sessions then re-sign-in
 
   Scenario: Password change then re-sign-in with new password lifecycle
@@ -219,6 +238,7 @@ Feature: Session Lifecycle and Observability
     And I store the access token from the response
     And I am authenticated with the stored access token
     And user "lifecycle-recovery@test.com" has completed high-trust re-auth within 5 minutes
+    And sending empty body
     When POST request is send to "/api/2fa/recovery-codes"
     Then the response status code should be 200
     And the response should contain 8 recovery codes

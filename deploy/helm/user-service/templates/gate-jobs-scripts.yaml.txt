@@ -1,0 +1,17 @@
+{{- if or .Values.gate.enabled .Values.analysis.enabled }}
+# The deployed smoke scripts (tests/deployed-smoke) and the OpenAPI snapshot, mounted at /scripts of the gate and
+# analysis pods. The copies under files/ are kept in step with their sources by `make check-gate-lanes`.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "user-service.gateScripts" . }}
+  labels:
+    {{- include "user-service.labels" . | nindent 4 }}
+data:
+  {{- range $path, $content := .Files.Glob "files/deployed-smoke/*.js" }}
+  {{ base $path }}: |-
+    {{- $content | toString | nindent 4 }}
+  {{- end }}
+  openapi-spec.yaml: |-
+    {{- .Files.Get "files/openapi-spec.txt" | nindent 4 }}
+{{- end }}

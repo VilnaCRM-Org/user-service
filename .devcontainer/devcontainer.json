@@ -1,63 +1,34 @@
 {
-  "name": "User Service",
-  "image": "mcr.microsoft.com/devcontainers/base:ubuntu-24.04@sha256:d94c97dd9cacf183d0a6fd12a8e87b526e9e928307674ae9c94139139c0c6eae",
+  "name": "service-dev",
+  "build": { "dockerfile": "../Dockerfile", "context": "..", "target": "dev" },
   "features": {
-    "ghcr.io/devcontainers/features/common-utils:2": {
-      "installZsh": "false",
-      "username": "vscode"
+    // docker-in-docker 4.1.3; `moby` is false because the feature refuses Moby on Debian trixie.
+    "ghcr.io/devcontainers/features/docker-in-docker@sha256:fae40f3c8be5a7c3b0db344c1d30341bc2c91ba38d1d5b14cd2ad72e6d65d084": {
+      "moby": false,
+      "dockerDashComposeVersion": "v2"
     },
-    "ghcr.io/devcontainers/features/docker-outside-of-docker:1": {
-      "version": "latest",
-      "moby": true,
-      "enableNonRootDocker": true
-    },
-    "ghcr.io/devcontainers/features/github-cli:1": {},
-    "ghcr.io/devcontainers/features/node:1": {
-      "version": "20"
-    },
-    "ghcr.io/devcontainers/features/sshd:1": {
-      "version": "latest"
+    // common-utils 2.7.1
+    "ghcr.io/devcontainers/features/common-utils@sha256:e76a6a8a35d1ad824daad1540725e0ec9f8ed2dc00d2850e990a9830013c7d08": {
+      "username": "dev",
+      "userUid": "automatic",
+      "userGid": "automatic"
     }
   },
-  "remoteUser": "vscode",
-  "remoteEnv": {
-    "GIT_AUTHOR_NAME": "${localEnv:GIT_AUTHOR_NAME}",
-    "GIT_AUTHOR_EMAIL": "${localEnv:GIT_AUTHOR_EMAIL}"
-  },
-  "secrets": {
-    "OPENAI_API_KEY": {
-      "description": "OpenAI API key used by Codex CLI."
-    },
-    "GH_AUTOMATION_TOKEN": {
-      "description": "GitHub token for non-interactive gh CLI and git push in the workspace."
-    }
-  },
-  "postCreateCommand": "bash .devcontainer/post-create.sh",
+  "remoteUser": "dev",
+  "workspaceMount": "source=${localWorkspaceFolder},target=/app,type=bind",
+  "workspaceFolder": "/app",
   "mounts": [
-    "source=${localEnv:HOME}/.openclaw-host-secrets,target=/run/openclaw-host-secrets,type=bind,readonly",
-    "source=${localEnv:HOME}/.openclaw-host-codex,target=/run/openclaw-host-codex,type=bind,readonly"
+    "source=devcontainer-cargo-home,target=/cargo,type=volume",
+    "source=cargo-target-${devcontainerId},target=/cargo-target,type=volume"
   ],
-  "forwardPorts": [80, 443, 6379, 8080, 27017],
-  "portsAttributes": {
-    "80": {
-      "label": "User Service HTTP",
-      "onAutoForward": "notify"
-    },
-    "443": {
-      "label": "User Service HTTPS",
-      "onAutoForward": "notify"
-    },
-    "8080": {
-      "label": "Structurizr",
-      "onAutoForward": "silent"
-    }
-  },
+  "forwardPorts": [8081, 5432, 8080],
+  "postCreateCommand": "make install-hooks && make doctor",
   "customizations": {
     "vscode": {
       "extensions": [
-        "ms-azuretools.vscode-docker",
-        "bmewburn.vscode-intelephense-client",
-        "xdebug.php-debug"
+        "rust-lang.rust-analyzer",
+        "tamasfe.even-better-toml",
+        "EditorConfig.EditorConfig"
       ]
     }
   }

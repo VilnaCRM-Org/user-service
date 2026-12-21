@@ -1,6 +1,7 @@
 import { sleep } from 'k6';
-import { SharedArray } from 'k6/data';
 import http from 'k6/http';
+
+import MailCatcherUtils from './mailCatcherUtils.js';
 
 export default class InsertUsersUtils {
   constructor(utils, scenarioName) {
@@ -49,14 +50,6 @@ export default class InsertUsersUtils {
     ];
   }
 
-  loadInsertedUsers() {
-    const usersFileName = this.utils.getConfig().usersFileName;
-
-    return new SharedArray(`${this.scenarioName}-inserted-users`, () =>
-      JSON.parse(open(`/loadTests/${usersFileName}`))
-    );
-  }
-
   *usersGenerator(numberOfUsers) {
     for (let i = 0; i < numberOfUsers; i++) {
       const user = this.utils.generateUser();
@@ -89,7 +82,7 @@ export default class InsertUsersUtils {
     return {
       request: {
         method: 'POST',
-        url: `${this.utils.getBaseHttpUrl()}/batch`,
+        url: `${this.utils.getBaseUsersUrl()}/batch`,
         body: payload,
         params: {
           ...this.utils.getJsonHeaderWithAuth(serviceToken),
@@ -190,7 +183,7 @@ export default class InsertUsersUtils {
         return user;
       });
     } catch (parseError) {
-      throw new Error(`Failed to parse batch response: ${response.body}`);
+      throw new Error(`Failed to parse batch response: ${response.body}`, { cause: parseError });
     }
   }
 
@@ -227,8 +220,70 @@ export default class InsertUsersUtils {
     return Math.round(startRps * duration + (acceleration * duration * duration) / 2);
   }
 
-  prepareUsers() {
-    return this.insertUsers(this.countTotalRequest());
+  /**
+   * Creates the users that the scenario needs, in the setup stage, and returns them.
+   *
+   * @param {{withTokens?: boolean, freshEmails?: boolean, confirmed?: boolean}} options `withTokens` signs every
+   *   user in and keeps the tokens; `freshEmails` empties the mailbox first and waits until every confirmation mail
+   *   arrived and the mailbox is quiet; `confirmed` also confirms every account with the token of its mail, for the
+   *   scenarios (two-factor setup, passkey registration) that refuse an unconfirmed account.
+   */
+  prepareUsers({ withTokens = false, freshEmails = false, confirmed = false } = {}) {
+    const mails = new MailCatcherUtils(this.utils);
+    if (freshEmails) {
+      mails.clearMessages();
+    }
+    const users = this.insertUsers(this.countTotalRequest());
+    if (freshEmails) {
+      mails.awaitMails(users.length, 'confirmation emails');
+    }
+    if (confirmed) {
+      this.confirmUsers(mails.getConfirmationTokensFor(users.map(user => user.email)));
+    }
+    if (withTokens) {
+      this.signInUsers(users);
+    }
+
+    return users;
+  }
+
+  confirmUsers(tokens) {
+    for (let index = 0; index < tokens.length; index += this.seedRequestConcurrency) {
+      const responses = http.batch(
+        tokens.slice(index, index + this.seedRequestConcurrency).map(token => ({
+          method: 'PATCH',
+          url: `${this.utils.getBaseUsersUrl()}/confirm`,
+          body: JSON.stringify({ token }),
+          params: { ...this.utils.getMergePatchHeader(), timeout: this.seedRequestTimeout },
+        }))
+      );
+      responses.forEach(response => {
+        if (response.status !== 200) {
+          throw new Error(
+            `Confirming a seeded user failed with status ${response.status}: ${response.body}`
+          );
+        }
+      });
+    }
+  }
+
+  signInUsers(users) {
+    for (let index = 0; index < users.length; index += this.seedRequestConcurrency) {
+      const chunk = users.slice(index, index + this.seedRequestConcurrency);
+      const responses = http.batch(
+        chunk.map(user => ({
+          method: 'POST',
+          url: `${this.utils.getBaseUrl()}/signin`,
+          body: JSON.stringify({ email: user.email, password: user.password, rememberMe: false }),
+          params: { ...this.utils.getJsonHeader(), timeout: this.seedRequestTimeout },
+        }))
+      );
+      responses.forEach((response, offset) => {
+        const body = response.status === 200 ? JSON.parse(response.body) : {};
+        chunk[offset].accessToken = body.access_token;
+        chunk[offset].refreshToken = body.refresh_token;
+      });
+    }
   }
 
   countTotalRequest() {
@@ -263,6 +318,56 @@ export default class InsertUsersUtils {
 
   getMessageNumberForProfile(profileName, iterationInTest) {
     return this.countPreparedUsersBeforeProfile(profileName) + iterationInTest + 1;
+  }
+
+  /**
+   * Keeps only the id and the access token of every user, as two parallel arrays of strings.
+   *
+   * k6 hands the return value of setup() to every VU as JSON, and every VU decodes it before its first iteration.
+   * Fourteen thousand user objects with five fields each cost every VU a second of CPU, which, summed over 300 VUs at
+   * the start of a profile, starves the host and queues requests. Two arrays of strings decode in a fraction of that.
+   * One big string per field is not an alternative: k6 scans the whole string each time an iteration reads it.
+   */
+  compactUsers(users) {
+    return {
+      count: users.length,
+      ids: users.map(user => `${user.id}`),
+      accessTokens: users.map(user => user.accessToken ?? ''),
+    };
+  }
+
+  /** Creates the users, signs them in and returns them in the compact form of `compactUsers`. */
+  prepareCompactUsers() {
+    return this.compactUsers(this.prepareUsers({ withTokens: true }));
+  }
+
+  readCompactUser(compact, userIndex) {
+    const position = userIndex % compact.count;
+    const accessToken = compact.accessTokens[position];
+
+    return { id: compact.ids[position], accessToken: accessToken === '' ? undefined : accessToken };
+  }
+
+  pickCompactUser(compact, userIndex) {
+    if (compact.count === 0) {
+      throw new Error(`No inserted users are available for "${this.scenarioName}"`);
+    }
+
+    const user = this.readCompactUser(compact, userIndex);
+    this.utils.checkUserIsDefined(user);
+
+    return user;
+  }
+
+  pickRandomCompactUser(compact) {
+    return this.pickCompactUser(compact, this.utils.getRandomNumber(0, compact.count - 1));
+  }
+
+  pickCompactUserForProfile(compact, profileName, iterationInTest) {
+    return this.pickCompactUser(
+      compact,
+      this.getMessageNumberForProfile(profileName, iterationInTest) - 1
+    );
   }
 
   pickUser(users, userIndex) {

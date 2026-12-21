@@ -84,6 +84,14 @@ Feature: Two-Factor Authentication Management
     When POST request is send to "/api/2fa/setup"
     Then the response status code should be 401
 
+  Scenario: 2FA setup requires a recent sign-in
+    Given I am authenticated as user "2fa-setup-stale@test.com"
+    And user "2fa-setup-stale@test.com" has not completed high-trust re-auth recently
+    When POST request is send to "/api/2fa/setup"
+    Then the response status code should be 403
+    And the error message should be "Re-authentication required."
+    And user with email "2fa-setup-stale@test.com" should have two-factor disabled
+
   # Story 2.3: 2FA confirmation with recovery codes (FR-08, FR-16, FR-20, NFR-42, NFR-52)
 
   Scenario: Confirm 2FA setup with valid TOTP code
@@ -564,6 +572,74 @@ Feature: Two-Factor Authentication Management
     When POST request is send to "/api/signin/2fa"
     Then the response status code should be 401
 
+  # Second-factor lockout per account, across pending sessions (SEC-32)
+
+  Scenario: The tenth wrong second-factor code of an account locks its second factor
+    Given user with email "2fa-account-lock@test.com" and password "passWORD1" exists
+    And user with email "2fa-account-lock@test.com" has 2FA enabled
+    And 9 wrong second-factor codes have been recorded for email "2fa-account-lock@test.com"
+    And signing in with email "2fa-account-lock@test.com" and password "passWORD1"
+    And POST request is send to "/api/signin"
+    And I store the pending_session_id from the response
+    And completing 2FA with the stored pending_session_id and code "000000"
+    When POST request is send to "/api/signin/2fa"
+    Then the response status code should be 423
+    And the "Retry-After" header value should be "900"
+    And the response should be RFC 7807 problem+json
+    And the error message should be "Too many two-factor attempts. Try again later."
+
+  Scenario: A locked second factor refuses even a correct code
+    Given user with email "2fa-account-locked@test.com" and password "passWORD1" exists
+    And user with email "2fa-account-locked@test.com" has 2FA enabled
+    And 10 wrong second-factor codes have been recorded for email "2fa-account-locked@test.com"
+    And signing in with email "2fa-account-locked@test.com" and password "passWORD1"
+    And POST request is send to "/api/signin"
+    And I store the pending_session_id from the response
+    And completing 2FA with the stored pending_session_id and a valid TOTP code
+    When POST request is send to "/api/signin/2fa"
+    Then the response status code should be 423
+    And the response should have header "Retry-After"
+
+  Scenario: The second factor opens again when the lock ends
+    Given user with email "2fa-account-unlock@test.com" and password "passWORD1" exists
+    And user with email "2fa-account-unlock@test.com" has 2FA enabled
+    And 10 wrong second-factor codes have been recorded for email "2fa-account-unlock@test.com"
+    And 15 minutes have passed since the lockout
+    And signing in with email "2fa-account-unlock@test.com" and password "passWORD1"
+    And POST request is send to "/api/signin"
+    And I store the pending_session_id from the response
+    And completing 2FA with the stored pending_session_id and a valid TOTP code
+    When POST request is send to "/api/signin/2fa"
+    Then the response status code should be 200
+
+  Scenario: A correct second-factor code forgets the wrong ones before it
+    Given user with email "2fa-account-forgiven@test.com" and password "passWORD1" exists
+    And user with email "2fa-account-forgiven@test.com" has 2FA enabled
+    And 9 wrong second-factor codes have been recorded for email "2fa-account-forgiven@test.com"
+    And signing in with email "2fa-account-forgiven@test.com" and password "passWORD1"
+    And POST request is send to "/api/signin"
+    And I store the pending_session_id from the response
+    And completing 2FA with the stored pending_session_id and a valid TOTP code
+    And POST request is send to "/api/signin/2fa"
+    And the response status code should be 200
+    And 8 wrong second-factor codes have been recorded for email "2fa-account-forgiven@test.com"
+    And signing in with email "2fa-account-forgiven@test.com" and password "passWORD1"
+    And POST request is send to "/api/signin"
+    And I store the pending_session_id from the response
+    And completing 2FA with the stored pending_session_id and code "000000"
+    When POST request is send to "/api/signin/2fa"
+    Then the response status code should be 401
+
+  Scenario: A locked second factor cannot be disabled
+    Given I am authenticated as user "2fa-disable-locked@test.com"
+    And user "2fa-disable-locked@test.com" has 2FA enabled
+    And 10 wrong second-factor codes have been recorded for email "2fa-disable-locked@test.com"
+    And disabling 2FA with a valid TOTP code
+    When POST request is send to "/api/2fa/disable"
+    Then the response status code should be 423
+    And the response should have header "Retry-After"
+    And user with email "2fa-disable-locked@test.com" should have two-factor enabled
+
   # 2FA recovery code remaining count in response (NFR-68)
 
   Scenario: Successful TOTP 2FA does not include recovery_codes_remaining
@@ -587,3 +663,11 @@ Feature: Two-Factor Authentication Management
     When POST request is send to "/api/signin/2fa"
     Then the response status code should be 200
     And the response should not contain "recovery_codes_remaining"
+
+  Scenario: 2FA setup is refused on an unconfirmed account
+    Given I am authenticated as user "2fa-unconfirmed@test.com"
+    And user with email "2fa-unconfirmed@test.com" is not confirmed
+    When POST request is send to "/api/2fa/setup"
+    Then the response status code should be 403
+    And the error message should be "Confirm your e-mail address before you set up two-factor authentication."
+    And user with email "2fa-unconfirmed@test.com" should have two-factor disabled

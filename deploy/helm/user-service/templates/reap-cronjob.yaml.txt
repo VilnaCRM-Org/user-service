@@ -1,0 +1,73 @@
+{{- if .Values.reap.enabled }}
+{{- $component := "reap" }}
+{{- $ctx := dict "root" . "component" $component }}
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: {{ include "user-service.roleName" $ctx }}
+  labels:
+    {{- include "user-service.roleLabels" $ctx | nindent 4 }}
+spec:
+  schedule: {{ .Values.reap.schedule | quote }}
+  # A run that is still going when the next one is due makes the next one skip: two reapers never overlap.
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: {{ .Values.reap.startingDeadlineSeconds }}
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: {{ .Values.reap.backoffLimit }}
+      activeDeadlineSeconds: {{ .Values.reap.activeDeadlineSeconds }}
+      ttlSecondsAfterFinished: {{ .Values.reap.ttlSecondsAfterFinished }}
+      template:
+        metadata:
+          annotations:
+            checksum/config: {{ include (print $.Template.BasePath "/configmap.yaml.txt") . | sha256sum }}
+            {{- with .Values.podAnnotations }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+          labels:
+            {{- include "user-service.roleLabels" $ctx | nindent 12 }}
+            {{- with .Values.podLabels }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+        spec:
+          restartPolicy: Never
+          serviceAccountName: {{ include "user-service.serviceAccountName" . }}
+          {{- include "user-service.podCommon" (dict "root" .) | nindent 10 }}
+          containers:
+            - name: reap
+              image: {{ include "user-service.image" . | quote }}
+              imagePullPolicy: {{ .Values.image.pullPolicy }}
+              args:
+                - reap
+              securityContext:
+                {{- toYaml .Values.containerSecurityContext | nindent 16 }}
+              envFrom:
+                - configMapRef:
+                    name: {{ include "user-service.fullname" . }}
+              env:
+                {{- include "user-service.secretEnvVars" (dict "root" . "names" (include "user-service.reapSecretEnv" .)) | nindent 16 }}
+                - name: DATABASE_MAX_CONNECTIONS
+                  value: {{ .Values.database.maxConnections.reap | quote }}
+                - name: DATABASE_POOLED
+                  value: {{ .Values.database.pooled | quote }}
+                {{- with .Values.extraEnv }}
+                {{- toYaml . | nindent 16 }}
+                {{- end }}
+              resources:
+                {{- toYaml .Values.reap.resources | nindent 16 }}
+              volumeMounts:
+                - name: tmp
+                  mountPath: /tmp
+          volumes:
+            {{- include "user-service.tmpVolume" . | nindent 12 }}
+          {{- with .Values.nodeSelector }}
+          nodeSelector:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          {{- with .Values.tolerations }}
+          tolerations:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+{{- end }}

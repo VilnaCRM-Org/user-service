@@ -69,8 +69,32 @@ Feature: GraphQL Authentication and Hardening
   Scenario: User deletion via GraphQL still works for own resource
     Given I am authenticated as user "gql-delete-ok@test.com" with id "8be90127-9840-4235-a6da-39b8debfb301"
     And user with id "8be90127-9840-4235-a6da-39b8debfb301" exists
+    And user "gql-delete-ok@test.com" has completed high-trust re-auth within 5 minutes
     When I execute GraphQL mutation deleteUser for user "8be90127-9840-4235-a6da-39b8debfb301"
     Then the GraphQL response should confirm deletion
+
+  Scenario: User deletion via GraphQL needs a recent sign-in
+    Given I am authenticated as user "gql-delete-stale@test.com" with id "8be90127-9840-4235-a6da-39b8debfb302"
+    And user with id "8be90127-9840-4235-a6da-39b8debfb302" exists
+    And user "gql-delete-stale@test.com" has not completed high-trust re-auth recently
+    When I execute GraphQL mutation deleteUser for user "8be90127-9840-4235-a6da-39b8debfb302"
+    Then the GraphQL response should mention "Re-authentication required."
+    And user with id "8be90127-9840-4235-a6da-39b8debfb302" should have email "gql-delete-stale@test.com"
+
+  Scenario: User deletion via GraphQL with two-factor authentication needs the code
+    Given I am authenticated as user "gql-delete-2fa@test.com" with id "8be90127-9840-4235-a6da-39b8debfb303"
+    And user with id "8be90127-9840-4235-a6da-39b8debfb303" exists
+    And user "gql-delete-2fa@test.com" has 2FA enabled with recovery codes
+    When I execute GraphQL mutation deleteUser for user "8be90127-9840-4235-a6da-39b8debfb303"
+    Then the GraphQL response should mention "Two-factor code required."
+    When I execute GraphQL mutation deleteUser for user "8be90127-9840-4235-a6da-39b8debfb303" with the two-factor code "ABCD-EFGH"
+    Then the GraphQL response should confirm deletion
+
+  Scenario: Setting up two-factor authentication via GraphQL needs a recent sign-in
+    Given I am authenticated as user "gql-setup-stale@test.com"
+    And user "gql-setup-stale@test.com" has not completed high-trust re-auth recently
+    When I send a GraphQL mutation "setupTwoFactor"
+    Then the GraphQL response should mention "Re-authentication required."
 
   Scenario: User collection query via GraphQL still works
     Given I am authenticated as user "gql-collection-ok@test.com"

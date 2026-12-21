@@ -1,0 +1,12 @@
+-- The mail records of a deleted account are found by the id of the user, which only the outbox row of the
+-- event that caused the mail carried (`outbox_messages.record_key`, with no index: an index there slows
+-- every write of an event). `record_key` copies it onto the delivery when the intent is written, so that
+-- the removal is one index lookup on this table instead of a scan of the outbox.
+--
+-- The column is NULL for a delivery whose outbox row was not yet written when the intent was queued; the
+-- removal reaches such a row through `mail_deliveries_unkeyed_event_idx`, which holds only those rows.
+--
+-- Expand in four steps, so that no migration holds a lock on a large `mail_deliveries` for long: this one adds the
+-- nullable column (a catalogue change, no rewrite); `20271221010100` backfills it in batches, one commit each;
+-- `20271221010200` and `20271221010300` build the two indexes with CREATE INDEX CONCURRENTLY.
+ALTER TABLE mail_deliveries ADD COLUMN record_key TEXT;

@@ -1,580 +1,95 @@
-# Repository Guidelines
+# Agent Guide
 
-VilnaCRM User Service is a PHP 8.3+ microservice built with Symfony 7.3, API Platform 4.1, MongoDB, and GraphQL. It manages user accounts and authentication (OAuth server, REST API, GraphQL) inside the VilnaCRM ecosystem. The project follows Hexagonal Architecture with DDD & CQRS patterns and includes comprehensive testing across unit, integration, E2E, and load suites.
+This file tells AI coding assistants how to work in this repository: the VilnaCRM user service, a pure Rust service with one crate per bounded-context layer. It owns accounts, sessions, two-factor authentication, passkeys, social sign-in, avatars, password reset, e-mail change and the OAuth 2 server. It is guidance only; it adds no behaviour and the gates enforce what it says.
 
-**CRITICAL: Always use make commands or docker exec into the PHP container. Never run PHP commands directly on the host.**
+## Service Snapshot
 
-## 🚨 CRITICAL FOR OPENAI/GPT/CODEX AGENTS - READ THIS FIRST! 🚨
+- Runtime: axum REST under `/api` and GraphQL at `/api/graphql`, on the k3s stack, delivered as a Helm chart (`deploy/helm/user-service/`) with Argo Rollouts canaries and an image published to GHCR and signed with cosign.
+- Data: PostgreSQL (CloudNativePG) reached through PgBouncer in transaction mode with sqlx; Valkey for cache, rate-limit fallbacks and lockout counters; Kafka for domain events through a transactional outbox (`outbox_messages`), with an idempotent consumer (`processed_messages`).
+- Integrations: SMTP for mail (`mail_deliveries` under a lease), Cloudflare R2 for avatars through `object_store`, GO Feature Flag through OpenFeature, the social providers over HTTPS.
+- Rate limiting belongs to the API gateway; the service keeps only the sign-in lockout and the in-process fallbacks.
+- The workspace is modelled in `workspace.dsl`; the planning bundle is `specs/621-rust-rewrite/`.
 
-**BEFORE attempting to fix ANY issue in this repository, you MUST follow this workflow:**
+## Mandatory Workflow For AI Agents
 
-### Mandatory Workflow for AI Agents
+1. Read [`.claude/skills/AI-AGENT-GUIDE.md`](.claude/skills/AI-AGENT-GUIDE.md).
+2. Read [`.claude/skills/SKILL-DECISION-GUIDE.md`](.claude/skills/SKILL-DECISION-GUIDE.md) and choose the skill that matches the task.
+3. Read the `SKILL.md` of that skill and follow it before you claim the work is complete.
 
-1. **READ** → `.claude/skills/AI-AGENT-GUIDE.md` (cross-agent guide)
-2. **IDENTIFY** → Use `.claude/skills/SKILL-DECISION-GUIDE.md` to pick the right skill
-3. **EXECUTE** → Open the specific skill file (e.g., `.claude/skills/deptrac-fixer/SKILL.md`)
-4. **FOLLOW** → Execute the step-by-step instructions exactly as written
+## Working Rules
 
-### ✅ Mandatory Local AI Review Loop (Before Push/Ready)
+- Run every tool through `make`. Do not call cargo, docker or the linters directly unless a skill says so; `make help` lists the targets.
+- Never change an item listed in `protected-config.toml` to obtain a pass. A maintainer approves such a change: the session is restarted with `ALLOW_PROTECTED_CONFIG_EDIT=1` and the pull request carries the label `approved-config-change`.
+- Keep Domain crates free of frameworks and I/O. `make architecture` fails when a layer or a bounded context reaches across a boundary.
+- Regenerate the contract snapshots and update `workspace.dsl` in the same change that alters a contract or adds, removes or relates a crate.
+- Follow the commit and pull-request title form `type(#issue): subject` described in `CONTRIBUTING.md`.
+- Never edit a migration that has been applied; add a new migration instead.
+- Install the git hooks with `make install-hooks` and never bypass them (`--no-verify`); releases and `CHANGELOG.md` are produced by the release job from the commit history, never by hand.
+- Do not write `#[allow]`. A lint suppression is an `#[expect]` with a reason, and only where the lint policy permits it. The same holds for an inline directive of shellcheck, hadolint, yamllint, markdownlint, ESLint or zizmor: it names exactly one rule and carries a reason, after it where the linter allows one or on the comment line above (G31 rule (g), `make validate-invariants`).
 
-After `make ci` and before committing/pushing or moving a PR from draft to ready:
+## Verification
 
-1. Run `make ai-review-loop`.
-2. Default agent is Codex. To include Claude, set `AI_REVIEW_AGENTS=codex,claude` or use `AI_REVIEW_AGENT=claude`.
-3. If the loop applies fixes, re-run `make ci` and `make ai-review-loop` until it reports `PASS`.
-4. Requires Codex CLI support for `--output-last-message` (update Codex CLI if missing).
+Run the targets below, in this order, before you declare a change complete. The list is the output of `make ci-list`, the gate targets that `make ci` runs, and `make docs-check` fails when the two differ. Other documents link to this section and do not repeat it.
 
-### ✅ Optional BMALPH Setup When Needed
-
-1. Run `make bmalph-codex` or `make bmalph-claude` to install and verify BMALPH locally.
-2. Use `make bmalph-init BMALPH_PLATFORM=codex BMALPH_DRY_RUN=true` to preview repository initialization safely.
-3. Use `make bmalph-setup` only when you intentionally want the local `_bmad/` and `.ralph/` workflow files in your workspace; it also configures planning artifacts under `specs/`.
-4. If you run `bmalph upgrade --force` directly, rerun `make bmalph-setup` to restore this repository's BMAD planning path defaults.
-
-### ✅ Mandatory New Feature Verification Gate (ALL Skills)
-
-For any **NEW feature** (new behavior, endpoint, domain model, schema change, or user-facing change), you MUST execute **every** skill in `.claude/skills/` **after implementation**.
-
-**Execution rules:**
-
-1. Open each `SKILL.md` file listed below.
-2. Follow its steps exactly. If a skill is not applicable, explicitly record **"Not applicable"** with a concrete reason.
-3. Run required commands using `make` or `docker compose exec php ...` only.
-4. Provide evidence in your response: commands run and outcomes. If you cannot run a command, stop and explain why.
-5. Do not claim the feature is complete until this gate is finished.
-
-### ✅ Post-Implementation Protocol: Skill Sweep
-
-After generating or modifying feature code, perform a mandatory **Skill Sweep** before declaring the task complete:
-
-1. Scan the `.claude/skills/` directory and enumerate every skill directory that contains a `SKILL.md` file.
-2. Iterate through **every** discovered skill, including skills that appear unrelated at first glance.
-3. Apply each skill's rules, checklists, examples, and validation commands to the newly created or modified feature.
-4. Record violations or mark the skill **"Not applicable"** with a concrete reason.
-5. Refactor or self-correct every violation immediately, then rerun the relevant validation before moving on.
-
-This protocol covers both **finding** violations and **refactoring** them. A feature is not complete while any Skill Sweep violation remains unresolved.
-
-**Skills to execute for every new feature:**
-
-- `api-platform-crud`
-- `cache-management`
-- `ci-workflow`
-- `code-organization`
-- `code-review`
-- `complexity-management`
-- `database-migrations`
-- `deptrac-fixer`
-- `documentation-creation`
-- `documentation-sync`
-- `implementing-ddd-architecture`
-- `load-testing`
-- `observability-instrumentation`
-- `openapi-development`
-- `quality-standards`
-- `query-performance-analysis`
-- `structurizr-architecture-sync`
-- `testing-workflow`
-
-Conditional BMAD skills:
-
-- Use `bmad-autonomous-planning` only when the task is to produce BMAD planning artifacts from a short request.
-- If BMAD specs are present for the implemented work: run `bmad-fr-nfr-review-gate` with
-  `BMAD_REVIEW_SPEC_PATH=specs/my-bundle make bmad-fr-nfr-review-gate`.
-
-### ❌ DO NOT
-
-- Fix issues directly from AGENTS.md without reading the skills
-- Skip the skill decision guide
-- Guess fixes based on generic DDD knowledge
-- Use partial information from this file
-
-### ✅ DO
-
-- Start with `.claude/skills/AI-AGENT-GUIDE.md`
-- Use the decision tree in `SKILL-DECISION-GUIDE.md`
-- Read the complete skill file for your task
-- Check supporting files (`reference/`, `examples/`) when referenced
-
-### Example: Fixing Deptrac Violations
-
-**WRONG APPROACH:**
-
-```
-1. See Deptrac violation in output
-2. Remove framework imports from Domain
-3. Add validation logic to Domain entity ❌ INCORRECT!
-```
-
-**CORRECT APPROACH:**
-
-```
-1. Read .claude/skills/AI-AGENT-GUIDE.md
-2. Read .claude/skills/SKILL-DECISION-GUIDE.md → Points to "deptrac-fixer"
-3. Read .claude/skills/deptrac-fixer/SKILL.md
-4. Follow Pattern 1: Domain → Symfony
-   - Remove ALL validation from Domain
-   - Use YAML config at config/validator/validation.yaml
-   - Domain entities stay pure (no Symfony validation/filters)
-```
-
-### Validation Architecture (CRITICAL)
-
-**Domain Layer:**
-
-- ❌ NO validation logic (no `filter_var`, `strlen`, or assertions)
-- ❌ NO Symfony validation (`#[Assert\...]`)
-- ✅ Pure PHP entities/value objects with primitive types
-- ✅ Accept parameters directly in constructor
-
-**Application Layer:**
-
-- ✅ YAML validation config at `config/validator/validation.yaml`
-- ✅ DTOs with public properties
-- ✅ Custom validators in `Application/Validator/`
-
-**Example (User Context):**
-
-```php
-// ❌ WRONG - Domain with validation
-namespace App\User\Domain\Entity;
-
-class User
-{
-    private function assertEmail(string $email): void
-    {
-        if (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
-            throw new InvalidEmailException();
-        }
-    }
-}
-
-// ✅ CORRECT - Pure Domain entity
-namespace App\User\Domain\Entity;
-
-class User
-{
-    public function __construct(private string $email, private string $initials)
-    {
-    }
-}
-```
-
-```yaml
-# ✅ CORRECT - Validation in config/validator/validation.yaml
-App\User\Application\DTO\UserRegisterDto:
-  properties:
-    email:
-      - NotBlank: { message: 'not.blank' }
-      - Email: { message: 'email.invalid' }
-      - App\Shared\Application\Validator\Constraint\UniqueEmail: ~
-    initials:
-      - NotBlank: { message: 'not.blank' }
-      - App\Shared\Application\Validator\Constraint\Initials: ~
-```
-
-**Why This Matters:** Skills encode the real architecture patterns. AGENTS.md is a reference, not a fix guide.
-
----
-
-## What Is User Service?
-
-The User Service handles user registration, authentication, password reset, and account updates. It exposes REST and GraphQL APIs, implements OAuth 2.0 flows, and localizes responses (EN/UK). It integrates tightly with other VilnaCRM services via consistent DDD/CQRS patterns.
-
-## Command Reference
-
-### MANDATORY: Use Make Commands or Container Access Only
-
-- Make commands (preferred): `make <command>`
-- Container access: `docker compose exec php <command>` or `make sh` then run commands inside
-
-### Quick Start
-
-1. `make build` (15-30 min, NEVER CANCEL)
-2. `make start` (5-10 min, includes database, Redis, LocalStack)
-3. `make install` (3-5 min, PHP dependencies)
-4. Verify: [https://localhost/api/docs](https://localhost/api/docs), [https://localhost/api/graphql](https://localhost/api/graphql)
-
-### Essential Development Commands
-
-- `make start` — Start all services
-- `make stop` — Stop all services
-- `make sh` — Access PHP container shell
-- `make install` — Install dependencies
-- `make cache-clear` — Clear Symfony cache
-- `make logs` — Show all service logs
-- `make new-logs` — Show live logs
-
-### Testing Commands
-
-- `make unit-tests` — Run unit tests; fails below 100% line coverage (also enforced in the PHPUnit PR workflow)
-- `make integration-tests` — Integration tests
-- `make behat` — E2E tests via BDD scenarios
-- `make all-tests` — Run complete test suite
-- `make setup-test-db` — Create test database
-- `make tests-with-coverage` — Generate coverage (local, one combined clover file)
-- `make infection` — Mutation testing
-
-### Code Quality Commands (Run Before Every Commit)
-
-- `make phpcsfixer` — Auto-fix code style (PSR-12)
-- `make psalm` — Static analysis
-- `make phpcsfixer-check` — Check code style without modifying files (dry run with diff; runs in CI)
-- `make phpinsights` — Code quality analysis (applies `--fix` locally)
-- `make phpinsights-ci` — Strict code quality analysis without `--fix` (runs in CI)
-- `make deptrac` — Architecture validation
-
-### Comprehensive CI Quality Checks
-
-**Primary CI Command:**
-
-- `make ci` — Runs all checks (composer validation, security, code style, static analysis, architecture, full test suite, mutation testing). **Must end with "✅ CI checks successfully passed!"**
-
-**Individual CI commands:** `make composer-validate`, `make check-requirements`, `make check-security`, `make psalm-security`, `make all-tests`, `make phpinsights-ci`, `make phpcsfixer-check`, `make deptrac`, `make infection`
-
-### Load Testing Commands
-
-- `make smoke-load-tests`
-- `make load-tests`
-- `make average-load-tests`
-- `make stress-load-tests`
-- `make spike-load-tests`
-- `make execute-load-tests-script scenario=<name>`
-
-### Database & OAuth Commands
-
-- `make create-oauth-client CLIENT_NAME=<name>` -- Create OAuth client
-- `make load-fixtures` -- Load database fixtures
-
-### Specification Generation
-
-- `make generate-openapi-spec`
-- `make generate-graphql-spec`
-
-## Schemathesis Validation Guidance
-
-- Diagnose failing requests reported by `make schemathesis-validate`; replay with `curl` from inside the PHP container and adjust `app:seed-schemathesis-data` plus Symfony validators/DTOs so the API enforces the expected rules.
-- Seed deterministic data through `php bin/console app:seed-schemathesis-data` (the make target already calls it) and keep OpenAPI examples consistent with those fixtures.
-- Do **not** introduce request listeners or per-user-agent logic to coerce Schemathesis payloads; fixes belong in validation or documentation so every client benefits.
-- Iterate on validation/schema changes until `make schemathesis-validate` completes with zero failures and warnings.
-
-**Remediation steps:**
-
-1. Run `make schemathesis-validate`, capture every failing curl snippet, and replay it from within the PHP container to observe the actual response (status code, headers, body).
-2. Triage failures by category and fix at the source:
-   - Invalid authentication accepted → tighten OAuth/password grant validation and fixtures.
-   - 500 errors / missing headers → add guards so unauthenticated flows return RFC 7807 401/400 JSON instead of HTML errors.
-   - Schema-compliant payload rejected → align fixtures, DTO validators, and OpenAPI examples so documented payloads are reachable.
-   - Repeated 404 warnings → extend `app:seed-schemathesis-data` with deterministic user IDs/emails used in OpenAPI examples.
-3. Update OpenAPI examples and serializer groups so documented payloads exactly match seeded data (no placeholder values).
-4. Re-run `make schemathesis-validate` (or `make generate-openapi-spec` if run independently) until both Examples and Coverage phases report zero failures/warnings.
-
-## AI Agent Skills (Claude Code, OpenAI, GitHub Copilot, Cursor)
-
-This repository includes **AI-agnostic Skills** in `.claude/skills/`. Always use them.
-
-### Available Skills
-
-- **ci-workflow**: Run comprehensive CI checks
-- **code-review**: Retrieve and address PR comments
-- **testing-workflow**: Manage tests (unit, integration, E2E, mutation)
-- **bmad-autonomous-planning**: Generate BMALPH planning artifacts autonomously from a short task description
-- **bmad-fr-nfr-review-gate**: Score implemented BMAD-scoped work against every FR/NFR, pinned NFR catalog category, expanded quality dimension, whole-codebase impact surface, manual-test expectation, GitHub review gate, and CI check
-- **implementing-ddd-architecture**: Design DDD patterns (entities, value objects, aggregates, CQRS)
-- **deptrac-fixer**: Diagnose and fix Deptrac violations
-- **quality-standards**: Protected thresholds overview
-- **complexity-management**: Reduce cyclomatic complexity
-- **openapi-development**: OpenAPI endpoint factories / transformers
-- **database-migrations**: Create and manage database schema changes using Doctrine MongoDB ODM
-- **documentation-creation**: Create initial documentation suite from scratch
-- **documentation-sync**: Keep docs synchronized with code changes
-- **api-platform-crud**: Add REST resources with CRUD
-- **load-testing**: Create/manage K6 load tests
-
-**Skill Decision Guide:** `.claude/skills/SKILL-DECISION-GUIDE.md` provides the decision tree and scenarios.
-
-**For non-Claude agents:** Start with `.claude/skills/AI-AGENT-GUIDE.md` for usage instructions.
-
-## Third-Party Claude Code Plugins (Auto-Trigger)
-
-Claude Code sessions in this repository have the third-party plugins from
-`docs/claude-code-plugins.md` installed (superpowers, feature-dev, php-lsp,
-serena, context7, pr-review-toolkit, security-guidance, semgrep,
-commit-commands, mongodb, claude-md-management, skill-creator, hookify).
-
-**Invoke these plugins automatically when their trigger matches — do not wait
-for the user to name a plugin, skill, or slash command.** The full
-trigger-to-plugin map lives in `.claude/skills/SKILL-DECISION-GUIDE.md`
-(section "Installed Third-Party Plugin Auto-Triggers"); consult it during the
-same IDENTIFY step you already use for project skills.
-
-Ground rules:
-
-1. Project skills in `.claude/skills/` define repository policy and win on any
-   conflict; plugins complement them, they never replace them.
-2. Highlights of the mandatory pairings:
-   - Plan non-trivial work with `superpowers:brainstorming` /
-     `superpowers:writing-plans` before writing code, and debug unknown
-     failures with `superpowers:systematic-debugging`.
-   - Review PRs with `/pr-review-toolkit:review-pr` in addition to the
-     project `code-review` skill.
-   - Commit/push/open PRs through `/commit-commands:commit` or
-     `/commit-commands:commit-push-pr` — only after `make ci` and
-     `make ai-review-loop` pass; the plugin does not replace those gates.
-   - Resolve library API questions through the Context7 MCP tools and find
-     code through the Serena MCP tools instead of guessing or broad greps.
-   - Treat `security-guidance` and `semgrep` hook warnings as blocking.
-3. Non-Claude agents (Codex, Copilot, Cursor) and hosts without the plugins:
-   record **"Not applicable — plugin not installed"** for plugin steps and
-   follow the project skills alone.
-
-## Architecture Deep Dive
-
-### Layer Dependency Rules (CRITICAL)
-
-Architecture is enforced by Deptrac. **Domain must stay framework-free.**
-
-```
-Infrastructure → Application → Domain
-      ↓              ↓           ↓
-  External       Use Cases    Pure Business
-```
-
-| From Layer         | Can Depend On                                       | CANNOT Depend On |
-| ------------------ | --------------------------------------------------- | ---------------- |
-| **Domain**         | NOTHING (pure PHP only)                             | Everything       |
-| **Application**    | Domain, Infrastructure, Symfony, API Platform, etc. | N/A              |
-| **Infrastructure** | Domain, Application, Symfony, Doctrine, etc.        | N/A              |
-
-### Bounded Contexts (DDD)
-
-- **Shared Context**: Cross-cutting support (validators, exception normalizers, OpenAPI helpers, buses, custom Doctrine types).
-- **User Context**: User registration/update flows.
-  - Application (can use Symfony/API Platform): Commands, Command Handlers (`CommandHandlerInterface`), DTOs with YAML validation, Processors/Resolvers, Event Subscribers (`DomainEventSubscriberInterface`).
-  - Domain (NO framework imports): Entities (User), Value Objects (Email, Password), Domain Events, Repository interfaces, Domain exceptions.
-  - Infrastructure: MongoDB repositories, XML mappings under `config/doctrine/`.
-- **OAuth Context**: OAuth client and token operations.
-  - Application: Commands/Handlers, DTOs, validators, processors/resolvers.
-  - Domain: Pure entities/value objects/events/exceptions.
-  - Infrastructure: Repository implementations, XML mappings.
-- **Internal Context**: Health checks and internal utilities.
-
-### Deptrac Violation Patterns and Quick Fixes
-
-**NEVER modify `deptrac.yaml` to bypass violations—fix the code.**
-
-1. **Domain → Symfony Validation**
-
-```
-Domain must not depend on Symfony
-  src/User/Domain/Entity/User.php
-    uses Symfony\Component\Validator\Constraints as Assert
-```
-
-- Remove Symfony validation from Domain. Keep entities pure.
-- Use DTO + YAML validation in `config/validator/validation.yaml`.
-
-2. **Domain → Doctrine Annotations**
-
-```
-Domain must not depend on Doctrine
-  src/User/Domain/Entity/User.php
-    uses Doctrine ORM annotations/attributes in Domain (move to XML mapping)
-```
-
-- Move mappings to XML under `config/doctrine/*.orm.xml`.
-- Keep Domain entities annotation-free.
-
-3. **Domain → API Platform**
-
-```
-Domain must not depend on ApiPlatform
-  src/User/Domain/Entity/User.php
-    uses ApiPlatform\Metadata\ApiResource
-```
-
-- Move configuration to YAML or Application DTOs.
-
-4. **Infrastructure → Application Handler**
-
-```
-Infrastructure must not depend on Application handlers
-  src/User/Infrastructure/EventListener/UserListener.php
-    uses App\User\Application\CommandHandler\...
-```
-
-- Inject `CommandBusInterface` and dispatch commands instead of calling handlers directly.
-
-Quick reference:
-
-| Violation Type             | Fix                             |
-| -------------------------- | ------------------------------- |
-| Domain → Symfony Validator | DTO + YAML validation           |
-| Domain → Doctrine          | XML mappings in `config/`       |
-| Domain → API Platform      | YAML config or Application DTOs |
-| Infrastructure → Handler   | Command bus dispatch            |
-
-### CQRS & Event-Driven Design
-
-- Commands implement `CommandInterface`
-- Command Handlers implement `CommandHandlerInterface` and are tagged `app.command_handler`
-- Domain Events extend `DomainEvent`
-- Event Subscribers implement `DomainEventSubscriberInterface` and are tagged `app.event_subscriber`
-- Aggregates extend `AggregateRoot` to record/pull events
-
-### Service Registration (Auto-Configured)
-
-- All classes in `src/` are autowired/auto-configured.
-- `_instanceof` in `config/services.yaml` tags command handlers, event subscribers, and OpenAPI endpoint factories.
-
-### API Platform & Database
-
-- Database: MongoDB via Doctrine ODM
-- Custom Types: ULID, Domain UUID (`Shared/Infrastructure/DoctrineType`)
-- Mappings: XML in `config/doctrine/*.mongodb.xml`
-- Resource discovery: Entities in `src/{Context}/Domain/Entity`
-- Filters: Order, Search, Range, Date, Boolean (see `services.yaml`)
-- Formats: JSON-LD, JSON Problem (RFC 7807), GraphQL
-
-### Testing Structure
-
-| Test Type   | Tool    | Directory                    | Env var                         | Purpose               |
-| ----------- | ------- | ---------------------------- | ------------------------------- | --------------------- |
-| Unit        | PHPUnit | `tests/Unit/`                | `PHPUNIT_TESTSUITE=Unit`        | Isolated components   |
-| Integration | PHPUnit | `tests/Integration/`         | `PHPUNIT_TESTSUITE=Integration` | Component interaction |
-| E2E (BDD)   | Behat   | `features/` & `tests/Behat/` | -                               | User scenarios        |
-| Load        | k6      | `tests/Load/`                | -                               | Performance/stress    |
-
-## Source Code Organization (Codely Pattern)
-
-```text
-src/
-├── User/
-│   ├── Application/            # Commands, Handlers, DTOs, Validators, Processors/Resolvers
-│   ├── Domain/                 # Pure entities, VOs, events, exceptions, repositories
-│   └── Infrastructure/         # Repository implementations, services
-├── OAuth/
-│   ├── Application/
-│   ├── Domain/
-│   └── Infrastructure/
-├── Internal/HealthCheck/
-└── Shared/
-    ├── Application/            # Cross-cutting app concerns
-    ├── Domain/                 # Kernel (AggregateRoot, buses, VO)
-    └── Infrastructure/         # Buses, Doctrine types, retry strategies
-
-config/
-└── doctrine/                   # Doctrine XML mappings (NOT in Domain)
-```
-
-**Placement rules:**
-
-- Domain: Entities/Aggregates, ValueObject, Event, Repository interfaces, Exception (no framework imports)
-- Application: Command, CommandHandler, DTO, EventSubscriber, Processor/Resolver (can use Symfony/API Platform)
-- Infrastructure: Repository implementations, XML mappings, framework integrations
-
-## BMAD-METHOD Integration
-
-BMAD commands are available as Codex Skills under `.agents/skills/`. To install the local BMAD/Ralph workspace, run `make bmalph-init BMALPH_PLATFORM=codex BMALPH_DRY_RUN=true` to preview and `make bmalph-setup` when you intentionally want the generated files in your workspace. This repository keeps BMAD planning artifacts under `specs/`, and `make bmalph-setup` reapplies that layout after local init or upgrade.
-
-For non-interactive planning from a short request, use the `bmad-autonomous-planning` skill in the current AI session and let the main agent orchestrate BMALPH subagents without relying on repo-local launcher scripts.
-
-For implemented work with BMAD specs, run the post-implementation gate before
-claiming completion:
+<!-- verification:start -->
 
 ```bash
-BMAD_REVIEW_SPEC_PATH=specs/my-bundle make bmad-fr-nfr-review-gate
+make validate-configuration
+make validate-invariants
+make secrets-scan
+make lint-repo
+make lint-load-tests
+make validate-architecture-model
+make format-check
+make validate-manifest
+make check-crate-isolation
+make static-analysis
+make complexity
+make architecture
+make check-security
+make unused-dependencies
+make check-requirements
+make docs-check
+make setup-test-db
+make validate-sqlx-metadata
+make tests-with-coverage
+make doc-tests
+make e2e-tests
+make validate-contract-snapshots
+make validate-openapi-spec
+make openapi-diff
+make graphql-diff
+make build-prod-image
+make image-scan
+make schemathesis-validate
+make smoke-load-tests
+make service-checks
 ```
 
-The gate requires every applicable FR/NFR, pinned NonFunctionals.com category,
-expanded quality dimension, graph-backed whole-codebase impact surface,
-manual-test expectation, QA checkpoint, GitHub review gate, and CI gate to
-score 5/5 or have an explicit not-applicable reason with evidence.
-Pass Graphify, codebase-memory, Deptrac, or manual relationship context with
-`BMAD_REVIEW_IMPACT_CONTEXT=path/to/context.md`, or let the wrapper generate a
-bounded local graph/relationship context.
-For PR runs, it publishes a bounded PR result comment and a
-`BMAD FR/NFR Review Gate` commit status by default; disable those only for dry
-runs with `BMAD_REVIEW_POST_PR_COMMENT=false` or
-`BMAD_REVIEW_POST_GITHUB_STATUS=false`.
+<!-- verification:end -->
 
-## Quality Gates
+For a change that touches only documentation, run `make lint-repo docs-check`.
 
-- PHPInsights: Quality 100%, Complexity 94%, Architecture 100%, Style 100%
-- Deptrac: 0 violations
-- Psalm & Psalm Security: 0 errors
-- Tests: All suites green; keep coverage high
-- Infection: Maintain strong MSI
-- `make ci` must finish with **"✅ CI checks successfully passed!"**
+## Close-Out
 
-### Quality Improvement Guidelines
+When you finish, state which targets you ran and their result, which targets you did not run and why, and every deviation from a skill or from these rules.
 
-- Fix the code, never lower thresholds
-- Reduce cyclomatic complexity (target < 5 per method)
-- Strengthen tests for escaped mutants or coverage drops
-- Respect DDD/CQRS boundaries; keep Domain pure
-- Use Faker for all test data (`tests/Unit/UnitTestCase.php`, `tests/Integration/IntegrationTestCase.php`)
-- Never hide problems with suppression/ignore annotations (PHPMD, PHPInsights, Infection, Psalm, PHPStan, PHPCS)
+## Skills
 
-## Additional Development Guidelines
+The skills are listed in [`.claude/skills/README.md`](.claude/skills/README.md), the only skill inventory.
 
-### Code Comments and Self-Explanatory Code
+<!-- rust-backend-sdlc:begin -->
 
-- **MANDATORY**: Remove inline comments; write self-explanatory code with clear naming.
-- Extract helper methods instead of using comments for explanation.
+## rust-backend-sdlc governance (managed block — do not edit between markers)
 
-### Suppressions and Ignore Directives
+The rust-backend-sdlc plugin writes this block and restores it when its setup command runs again. The values it refers to live in the project profile `.claude/rust-sdlc.yml`, which is committed together with this block.
 
-- **MANDATORY**: Do not use suppression or ignore annotations/directives to make checks pass.
-- Forbidden examples: `@SuppressWarnings(PHPMD.*)`, `@infection-ignore*`, `@codeCoverageIgnore*`, `@psalm-suppress`, `@phpstan-ignore*`, `phpcs:ignore`, `@phpinsights-ignore*`.
-- Fix the root cause in code/tests/architecture instead of muting tools.
+- Skill triage: before implementation or review work, every plugin skill receives a recorded verdict, EXECUTE with evidence or NOT APPLICABLE with a reason. The rule is: every skill verdict recorded, no silent skips. A full skill body is loaded only on EXECUTE.
+- Repository rules first: `AGENTS.md` and the skills listed in `.claude/skills/README.md` win over a plugin skill of the same name; the plugin skill adds only its loop, its evidence format and its escalation block.
+- Tighten-only quality bars: the `quality.*` keys of the profile may only equal or tighten the values of the gates, and a file listed in `protected-config.toml` is never changed to make a check pass.
+- Execution through make: every tool runs through the target that the `make.*` keys of the profile map; the order of the checks is the verification section of `AGENTS.md`.
+- Commits and pull-request titles use the form type(#issue): subject, and the git hooks are never bypassed.
+- Protected configuration is escalated to a maintainer with the approval label, never edited by an agent.
+- Plugin commands, named here in prose: /rs-sdlc drives a feature from issue to finished pull request; /rs-sdlc-setup restores this block; /rs-sdlc-new-service, /rs-sdlc-new-context, /rs-sdlc-issue, /rs-sdlc-plan, /rs-sdlc-implement, /rs-sdlc-review, /rs-sdlc-qa and /rs-sdlc-finish-pr run one step each.
 
-### Symfony & API Platform Built-ins First
-
-- **MANDATORY**: Prefer built-in validators, rate limiter, cache, and API Platform features over custom implementations.
-- Avoid manual `openapi.requestBody`; use DTOs with `input:` and let API Platform generate schemas.
-
-### Testing Standards
-
-- **MANDATORY**: Use Faker for all test data (no hardcoded emails/passwords/tokens/IDs).
-- Dynamic test data improves robustness.
-
-### Database Migrations
-
-- **MANDATORY**: Delete empty migration files immediately; ensure migrations contain real schema changes.
-
-### API Platform Best Practices
-
-- **MANDATORY**: Use input DTOs, correct HTTP status codes (204 for empty responses), and separate empty response DTOs.
-- For security flows (e.g., password reset), return status codes only—no success messages.
-
-### Pluralization and Internationalization
-
-- **MANDATORY**: Use correct singular/plural forms for time units and user-facing text; ensure localization is grammatically correct.
-
-<!-- php-backend-sdlc:begin -->
-
-## php-backend-sdlc governance (managed block — do not edit between markers)
-
-### Skill-triage gate
-
-Before review or implementation work, every skill shipped by the
-php-backend-sdlc plugin receives a recorded verdict: EXECUTE (with
-evidence) or NOT-APPLICABLE (with a reason). Verdicts are formed from
-skill frontmatter and the decision guide only; full skill bodies are
-loaded solely on EXECUTE.
-
-### Protected quality thresholds
-
-Quality gates live in `.claude/php-sdlc.yml` under `quality.*` and are
-raise-only: score thresholds (phpinsights, infection MSI) may be raised
-above the shipped defaults, and the deptrac/psalm violation ceilings stay
-at 0. Never lower them — `validate-profile.sh` rejects lowered values.
-
-### Container-only execution
-
-Run all build, test, and quality commands inside the project containers
-through the make targets mapped in `.claude/php-sdlc.yml` (`make.*`).
-Never invoke composer, php, or test runners directly on the host.
-
-<!-- php-backend-sdlc:end -->
+<!-- rust-backend-sdlc:end -->

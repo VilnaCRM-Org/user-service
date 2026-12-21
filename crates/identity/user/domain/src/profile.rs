@@ -1,0 +1,85 @@
+//! The port that stores a profile update with everything that goes with it, in one transaction.
+//!
+//! The PHP handler saved the account, revoked the other sessions and published the events one
+//! after the other. The port fixes one unit of work: the account, the revocation of the other
+//! sessions when the password changed, the request of an e-mail change with the mails that carry
+//! its tokens, and the envelopes of the events are stored together or not at all.
+
+use std::time::SystemTime;
+
+use shared_domain::port::outbox::OutboxMessage;
+use shared_domain::{Classified, ErrorClass};
+
+use crate::email_change::EmailChangeWrite;
+use crate::session::RevokedCount;
+use crate::user::User;
+
+/// An event could not be put in an envelope.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+#[error("an event of the profile update could not be written")]
+pub struct EventsFailed;
+
+/// Why an update was not stored.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+pub enum ProfileError {
+    /// An event could not be written, so nothing was stored.
+    #[error(transparent)]
+    Events(#[from] EventsFailed),
+    /// The store failed, so nothing was stored.
+    #[error("the profile store is unavailable")]
+    Unavailable,
+}
+
+impl Classified for ProfileError {
+    fn class(&self) -> ErrorClass {
+        match self {
+            Self::Events(_) => ErrorClass::Internal,
+            Self::Unavailable => ErrorClass::Transient,
+        }
+    }
+}
+
+/// The sessions that a password change signs out: every session of the user but the current one.
+#[derive(Debug, Clone, Copy)]
+pub struct OtherSessions<'a> {
+    /// The session that stays signed in; a token without a session keeps none.
+    pub keep_session_id: Option<&'a str>,
+    /// When the sessions are revoked.
+    pub at: SystemTime,
+}
+
+/// What an update writes.
+#[derive(Debug, Clone, Copy)]
+pub struct ProfileChange<'a> {
+    /// The account, as it is after the update.
+    pub user: &'a User,
+    /// The sessions to revoke with the reason `password_change`; `None` when the password stayed.
+    pub revoke_others: Option<OtherSessions<'a>>,
+    /// What the update does to the pending e-mail change of the account.
+    pub email_change: EmailChangeWrite<'a>,
+}
+
+/// The envelopes of the events of an update, once the number of revoked sessions is known.
+pub type ProfileEvents<'a> =
+    &'a (dyn Fn(RevokedCount) -> Result<Vec<OutboxMessage>, EventsFailed> + Send + Sync);
+
+/// Stores the profile updates of an account.
+#[async_trait::async_trait]
+pub trait ProfileStore: std::fmt::Debug + Send + Sync {
+    /// Stores the account, revokes the other sessions and their refresh tokens when the change
+    /// asks for it, and appends the envelopes that `events` builds from the revocation, in one
+    /// transaction.
+    ///
+    /// # Errors
+    ///
+    /// [`ProfileError::Events`] when `events` fails and [`ProfileError::Unavailable`] when the
+    /// store fails; nothing is stored then.
+    async fn store(
+        &self,
+        change: &ProfileChange<'_>,
+        events: ProfileEvents<'_>,
+    ) -> Result<(), ProfileError>;
+}
+
+#[cfg(test)]
+mod tests;

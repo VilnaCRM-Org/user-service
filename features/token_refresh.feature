@@ -232,7 +232,7 @@ Feature: Token Refresh and Rotation
     When POST request is send to "/api/token"
     Then the response status code should be 401
 
-  # Concurrent token refresh (NFR-58: Atomic MongoDB operations)
+  # Concurrent token refresh (NFR-58: Atomic database operations)
 
   Scenario: Concurrent token refresh with same token within grace window
     Given user with email "refresh-concurrent@test.com" and password "passWORD1" exists
@@ -276,4 +276,4 @@ Feature: Token Refresh and Rotation
     Then the response status code should be 401
     And the response should not contain "tokenHash"
     And the response should not contain "sessionId"
-    And the response should not contain "MongoDB"
+    And the response should not contain "PostgreSQL"
