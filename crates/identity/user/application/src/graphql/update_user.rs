@@ -4,6 +4,7 @@ use std::sync::Arc;
 
 use async_graphql::{Context, ID, Object, SimpleObject};
 use shared_application::graphql::problem_to_error;
+use shared_application::http::ClientDetails;
 use shared_domain::{CommandBus, QueryBus};
 use user_domain::access_token::Principal;
 
@@ -94,10 +95,11 @@ impl UpdateUserMutation {
                 problem
             })
         })?;
+        let client = ctx.data_opt::<ClientDetails>().cloned().unwrap_or_default();
         let resolved = validated(queries, &target, Mode::Mutation, input.sent(), None)
             .await
             .map_err(problem_to_error)?;
-        let updated = apply(queries, commands, caller, &target, resolved)
+        let updated = apply(queries, commands, caller, &target, resolved, &client)
             .await
             .map_err(|rejection| problem_to_error(rejection.into_problem()))?;
         Ok(Some(UpdateUserPayload {

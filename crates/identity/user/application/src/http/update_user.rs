@@ -18,7 +18,7 @@ use axum::http::request::Parts;
 use axum::response::Response;
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
-use shared_application::http::{ApiPath, Problem, ValidationProblem, nul};
+use shared_application::http::{ApiPath, ClientDetails, Problem, ValidationProblem, nul};
 use shared_domain::{CommandBus, QueryBus};
 use std::convert::Infallible;
 use user_domain::access_token::Principal;
@@ -214,6 +214,7 @@ pub async fn apply(
     caller: Principal,
     target: &UserView,
     resolved: Resolved,
+    client: &ClientDetails,
 ) -> Result<UserView, UpdateRejection> {
     let command = UpdateUser {
         id: target.id.clone(),
@@ -223,6 +224,7 @@ pub async fn apply(
         new_password: resolved.new_password,
         old_password: resolved.old_password,
         two_factor_code: resolved.two_factor_code,
+        client_address: client.ip_address.clone(),
     };
     commands.dispatch(command).await.map_err(of_update)?;
     Ok(read_target(queries, &caller, &target.id).await?)
@@ -235,7 +237,8 @@ pub async fn apply(
 /// 406 for a format other than JSON and JSON-LD, 404 when nobody has the identifier, 403 for the
 /// record of another user, 415 for a body of another media type, 400 for a body that is not the expected JSON, a null or blank field or
 /// a wrong current password, 422 for input that breaks a rule, 401 or 403 when the step-up of an
-/// address change fails.
+/// address or password change fails, 423 while the account is locked by wrong current passwords
+/// or wrong second-factor codes, 503 when the lockout cannot be checked.
 #[utoipa::path(
     patch,
     path = "/users/{id}",
@@ -253,17 +256,19 @@ pub async fn apply(
         (status = 401, description = "Unauthorized", body = Problem, content_type = "application/problem+json"),
         (status = 404, description = "User not found", body = Problem, content_type = "application/problem+json"),
         (status = 422, description = "Validation error", body = ValidationProblem, content_type = "application/problem+json"),
-        (status = 423, description = "The second factor of the account is locked after too many wrong codes", body = Problem, content_type = "application/problem+json"),
+        (status = 423, description = "The account is locked after too many wrong current passwords or wrong second-factor codes; Retry-After tells how long", body = Problem, content_type = "application/problem+json"),
         (status = 429, description = "Too many requests", body = Problem, content_type = "application/problem+json"),
         (status = 403, description = "Access denied", body = Problem, content_type = "application/problem+json"),
         (status = 406, description = "Not acceptable", body = Problem, content_type = "application/problem+json"),
         (status = 415, description = "Unsupported media type", body = Problem, content_type = "application/problem+json"),
+        (status = 503, description = "The lockout cannot be checked", body = Problem, content_type = "application/problem+json"),
         (status = 500, description = "Internal server error", body = Problem, content_type = "application/problem+json"),
     ),
 )]
 pub async fn update_user_http(
     UpdateBuses { queries, commands }: UpdateBuses,
     Caller(principal): Caller,
+    client: ClientDetails,
     ApiPath(id): ApiPath<String>,
     headers: HeaderMap,
     body: Bytes,
@@ -272,7 +277,7 @@ pub async fn update_user_http(
     let target = read_target(&queries, &principal, &id).await?;
     let dto: UserPatchDto = parse_body(&headers, &body).await?;
     let resolved = validated(&queries, &target, Mode::Patch, dto.sent(), dto.first_null()).await?;
-    let updated = apply(&queries, &commands, principal, &target, resolved).await?;
+    let updated = apply(&queries, &commands, principal, &target, resolved, &client).await?;
     Ok(format.item(&updated))
 }
 
