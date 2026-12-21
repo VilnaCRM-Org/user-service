@@ -48,7 +48,7 @@ fn failed(error: &TwoFactorError) -> async_graphql::Error {
 
 #[Object]
 impl TwoFactorMutation {
-    /// SetupTwoFactors a AuthPayload.
+    /// SetupTwoFactors a AuthPayload. Requires a confirmed account.
     #[expect(
         clippy::doc_markdown,
         reason = "the description is the one of the contract snapshot, verbatim"

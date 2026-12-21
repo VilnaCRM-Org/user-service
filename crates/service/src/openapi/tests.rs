@@ -68,7 +68,7 @@ fn documents_every_operation(
     "post",
     "setup_2fa_http",
     "Authentication",
-    ("Set up two-factor authentication", "Generates a TOTP secret and provisioning URI for the authenticated user. Requires a recent sign-in: an older session answers 403, `Re-authentication required.`", "200 400 401 403 409 500")
+    ("Set up two-factor authentication", "Generates a TOTP secret and provisioning URI for the authenticated user. Requires a confirmed account (an unconfirmed one answers 403, `account_unconfirmed`) and a recent sign-in (an older session answers 403, `Re-authentication required.`).", "200 400 401 403 409 500")
 )]
 #[case(
     "/api/2fa/confirm",

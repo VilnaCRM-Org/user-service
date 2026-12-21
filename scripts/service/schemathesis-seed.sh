@@ -8,7 +8,7 @@
 # with the `test-fixtures` feature). With BUILD_IMAGE=0 and FIXTURES_IMAGE set (CI loads the image that one job built
 # from the Dockerfile target `fixtures`) nothing is built: a temporary compose override names that image for both services
 # and `run` gets no `--build` (compose has no `run --no-build`; without `--build` it uses the named image). The
-# script then mints a service token (ROLE_SERVICE) from the keys of that project, exports it as
+# script then mints a service token (ROLE_SERVICE with the scope users:create) from the keys of that project, exports it as
 # SCHEMATHESIS_SERVICE_TOKEN and runs the command. The service under test is not touched: it is still the production
 # image, and the fixtures image is used for the seed commands only.
 # Exit status: the command's; 2 for a usage error; 1 when the seed or the token fails.

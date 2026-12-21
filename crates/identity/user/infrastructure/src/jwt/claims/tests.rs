@@ -158,3 +158,31 @@ fn time_is_judged_before_issuer_and_audience() {
 
     assert_eq!(check(&payload), Err(AccessTokenRejection::InvalidClaims));
 }
+
+#[test]
+fn the_scopes_claim_gives_the_scopes_without_duplicates_blanks_and_non_strings() {
+    let payload = with(
+        "scopes",
+        Some(json!(["email", "users:create", "email", "", 7, null])),
+    );
+
+    let principal = check(&payload).expect("accepted");
+
+    assert_eq!(
+        principal.scopes(),
+        ["email".to_owned(), "users:create".to_owned()]
+    );
+    assert!(principal.has_scope("users:create"));
+}
+
+#[rstest]
+#[case(None)]
+#[case(Some(json!("users:create")))]
+#[case(Some(json!({"scope": "users:create"})))]
+#[case(Some(json!(null)))]
+fn a_token_without_a_list_of_scopes_holds_none(#[case] claim: Option<Value>) {
+    let principal = check(&with("scopes", claim)).expect("accepted");
+
+    assert_eq!(principal.scopes(), Vec::<String>::new());
+    assert!(!principal.has_scope("users:create"));
+}

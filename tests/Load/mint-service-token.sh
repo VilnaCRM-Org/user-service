@@ -1,11 +1,13 @@
 #!/usr/bin/env bash
-# Print a service access token (role ROLE_SERVICE) for the load scenarios that seed accounts through the batch endpoint.
+# Print a service access token (role ROLE_SERVICE, scope users:create) for the load scenarios that seed accounts through the batch endpoint.
 #
 # Usage: token="$(mint-service-token.sh)"
 # Reads: serviceToken (printed as it is when set), LOAD_TEST_PROJECT (the isolated environment; required when
 #   serviceToken is not set), API_PORT (the port of the service on localhost; default LOAD_TEST_APP_PORT, else 18081), and
 #   LOAD_TEST_CLIENT_ID and LOAD_TEST_CLIENT_SECRET (default the confidential client that the seed-oauth-client
-#   service of docker-compose.load_test.override.yml creates).
+#   service of docker-compose.load_test.override.yml creates), and LOAD_TEST_SERVICE_SCOPE (the scope asked for;
+#   default users:create, which POST /api/users/batch needs besides the role; the seeded client lists no scopes, so
+#   it may have any known scope).
 # The token is issued by the service itself through the client_credentials grant, so it has the stored record that
 # the session gate checks on every request; a token signed outside the service is refused.
 set -euo pipefail
@@ -23,6 +25,7 @@ fi
 port="${API_PORT:-${LOAD_TEST_APP_PORT:-18081}}"
 client_id="${LOAD_TEST_CLIENT_ID:-ID123}"
 client_secret="${LOAD_TEST_CLIENT_SECRET:-Secret1}"
+scope="${LOAD_TEST_SERVICE_SCOPE:-users:create}"
 
 # The value of a form field, percent-encoded byte by byte (the C locale makes each character one byte of the UTF-8
 # text).
@@ -41,7 +44,7 @@ form_value() {
 
 # The isolated environment publishes the service on the loopback interface only; the form travels on stdin.
 if ! answer="$(curl --silent --show-error --fail-with-body --max-time 30 --data @- "http://localhost:${port}/api/oauth/token" <<FORM
-grant_type=client_credentials&client_id=$(form_value "${client_id}")&client_secret=$(form_value "${client_secret}")
+grant_type=client_credentials&client_id=$(form_value "${client_id}")&client_secret=$(form_value "${client_secret}")&scope=$(form_value "${scope}")
 FORM
 )"; then
   echo "mint-service-token.sh: the token endpoint on port ${port} refused the client_credentials grant: ${answer:-no answer}" >&2

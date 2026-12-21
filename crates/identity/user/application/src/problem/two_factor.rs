@@ -62,6 +62,11 @@ pub fn of_two_factor(error: &TwoFactorError) -> TwoFactorRejection {
         TwoFactorError::AccessDenied => {
             Problem::new(StatusCode::FORBIDDEN).with_detail(error.to_string())
         }
+        TwoFactorError::AccountUnconfirmed => plain(
+            StatusCode::FORBIDDEN,
+            error,
+            TwoFactorError::ACCOUNT_UNCONFIRMED_CODE,
+        ),
         TwoFactorError::AlreadyEnabled => plain(
             StatusCode::CONFLICT,
             error,

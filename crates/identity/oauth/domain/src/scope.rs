@@ -15,11 +15,14 @@ pub enum Scope {
     Email,
     /// `profile`.
     Profile,
+    /// `users:create`: lets a service token register users through `POST /api/users/batch`, in
+    /// addition to the role `ROLE_SERVICE`.
+    UsersCreate,
 }
 
 impl Scope {
     /// Every scope the server knows (`scopes.available` of the PHP configuration).
-    pub const AVAILABLE: [Self; 2] = [Self::Email, Self::Profile];
+    pub const AVAILABLE: [Self; 3] = [Self::Email, Self::Profile, Self::UsersCreate];
 
     /// The scopes granted when a request names none (`scopes.default` of the PHP configuration).
     pub const DEFAULT: [Self; 1] = [Self::Email];
@@ -30,6 +33,7 @@ impl Scope {
         match self {
             Self::Email => "email",
             Self::Profile => "profile",
+            Self::UsersCreate => "users:create",
         }
     }
 

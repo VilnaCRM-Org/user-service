@@ -296,7 +296,7 @@ def private_key():
 def forge(claims=None, key=None, alg="RS256", headers=None, drop=()):
     now = int(time.time())
     c = {"sub": "qa-service", "iss": "vilnacrm-user-service", "aud": "vilnacrm-api", "exp": now + 900, "iat": now, "nbf": now,
-         "jti": uuid.uuid4().hex, "sid": uuid.uuid4().hex, "roles": ["ROLE_SERVICE"]}
+         "jti": uuid.uuid4().hex, "sid": uuid.uuid4().hex, "roles": ["ROLE_SERVICE"], "scopes": ["users:create"]}
     c.update(claims or {})
     for d in drop:
         c.pop(d, None)

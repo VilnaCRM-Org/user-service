@@ -53,6 +53,7 @@ impl From<TwoFactorError> for StepUpError {
             }
             other @ (TwoFactorError::AuthenticationRequired
             | TwoFactorError::AccessDenied
+            | TwoFactorError::AccountUnconfirmed
             | TwoFactorError::AlreadyEnabled
             | TwoFactorError::NotEnabled
             | TwoFactorError::SetupNotInitiated

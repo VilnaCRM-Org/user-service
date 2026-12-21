@@ -55,6 +55,7 @@ async fn bearer_token(world: &mut AppWorld, email: String) {
         email: Some(email),
         id: None,
         role: None,
+        scopes: None,
     });
     // As the PHP step does, the account of the address exists from now on.
     current_user_id(world).await;
@@ -71,6 +72,7 @@ async fn present_cookie(world: &mut AppWorld, email: &str, id: Option<String>) {
         email: Some(email.to_owned()),
         id: Some(id.clone()),
         role: None,
+        scopes: None,
     };
     sqlx::query(
         "INSERT INTO auth_sessions (id, user_id, ip_address, user_agent, created_at, expires_at, remember_me) \

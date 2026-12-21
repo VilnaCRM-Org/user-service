@@ -9,7 +9,7 @@ use serde_json::{Value, json};
 use test_support::bus::{FakeCommandBus, FakeQueryBus};
 use test_support::id::SequenceUuidGenerator;
 use tower::ServiceExt as _;
-use user_domain::access_token::{Principal, ROLE_SERVICE, ROLE_USER};
+use user_domain::access_token::{Principal, ROLE_SERVICE, ROLE_USER, SCOPE_USERS_CREATE};
 use user_domain::user::UserRepositoryError;
 
 use super::{BatchState, router};
@@ -67,6 +67,11 @@ fn app(queries: Arc<FakeQueryBus>, commands: Arc<FakeCommandBus>, max: usize) ->
 }
 
 fn service() -> Principal {
+    unscoped_service().with_scopes(vec![SCOPE_USERS_CREATE.to_owned()])
+}
+
+/// A service token that holds the role and not the scope.
+fn unscoped_service() -> Principal {
     Principal::new("client".to_owned(), None, vec![ROLE_SERVICE.to_owned()])
 }
 
@@ -145,6 +150,38 @@ async fn a_caller_without_the_service_role_gets_403_and_nothing_runs() {
 
     assert_eq!(status, StatusCode::FORBIDDEN);
     assert_eq!(answer["detail"], "Access Denied.");
+    assert_eq!(queries.asked(), Vec::<&str>::new());
+    assert_eq!(commands.dispatched(), Vec::<&str>::new());
+}
+
+#[tokio::test]
+async fn a_service_token_without_the_scope_gets_403_insufficient_scope_and_nothing_runs() {
+    let queries = queries(&[]);
+    let commands = commands();
+    let app = app(Arc::clone(&queries), Arc::clone(&commands), 100);
+    let request = Request::post("/users/batch")
+        .header(header::CONTENT_TYPE, "application/json")
+        .extension(unscoped_service())
+        .body(Body::from(body(&[entry("a@b.co")])))
+        .unwrap();
+
+    let response = app.oneshot(request).await.unwrap();
+
+    assert_eq!(response.status(), StatusCode::FORBIDDEN);
+    assert_eq!(
+        response
+            .headers()
+            .get(header::WWW_AUTHENTICATE)
+            .and_then(|value| value.to_str().ok()),
+        Some("Bearer error=\"insufficient_scope\", scope=\"users:create\"")
+    );
+    let bytes = response.into_body().collect().await.unwrap().to_bytes();
+    let answer: Value = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(answer["status"], 403);
+    assert_eq!(
+        answer["detail"],
+        "The access token lacks the \"users:create\" scope this operation needs."
+    );
     assert_eq!(queries.asked(), Vec::<&str>::new());
     assert_eq!(commands.dispatched(), Vec::<&str>::new());
 }

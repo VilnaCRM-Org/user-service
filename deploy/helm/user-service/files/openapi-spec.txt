@@ -151,7 +151,7 @@ paths:
       tags:
       - Authentication
       summary: Set up two-factor authentication
-      description: 'Generates a TOTP secret and provisioning URI for the authenticated user. Requires a recent sign-in: an older session answers 403, `Re-authentication required.`'
+      description: Generates a TOTP secret and provisioning URI for the authenticated user. Requires a confirmed account (an unconfirmed one answers 403, `account_unconfirmed`) and a recent sign-in (an older session answers 403, `Re-authentication required.`).
       operationId: setup_2fa_http
       requestBody:
         description: The new EmptyResponse resource
@@ -173,7 +173,7 @@ paths:
         '401':
           description: Authentication required
         '403':
-          description: The token does not hold the user role, or the sign-in is not recent
+          description: The token does not hold the user role, the account is not confirmed (`account_unconfirmed`) or the sign-in is not recent
           content:
             application/problem+json:
               schema:
@@ -688,7 +688,7 @@ paths:
       tags:
       - Authentication
       summary: Complete authenticated passkey registration
-      description: Verifies WebAuthn attestation and stores the passkey for the authenticated user.
+      description: 'Verifies WebAuthn attestation and stores the passkey for the authenticated user. Requires a confirmed account: an unconfirmed one answers 403, `account_unconfirmed`, and the challenge stays unused.'
       operationId: passkey_register_complete_http
       requestBody:
         description: The new EmptyResponse resource
@@ -721,6 +721,12 @@ paths:
           description: Invalid request payload
         '401':
           description: Authentication required or invalid passkey challenge
+        '403':
+          description: The account is not confirmed (`account_unconfirmed`)
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
         '409':
           description: Passkey credential is already registered
         '415':
@@ -748,7 +754,7 @@ paths:
       tags:
       - Authentication
       summary: Start authenticated passkey registration
-      description: 'Creates WebAuthn public key creation options for the authenticated user. Requires a recent sign-in: an older session answers 403, `Re-authentication required.`'
+      description: Creates WebAuthn public key creation options for the authenticated user. Requires a confirmed account (an unconfirmed one answers 403, `account_unconfirmed`) and a recent sign-in (an older session answers 403, `Re-authentication required.`).
       operationId: passkey_register_options_http
       requestBody:
         description: The new EmptyResponse resource
@@ -785,7 +791,7 @@ paths:
         '401':
           description: Authentication required
         '403':
-          description: Re-authentication required
+          description: The account is not confirmed (`account_unconfirmed`) or re-authentication is required
           content:
             application/problem+json:
               schema:
@@ -1661,7 +1667,7 @@ paths:
       tags:
       - User
       summary: Creates a User resource.
-      description: Creates a User resource.
+      description: 'Creates a User resource. Requires the role ROLE_SERVICE and, in the client_credentials access token, the scope `users:create` (request it with `scope=users:create` at `POST /api/oauth/token`). A service token without the scope is refused with 403 and `WWW-Authenticate: Bearer error="insufficient_scope", scope="users:create"`.'
       operationId: create_batch_http
       requestBody:
         content:

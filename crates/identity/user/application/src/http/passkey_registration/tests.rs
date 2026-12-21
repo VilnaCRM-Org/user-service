@@ -231,8 +231,17 @@ async fn an_unknown_field_or_a_broken_body_is_a_400() {
 
 #[tokio::test]
 async fn a_challenge_of_another_user_is_a_401() {
-    let app = app(Parts::default(), true);
-    let other = signed_in("00000000-0000-0000-0000-000000000009");
+    let other_id = "00000000-0000-0000-0000-000000000009";
+    let app = app(
+        Parts {
+            users: test_support::users::InMemoryUsers::new()
+                .with(test_support::users::record(USER_ID, "ann@example.com"))
+                .with(test_support::users::record(other_id, "bob@example.com")),
+            ..Parts::default()
+        },
+        true,
+    );
+    let other = signed_in(other_id);
 
     let (response, body) = send(&app, COMPLETE, &complete_body(&json!({})), Some(other)).await;
 

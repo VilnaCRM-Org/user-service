@@ -101,9 +101,9 @@ type Mutation {
   deleteUser(input: deleteUserInput!): deleteUserPayload
   "DisableTwoFactors a AuthPayload."
   disableTwoFactorUser(input: disableTwoFactorUserInput!): disableTwoFactorUserPayload
-  "Verifies WebAuthn attestation and stores a passkey for the authenticated user."
+  "Verifies WebAuthn attestation and stores a passkey for the authenticated user. Requires a confirmed account."
   passkeyRegistrationCompleteUser(input: passkeyRegistrationCompleteUserInput!): passkeyRegistrationCompleteUserPayload
-  "Creates WebAuthn public key creation options for the authenticated user."
+  "Creates WebAuthn public key creation options for the authenticated user. Requires a confirmed account."
   passkeyRegistrationOptionsUser(input: passkeyRegistrationOptionsUserInput!): passkeyRegistrationOptionsUserPayload
   "Verifies WebAuthn assertion and returns authentication data."
   passkeySignInCompleteUser(input: passkeySignInCompleteUserInput!): passkeySignInCompleteUserPayload
@@ -125,7 +125,7 @@ type Mutation {
   resendEmailToUser(input: resendEmailToUserInput!): resendEmailToUserPayload
   "SetPasswords a User."
   setPasswordUser(input: setPasswordUserInput!): setPasswordUserPayload
-  "SetupTwoFactors a AuthPayload."
+  "SetupTwoFactors a AuthPayload. Requires a confirmed account."
   setupTwoFactorUser(input: setupTwoFactorUserInput!): setupTwoFactorUserPayload
   "SignIns a AuthPayload."
   signInUser(input: signInUserInput!): signInUserPayload

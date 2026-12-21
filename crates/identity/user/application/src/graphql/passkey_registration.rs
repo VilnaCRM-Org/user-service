@@ -76,7 +76,7 @@ pub struct PasskeyRegistrationMutation;
 
 #[Object]
 impl PasskeyRegistrationMutation {
-    /// Creates WebAuthn public key creation options for the authenticated user.
+    /// Creates WebAuthn public key creation options for the authenticated user. Requires a confirmed account.
     #[graphql(name = "passkeyRegistrationOptionsUser")]
     async fn passkey_registration_options_user(
         &self,
@@ -97,7 +97,7 @@ impl PasskeyRegistrationMutation {
         }))
     }
 
-    /// Verifies WebAuthn attestation and stores a passkey for the authenticated user.
+    /// Verifies WebAuthn attestation and stores a passkey for the authenticated user. Requires a confirmed account.
     #[graphql(name = "passkeyRegistrationCompleteUser")]
     async fn passkey_registration_complete_user(
         &self,
