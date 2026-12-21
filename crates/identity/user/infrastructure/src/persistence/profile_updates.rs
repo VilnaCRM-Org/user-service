@@ -15,17 +15,25 @@ use shared_infrastructure::persistence::{UnitOfWork, outbox};
 use sqlx::{PgConnection, PgPool};
 use user_domain::profile::{ProfileChange, ProfileError, ProfileEvents, ProfileStore};
 use user_domain::session::{RevocationReason, RevokedCount};
-use user_domain::user::UserRepositoryError;
 
 use super::credentials_revocation::CredentialsRevocation;
-use super::{email_change_requests, password_reset_tokens, sessions, users::PgUserRepository};
+use super::{email_change_requests, password_reset_tokens, sessions};
 use crate::cache::CachedUserRepository;
+
+/// Locks the row of the account first in the transaction and reads the address it holds now.
+const LOCK_ACCOUNT: &str = "SELECT email FROM users WHERE id = $1 FOR UPDATE";
+
+/// The columns that a profile update owns. `$3` tells whether the password changes: otherwise the
+/// password and its flag are left as the row holds them.
+const UPDATE_PROFILE_COLUMNS: &str = "UPDATE users SET initials = $2, \
+    password = CASE WHEN $3 THEN $4 ELSE password END, \
+    has_password = CASE WHEN $3 THEN TRUE ELSE has_password END, pending_email = $5 \
+    WHERE id = $1";
 
 /// The profile updates over PostgreSQL.
 #[derive(Debug, Clone)]
 pub struct PgProfileStore {
     pool: PgPool,
-    users: PgUserRepository,
     cache: CachedUserRepository,
     mail: MailOutbox,
     clock: Arc<dyn Clock>,
@@ -43,7 +51,6 @@ impl PgProfileStore {
         clock: Arc<dyn Clock>,
     ) -> Self {
         Self {
-            users: PgUserRepository::new(pool.clone()),
             pool,
             cache,
             mail,
@@ -65,12 +72,10 @@ impl PgProfileStore {
         events: ProfileEvents<'_>,
     ) -> Result<(), ProfileError> {
         let mut work = UnitOfWork::begin(&self.pool).await.map_err(unavailable)?;
-        let saved = self
-            .users
-            .update_on(work.connection(), change.user)
-            .await
-            .map_err(failed)?;
-        let revoked = self.revoke_others(work.connection(), change).await?;
+        let previous_email = Self::store_account(work.connection(), change).await?;
+        let revoked = self
+            .revoke_others(work.connection(), change, &previous_email)
+            .await?;
         email_change_requests::write_on(
             work.connection(),
             change.user,
@@ -85,9 +90,48 @@ impl PgProfileStore {
             .map_err(unavailable)?;
         work.commit().await.map_err(unavailable)?;
         self.cache
-            .forget(change.user, saved.previous_email.as_deref())
+            .forget(change.user, Some(previous_email.as_str()))
             .await;
         Ok(())
+    }
+
+    /// Locks the row of the account, reads its address as it is now and writes the columns that a
+    /// profile update owns: the initials, the pending address and, only when the password changes,
+    /// the password. The other columns (a password that a reset wrote, the two-factor settings, the
+    /// avatar) stay as the row holds them, whatever the copy that the update read before. Answers
+    /// the address that the row held.
+    async fn store_account(
+        connection: &mut PgConnection,
+        change: &ProfileChange<'_>,
+    ) -> Result<String, ProfileError> {
+        let record = change.user.record();
+        let address = Self::lock_account(connection, record.id.as_uuid()).await?;
+        sqlx::query(UPDATE_PROFILE_COLUMNS)
+            .bind(record.id.as_uuid())
+            .bind(&record.initials)
+            .bind(change.revoke_others.is_some())
+            .bind(&record.password_hash)
+            .bind(&record.pending_email)
+            .execute(connection)
+            .await
+            .map_err(unavailable)?;
+        Ok(address)
+    }
+
+    /// Locks the row of the account and reads its address; an account that is gone is a failure.
+    async fn lock_account(
+        connection: &mut PgConnection,
+        id: uuid::Uuid,
+    ) -> Result<String, ProfileError> {
+        let locked: Option<String> = sqlx::query_scalar(LOCK_ACCOUNT)
+            .bind(id)
+            .fetch_optional(connection)
+            .await
+            .map_err(unavailable)?;
+        locked.ok_or_else(|| {
+            tracing::warn!("a profile update found no account to store");
+            ProfileError::Unavailable
+        })
     }
 
     /// Revokes the other sessions and, as the password changed, the pending second steps and the credentials that other
@@ -97,6 +141,7 @@ impl PgProfileStore {
         &self,
         connection: &mut PgConnection,
         change: &ProfileChange<'_>,
+        address: &str,
     ) -> Result<RevokedCount, ProfileError> {
         let Some(others) = change.revoke_others else {
             return Ok(RevokedCount::default());
@@ -122,7 +167,7 @@ impl PgProfileStore {
             .await
             .map_err(unavailable)?;
         self.credentials
-            .revoke(connection, change.user.email())
+            .revoke(connection, address)
             .await
             .map_err(|error| unavailable_cause(error.as_ref()))?;
         Ok(revoked)
@@ -139,15 +184,6 @@ fn unavailable(error: sqlx::Error) -> ProfileError {
 }
 
 fn unavailable_cause(error: &dyn std::error::Error) -> ProfileError {
-    tracing::warn!(%error, "a profile update could not be stored");
-    ProfileError::Unavailable
-}
-
-#[expect(
-    clippy::needless_pass_by_value,
-    reason = "the function is the argument of `map_err`, which hands the error over by value"
-)]
-fn failed(error: UserRepositoryError) -> ProfileError {
     tracing::warn!(%error, "a profile update could not be stored");
     ProfileError::Unavailable
 }

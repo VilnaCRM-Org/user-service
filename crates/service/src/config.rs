@@ -457,9 +457,11 @@ pub const MAX_MAIL_RELAY_CONCURRENCY: usize = 64;
 /// How many deliveries a pool of `max_connections` serves at once, and at least 1.
 ///
 /// Every delivery takes a pooled connection for each statement it runs (the currency check, the lease renewal and
-/// the outcome), and the loop that claims the next delivery takes one as well, so one connection
-/// is kept for the claim; deliveries beyond that would only wait for the pool until
-/// `DATABASE_ACQUIRE_TIMEOUT`, fail and be tried again after the retry delay.
+/// the outcome). The claim of the next delivery runs one at a time in the loop of the relay, between
+/// the deliveries, so it needs no connection of its own at the same time; one connection of the pool
+/// is kept free all the same, as a safety margin (the probes, a statement that waits). Deliveries
+/// beyond that would only wait for the pool until `DATABASE_ACQUIRE_TIMEOUT`, fail and be tried
+/// again after the retry delay.
 #[must_use]
 pub fn mail_relay_capacity(max_connections: u32) -> usize {
     usize::try_from(max_connections)
@@ -564,7 +566,7 @@ fn mail_relay_concurrency(
             "MAIL_RELAY_CONCURRENCY",
             format!(
                 "must not be above {capacity}: DATABASE_MAX_CONNECTIONS ({max_connections}) keeps \
-                 one connection for the claim of the next delivery, and a delivery in flight \
+                 one connection free as a safety margin, and a delivery in flight \
                  needs the pool for each of its statements"
             ),
         );

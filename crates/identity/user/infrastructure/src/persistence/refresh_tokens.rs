@@ -13,7 +13,7 @@ use sqlx::{PgPool, Row as _};
 use time::OffsetDateTime;
 use user_domain::session::{RefreshToken, RevocationReason, Session};
 
-use super::sessions::{reason_of, session_of_prefixed};
+use super::sessions::{LOCK_SESSION, reason_of, session_of_prefixed};
 
 /// The columns of a token, in the order every `SELECT` of this file lists them.
 macro_rules! token_columns {
@@ -130,7 +130,7 @@ pub(super) async fn mark_rotated(
 }
 
 /// The rotation of a token and the storing of its successor, in one statement (run under the
-/// session lock of [`LOCK_SESSION`]).
+/// session lock of [`LOCK_SESSION`], which comes first in the lock order of users, sessions, tokens).
 ///
 /// The CTE `rotated` is the guard of [`mark_rotated`]; the successor is inserted and the other
 /// active tokens of its session superseded only if the guard let this call win (the rotated token
@@ -152,18 +152,8 @@ const ROTATE: &str = "WITH rotated AS ( \
         AND EXISTS (SELECT 1 FROM rotated) RETURNING id) \
     SELECT EXISTS (SELECT 1 FROM rotated) AS won";
 
-/// The lock that serialises the rotations of one session: taken before [`ROTATE`] touches a token.
-///
-/// A session can hold several active tokens (a reuse inside the grace window issues one next to
-/// the other). Two rotations of different tokens of it would each lock their own token in
-/// `rotated` and then wait for the sibling in `superseded`, and PostgreSQL ends one of them with
-/// a deadlock error. With this lock first, the second rotation starts when the first has
-/// committed; its token has been superseded by then and it loses, which is the same outcome as
-/// the race of one token. A session that is not there locks nothing.
-const LOCK_SESSION: &str = "SELECT 1 FROM auth_sessions WHERE id = $1 FOR UPDATE";
-
 /// Rotates `old_token_hash` and stores `successor`, which is a fresh token (neither rotated nor
-/// revoked), in one short transaction: the session lock of [`LOCK_SESSION`], then [`ROTATE`].
+/// revoked), in one short transaction: the session lock of [`LOCK_SESSION`] (it serialises the rotations of one session: a session can hold several active tokens, and two rotations of different tokens of it would each lock their own token and then wait for the sibling, which PostgreSQL ends with a deadlock error), then [`ROTATE`].
 pub(super) async fn rotate(
     pool: &PgPool,
     old_token_hash: &str,
@@ -189,7 +179,57 @@ pub(super) async fn rotate(
     Ok(won)
 }
 
-/// The grace guard: the one reuse of a rotated token inside its window is spent once.
+/// The grace guard, the successor and the supersede of a reuse, in one statement (run under the
+/// session lock of [`LOCK_SESSION`], like [`ROTATE`]).
+///
+/// The CTE `spent` is the grace guard: the one reuse of a rotated token inside its window is spent
+/// once. The successor is inserted and the other active tokens of its session superseded only if
+/// the guard let this call win. The answer is whether this call won; a loser changes nothing.
+const REUSE_IN_GRACE: &str = "WITH spent AS ( \
+        UPDATE auth_refresh_tokens SET grace_used = true \
+        WHERE token_hash = $1::bpchar AND rotated_at >= $2 AND grace_used = false \
+        AND revoked_at IS NULL AND expires_at > $3 RETURNING id), \
+    stored AS ( \
+        INSERT INTO auth_refresh_tokens (id, session_id, user_id, token_hash, rotated_at, \
+        grace_used, revoked_at, revoked_reason, expires_at) \
+        SELECT $4::varchar, $5::varchar, $6::varchar, $7::bpchar, NULL, false, NULL, NULL, \
+        $8::timestamptz WHERE EXISTS (SELECT 1 FROM spent) RETURNING id), \
+    superseded AS ( \
+        UPDATE auth_refresh_tokens SET rotated_at = $3, grace_used = true \
+        WHERE session_id = $5::varchar AND rotated_at IS NULL AND revoked_at IS NULL \
+        AND id <> $4::varchar AND EXISTS (SELECT 1 FROM spent) RETURNING id) \
+    SELECT EXISTS (SELECT 1 FROM spent) AS won";
+
+/// Spends the reuse of `token_hash` and stores `successor`, in one short transaction: the session
+/// lock of [`LOCK_SESSION`], then [`REUSE_IN_GRACE`].
+pub(super) async fn reuse_in_grace(
+    pool: &PgPool,
+    token_hash: &str,
+    window_started_at: SystemTime,
+    successor: &RefreshToken,
+    now: SystemTime,
+) -> Result<bool, sqlx::Error> {
+    let mut work = UnitOfWork::begin(pool).await?;
+    sqlx::query(LOCK_SESSION)
+        .bind(&successor.session_id)
+        .execute(work.connection())
+        .await?;
+    let won = sqlx::query_scalar(REUSE_IN_GRACE)
+        .bind(token_hash)
+        .bind(OffsetDateTime::from(window_started_at))
+        .bind(OffsetDateTime::from(now))
+        .bind(&successor.id)
+        .bind(&successor.session_id)
+        .bind(&successor.user_id)
+        .bind(&successor.token_hash)
+        .bind(OffsetDateTime::from(successor.expires_at))
+        .fetch_one(work.connection())
+        .await?;
+    work.commit().await?;
+    Ok(won)
+}
+
+/// The grace guard alone: the one reuse of a rotated token inside its window is spent once.
 pub(super) async fn mark_grace_used(
     pool: &PgPool,
     token_hash: &str,

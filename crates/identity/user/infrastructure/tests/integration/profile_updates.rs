@@ -9,7 +9,7 @@ use test_support::clock::FakeClock;
 use user_domain::email_change::{
     EmailChangeIssue, EmailChangeRequest, EmailChangeWrite, RequestedChange,
 };
-use user_domain::password_reset::PasswordResetStore as _;
+use user_domain::password_reset::{PasswordResetConfirmer as _, PasswordResetStore as _};
 use user_domain::profile::{
     EventsFailed, OtherSessions, ProfileChange, ProfileError, ProfileStore as _,
 };
@@ -22,8 +22,12 @@ use user_infrastructure::persistence::{
     CredentialsRevocation, PgProfileStore, PgSessionStore, PgUserRepository,
 };
 
+use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
+
+use crate::password_reset_confirmation::{confirmation, stack};
+use crate::password_reset_tokens::{issue as reset_issue, owner_email, store as reset_tokens};
 use crate::sessions::{session, token};
-use crate::support::{RecordingRevoker, at, id, record, valkey_settings};
+use crate::support::{RecordingRevoker, at, busy_pool, id, record, valkey_settings};
 
 fn store(pool: &PgPool) -> PgProfileStore {
     let valkey =
@@ -710,4 +714,119 @@ async fn a_revoker_that_fails_rolls_the_password_change_back(pool: PgPool) {
         count(&pool, "SELECT COUNT(*) FROM outbox_messages").await,
         0
     );
+}
+
+/// The profile update used to write every column of the copy that the command read before it. A
+/// password that a reset committed in between was written back to the old hash.
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn a_profile_update_does_not_write_back_the_password_of_a_stale_copy(pool: PgPool) {
+    let copy = stored_user(&pool).await;
+    sqlx::query(
+        "UPDATE users SET password = '$2y$12$reset', two_factor_enabled = FALSE WHERE id = $1",
+    )
+    .bind(id(1).as_uuid())
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    store(&pool)
+        .store(
+            &ProfileChange {
+                user: &copy,
+                revoke_others: None,
+                email_change: EmailChangeWrite::Withdraw,
+            },
+            &|_revoked| Ok(vec![message("user.updated")]),
+        )
+        .await
+        .unwrap();
+
+    let row: (String, bool) =
+        sqlx::query_as("SELECT password, two_factor_enabled FROM users WHERE id = $1")
+            .bind(id(1).as_uuid())
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(row, ("$2y$12$reset".to_owned(), false));
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn a_profile_update_of_a_user_that_is_gone_is_a_store_failure(pool: PgPool) {
+    let copy = User::restore(record(1, "ann@example.com"));
+
+    let result = store(&pool)
+        .store(
+            &ProfileChange {
+                user: &copy,
+                revoke_others: None,
+                email_change: EmailChangeWrite::Withdraw,
+            },
+            &|_revoked| Ok(vec![message("user.updated")]),
+        )
+        .await;
+
+    assert!(matches!(result, Err(ProfileError::Unavailable)));
+}
+
+/// A reset confirmation took the token row and then the user row, and a password change took the
+/// user row and then spent the reset tokens: two opposite orders, which PostgreSQL ends with a
+/// deadlock error. Both take the user row first now.
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn a_reset_confirmation_racing_a_password_change_of_the_same_user_never_deadlocks(
+    options: PgPoolOptions,
+    connect: PgConnectOptions,
+) {
+    const ROUNDS: u8 = 15;
+    let pool = busy_pool(options, connect).await;
+    let (confirmer, profiles) = (stack(&pool).confirmer, store(&pool));
+    for round in 0..ROUNDS {
+        let number = 100 + u128::from(round);
+        let character = char::from(b'a'.saturating_add(round));
+        let owner = User::restore(record(number, &owner_email(number)));
+        PgUserRepository::new(pool.clone())
+            .save(&owner)
+            .await
+            .unwrap();
+        reset_tokens(&pool)
+            .issue(&reset_issue(number, character))
+            .await
+            .unwrap();
+        let mut reset = confirmation(
+            User::restore(record(number, &owner_email(number))),
+            character,
+            10,
+        );
+        reset.mails[0].key.event_id = id(10_000 + u128::from(round));
+        for message in &mut reset.outbox {
+            message.id = id(20_000 + u128::from(round));
+        }
+        let mut changed = owner;
+        changed.set_password_hash("$2y$12$profile".to_owned());
+
+        let change = ProfileChange {
+            user: &changed,
+            revoke_others: Some(OtherSessions {
+                keep_session_id: None,
+                at: at(5),
+            }),
+            email_change: EmailChangeWrite::Withdraw,
+        };
+        let events = |_revoked| Ok(vec![message("user.all_sessions_revoked")]);
+        let (confirmed, updated) = tokio::join!(
+            confirmer.confirm(&reset, &[]),
+            profiles.store(&change, &events)
+        );
+
+        assert!(
+            !matches!(
+                confirmed,
+                Err(user_domain::password_reset::ConfirmationError::Unavailable)
+            ),
+            "round {round}: the confirmation failed (deadlock?): {confirmed:?}"
+        );
+        assert!(
+            updated.is_ok(),
+            "round {round}: the update failed (deadlock?): {updated:?}"
+        );
+    }
 }

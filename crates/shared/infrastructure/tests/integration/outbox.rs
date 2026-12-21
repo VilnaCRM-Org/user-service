@@ -37,11 +37,20 @@ fn message(number: u128, seconds: u64) -> OutboxMessage {
 struct Recorder {
     records: Mutex<Vec<OutgoingRecord>>,
     fail_on: Option<String>,
+    /// The record whose payload this is is refused by the broker for good.
+    reject_on: Option<String>,
 }
 
 #[async_trait]
 impl MessagePublisher for Recorder {
     async fn publish(&self, record: OutgoingRecord) -> Result<(), MessagingError> {
+        if self
+            .reject_on
+            .as_deref()
+            .is_some_and(|payload| record.payload == payload.as_bytes())
+        {
+            return Err(MessagingError::Rejected);
+        }
         if self
             .fail_on
             .as_deref()
@@ -636,18 +645,20 @@ async fn a_batch_stops_when_the_lease_left_no_longer_covers_a_publish_and_gives_
     )
     .await;
     let short = store(&pool).with_lease(OutboxLease {
-        duration: Duration::from_millis(900),
-        publish_timeout: Duration::from_millis(300),
+        duration: Duration::from_secs(3),
+        publish_timeout: Duration::from_secs(2),
     });
-    let slow = Slow(Duration::from_millis(350), Recorder::default());
+    // The first publish starts with the lease almost whole (0 s + 2 s < 3 s); after it 1.5 s have
+    // passed and 1.5 s + 2 s is more than 3 s, so the batch stops: one second of margin each way.
+    let slow = Slow(Duration::from_millis(1500), Recorder::default());
 
     let report = short.relay_batch(10, &slow).await.unwrap();
 
-    assert_eq!(report.published, 2);
+    assert_eq!(report.published, 1);
     assert_eq!(report.unmarked, 0);
     assert_eq!(report.failure, None);
-    assert_eq!(payloads(&slow.1), [r#"{"n":1}"#, r#"{"n":2}"#]);
-    assert_eq!(count(&pool, "WHERE published_at IS NULL").await, 2);
+    assert_eq!(payloads(&slow.1), [r#"{"n":1}"#]);
+    assert_eq!(count(&pool, "WHERE published_at IS NULL").await, 3);
     assert_eq!(claimed(&pool).await, 0);
 }
 
@@ -740,4 +751,87 @@ async fn the_claim_migrations_apply_and_revert_cleanly(pool: PgPool) {
     assert_eq!(columns_after_revert, Vec::<(String, String, String)>::new());
     assert_eq!(index_after_revert, Vec::<String>::new());
     assert_eq!(index_again, index);
+}
+
+async fn attempts(pool: &PgPool, number: u128) -> i32 {
+    sqlx::query_scalar("SELECT attempts FROM outbox_messages WHERE id = $1")
+        .bind(uuid::Uuid::from_u128(number))
+        .fetch_one(pool)
+        .await
+        .unwrap()
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn a_row_the_broker_refuses_for_good_does_not_block_the_other_keys(pool: PgPool) {
+    seed(
+        &pool,
+        &[keyed(1, "a"), keyed(2, "b"), keyed(3, "c"), keyed(4, "a")],
+    )
+    .await;
+    let broker = Recorder {
+        reject_on: Some(r#"{"n":1}"#.to_owned()),
+        ..Recorder::default()
+    };
+
+    let first = store(&pool).relay_batch(10, &broker).await.unwrap();
+    let second = store(&pool).relay_batch(10, &broker).await.unwrap();
+
+    assert_eq!(
+        (first.published, first.rejected, first.failure),
+        (2, 1, None)
+    );
+    assert_eq!(
+        (second.published, second.rejected, second.failure),
+        (0, 1, None)
+    );
+    assert_eq!(payloads(&broker), [r#"{"n":2}"#, r#"{"n":3}"#]);
+    assert_eq!(attempts(&pool, 1).await, 2);
+    assert_eq!(attempts(&pool, 2).await, 0);
+    // The later row of the refused key waits behind it, in order, and nothing stays claimed.
+    assert_eq!(count(&pool, "WHERE published_at IS NULL").await, 2);
+    assert_eq!(claimed(&pool).await, 0);
+}
+
+/// Closes the pool of the store once it has published, so that the marking fails.
+#[derive(Debug)]
+struct ClosesThePool(PgPool);
+
+#[async_trait]
+impl MessagePublisher for ClosesThePool {
+    async fn publish(&self, _record: OutgoingRecord) -> Result<(), MessagingError> {
+        self.0.close().await;
+        Ok(())
+    }
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn a_marking_that_fails_twice_is_reported_and_the_rows_wait_for_their_lease(pool: PgPool) {
+    seed(&pool, &[message(1, 0)]).await;
+
+    let report = store(&pool)
+        .relay_batch(10, &ClosesThePool(pool.clone()))
+        .await
+        .unwrap();
+
+    assert!(report.settle_failed);
+    assert_eq!((report.published, report.unmarked), (0, 0));
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_attempts_column_starts_at_zero_and_goes_with_its_migration(pool: PgPool) {
+    MIGRATOR.run(&pool).await.unwrap();
+    seed(&pool, &[message(1, 0)]).await;
+    let initial = attempts(&pool, 1).await;
+
+    MIGRATOR.undo(&pool, 20_271_221_010_300).await.unwrap();
+    let columns: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM information_schema.columns \
+         WHERE table_schema = current_schema() AND table_name = 'outbox_messages' \
+         AND column_name = 'attempts'",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(initial, 0);
+    assert_eq!(columns, 0);
 }

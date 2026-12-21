@@ -408,6 +408,25 @@ async fn of_two_parallel_removals_exactly_one_writes_the_event(pool: PgPool) {
     assert_eq!(count(&pool, "outbox_messages").await, 1);
 }
 
+/// Waits until a backend of this database waits for a lock, which is the proof that the removal has
+/// reached the user row that the test holds; no sleep guesses how long that takes.
+async fn wait_until_a_backend_waits_for_a_lock(pool: &PgPool) {
+    for _ in 0..400 {
+        let waiting: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM pg_stat_activity \
+             WHERE datname = current_database() AND wait_event_type = 'Lock'",
+        )
+        .fetch_one(pool)
+        .await
+        .unwrap();
+        if waiting > 0 {
+            return;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+    }
+    panic!("no backend waited for a lock within 10 seconds");
+}
+
 #[sqlx::test(migrator = "MIGRATOR")]
 async fn rows_that_a_writer_commits_while_the_removal_waits_for_the_user_row_are_removed_too(
     pool: PgPool,
@@ -423,7 +442,7 @@ async fn rows_that_a_writer_commits_while_the_removal_waits_for_the_user_row_are
         .unwrap();
     let remover = stack.remover.clone();
     let removing = tokio::spawn(async move { remover.remove(&removal(owner), &[]).await });
-    tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+    wait_until_a_backend_waits_for_a_lock(&pool).await;
     assert!(
         !removing.is_finished(),
         "the removal waits for the row lock"

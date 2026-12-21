@@ -35,8 +35,15 @@ pub struct RelayReport {
     /// Messages the broker took but that could not be marked: the lease on them ran out and
     /// another relay claimed them, so they will be published again (at least once).
     pub unmarked: usize,
-    /// The failure that stopped the batch: the rest of the rows stay pending, in order.
+    /// The failure that stopped the batch (the broker could not be reached): the rest of the rows
+    /// stay pending, in order.
     pub failure: Option<MessagingError>,
+    /// Rows the broker refused (a record that retrying does not help): each was released with its
+    /// attempts counted, and the batch went on with the other keys.
+    pub rejected: usize,
+    /// The marking of the published rows failed twice, so they stay claimed until their lease runs
+    /// out and are then published again.
+    pub settle_failed: bool,
 }
 
 impl RelayReport {
@@ -45,6 +52,8 @@ impl RelayReport {
         published: 0,
         unmarked: 0,
         failure: None,
+        rejected: 0,
+        settle_failed: false,
     };
 }
 
@@ -53,8 +62,9 @@ impl RelayReport {
 pub trait OutboxStore: std::fmt::Debug + Send + Sync {
     /// Claims up to `limit` pending messages under a lease, publishes them in order through
     /// `publisher` while holding no transaction and no connection, and marks each one published
-    /// once the broker acknowledged it, if the lease is still its own. The first failure ends the
-    /// batch and the claim on the rest is given back. A message is never claimed while an earlier
+    /// once the broker acknowledged it, if the lease is still its own. A broker that cannot be reached ends
+    /// the batch; a record that the broker refuses is skipped and counted, and the batch goes on with
+    /// the other keys. The claim on the rest is given back. A message is never claimed while an earlier
     /// message of the same key is unpublished.
     async fn relay_batch(
         &self,
