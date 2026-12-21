@@ -79,3 +79,11 @@ Feature: Passkey management of a signed-in user
     When the signed-in passkey user "pk-remove-2fa@test.com" removes the passkey labelled "Spare" with the two-factor code "ABCD-EFGH"
     Then the response status code should be 204
     And the passkey user "pk-remove-2fa@test.com" should have 1 stored passkeys
+
+  Scenario: A registration does not start on an unconfirmed account
+    Given a passkey user "pk-unconfirmed@test.com" signed up with a software authenticator
+    And user with email "pk-unconfirmed@test.com" is not confirmed
+    When the signed-in passkey user requests passkey registration options
+    Then the response status code should be 403
+    And the error message should be "Confirm your e-mail address before you register a passkey."
+    And the passkey user "pk-unconfirmed@test.com" should have 1 stored passkeys
