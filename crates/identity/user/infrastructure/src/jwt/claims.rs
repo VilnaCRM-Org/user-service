@@ -32,11 +32,10 @@ pub(super) fn principal(
     check_issuer(claims, expected.issuer)?;
     check_audience(claims, expected.audience)?;
     check_session_binding(claims)?;
-    Ok(Principal::new(
-        subject(claims)?,
-        session_id(claims)?,
-        roles(claims)?,
-    ))
+    Ok(
+        Principal::new(subject(claims)?, session_id(claims)?, roles(claims)?)
+            .with_scopes(scopes(claims)),
+    )
 }
 
 const fn rejected() -> AccessTokenRejection {
@@ -144,6 +143,20 @@ fn roles(claims: &Claims) -> Result<Vec<String>, AccessTokenRejection> {
         }
     }
     Ok(roles)
+}
+
+/// The `scopes` claim of a service token: the non-empty strings of the list, without duplicates.
+/// A claim that is absent or is not a list grants nothing: a scope is never assumed.
+fn scopes(claims: &Claims) -> Vec<String> {
+    let mut scopes: Vec<String> = Vec::new();
+    if let Some(Value::Array(list)) = claims.get("scopes") {
+        for scope in list.iter().filter_map(Value::as_str) {
+            if !scope.is_empty() && !scopes.iter().any(|known| known == scope) {
+                scopes.push(scope.to_owned());
+            }
+        }
+    }
+    scopes
 }
 
 #[cfg(test)]

@@ -12,7 +12,8 @@ use crate::command::passkey_sign_up::doubles::StartedWith;
 use crate::command::two_factor::doubles::MemoryStore;
 use crate::step_up::StepUpError;
 use crate::step_up::doubles::step_up;
-use test_support::users::InMemoryUsers;
+use test_support::users::{InMemoryUsers, record as user_record};
+use user_domain::user::UserRecord;
 
 const OTHER_USER: &str = "00000000-0000-0000-0000-000000000009";
 
@@ -235,7 +236,96 @@ async fn options_that_are_not_json_fail_the_first_step() {
     );
 }
 
+fn unconfirmed() -> Parts {
+    Parts {
+        users: InMemoryUsers::new().with(UserRecord {
+            confirmed: false,
+            ..user_record(USER_ID, "ann@example.com")
+        }),
+        ..Parts::default()
+    }
+}
+
+#[tokio::test]
+async fn the_first_step_refuses_an_unconfirmed_account_and_stores_nothing() {
+    let rig = unconfirmed().rig();
+
+    let error = rig
+        .handler
+        .start(Some(&signed_in(USER_ID)))
+        .await
+        .unwrap_err();
+
+    assert!(
+        matches!(error, PasskeyRegistrationError::AccountUnconfirmed),
+        "{error:?}"
+    );
+    assert_eq!(rig.challenges.len(), 0);
+    assert!(rig.verifier.started.lock().unwrap().is_empty());
+}
+
 // ---- the second step
+
+#[tokio::test]
+async fn the_second_step_refuses_an_unconfirmed_account_and_keeps_the_challenge() {
+    let rig = unconfirmed().rig().with_challenge(USER_ID);
+
+    let error = rig
+        .handler
+        .complete(Some(&signed_in(USER_ID)), &complete(""))
+        .await
+        .unwrap_err();
+
+    assert!(
+        matches!(error, PasskeyRegistrationError::AccountUnconfirmed),
+        "{error:?}"
+    );
+    assert_eq!(rig.credentials.all().len(), 0);
+    assert_eq!(rig.challenges.len(), 1);
+    assert_eq!(rig.events.all().len(), 0);
+}
+
+#[tokio::test]
+async fn the_second_step_wants_an_account_behind_the_token() {
+    let rig = Parts {
+        users: InMemoryUsers::new(),
+        ..Parts::default()
+    }
+    .rig()
+    .with_challenge(USER_ID);
+
+    let error = rig
+        .handler
+        .complete(Some(&signed_in(USER_ID)), &complete(""))
+        .await
+        .unwrap_err();
+
+    assert!(
+        matches!(error, PasskeyRegistrationError::Unauthenticated),
+        "{error:?}"
+    );
+}
+
+#[tokio::test]
+async fn a_failing_user_store_fails_the_second_step() {
+    let rig = Parts {
+        users: InMemoryUsers::failing(),
+        ..Parts::default()
+    }
+    .rig()
+    .with_challenge(USER_ID);
+
+    let error = rig
+        .handler
+        .complete(Some(&signed_in(USER_ID)), &complete(""))
+        .await
+        .unwrap_err();
+
+    assert!(
+        matches!(error, PasskeyRegistrationError::Failed(_)),
+        "{error:?}"
+    );
+}
 
 #[tokio::test]
 async fn the_second_step_stores_the_credential_and_removes_the_challenge() {
@@ -355,7 +445,7 @@ async fn a_time_that_the_envelope_cannot_write_fails_the_announcement() {
 }
 
 #[tokio::test]
-async fn a_subject_that_is_not_an_identifier_fails_the_announcement() {
+async fn a_subject_that_is_not_an_identifier_names_no_account() {
     let rig = Parts::default().rig().with_challenge("not-a-uuid");
 
     let error = rig
@@ -365,12 +455,10 @@ async fn a_subject_that_is_not_an_identifier_fails_the_announcement() {
         .unwrap_err();
 
     assert!(
-        matches!(
-            error,
-            PasskeyRegistrationError::Failed(PasskeyRegistrationFailure::Events(_))
-        ),
+        matches!(error, PasskeyRegistrationError::Unauthenticated),
         "{error:?}"
     );
+    assert_eq!(rig.credentials.all().len(), 0);
 }
 
 #[tokio::test]

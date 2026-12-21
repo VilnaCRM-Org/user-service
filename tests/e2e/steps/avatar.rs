@@ -94,6 +94,7 @@ pub(crate) async fn current_user_id(world: &mut AppWorld) -> String {
         email: Some(email),
         id: Some(id.clone()),
         role: principal.role,
+        scopes: None,
     });
     id
 }

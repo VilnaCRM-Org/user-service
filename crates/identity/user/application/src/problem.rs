@@ -34,6 +34,28 @@ pub fn access_denied() -> Problem {
     Problem::new(StatusCode::FORBIDDEN).with_detail(ACCESS_DENIED)
 }
 
+/// The error code of a token that lacks the scope an operation needs (RFC 6750, section 3.1).
+pub const INSUFFICIENT_SCOPE: &str = "insufficient_scope";
+
+/// The 403 answer to a service token without the scope `users:create`: the problem document
+/// (`code` `insufficient_scope`) and the `WWW-Authenticate` challenge that names the scope.
+#[must_use]
+pub fn insufficient_scope_users_create() -> axum::response::Response {
+    use axum::http::HeaderValue;
+    use axum::http::header::WWW_AUTHENTICATE;
+    use axum::response::IntoResponse as _;
+
+    let mut response = Problem::new(StatusCode::FORBIDDEN)
+        .with_detail("The access token lacks the \"users:create\" scope this operation needs.")
+        .with_code(INSUFFICIENT_SCOPE)
+        .into_response();
+    response.headers_mut().insert(
+        WWW_AUTHENTICATE,
+        HeaderValue::from_static("Bearer error=\"insufficient_scope\", scope=\"users:create\""),
+    );
+    response
+}
+
 /// The problem of a failed read: 404, 403, or the 500 problem, whose cause is logged once.
 #[must_use]
 pub fn of_read(error: BusError<UserReadError>) -> Problem {

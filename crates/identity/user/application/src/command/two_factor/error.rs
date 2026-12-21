@@ -20,6 +20,10 @@ pub enum TwoFactorError {
     /// The access token has no `ROLE_USER` (`is_granted('ROLE_USER')`).
     #[error("Access Denied.")]
     AccessDenied,
+    /// The account is not confirmed: a second factor is set up only on an account whose owner
+    /// proved the address (SEC-02).
+    #[error("Confirm your e-mail address before you set up two-factor authentication.")]
+    AccountUnconfirmed,
     /// Two-factor authentication is on already.
     #[error("Two-factor authentication is already enabled.")]
     AlreadyEnabled,
@@ -53,6 +57,8 @@ pub enum TwoFactorError {
 }
 
 impl TwoFactorError {
+    /// The stable code of [`TwoFactorError::AccountUnconfirmed`], the one of the social link.
+    pub const ACCOUNT_UNCONFIRMED_CODE: &'static str = "account_unconfirmed";
     /// The stable code of [`TwoFactorError::AlreadyEnabled`].
     pub const ALREADY_ENABLED_CODE: &'static str = "TWO_FACTOR_ALREADY_ENABLED";
     /// The stable code of [`TwoFactorError::NotEnabled`].

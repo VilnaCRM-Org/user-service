@@ -12,7 +12,7 @@ use serde::Deserialize;
 use serde_json::Value;
 use shared_application::http::{ApiJson, Problem, ValidationProblem};
 use shared_domain::{CommandBus, QueryBus, UuidGenerator};
-use user_domain::access_token::ROLE_SERVICE;
+use user_domain::access_token::{ROLE_SERVICE, SCOPE_USERS_CREATE};
 use utoipa::ToSchema;
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
@@ -22,7 +22,7 @@ use crate::command::create_user_batch::{BatchOutcome, CreateUserBatch};
 use crate::http::caller::Caller;
 use crate::http::create_user::UserRegisterDto;
 use crate::http::get_user::document::UserOutput;
-use crate::problem::{access_denied, of_create, of_read};
+use crate::problem::{access_denied, insufficient_scope_users_create, of_create, of_read};
 use crate::query::email_taken::EmailTaken;
 use input::{Entries, check_entries, check_shape};
 
@@ -102,7 +102,9 @@ pub async fn register(state: &BatchState, users: &[Value]) -> Result<Vec<UserOut
 ///
 /// # Errors
 ///
-/// 415 for a body of another media type, 403 for a caller without the role `ROLE_SERVICE`, 400 for a
+/// 415 for a body of another media type, 403 for a caller without the role `ROLE_SERVICE`, 403
+/// `insufficient_scope` (with the `WWW-Authenticate` challenge) for a service token without the
+/// scope `users:create`, 400 for a
 /// body that is not the expected JSON, 422 for a batch or an entry that breaks a rule, 409 for an
 /// address that was taken meanwhile.
 #[utoipa::path(
@@ -111,7 +113,7 @@ pub async fn register(state: &BatchState, users: &[Value]) -> Result<Vec<UserOut
     operation_id = "create_batch_http",
     tag = "User",
     summary = "Creates a User resource.",
-    description = "Creates a User resource.",
+    description = "Creates a User resource. Requires the role ROLE_SERVICE and, in the client_credentials access token, the scope `users:create` (request it with `scope=users:create` at `POST /api/oauth/token`). A service token without the scope is refused with 403 and `WWW-Authenticate: Bearer error=\"insufficient_scope\", scope=\"users:create\"`.",
     request_body(content = UserRegisterBatchDto, content_type = "application/json"),
     responses(
         (status = 201, description = "Users returned", body = Vec<UserOutput>, content_type = "application/json"),
@@ -131,6 +133,9 @@ pub async fn create_batch_http(
 ) -> Result<Response, Problem> {
     if !principal.has_role(ROLE_SERVICE) {
         return Err(access_denied());
+    }
+    if !principal.has_scope(SCOPE_USERS_CREATE) {
+        return Ok(insufficient_scope_users_create());
     }
     let users = register(&state, &body.users).await?;
     let mut response = Json(users).into_response();

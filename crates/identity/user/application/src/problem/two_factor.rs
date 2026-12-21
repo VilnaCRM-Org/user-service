@@ -55,51 +55,31 @@ fn plain(status: StatusCode, error: &TwoFactorError, code: &'static str) -> Prob
 /// once.
 #[must_use]
 pub fn of_two_factor(error: &TwoFactorError) -> TwoFactorRejection {
-    let problem = match error {
-        TwoFactorError::AuthenticationRequired => {
-            Problem::new(StatusCode::UNAUTHORIZED).with_detail(error.to_string())
+    use StatusCode as S;
+    use TwoFactorError as E;
+
+    // The status of the use cases that answer with the message of the error, and their stable code.
+    let (status, code) = match error {
+        E::AuthenticationRequired => (S::UNAUTHORIZED, None),
+        E::AccessDenied => (S::FORBIDDEN, None),
+        E::AccountUnconfirmed => (S::FORBIDDEN, Some(E::ACCOUNT_UNCONFIRMED_CODE)),
+        E::AlreadyEnabled => (S::CONFLICT, Some(E::ALREADY_ENABLED_CODE)),
+        E::NotEnabled => (S::FORBIDDEN, Some(E::NOT_ENABLED_CODE)),
+        E::SetupNotInitiated => (S::UNAUTHORIZED, Some(E::SETUP_NOT_INITIATED_CODE)),
+        E::CodeInvalid => (S::UNAUTHORIZED, Some(E::CODE_INVALID_CODE)),
+        E::ReauthenticationRequired => (S::FORBIDDEN, Some(E::REAUTHENTICATION_REQUIRED_CODE)),
+        E::TooManyAttempts { .. } => (S::LOCKED, Some(E::TOO_MANY_ATTEMPTS_CODE)),
+        E::Unavailable { retry_after } => {
+            let problem = Problem::new(S::SERVICE_UNAVAILABLE).with_detail(TEMPORARILY_UNAVAILABLE);
+            return TwoFactorRejection(problem, Some(*retry_after));
         }
-        TwoFactorError::AccessDenied => {
-            Problem::new(StatusCode::FORBIDDEN).with_detail(error.to_string())
-        }
-        TwoFactorError::AlreadyEnabled => plain(
-            StatusCode::CONFLICT,
-            error,
-            TwoFactorError::ALREADY_ENABLED_CODE,
-        ),
-        TwoFactorError::NotEnabled => plain(
-            StatusCode::FORBIDDEN,
-            error,
-            TwoFactorError::NOT_ENABLED_CODE,
-        ),
-        TwoFactorError::SetupNotInitiated => plain(
-            StatusCode::UNAUTHORIZED,
-            error,
-            TwoFactorError::SETUP_NOT_INITIATED_CODE,
-        ),
-        TwoFactorError::CodeInvalid => plain(
-            StatusCode::UNAUTHORIZED,
-            error,
-            TwoFactorError::CODE_INVALID_CODE,
-        ),
-        TwoFactorError::ReauthenticationRequired => plain(
-            StatusCode::FORBIDDEN,
-            error,
-            TwoFactorError::REAUTHENTICATION_REQUIRED_CODE,
-        ),
-        TwoFactorError::TooManyAttempts { .. } => plain(
-            StatusCode::LOCKED,
-            error,
-            TwoFactorError::TOO_MANY_ATTEMPTS_CODE,
-        ),
-        TwoFactorError::Unavailable { .. } => {
-            Problem::new(StatusCode::SERVICE_UNAVAILABLE).with_detail(TEMPORARILY_UNAVAILABLE)
-        }
-        TwoFactorError::Failed(_) => Problem::internal(error),
+        E::Failed(_) => return TwoFactorRejection(Problem::internal(error), None),
     };
-    let wait = if let TwoFactorError::TooManyAttempts { retry_after }
-    | TwoFactorError::Unavailable { retry_after } = error
-    {
+    let problem = code.map_or_else(
+        || Problem::new(status).with_detail(error.to_string()),
+        |code| plain(status, error, code),
+    );
+    let wait = if let E::TooManyAttempts { retry_after } = error {
         Some(*retry_after)
     } else {
         None

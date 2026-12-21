@@ -143,6 +143,8 @@ pub(crate) struct Principal {
     pub(crate) email: Option<String>,
     pub(crate) id: Option<String>,
     pub(crate) role: Option<String>,
+    /// The scopes of a service token; `None` is the scope that the batch endpoint needs.
+    pub(crate) scopes: Option<Vec<String>>,
 }
 
 /// The owner of the sessions that forged tokens name, a user that no scenario signs in as.
@@ -159,7 +161,17 @@ impl Principal {
     /// else the e-mail, else the role names the subject, as the PHP resolver reads it.
     pub(crate) fn token(&self, now: u64) -> String {
         let role = self.role.as_deref().unwrap_or("ROLE_USER");
-        sign(&claims(self.subject(), &self.session_id(), &[role], now))
+        let mut payload = claims(self.subject(), &self.session_id(), &[role], now);
+        if role == "ROLE_SERVICE" {
+            // The access token of a client_credentials grant lists its scopes; the default one
+            // is what a service needs to register users in a batch.
+            payload["scopes"] = self
+                .scopes
+                .clone()
+                .unwrap_or_else(|| vec!["users:create".to_owned()])
+                .into();
+        }
+        sign(&payload)
     }
 
     fn subject(&self) -> &str {

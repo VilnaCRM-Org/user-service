@@ -31,3 +31,15 @@ fn a_principal_holds_exactly_the_roles_it_carries() {
     assert!(principal.has_role(ROLE_USER));
     assert!(!principal.has_role(ROLE_SERVICE));
 }
+
+#[test]
+fn a_principal_holds_the_scopes_it_was_given_and_none_otherwise() {
+    let bare = principal(&[ROLE_SERVICE]);
+    let scoped = principal(&[ROLE_SERVICE]).with_scopes(vec![SCOPE_USERS_CREATE.to_owned()]);
+
+    assert_eq!(bare.scopes(), Vec::<String>::new());
+    assert!(!bare.has_scope(SCOPE_USERS_CREATE));
+    assert_eq!(scoped.scopes(), [SCOPE_USERS_CREATE.to_owned()]);
+    assert!(scoped.has_scope(SCOPE_USERS_CREATE));
+    assert!(!scoped.has_scope("email"));
+}

@@ -19,6 +19,7 @@ use user_infrastructure::password_reset_limiter::{
 };
 use user_infrastructure::persistence::{
     PasskeyCredentialsReset, PgPasswordResetConfirmer, PgPasswordResetStore,
+    UnconfirmedTwoFactorReset,
 };
 
 use super::{Adapters, BootstrapError, mail_outbox};
@@ -117,6 +118,7 @@ pub(super) fn confirm_handler(adapters: &Adapters, config: &Config) -> ConfirmPa
         )),
         hooks: CredentialResetHooks::new()
             .with(Arc::new(PasskeyCredentialsReset))
+            .with(Arc::new(UnconfirmedTwoFactorReset))
             .with(Arc::new(OAuthCredentialsReset))
             .with(Arc::new(SocialIdentitiesReset::new(
                 config.kafka.events_topic.clone(),

@@ -193,10 +193,13 @@ impl PgUserRepository {
         if normalized.is_empty() {
             return Ok(Vec::new());
         }
+        // `normalized_email <> ''` is the predicate of the partial unique index: with it the planner can
+        // prove the index usable in a generic plan too (a statement cache), without it a generic plan
+        // scans the table (dba-review L2). It changes no result: empty inputs are dropped above.
         sqlx::query(concat!(
             "SELECT ",
             user_columns!(),
-            " FROM users WHERE normalized_email = ANY($1) ORDER BY normalized_email"
+            " FROM users WHERE normalized_email = ANY($1) AND normalized_email <> '' ORDER BY normalized_email"
         ))
         .bind(&normalized)
         .fetch_all(&self.pool)
@@ -324,8 +327,10 @@ pub async fn address_taken_on(
     normalized_email: &str,
     except: Uuid,
 ) -> Result<bool, sqlx::Error> {
+    // The second predicate lets a generic plan use the partial unique index (dba-review L2); an empty
+    // address is never owned, so the answer is the same.
     sqlx::query_scalar(
-        "SELECT EXISTS (SELECT 1 FROM users WHERE normalized_email = $1 AND id <> $2)",
+        "SELECT EXISTS (SELECT 1 FROM users WHERE normalized_email = $1 AND normalized_email <> '' AND id <> $2)",
     )
     .bind(normalized_email)
     .bind(except.as_uuid())

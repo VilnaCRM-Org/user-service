@@ -19,6 +19,11 @@ use crate::step_up::StepUpError;
     "Re-authentication required."
 )]
 #[case(
+    PasskeyRegistrationError::AccountUnconfirmed,
+    403,
+    "Confirm your e-mail address before you register a passkey."
+)]
+#[case(
     PasskeyRegistrationError::InvalidChallenge,
     401,
     "Invalid or expired passkey challenge."
@@ -49,6 +54,13 @@ fn a_refusal_keeps_the_status_and_the_message_of_the_php_exception(
 
     assert_eq!(rejection.problem().status, status);
     assert_eq!(rejection.into_problem().detail.as_deref(), Some(detail));
+}
+
+#[test]
+fn an_unconfirmed_account_has_the_stable_error_code() {
+    let rejection = of_passkey_registration(PasskeyRegistrationError::AccountUnconfirmed);
+
+    assert_eq!(rejection.into_problem().code(), Some("account_unconfirmed"));
 }
 
 #[rstest]

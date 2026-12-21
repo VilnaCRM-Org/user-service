@@ -44,6 +44,13 @@ fn a_token_without_the_user_role_is_a_403_with_the_access_control_wording() {
 fn each_domain_failure_has_its_status_message_and_code() {
     for (error, status, detail, code, challenged) in [
         (
+            TwoFactorError::AccountUnconfirmed,
+            403,
+            "Confirm your e-mail address before you set up two-factor authentication.",
+            "account_unconfirmed",
+            false,
+        ),
+        (
             TwoFactorError::AlreadyEnabled,
             409,
             "Two-factor authentication is already enabled.",

@@ -361,3 +361,11 @@ Feature: Authentication Gate and Access Control
     And user "recovery-own@test.com" has completed high-trust re-auth within 5 minutes
     When POST request is send to "/api/2fa/recovery-codes"
     Then the response status code should be 200
+
+  Scenario: Batch endpoint refuses a service token without the users:create scope
+    Given I am authenticated with role "ROLE_SERVICE" and scopes "email"
+    And sending a batch of users
+    And with user with email "batch-noscope@mail.com", initials "name surname", password "passWORD1"
+    When POST request is send to "/api/users/batch"
+    Then the response status code should be 403
+    And the response should be RFC 7807 problem+json

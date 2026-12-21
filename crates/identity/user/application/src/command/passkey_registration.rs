@@ -106,6 +106,7 @@ impl PasskeyRegistrationHandler {
     ///
     /// [`PasskeyRegistrationError::Forbidden`] for a caller without `ROLE_USER`,
     /// [`PasskeyRegistrationError::Unauthenticated`] when the token names no account,
+    /// [`PasskeyRegistrationError::AccountUnconfirmed`] when the address is not confirmed,
     /// [`PasskeyRegistrationError::StepUp`] when the sign-in is not recent,
     /// [`PasskeyRegistrationError::Passkey`] when the options cannot be built and
     /// [`PasskeyRegistrationError::Failed`] when a store fails.
@@ -115,6 +116,9 @@ impl PasskeyRegistrationHandler {
     ) -> Result<StartedPasskeyRegistration, PasskeyRegistrationError> {
         let principal = user_role(caller).ok_or(PasskeyRegistrationError::Forbidden)?;
         let user = self.authenticated(principal).await?;
+        if !user.is_confirmed() {
+            return Err(PasskeyRegistrationError::AccountUnconfirmed);
+        }
         self.ports.step_up.assert_recent_sign_in(principal).await?;
         let user_id = user.id().to_string();
         let email = normalize_email(user.email());
@@ -163,7 +167,10 @@ impl PasskeyRegistrationHandler {
     /// # Errors
     ///
     /// [`PasskeyRegistrationError::Forbidden`] for a caller without `ROLE_USER`,
-    /// [`PasskeyRegistrationError::Unauthenticated`] for a token without a subject,
+    /// [`PasskeyRegistrationError::Unauthenticated`] for a token without a subject or an account
+    /// that is gone,
+    /// [`PasskeyRegistrationError::AccountUnconfirmed`] when the address is not confirmed (the
+    /// challenge stays unclaimed),
     /// [`PasskeyRegistrationError::InvalidChallenge`] for a challenge that is unknown, claimed,
     /// expired, of another purpose or issued to another user,
     /// [`PasskeyRegistrationError::Passkey`] for a credential that is not valid,
@@ -175,6 +182,15 @@ impl PasskeyRegistrationHandler {
         request: &CompletePasskeyRegistration,
     ) -> Result<String, PasskeyRegistrationError> {
         let user_id = Self::subject_of(caller)?;
+        let account = self
+            .ports
+            .users
+            .find_by_id(user_id)
+            .await?
+            .ok_or(PasskeyRegistrationError::Unauthenticated)?;
+        if !account.is_confirmed() {
+            return Err(PasskeyRegistrationError::AccountUnconfirmed);
+        }
         let now = self.ports.clock.now();
         let challenge = self
             .ports
@@ -200,7 +216,7 @@ impl PasskeyRegistrationHandler {
         );
         self.store(&credential).await?;
         self.forget(&challenge).await;
-        self.announce(user_id, now).await?;
+        self.announce(account.id(), now).await?;
         Ok(credential.record.credential_id)
     }
 
@@ -208,10 +224,9 @@ impl PasskeyRegistrationHandler {
     /// failure of the outbox is reported to the caller, who is told that the registration failed.
     async fn announce(
         &self,
-        user_id: &str,
+        owner: Uuid,
         now: std::time::SystemTime,
     ) -> Result<(), PasskeyRegistrationError> {
-        let owner = Uuid::parse(user_id).map_err(|_invalid| PasskeyEventsFailed)?;
         self.ports.audit.record(&AuditEvent::new(
             AuditKind::PasskeyRegistered,
             AuditSubject::User(owner),

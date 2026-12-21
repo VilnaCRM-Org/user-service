@@ -60,6 +60,7 @@ impl From<TwoFactorError> for StepUpError {
             TwoFactorError::Unavailable { retry_after } => Self::Unavailable { retry_after },
             other @ (TwoFactorError::AuthenticationRequired
             | TwoFactorError::AccessDenied
+            | TwoFactorError::AccountUnconfirmed
             | TwoFactorError::AlreadyEnabled
             | TwoFactorError::NotEnabled
             | TwoFactorError::SetupNotInitiated

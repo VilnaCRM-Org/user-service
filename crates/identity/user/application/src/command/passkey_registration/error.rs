@@ -14,6 +14,10 @@ pub enum PasskeyRegistrationError {
     /// The token names no account (`resolveAuthenticated`).
     #[error("Authentication required.")]
     Unauthenticated,
+    /// The account is not confirmed: a passkey is added only to an account whose owner proved the
+    /// address (SEC-02).
+    #[error("Confirm your e-mail address before you register a passkey.")]
+    AccountUnconfirmed,
     /// The step-up check refused the start: the sign-in is not recent.
     #[error(transparent)]
     StepUp(#[from] StepUpError),
@@ -30,6 +34,12 @@ pub enum PasskeyRegistrationError {
     /// A store failed or the options are not JSON.
     #[error("the passkey registration failed")]
     Failed(#[source] PasskeyRegistrationFailure),
+}
+
+impl PasskeyRegistrationError {
+    /// The stable code of [`PasskeyRegistrationError::AccountUnconfirmed`], the one of the social
+    /// link.
+    pub const ACCOUNT_UNCONFIRMED_CODE: &'static str = "account_unconfirmed";
 }
 
 /// What failed behind a [`PasskeyRegistrationError::Failed`].

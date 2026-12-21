@@ -548,6 +548,13 @@ UPDATE oauth2_clients SET grants = '["client_credentials"]'::jsonb WHERE identif
 
 A client that is created by SQL, by the `seed-oauth-client` command of the fixtures image (test, Schemathesis and load environments only) or by a test fixture names its grants in the statement. The list of scopes keeps its meaning: an empty list allows every scope.
 
+`POST /api/users/batch` needs the role `ROLE_SERVICE` and the scope `users:create` in the access token. A service asks for it with `scope=users:create` at `POST /api/oauth/token`; a request without a `scope` gets `email` only, and a service token without `users:create` is refused with 403 and `WWW-Authenticate: Bearer error="insufficient_scope", scope="users:create"`. A client whose list of scopes is not empty must list the scope before it can have it:
+
+```sql
+UPDATE oauth2_clients SET scopes = scopes || '["users:create"]'::jsonb
+WHERE identifier = '<client id>' AND scopes <> '[]'::jsonb AND NOT scopes @> '["users:create"]'::jsonb;
+```
+
 When an authorization code is redeemed a second time, the token endpoint answers `invalid_grant` and revokes the refresh tokens that were issued from the code, the tokens rotated from them and their access tokens (RFC 6749 section 4.1.2, RFC 9700 section 4.5). The link is `oauth2_refresh_tokens.authorization_code`; a token that was issued before the column existed has none and is not revoked this way.
 
 ## Canary release and post-deploy gate

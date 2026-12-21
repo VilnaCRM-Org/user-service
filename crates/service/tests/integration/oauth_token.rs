@@ -277,14 +277,13 @@ async fn bad_credentials_the_password_grant_and_unknown_grants_are_refused(pool:
 
 /// A service token that the token endpoint issued, and the router that checks it.
 async fn issued(pool: &PgPool) -> String {
+    issued_for(pool, r#"{"grant_type":"client_credentials"}"#).await
+}
+
+/// A service token that the token endpoint issued for `request`.
+async fn issued_for(pool: &PgPool, request: &str) -> String {
     seed(pool).await;
-    let (_, body) = post(
-        app(pool.clone()),
-        "application/json",
-        Some(BASIC),
-        r#"{"grant_type":"client_credentials"}"#,
-    )
-    .await;
+    let (_, body) = post(app(pool.clone()), "application/json", Some(BASIC), request).await;
     body["access_token"].as_str().unwrap().to_owned()
 }
 
@@ -309,6 +308,35 @@ async fn a_valid_service_token_passes_the_gate_of_the_batch_endpoint(pool: PgPoo
 
     assert_ne!(status, StatusCode::UNAUTHORIZED);
     assert_ne!(status, StatusCode::SERVICE_UNAVAILABLE);
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn the_batch_endpoint_needs_the_users_create_scope_besides_the_role(pool: PgPool) {
+    let without = issued(&pool).await;
+    let with = issued_for(
+        &pool,
+        r#"{"grant_type":"client_credentials","scope":"users:create"}"#,
+    )
+    .await;
+    let verifier = JwtVerifier::new(JWT_PUBLIC_PEM, settings(), clock()).unwrap();
+
+    assert!(!verifier.verify(&without).unwrap().has_scope("users:create"));
+    assert!(verifier.verify(&with).unwrap().has_scope("users:create"));
+    assert_eq!(
+        batch(app(pool.clone()), &without).await,
+        StatusCode::FORBIDDEN
+    );
+    let allowed = batch(app(pool), &with).await;
+    assert_ne!(allowed, StatusCode::FORBIDDEN);
+    assert_ne!(allowed, StatusCode::UNAUTHORIZED);
+}
+
+#[test]
+fn the_scope_of_the_registry_is_the_scope_the_gate_checks() {
+    assert_eq!(
+        oauth_domain::scope::Scope::UsersCreate.as_str(),
+        user_domain::access_token::SCOPE_USERS_CREATE
+    );
 }
 
 #[sqlx::test(migrator = "MIGRATOR")]

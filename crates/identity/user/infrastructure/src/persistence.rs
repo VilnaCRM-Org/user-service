@@ -28,6 +28,7 @@ pub mod social_events;
 pub mod social_identities;
 pub mod social_identity_unlinks;
 pub mod two_factor_enrollment;
+pub mod two_factor_reset;
 pub mod users;
 pub mod users_batch;
 
@@ -58,6 +59,7 @@ pub use social_events::PgSocialEvents;
 pub use social_identities::{PgSocialIdentities, SocialIdentityCleanup, unlink_all};
 pub use social_identity_unlinks::PgSocialUnlinks;
 pub use two_factor_enrollment::PgTwoFactorEnrollment;
+pub use two_factor_reset::UnconfirmedTwoFactorReset;
 pub use users::PgUserRepository;
 
 /// The failure of decoding a column, for `map_err`.

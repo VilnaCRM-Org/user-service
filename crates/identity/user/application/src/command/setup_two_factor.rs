@@ -52,12 +52,16 @@ impl SetupTwoFactorHandler {
     /// # Errors
     ///
     /// [`TwoFactorError::AuthenticationRequired`] when the account is gone,
+    /// [`TwoFactorError::AccountUnconfirmed`] when the address of the account is not confirmed,
     /// [`TwoFactorError::AlreadyEnabled`] when two-factor authentication is on,
     /// [`TwoFactorError::ReauthenticationRequired`] when the session is older than
     /// [`SUDO_MODE_TTL`](super::regenerate_recovery_codes::SUDO_MODE_TTL) or unknown and
     /// [`TwoFactorError::Failed`] when a dependency fails. Nothing is stored for any of them.
     pub async fn setup(&self, caller: &Principal) -> Result<TotpSetup, TwoFactorError> {
         let mut user = resolve(self.ports.users.as_ref(), caller).await?;
+        if !user.is_confirmed() {
+            return Err(TwoFactorError::AccountUnconfirmed);
+        }
         if user.is_two_factor_enabled() {
             return Err(TwoFactorError::AlreadyEnabled);
         }

@@ -18,6 +18,8 @@ use crate::command::passkey_registration::{PasskeyRegistrationError, PasskeyRegi
 
 /// The detail of the 401 document of a token that names no account.
 pub const AUTHENTICATION_REQUIRED: &str = "Authentication required.";
+/// The detail of the 403 document of an account that is not confirmed.
+pub const ACCOUNT_UNCONFIRMED: &str = "Confirm your e-mail address before you register a passkey.";
 /// The detail of the 400 document of an options request that has a body.
 pub const NO_BODY_ACCEPTED: &str = "This operation does not accept request body content.";
 
@@ -44,6 +46,9 @@ pub fn of_passkey_registration(error: PasskeyRegistrationError) -> PasskeyRegist
         PasskeyRegistrationError::Unauthenticated => {
             detailed(StatusCode::UNAUTHORIZED, AUTHENTICATION_REQUIRED)
         }
+        PasskeyRegistrationError::AccountUnconfirmed => Problem::new(StatusCode::FORBIDDEN)
+            .with_detail(ACCOUNT_UNCONFIRMED)
+            .with_code(PasskeyRegistrationError::ACCOUNT_UNCONFIRMED_CODE),
         PasskeyRegistrationError::StepUp(refused) => of_step_up(&refused),
         PasskeyRegistrationError::CredentialTaken => {
             detailed(StatusCode::CONFLICT, CREDENTIAL_TAKEN)
