@@ -189,7 +189,13 @@ async fn a_recovery_code_that_another_attempt_spent_first_is_invalid() {
 
 #[tokio::test]
 async fn a_failing_hasher_or_store_fails_the_recovery_check() {
-    let hasher = setup(MemoryStore::default(), PrefixHasher { failing: true });
+    let hasher = setup(
+        MemoryStore::default(),
+        PrefixHasher {
+            failing: true,
+            ..PrefixHasher::default()
+        },
+    );
     hasher.store.put("r1", "AAAA-0001", false);
     let store = setup(
         MemoryStore {

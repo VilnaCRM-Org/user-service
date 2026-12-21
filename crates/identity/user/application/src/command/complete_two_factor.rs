@@ -78,6 +78,12 @@ pub enum CompleteTwoFactorError {
         /// How long the client should wait.
         retry_after: Duration,
     },
+    /// The queue of the hasher is full: the code was not looked at and the step is untouched.
+    #[error("The service is temporarily unavailable. Please try again later.")]
+    Unavailable {
+        /// How long the client should wait.
+        retry_after: Duration,
+    },
     /// A store, the hasher or the signer failed.
     #[error("the second factor could not be completed")]
     Failed(#[source] CompleteTwoFactorFailure),
@@ -233,6 +239,9 @@ impl CompleteTwoFactorHandler {
             }
             Err(TwoFactorError::TooManyAttempts { retry_after }) => {
                 Err(self.locked_out(user, request, retry_after))
+            }
+            Err(TwoFactorError::Unavailable { retry_after }) => {
+                Err(CompleteTwoFactorError::Unavailable { retry_after })
             }
             Err(other) => Err(CompleteTwoFactorError::Failed(
                 CompleteTwoFactorFailure::Code(other),

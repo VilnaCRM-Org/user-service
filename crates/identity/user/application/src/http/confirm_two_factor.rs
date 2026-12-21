@@ -59,6 +59,7 @@ impl std::fmt::Debug for RecoveryCodesOutput {
         (status = 415, description = "Unsupported media type", body = Problem, content_type = "application/problem+json"),
         (status = 422, description = "Validation error"),
         (status = 500, description = "Internal server error", body = Problem, content_type = "application/problem+json"),
+        (status = 503, description = "The hasher is busy, retry after the delay of Retry-After", body = Problem, content_type = "application/problem+json"),
     ),
 )]
 pub async fn confirm_two_factor_http(

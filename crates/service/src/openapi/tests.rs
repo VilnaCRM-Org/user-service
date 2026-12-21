@@ -75,21 +75,21 @@ fn documents_every_operation(
     "post",
     "confirm_2fa_http",
     "Authentication",
-    ("Confirm two-factor authentication setup", "Validates TOTP code, enables 2FA, generates recovery codes, and revokes other sessions.", "200 400 401 403 409 415 422 500")
+    ("Confirm two-factor authentication setup", "Validates TOTP code, enables 2FA, generates recovery codes, and revokes other sessions.", "200 400 401 403 409 415 422 500 503")
 )]
 #[case(
     "/api/2fa/disable",
     "post",
     "disable_2fa_http",
     "Authentication",
-    ("Disable two-factor authentication", "Verifies TOTP or recovery code, disables 2FA, clears secret, and deletes all recovery codes.", "204 400 401 403 415 422 423 500")
+    ("Disable two-factor authentication", "Verifies TOTP or recovery code, disables 2FA, clears secret, and deletes all recovery codes.", "204 400 401 403 415 422 423 500 503")
 )]
 #[case(
     "/api/2fa/recovery-codes",
     "post",
     "regenerate_recovery_codes_http",
     "Authentication",
-    ("Regenerate recovery codes", "Invalidates all existing recovery codes and generates 8 new ones. Requires recent authentication (sudo mode).", "200 400 401 403 500")
+    ("Regenerate recovery codes", "Invalidates all existing recovery codes and generates 8 new ones. Requires recent authentication (sudo mode).", "200 400 401 403 500 503")
 )]
 fn documents_the_two_factor_operations(
     #[case] path: &str,
