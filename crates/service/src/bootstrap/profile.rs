@@ -4,6 +4,7 @@
 use std::sync::Arc;
 
 use shared_infrastructure::bus::{InMemoryCommandBus, InMemoryQueryBus};
+use shared_infrastructure::telemetry::PrometheusMetrics;
 use user_application::command::cancel_email_change::{CancelEmailChange, CancelEmailChangeHandler};
 use user_application::command::confirm_email_change::{
     ConfirmEmailChange, ConfirmEmailChangeHandler,
@@ -58,6 +59,8 @@ fn update_user_handler(adapters: &Adapters, config: &Config) -> UpdateUserHandle
         clock: Arc::clone(&adapters.clock),
         ids: Arc::clone(&adapters.uuid_generator),
         audit: Arc::clone(&adapters.audit),
+        lockout: Arc::clone(&adapters.sign_in.lockout),
+        metrics: Arc::<PrometheusMetrics>::clone(&adapters.metrics),
         events_topic: config.kafka.events_topic.clone(),
         tokens: Arc::new(RandomTokenGenerator::new()),
         token_hash: Arc::new(Sha256TokenHash::new()),

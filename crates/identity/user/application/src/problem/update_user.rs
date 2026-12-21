@@ -11,7 +11,7 @@ use shared_domain::BusError;
 use super::access_denied;
 use crate::command::two_factor::TwoFactorError;
 use crate::command::update_user::UpdateUserError;
-use crate::problem::sign_in::{TEMPORARILY_UNAVAILABLE, retry_after_seconds};
+use crate::problem::sign_in::{ACCOUNT_LOCKED, TEMPORARILY_UNAVAILABLE, retry_after_seconds};
 use crate::step_up::StepUpError;
 
 /// The challenge of a 401: the access token is a bearer token.
@@ -91,8 +91,10 @@ const fn step_up_wait(error: &StepUpError) -> Option<Duration> {
     }
 }
 
-/// The rejection of a failed update: 404, 403, 401, 400 for a wrong current password, or the 500
-/// problem, whose cause is logged once.
+/// The rejection of a failed update.
+///
+/// 404, 403, 401, 400 for a wrong current password, 423 while wrong current passwords lock the
+/// account, 503 while the lockout cannot be checked, or the 500 problem, whose cause is logged once.
 #[must_use]
 pub fn of_update(error: BusError<UpdateUserError>) -> UpdateRejection {
     let mut wait = None;
@@ -105,6 +107,14 @@ pub fn of_update(error: BusError<UpdateUserError>) -> UpdateRejection {
             Vec::new(),
         )
         .with_code(UpdateUserError::INVALID_PASSWORD_CODE),
+        BusError::Handler(UpdateUserError::Locked { retry_after }) => {
+            wait = Some(retry_after);
+            Problem::new(StatusCode::LOCKED).with_detail(ACCOUNT_LOCKED)
+        }
+        BusError::Handler(UpdateUserError::Unavailable { retry_after }) => {
+            wait = Some(retry_after);
+            Problem::new(StatusCode::SERVICE_UNAVAILABLE).with_detail(TEMPORARILY_UNAVAILABLE)
+        }
         BusError::Handler(UpdateUserError::StepUp(refused)) => {
             wait = step_up_wait(&refused);
             of_step_up(&refused)

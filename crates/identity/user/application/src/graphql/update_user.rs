@@ -4,12 +4,13 @@ use std::sync::Arc;
 
 use async_graphql::{Context, ID, Object, SimpleObject};
 use shared_application::graphql::problem_to_error;
+use shared_application::http::ClientDetails;
 use shared_domain::{CommandBus, QueryBus};
 use user_domain::access_token::Principal;
 
 use crate::graphql::get_user::{User, identifier, missing_item};
 use crate::http::update_user::input::{Mode, Sent};
-use crate::http::update_user::{apply, read_target, validated};
+use crate::http::update_user::{UpdateBuses, apply, read_target, validated};
 use crate::problem::access_denied;
 
 /// Updates a User.
@@ -94,10 +95,15 @@ impl UpdateUserMutation {
                 problem
             })
         })?;
+        let buses = UpdateBuses {
+            queries: Arc::clone(queries),
+            commands: Arc::clone(commands),
+            client: ctx.data_opt::<ClientDetails>().cloned().unwrap_or_default(),
+        };
         let resolved = validated(queries, &target, Mode::Mutation, input.sent(), None)
             .await
             .map_err(problem_to_error)?;
-        let updated = apply(queries, commands, caller, &target, resolved)
+        let updated = apply(&buses, caller, &target, resolved)
             .await
             .map_err(|rejection| problem_to_error(rejection.into_problem()))?;
         Ok(Some(UpdateUserPayload {

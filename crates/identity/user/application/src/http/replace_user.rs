@@ -110,26 +110,27 @@ impl UserPutDto {
         (status = 401, description = "Unauthorized", body = Problem, content_type = "application/problem+json"),
         (status = 404, description = "User not found", body = Problem, content_type = "application/problem+json"),
         (status = 422, description = "Validation error", body = ValidationProblem, content_type = "application/problem+json"),
-        (status = 423, description = "The second factor of the account is locked after too many wrong codes", body = Problem, content_type = "application/problem+json"),
+        (status = 423, description = "The account is locked after too many wrong current passwords or wrong second-factor codes; Retry-After tells how long", body = Problem, content_type = "application/problem+json"),
         (status = 429, description = "Too many requests", body = Problem, content_type = "application/problem+json"),
         (status = 403, description = "Access denied", body = Problem, content_type = "application/problem+json"),
         (status = 406, description = "Not acceptable", body = Problem, content_type = "application/problem+json"),
         (status = 415, description = "Unsupported media type", body = Problem, content_type = "application/problem+json"),
+        (status = 503, description = "The lockout cannot be checked", body = Problem, content_type = "application/problem+json"),
         (status = 500, description = "Internal server error", body = Problem, content_type = "application/problem+json"),
     ),
 )]
 pub async fn replace_user_http(
-    UpdateBuses { queries, commands }: UpdateBuses,
+    buses: UpdateBuses,
     Caller(principal): Caller,
     ApiPath(id): ApiPath<String>,
     headers: HeaderMap,
     body: Bytes,
 ) -> Result<Response, UpdateRejection> {
     let format = Format::negotiate(&headers)?;
-    let target = read_target(&queries, &principal, &id).await?;
+    let target = read_target(&buses.queries, &principal, &id).await?;
     let dto: UserPutDto = parse_body(&headers, &body).await?;
-    let resolved = validated(&queries, &target, Mode::Replace, dto.sent(), None).await?;
-    let updated = apply(&queries, &commands, principal, &target, resolved).await?;
+    let resolved = validated(&buses.queries, &target, Mode::Replace, dto.sent(), None).await?;
+    let updated = apply(&buses, principal, &target, resolved).await?;
     Ok(format.item(&updated))
 }
 

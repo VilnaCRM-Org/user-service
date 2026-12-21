@@ -5,7 +5,7 @@ use std::time::{Duration, SystemTime};
 use async_trait::async_trait;
 use serde_json::Value;
 use shared_domain::port::outbox::OutboxMessage;
-use shared_domain::{AuditKind, CommandHandler as _};
+use shared_domain::{AuditKind, CommandHandler as _, Counter};
 use test_support::clock::FakeClock;
 use test_support::id::SequenceUuidGenerator;
 use test_support::users::{InMemoryUsers, record};
@@ -17,7 +17,9 @@ use user_domain::session::RevokedCount;
 use user_domain::user::{Initials, UserRecord};
 
 use super::{UpdateUser, UpdateUserError, UpdateUserHandler, UpdateUserPorts};
-use crate::command::sign_in::doubles::{PlainHasher, RecordedAudit};
+use crate::command::sign_in::doubles::{
+    CountedMetrics, CountingLockout, PlainHasher, RecordedAudit,
+};
 use crate::command::two_factor::doubles::{CODE, ENCRYPTED, MemoryStore, SESSION_ID};
 use crate::step_up::StepUpError;
 use crate::step_up::doubles::{recent, step_up};
@@ -25,6 +27,7 @@ use crate::step_up::doubles::{recent, step_up};
 const OWNER: &str = "8be90127-9840-4235-a6da-39b8debfb220";
 const OTHER: &str = "8be90127-9840-4235-a6da-39b8debfb221";
 const MISSING: &str = "8be90127-9840-4235-a6da-39b8debfb222";
+const CLIENT: &str = "203.0.113.7";
 const TOPIC: &str = "user.events.v1";
 const REVOKED: u64 = 3;
 
@@ -154,6 +157,8 @@ struct Rig {
     handler: UpdateUserHandler,
     store: Arc<FakeStore>,
     audit: Arc<RecordedAudit>,
+    lockout: Arc<CountingLockout>,
+    metrics: Arc<CountedMetrics>,
 }
 
 struct Setup {
@@ -161,6 +166,7 @@ struct Setup {
     store: FakeStore,
     hasher: Arc<dyn PasswordHasher>,
     step_up: crate::step_up::StepUp,
+    lockout: CountingLockout,
     now: SystemTime,
 }
 
@@ -179,6 +185,7 @@ fn setup() -> Setup {
         store: FakeStore::default(),
         hasher: Arc::new(PlainHasher { failing: false }),
         step_up: recent(),
+        lockout: CountingLockout::new(3),
         now: SystemTime::UNIX_EPOCH
             .checked_add(Duration::from_secs(1_000))
             .unwrap(),
@@ -189,6 +196,8 @@ impl Setup {
     fn rig(self) -> Rig {
         let store = Arc::new(self.store);
         let audit = Arc::new(RecordedAudit::default());
+        let lockout = Arc::new(self.lockout);
+        let metrics = Arc::new(CountedMetrics::default());
         let handler = UpdateUserHandler::new(UpdateUserPorts {
             users: Arc::new(self.users),
             hasher: self.hasher,
@@ -197,6 +206,8 @@ impl Setup {
             clock: Arc::new(FakeClock::at(self.now)),
             ids: Arc::new(SequenceUuidGenerator::starting_at(1)),
             audit: Arc::<RecordedAudit>::clone(&audit),
+            lockout: Arc::<CountingLockout>::clone(&lockout),
+            metrics: Arc::<CountedMetrics>::clone(&metrics),
             events_topic: TOPIC.to_owned(),
             tokens: Arc::new(Tokens::default()),
             token_hash: Arc::new(Tokens::default()),
@@ -206,6 +217,8 @@ impl Setup {
             handler,
             store,
             audit,
+            lockout,
+            metrics,
         }
     }
 }
@@ -227,6 +240,7 @@ fn command() -> UpdateUser {
         new_password: None,
         old_password: None,
         two_factor_code: None,
+        client_address: CLIENT.to_owned(),
     }
 }
 
@@ -317,22 +331,27 @@ async fn a_password_change_hashes_the_password_and_revokes_the_other_sessions() 
 }
 
 #[tokio::test]
-async fn a_token_without_a_session_keeps_none() {
+async fn a_token_without_a_session_cannot_change_the_password() {
     let rig = setup().rig();
 
-    rig.handler
+    let result = rig
+        .handler
         .handle(UpdateUser {
             caller: Principal::new(OWNER.to_owned(), None, vec![ROLE_USER.to_owned()]),
             new_password: Some("NewPassw0rd2".to_owned()),
             old_password: Some("Passw0rd1".to_owned()),
             ..command()
         })
-        .await
-        .unwrap();
+        .await;
 
-    let only = rig.store.only();
-    assert!(only.revoked);
-    assert_eq!(only.keeps, None);
+    assert!(matches!(
+        result,
+        Err(UpdateUserError::StepUp(
+            StepUpError::ReauthenticationRequired
+        ))
+    ));
+    assert!(rig.store.is_empty());
+    assert_eq!(rig.lockout.count(), 0);
 }
 
 #[tokio::test]
@@ -852,4 +871,179 @@ fn at(seconds: u64) -> SystemTime {
     SystemTime::UNIX_EPOCH
         .checked_add(Duration::from_secs(seconds))
         .unwrap()
+}
+
+fn wrong(password: &str) -> UpdateUser {
+    UpdateUser {
+        old_password: Some(password.to_owned()),
+        ..command()
+    }
+}
+
+#[tokio::test]
+async fn a_wrong_current_password_counts_and_the_failure_that_reaches_the_limit_locks() {
+    let rig = setup().rig();
+
+    for _ in 0..2 {
+        let result = rig.handler.handle(wrong("wrong")).await;
+        assert!(matches!(result, Err(UpdateUserError::InvalidPassword)));
+    }
+    assert_eq!(rig.lockout.count(), 2);
+    assert_eq!(rig.audit.events().len(), 0);
+
+    let result = rig.handler.handle(wrong("wrong")).await;
+
+    assert!(matches!(
+        result,
+        Err(UpdateUserError::Locked { retry_after }) if retry_after == Duration::from_mins(15)
+    ));
+    assert_eq!(rig.lockout.count(), 3);
+    assert_eq!(rig.metrics.count(Counter::AccountLockouts), 1);
+    let events = rig.audit.events();
+    assert_eq!(events.len(), 1);
+    assert_eq!(events[0].kind, AuditKind::Lockout);
+    assert_eq!(
+        events[0].client_ip,
+        Some(CLIENT.parse::<std::net::IpAddr>().unwrap())
+    );
+    assert!(rig.store.is_empty());
+    assert!(rig.lockout.clients().iter().all(|client| client == CLIENT));
+}
+
+#[tokio::test]
+async fn a_locked_account_is_refused_before_the_password_is_looked_at() {
+    let mut setup = setup();
+    setup.lockout = CountingLockout::new(1);
+    let rig = setup.rig();
+    rig.handler.handle(wrong("wrong")).await.unwrap_err();
+
+    let result = rig.handler.handle(wrong("Passw0rd1")).await;
+
+    assert!(matches!(result, Err(UpdateUserError::Locked { .. })));
+    assert_eq!(rig.lockout.count(), 1);
+    assert!(rig.store.is_empty());
+    assert_eq!(rig.metrics.count(Counter::AccountLockouts), 1);
+    let kinds: Vec<_> = rig.audit.events().iter().map(|event| event.kind).collect();
+    assert_eq!(kinds, [AuditKind::Lockout, AuditKind::Lockout]);
+}
+
+#[tokio::test]
+async fn a_lock_set_while_the_password_is_verified_refuses_a_correct_password() {
+    let mut setup = setup();
+    setup.lockout.locked_from_read = Some(2);
+    let rig = setup.rig();
+
+    let result = rig.handler.handle(wrong("Passw0rd1")).await;
+
+    assert!(matches!(result, Err(UpdateUserError::Locked { .. })));
+    assert!(rig.store.is_empty());
+    assert_eq!(rig.lockout.count(), 0);
+}
+
+#[tokio::test]
+async fn a_correct_current_password_forgets_the_failures() {
+    let rig = setup().rig();
+    rig.handler.handle(wrong("wrong")).await.unwrap_err();
+    assert_eq!(rig.lockout.count(), 1);
+
+    rig.handler.handle(wrong("Passw0rd1")).await.unwrap();
+
+    assert_eq!(rig.lockout.count(), 0);
+}
+
+#[tokio::test]
+async fn a_missing_current_password_is_no_guess_and_an_update_without_one_ignores_the_lock() {
+    let rig = setup().rig();
+
+    let result = rig
+        .handler
+        .handle(UpdateUser {
+            new_password: Some("NewPassw0rd2".to_owned()),
+            ..command()
+        })
+        .await;
+
+    assert!(matches!(result, Err(UpdateUserError::InvalidPassword)));
+    assert_eq!(rig.lockout.count(), 0);
+
+    let mut locked = setup();
+    locked.lockout = CountingLockout::new(0);
+    let rig = locked.rig();
+    rig.handler.handle(command()).await.unwrap();
+    assert_eq!(rig.audit.events().len(), 0);
+}
+
+#[tokio::test]
+async fn an_unreachable_lockout_store_refuses_the_password_check() {
+    for sensitive in [wrong("Passw0rd1"), wrong("wrong")] {
+        let mut setup = setup();
+        setup.lockout.failing = true;
+        let rig = setup.rig();
+
+        let result = rig.handler.handle(sensitive).await;
+
+        assert!(matches!(
+            result,
+            Err(UpdateUserError::Unavailable { retry_after }) if retry_after == Duration::from_secs(5)
+        ));
+        assert!(rig.store.is_empty());
+    }
+}
+
+#[tokio::test]
+async fn a_lockout_store_that_fails_after_the_check_refuses_too() {
+    let mut setup = setup();
+    setup.lockout.fail_from_read = Some(2);
+    let rig = setup.rig();
+
+    let result = rig.handler.handle(wrong("Passw0rd1")).await;
+
+    assert!(matches!(result, Err(UpdateUserError::Unavailable { .. })));
+}
+
+#[tokio::test]
+async fn a_password_change_needs_a_recent_sign_in_and_the_second_factor() {
+    let change = |code: Option<&str>| UpdateUser {
+        new_password: Some("NewPassw0rd2".to_owned()),
+        old_password: Some("Passw0rd1".to_owned()),
+        two_factor_code: code.map(str::to_owned),
+        ..command()
+    };
+    let mut stale = setup();
+    stale.step_up = step_up(
+        Some(Duration::from_secs(301)),
+        MemoryStore::default(),
+        false,
+    );
+    let rig = stale.rig();
+    let result = rig.handler.handle(change(None)).await;
+    assert!(matches!(
+        result,
+        Err(UpdateUserError::StepUp(
+            StepUpError::ReauthenticationRequired
+        ))
+    ));
+    assert!(rig.store.is_empty());
+    assert_eq!(rig.lockout.count(), 0);
+
+    let two_factor = || UserRecord {
+        two_factor_enabled: true,
+        two_factor_secret: Some(ENCRYPTED.to_owned()),
+        ..owner_record()
+    };
+    let mut without = setup();
+    without.users = InMemoryUsers::new().with(two_factor());
+    let rig = without.rig();
+    let result = rig.handler.handle(change(None)).await;
+    assert!(matches!(
+        result,
+        Err(UpdateUserError::StepUp(StepUpError::CodeRequired))
+    ));
+    assert!(rig.store.is_empty());
+
+    let mut with_code = setup();
+    with_code.users = InMemoryUsers::new().with(two_factor());
+    let rig = with_code.rig();
+    rig.handler.handle(change(Some(CODE))).await.unwrap();
+    assert!(rig.store.only().revoked);
 }

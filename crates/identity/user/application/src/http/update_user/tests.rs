@@ -391,3 +391,40 @@ async fn a_body_that_is_no_object_is_a_400_and_changes_nothing(#[case] body: &st
     assert_eq!(problem["status"], 400);
     assert_eq!(buses.dispatched().len(), 0);
 }
+
+#[tokio::test]
+async fn a_locked_account_is_a_423_with_retry_after() {
+    let mut buses = Buses::new();
+    buses.refusal = || {
+        Some(UpdateUserError::Locked {
+            retry_after: std::time::Duration::from_mins(15),
+        })
+    };
+    let buses = Arc::new(buses);
+
+    let (status, _body, headers) = patch(
+        &buses,
+        true,
+        None,
+        &json!({"oldPassword": "x", "newPassword": "Passw0rd1"}).to_string(),
+    )
+    .await;
+
+    assert_eq!(status, StatusCode::LOCKED);
+    assert_eq!(headers[header::RETRY_AFTER], "900");
+}
+
+#[tokio::test]
+async fn the_command_carries_the_address_of_the_client() {
+    let buses = Arc::new(Buses::new());
+
+    patch(
+        &buses,
+        true,
+        None,
+        &json!({"initials": "New Name"}).to_string(),
+    )
+    .await;
+
+    assert_eq!(buses.dispatched()[0].client_address, "");
+}

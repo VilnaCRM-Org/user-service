@@ -18,7 +18,7 @@ use axum::http::request::Parts;
 use axum::response::Response;
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
-use shared_application::http::{ApiPath, Problem, ValidationProblem, nul};
+use shared_application::http::{ApiPath, ClientDetails, Problem, ValidationProblem, nul};
 use shared_domain::{CommandBus, QueryBus};
 use std::convert::Infallible;
 use user_domain::access_token::Principal;
@@ -35,13 +35,15 @@ use crate::query::email_taken_by_other::EmailTakenByOther;
 use crate::query::get_user::{GetUser, UserView};
 use input::{Field, Mode, Resolved, Sent, check, resolve, resolve_patch};
 
-/// The two buses of the update, taken from the application state.
+/// The two buses of the update, taken from the application state, and the client that asks.
 #[derive(Debug, Clone)]
 pub struct UpdateBuses {
     /// Reads the record and checks the address.
     pub queries: Arc<dyn QueryBus>,
     /// Takes the update.
     pub commands: Arc<dyn CommandBus>,
+    /// The client of the request, whose network the lockout of a wrong current password counts.
+    pub client: ClientDetails,
 }
 
 impl<S> FromRequestParts<S> for UpdateBuses
@@ -53,13 +55,20 @@ where
     type Rejection = Infallible;
 
     fn from_request_parts(
-        _parts: &mut Parts,
+        parts: &mut Parts,
         state: &S,
     ) -> impl Future<Output = Result<Self, Self::Rejection>> {
-        std::future::ready(Ok(Self {
-            queries: FromRef::from_ref(state),
-            commands: FromRef::from_ref(state),
-        }))
+        let queries = FromRef::from_ref(state);
+        let commands = FromRef::from_ref(state);
+        let client = ClientDetails::from_request_parts(parts, state);
+        async move {
+            let Ok(client) = client.await;
+            Ok(Self {
+                queries,
+                commands,
+                client,
+            })
+        }
     }
 }
 
@@ -209,8 +218,7 @@ pub async fn validated(
 ///
 /// The rejection of a failed update; see [`of_update`].
 pub async fn apply(
-    queries: &Arc<dyn QueryBus>,
-    commands: &Arc<dyn CommandBus>,
+    buses: &UpdateBuses,
     caller: Principal,
     target: &UserView,
     resolved: Resolved,
@@ -223,9 +231,10 @@ pub async fn apply(
         new_password: resolved.new_password,
         old_password: resolved.old_password,
         two_factor_code: resolved.two_factor_code,
+        client_address: buses.client.ip_address.clone(),
     };
-    commands.dispatch(command).await.map_err(of_update)?;
-    Ok(read_target(queries, &caller, &target.id).await?)
+    buses.commands.dispatch(command).await.map_err(of_update)?;
+    Ok(read_target(&buses.queries, &caller, &target.id).await?)
 }
 
 /// Updates the record of the caller with the fields that the body holds.
@@ -235,7 +244,8 @@ pub async fn apply(
 /// 406 for a format other than JSON and JSON-LD, 404 when nobody has the identifier, 403 for the
 /// record of another user, 415 for a body of another media type, 400 for a body that is not the expected JSON, a null or blank field or
 /// a wrong current password, 422 for input that breaks a rule, 401 or 403 when the step-up of an
-/// address change fails.
+/// address or password change fails, 423 while the account is locked by wrong current passwords
+/// or wrong second-factor codes, 503 when the lockout cannot be checked.
 #[utoipa::path(
     patch,
     path = "/users/{id}",
@@ -253,26 +263,34 @@ pub async fn apply(
         (status = 401, description = "Unauthorized", body = Problem, content_type = "application/problem+json"),
         (status = 404, description = "User not found", body = Problem, content_type = "application/problem+json"),
         (status = 422, description = "Validation error", body = ValidationProblem, content_type = "application/problem+json"),
-        (status = 423, description = "The second factor of the account is locked after too many wrong codes", body = Problem, content_type = "application/problem+json"),
+        (status = 423, description = "The account is locked after too many wrong current passwords or wrong second-factor codes; Retry-After tells how long", body = Problem, content_type = "application/problem+json"),
         (status = 429, description = "Too many requests", body = Problem, content_type = "application/problem+json"),
         (status = 403, description = "Access denied", body = Problem, content_type = "application/problem+json"),
         (status = 406, description = "Not acceptable", body = Problem, content_type = "application/problem+json"),
         (status = 415, description = "Unsupported media type", body = Problem, content_type = "application/problem+json"),
+        (status = 503, description = "The lockout cannot be checked", body = Problem, content_type = "application/problem+json"),
         (status = 500, description = "Internal server error", body = Problem, content_type = "application/problem+json"),
     ),
 )]
 pub async fn update_user_http(
-    UpdateBuses { queries, commands }: UpdateBuses,
+    buses: UpdateBuses,
     Caller(principal): Caller,
     ApiPath(id): ApiPath<String>,
     headers: HeaderMap,
     body: Bytes,
 ) -> Result<Response, UpdateRejection> {
     let format = Format::negotiate(&headers)?;
-    let target = read_target(&queries, &principal, &id).await?;
+    let target = read_target(&buses.queries, &principal, &id).await?;
     let dto: UserPatchDto = parse_body(&headers, &body).await?;
-    let resolved = validated(&queries, &target, Mode::Patch, dto.sent(), dto.first_null()).await?;
-    let updated = apply(&queries, &commands, principal, &target, resolved).await?;
+    let resolved = validated(
+        &buses.queries,
+        &target,
+        Mode::Patch,
+        dto.sent(),
+        dto.first_null(),
+    )
+    .await?;
+    let updated = apply(&buses, principal, &target, resolved).await?;
     Ok(format.item(&updated))
 }
 

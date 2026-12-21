@@ -116,6 +116,8 @@ pub(crate) struct CountingLockout {
     /// parallel request locks it meanwhile.
     pub(crate) locked_from_read: Option<u32>,
     pub(crate) reads: Mutex<u32>,
+    /// The read of `is_locked` (1-based) from which the store cannot answer.
+    pub(crate) fail_from_read: Option<u32>,
     /// The client address of every call, in order.
     pub(crate) clients: Mutex<Vec<String>>,
 }
@@ -128,6 +130,7 @@ impl CountingLockout {
             failing: false,
             locked_from_read: None,
             reads: Mutex::new(0),
+            fail_from_read: None,
             clients: Mutex::new(Vec::new()),
         }
     }
@@ -170,6 +173,11 @@ impl LockoutStore for CountingLockout {
             *reads = reads.saturating_add(1);
             *reads
         };
+        if self.fail_from_read.is_some_and(|from| read >= from) {
+            return Err(LockoutStoreError {
+                retry_after: Duration::from_secs(5),
+            });
+        }
         let raced = self.locked_from_read.is_some_and(|from| read >= from);
         Ok(raced || *locked(&self.failures) >= self.limit)
     }
