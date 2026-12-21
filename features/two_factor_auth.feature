@@ -663,3 +663,11 @@ Feature: Two-Factor Authentication Management
     When POST request is send to "/api/signin/2fa"
     Then the response status code should be 200
     And the response should not contain "recovery_codes_remaining"
+
+  Scenario: 2FA setup is refused on an unconfirmed account
+    Given I am authenticated as user "2fa-unconfirmed@test.com"
+    And user with email "2fa-unconfirmed@test.com" is not confirmed
+    When POST request is send to "/api/2fa/setup"
+    Then the response status code should be 403
+    And the error message should be "Confirm your e-mail address before you set up two-factor authentication."
+    And user with email "2fa-unconfirmed@test.com" should have two-factor disabled
