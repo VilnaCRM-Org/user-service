@@ -4,7 +4,9 @@ use std::time::Duration;
 use sqlx::postgres::PgPoolOptions;
 use user_domain::user::UserRepositoryError;
 
-use super::{Entry, duplicate, first_refused};
+use shared_infrastructure::mail::{AppendError, CipherError};
+
+use super::{BatchError, Entry, duplicate, first_refused, is_duplicate_email};
 
 fn entry(number: u128, normalized: &'static str, email: &'static str) -> Entry<'static> {
     Entry {
@@ -60,5 +62,24 @@ async fn a_database_that_fails_the_lookup_reports_unavailable() {
     assert_eq!(
         duplicate(&pool, &entries).await,
         UserRepositoryError::Unavailable
+    );
+}
+
+#[test]
+fn a_payload_that_cannot_be_sealed_is_no_duplicate_and_reads_as_the_cipher_failure() {
+    let error = BatchError::from(AppendError::Cipher(CipherError::Encrypt));
+
+    assert!(!is_duplicate_email(&error));
+    assert_eq!(error.to_string(), "the mail payload could not be encrypted");
+}
+
+#[test]
+fn a_database_error_without_the_email_index_is_no_duplicate() {
+    let error = BatchError::from(sqlx::Error::RowNotFound);
+
+    assert!(!is_duplicate_email(&error));
+    assert_eq!(
+        error.to_string(),
+        "no rows returned by a query that expected to return at least one row"
     );
 }
