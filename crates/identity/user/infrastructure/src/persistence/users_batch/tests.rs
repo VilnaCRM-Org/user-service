@@ -1,12 +1,16 @@
 use std::collections::HashSet;
+use std::fmt;
 use std::time::Duration;
 
+use sqlx::error::{DatabaseError, ErrorKind};
 use sqlx::postgres::PgPoolOptions;
 use user_domain::user::UserRepositoryError;
 
 use shared_infrastructure::mail::{AppendError, CipherError};
 
-use super::{BatchError, Entry, duplicate, first_refused, is_duplicate_email};
+use super::{
+    BatchError, Entry, NORMALIZED_EMAIL_INDEX, duplicate, first_refused, is_duplicate_email,
+};
 
 fn entry(number: u128, normalized: &'static str, email: &'static str) -> Entry<'static> {
     Entry {
@@ -73,8 +77,59 @@ fn a_payload_that_cannot_be_sealed_is_no_duplicate_and_reads_as_the_cipher_failu
     assert_eq!(error.to_string(), "the mail payload could not be encrypted");
 }
 
+/// A database error that names the constraint it violated.
+#[derive(Debug)]
+struct Violation(Option<&'static str>);
+
+impl fmt::Display for Violation {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("violation")
+    }
+}
+
+impl std::error::Error for Violation {}
+
+impl DatabaseError for Violation {
+    fn message(&self) -> &'static str {
+        "violation"
+    }
+
+    fn as_error(&self) -> &(dyn std::error::Error + Send + Sync + 'static) {
+        self
+    }
+
+    fn as_error_mut(&mut self) -> &mut (dyn std::error::Error + Send + Sync + 'static) {
+        self
+    }
+
+    fn into_error(self: Box<Self>) -> Box<dyn std::error::Error + Send + Sync + 'static> {
+        self
+    }
+
+    fn kind(&self) -> ErrorKind {
+        ErrorKind::UniqueViolation
+    }
+
+    fn constraint(&self) -> Option<&str> {
+        self.0
+    }
+}
+
+fn violation_of(constraint: Option<&'static str>) -> BatchError {
+    BatchError::from(sqlx::Error::Database(Box::new(Violation(constraint))))
+}
+
 #[test]
-fn a_database_error_without_the_email_index_is_no_duplicate() {
+fn only_a_violation_of_the_email_index_is_a_duplicate() {
+    assert!(is_duplicate_email(&violation_of(Some(
+        NORMALIZED_EMAIL_INDEX
+    ))));
+    assert!(!is_duplicate_email(&violation_of(Some("users_pkey"))));
+    assert!(!is_duplicate_email(&violation_of(None)));
+}
+
+#[test]
+fn an_error_that_is_not_from_the_database_server_is_no_duplicate() {
     let error = BatchError::from(sqlx::Error::RowNotFound);
 
     assert!(!is_duplicate_email(&error));
