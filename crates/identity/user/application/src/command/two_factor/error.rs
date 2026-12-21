@@ -9,6 +9,8 @@ use user_domain::session::SessionStoreError;
 use user_domain::two_factor::{EnrollmentError, TwoFactorStoreError};
 use user_domain::user::UserRepositoryError;
 
+use crate::command::sign_in::HASHER_BUSY_RETRY_AFTER;
+
 /// A two-factor use case did not succeed. The messages are the PHP ones (`User::TWO_FACTOR_*`).
 #[derive(Debug, thiserror::Error)]
 pub enum TwoFactorError {
@@ -39,6 +41,12 @@ pub enum TwoFactorError {
     /// The session was opened too long ago for a sensitive change.
     #[error("Re-authentication required.")]
     ReauthenticationRequired,
+    /// The queue of the hasher is full: the code was not looked at, and the client may retry.
+    #[error("The service is temporarily unavailable. Please try again later.")]
+    Unavailable {
+        /// How long the client should wait.
+        retry_after: Duration,
+    },
     /// A store, the hasher or the cipher failed.
     #[error("the two-factor change failed")]
     Failed(#[source] TwoFactorFailure),
@@ -114,7 +122,13 @@ impl From<LockoutStoreError> for TwoFactorError {
 
 impl From<HashingFailed> for TwoFactorError {
     fn from(error: HashingFailed) -> Self {
-        Self::Failed(TwoFactorFailure::Hashing(error))
+        if error.is_busy() {
+            Self::Unavailable {
+                retry_after: HASHER_BUSY_RETRY_AFTER,
+            }
+        } else {
+            Self::Failed(TwoFactorFailure::Hashing(error))
+        }
     }
 }
 

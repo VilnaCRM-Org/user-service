@@ -207,6 +207,8 @@ Measured on PostgreSQL 19 with 500,000 outbox rows (1 % unpublished, 200,000 key
 
 A mail that the relay cannot hand over stays in `mail_deliveries` and is retried; the request that queued it is already answered. An avatar upload or read fails with the problem of the storage after the budget above and changes nothing else.
 
+The claim of a mail delivery sweeps the rows whose last lease ran out with no attempt left (`failed`, `lease_expired`) at most once every 10 seconds (`LEASE_SWEEP_INTERVAL` in `crates/shared/infrastructure/src/mail/store.rs`; a constant, not a setting), so a claim is one statement. Such a row is failed at most 10 seconds after its lease ends, and it is never handed out for another attempt in between. While a claim runs, the relay keeps recording the deliveries it already holds.
+
 ## PostgreSQL
 
 The service talks to PostgreSQL 19 through a PgBouncer pooler in transaction mode (a CloudNativePG `Pooler`), except the migration, which uses the primary directly. The repository ships no `Cluster` or `Pooler` manifest: the platform owns them. This section lists what that manifest must contain, so that the settings below are requirements and not suggestions. The compose stack mirrors them for development and CI (`docker-compose.yml`, `scripts/compose/pgbouncer/pgbouncer.ini`).

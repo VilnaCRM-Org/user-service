@@ -6,8 +6,8 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::Duration;
 
 use super::{
-    Argon2PasswordHasher, ITERATIONS, Limiter, MEMORY_KIB, PARALLELISM, QUEUE_PER_PERMIT, failed,
-    limiter, run_blocking, run_bounded,
+    Argon2PasswordHasher, ITERATIONS, Limiter, MEMORY_KIB, MIN_HASH_QUEUE, PARALLELISM,
+    QUEUE_PER_PERMIT, failed, hash_share, limiter, run_blocking, run_bounded, run_shared,
 };
 
 /// A hash that PHP's `password_hash` produced, from the PHP manual (cost 7).
@@ -282,11 +282,12 @@ async fn a_hasher_without_waiting_room_refuses_a_check_when_every_cpu_is_busy() 
 }
 
 #[tokio::test]
-async fn a_new_hash_waits_for_a_cpu_however_full_the_queue_is() {
-    let hasher = fast().with_max_waiters(0);
+async fn a_new_hash_waits_for_a_cpu_while_the_queue_has_room() {
+    let hasher = fast();
+    // Every permit, waited for: parallel tests may hold some of them for a moment.
     let held = limiter()
         .permits
-        .acquire_many(u32::try_from(limiter().permits.available_permits()).unwrap())
+        .acquire_many(u32::try_from(limiter_capacity()).unwrap())
         .await
         .unwrap();
 
@@ -296,6 +297,86 @@ async fn a_new_hash_waits_for_a_cpu_however_full_the_queue_is() {
     drop(held);
 
     assert!(pending.await.unwrap().is_ok());
+}
+
+#[tokio::test]
+async fn a_new_hash_is_refused_at_once_when_the_share_and_its_queue_are_full() {
+    let share = Limiter::new(1);
+    let held = share.permits.acquire().await.unwrap();
+
+    let error = run_shared(&share, 0, || ()).await.unwrap_err();
+    drop(held);
+
+    assert!(error.is_busy());
+    assert!(run_shared(&share, 0, || ()).await.is_ok());
+}
+
+#[tokio::test]
+async fn a_hasher_with_no_waiting_room_still_queues_a_batch_of_hashes() {
+    let hasher = fast().with_max_waiters(0);
+
+    let tasks: Vec<_> = (0..8)
+        .map(|_| tokio::spawn(async move { hasher.hash("Passw0rd!").await }))
+        .collect();
+    let mut done = 0;
+    for task in tasks {
+        task.await.unwrap().unwrap();
+        done += 1;
+    }
+
+    assert_eq!(done, 8);
+    const { assert!(MIN_HASH_QUEUE >= 100 + 100) };
+}
+
+#[test]
+fn the_hashes_get_half_the_cpus_and_at_least_one() {
+    let cpus = std::thread::available_parallelism().map_or(1, std::num::NonZeroUsize::get);
+
+    assert_eq!(hash_share(), (cpus / 2).max(1));
+    assert!(hash_share() <= limiter_capacity());
+}
+
+fn limiter_capacity() -> usize {
+    std::thread::available_parallelism().map_or(1, std::num::NonZeroUsize::get)
+}
+
+#[tokio::test]
+async fn a_burst_of_new_hashes_never_runs_more_than_their_share() {
+    let share = Arc::new(Limiter::new(2));
+    let running = Arc::new(AtomicUsize::new(0));
+    let peak = Arc::new(AtomicUsize::new(0));
+
+    let tasks: Vec<_> = (0..10)
+        .map(|_| {
+            let (share, running, peak) =
+                (Arc::clone(&share), Arc::clone(&running), Arc::clone(&peak));
+            tokio::spawn(async move {
+                run_shared(&share, 100, move || {
+                    let now = running.fetch_add(1, Ordering::SeqCst) + 1;
+                    peak.fetch_max(now, Ordering::SeqCst);
+                    std::thread::sleep(Duration::from_millis(20));
+                    running.fetch_sub(1, Ordering::SeqCst);
+                })
+                .await
+            })
+        })
+        .collect();
+    for task in tasks {
+        task.await.unwrap().unwrap();
+    }
+
+    assert!(peak.load(Ordering::SeqCst) <= 2);
+    assert_eq!(share.permits.available_permits(), 2);
+}
+
+#[tokio::test]
+async fn a_closed_share_reports_a_failure_instead_of_waiting() {
+    let share = Limiter::new(1);
+    share.permits.close();
+
+    let error = run_shared(&share, 1, || ()).await.unwrap_err();
+
+    assert!(!error.is_busy());
 }
 
 #[test]

@@ -150,6 +150,16 @@ impl PgRegistrationStore {
             .await;
     }
 
+    /// The outbox of the mails, for the batch store.
+    pub(super) const fn mail(&self) -> &MailOutbox {
+        &self.mail
+    }
+
+    /// The time of the clock of the store.
+    pub(super) fn now(&self) -> std::time::SystemTime {
+        self.clock.now()
+    }
+
     /// The pool the store opens its transactions on.
     pub(super) const fn pool(&self) -> &PgPool {
         &self.pool

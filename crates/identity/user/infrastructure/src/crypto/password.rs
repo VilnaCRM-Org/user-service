@@ -89,9 +89,16 @@ impl Argon2PasswordHasher {
     async fn hash_blocking(&self, plain_password: &str) -> Result<String, HashingFailed> {
         let plain_password = plain_password.to_owned();
         let hasher = *self;
-        // A new hash serves a write of an account (registration, a password change, a reset); it
-        // waits for a CPU. Only the checks of sign-in, which anybody can send, are bounded.
-        run_queued(usize::MAX, move || hasher.hash_now(&plain_password)).await?
+        // A new hash serves a write of an account (registration, a batch, a password change, a
+        // reset). It takes a place in the share of the hashes first, so that a batch of them leaves
+        // CPUs to the checks of sign-in, and its queue is bounded like theirs: the hash that finds
+        // the queue full is refused at once with a busy failure. The queue is never shorter than
+        // `MIN_HASH_QUEUE`, so that a batch registration (up to 100 users, each hashed) waits its
+        // turn on a small machine instead of failing.
+        run_hashing(self.queue().max(MIN_HASH_QUEUE), move || {
+            hasher.hash_now(&plain_password)
+        })
+        .await?
     }
 
     async fn verify_blocking(
@@ -143,6 +150,11 @@ impl PasswordHasher for Argon2PasswordHasher {
     }
 }
 
+/// The fewest new hashes that may wait for a place in the share of the hashes, whatever
+/// `PASSWORD_HASH_MAX_WAITERS` is: room for a full batch registration and the registrations that
+/// arrive beside it.
+pub(super) const MIN_HASH_QUEUE: usize = 256;
+
 /// How many hashes may wait per permit when the queue is not configured.
 const QUEUE_PER_PERMIT: usize = 64;
 
@@ -151,7 +163,7 @@ fn cpus() -> usize {
     std::thread::available_parallelism().map_or(1, std::num::NonZeroUsize::get)
 }
 
-fn default_max_waiters() -> usize {
+pub(super) fn default_max_waiters() -> usize {
     cpus().saturating_mul(QUEUE_PER_PERMIT)
 }
 
@@ -206,8 +218,51 @@ fn limiter() -> &'static Limiter {
     LIMITER.get_or_init(|| Limiter::new(cpus()))
 }
 
+/// The most new hashes that run at once: half the CPUs, at least one, so that the checks of sign-in
+/// keep the other half whatever the load of hashing is.
+fn hash_limiter() -> &'static Limiter {
+    static LIMITER: OnceLock<Limiter> = OnceLock::new();
+    LIMITER.get_or_init(|| Limiter::new(hash_share()))
+}
+
+/// The permits of the CPUs, for the tests of the other hashers of the module.
+#[cfg(test)]
+pub(super) fn limiter_for_tests() -> &'static Semaphore {
+    &limiter().permits
+}
+
+/// The permits of [`hash_limiter`].
+fn hash_share() -> usize {
+    (cpus() / 2).max(1)
+}
+
+/// Runs `work` like [`run_queued`], after a place in the share of the hashes: at most
+/// [`hash_share`] new hashes run at once, with at most `max_waiters` others waiting for the share.
+pub(super) async fn run_hashing<T, F>(max_waiters: usize, work: F) -> Result<T, HashingFailed>
+where
+    T: Send + 'static,
+    F: FnOnce() -> T + Send + 'static,
+{
+    run_shared(hash_limiter(), max_waiters, work).await
+}
+
+/// Runs `work` in the place that `share` gives, on the CPUs of [`limiter`]; the wait for a CPU is
+/// not bounded again, because the places of the share bound how many wait there.
+pub(super) async fn run_shared<T, F>(
+    share: &Limiter,
+    max_waiters: usize,
+    work: F,
+) -> Result<T, HashingFailed>
+where
+    T: Send + 'static,
+    F: FnOnce() -> T + Send + 'static,
+{
+    let _place = share.acquire(max_waiters).await?;
+    run_blocking(work).await
+}
+
 /// Runs `work` on a blocking thread, at most one per CPU at a time; it waits for a CPU however many
-/// calls already wait.
+/// calls already wait. Only work that is bounded elsewhere may use it.
 pub(super) async fn run_blocking<T, F>(work: F) -> Result<T, HashingFailed>
 where
     T: Send + 'static,

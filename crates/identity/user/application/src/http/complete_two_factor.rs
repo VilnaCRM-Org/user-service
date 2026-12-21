@@ -109,6 +109,7 @@ impl CompleteTwoFactorRequest {
         (status = 422, description = "Validation error"),
         (status = 423, description = "The second factor of the account is locked after too many wrong codes", body = Problem, content_type = "application/problem+json"),
         (status = 500, description = "Internal server error", body = Problem, content_type = "application/problem+json"),
+        (status = 503, description = "The hasher is busy, retry after the delay of Retry-After", body = Problem, content_type = "application/problem+json"),
     ),
 )]
 pub async fn signin_2fa_http(

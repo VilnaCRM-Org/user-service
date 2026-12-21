@@ -239,6 +239,86 @@ async fn a_delivery_whose_last_attempt_lease_ran_out_is_failed_lease_expired(poo
 }
 
 #[sqlx::test(migrator = "MIGRATOR")]
+async fn the_lease_sweep_runs_once_per_interval_and_an_exhausted_row_is_never_claimed_again(
+    pool: PgPool,
+) {
+    const SHORT: LeaseTerms = LeaseTerms {
+        lease: Duration::from_secs(5),
+        max_attempts: 1,
+    };
+    let clock = clock();
+    let store = store(&pool, &clock);
+    write(&pool, &clock, &[intent(1, "primary", true)]).await;
+    assert!(store.claim(SHORT).await.unwrap().is_some());
+
+    // Six seconds on: the lease ran out, the sweep of this interval is spent, and the row, which
+    // has no attempt left, is not handed out again either.
+    clock.advance(Duration::from_secs(6));
+    assert!(store.claim(SHORT).await.unwrap().is_none());
+    assert_eq!(status_of(&pool, 1).await.0, "pending");
+
+    // Eleven seconds after the sweep the next claim sweeps and fails the row.
+    clock.advance(Duration::from_secs(5));
+    assert!(store.claim(SHORT).await.unwrap().is_none());
+    assert_eq!(
+        status_of(&pool, 1).await,
+        (
+            "failed".to_owned(),
+            Some(FailureReason::LeaseExpired.name().to_owned())
+        )
+    );
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn the_intents_of_several_records_are_written_in_one_call_with_their_own_record_keys(
+    pool: PgPool,
+) {
+    let clock = clock();
+    let first = [intent(1, "primary", true), intent(2, "primary", false)];
+    let second = [intent(3, "primary", true)];
+    let mut work = UnitOfWork::begin(&pool).await.unwrap();
+    let outbox = MailOutbox::new(cipher(), "example.com");
+
+    outbox
+        .append_for_records(work.connection(), &[], clock.now())
+        .await
+        .unwrap();
+    outbox
+        .append_for_records(
+            work.connection(),
+            &[("user-1", &first), ("user-2", &second), ("user-3", &[])],
+            clock.now(),
+        )
+        .await
+        .unwrap();
+    // The same intents again change nothing.
+    outbox
+        .append_for_records(work.connection(), &[("user-9", &second)], clock.now())
+        .await
+        .unwrap();
+    work.commit().await.unwrap();
+
+    let rows: Vec<(String, String, Option<String>)> = sqlx::query_as(
+        "SELECT record_key, message_id, token_kind FROM mail_deliveries ORDER BY event_id",
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(rows.len(), 3);
+    assert_eq!(rows[0].0, "user-1");
+    assert_eq!(rows[1].0, "user-1");
+    assert_eq!(rows[2].0, "user-2");
+    assert_eq!(rows[0].2.as_deref(), Some("confirmation"));
+    assert_eq!(rows[1].2, None);
+    assert!(rows.iter().all(|row| row.1.contains("@example.com")));
+    let payload: String = sqlx::query_scalar("SELECT payload FROM mail_deliveries LIMIT 1")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert!(!payload.contains("SECRET-RAW-TOKEN"));
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
 async fn a_released_delivery_waits_for_its_delay_and_counts_a_recipient_refusal(pool: PgPool) {
     let clock = clock();
     let store = store(&pool, &clock);

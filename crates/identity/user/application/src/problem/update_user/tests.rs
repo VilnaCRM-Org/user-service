@@ -140,3 +140,22 @@ fn a_problem_becomes_a_rejection_that_challenges_a_401_only() {
             .contains_key(WWW_AUTHENTICATE)
     );
 }
+
+#[test]
+fn a_busy_hasher_of_the_step_up_is_a_503_with_retry_after() {
+    let rejection = of_update(BusError::Handler(UpdateUserError::StepUp(
+        StepUpError::Unavailable {
+            retry_after: std::time::Duration::from_secs(1),
+        },
+    )));
+
+    let response = rejection.clone().into_response();
+    let problem = rejection.into_problem();
+    assert_eq!(problem.status, 503);
+    assert_eq!(
+        problem.detail.as_deref(),
+        Some("The service is temporarily unavailable. Please try again later.")
+    );
+    assert_eq!(response.headers()["retry-after"], "1");
+    assert!(!response.headers().contains_key(WWW_AUTHENTICATE));
+}

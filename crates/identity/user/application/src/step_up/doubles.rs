@@ -38,6 +38,31 @@ pub(crate) fn step_up(
     })
 }
 
+/// The checks of a caller who signed in 10 s ago, over a hasher whose queue is full.
+pub(crate) fn busy_hasher() -> StepUp {
+    let store = MemoryStore::default();
+    store.put("r1", "AAAA-0001", false);
+    let clock = Arc::new(FakeClock::at(now()));
+    StepUp::new(StepUpPorts {
+        sessions: Arc::new(FoundSession {
+            session: Some(session_aged(Duration::from_secs(10))),
+            failing: false,
+        }),
+        checker: CodeChecker::new(CheckerPorts {
+            totp: Arc::new(FixedTotp),
+            cipher: Arc::new(PrefixCipher::default()),
+            store: Arc::new(store),
+            hasher: Arc::new(PrefixHasher {
+                busy: true,
+                ..PrefixHasher::default()
+            }),
+            clock: Arc::<FakeClock>::clone(&clock),
+            lockout: open_lockout(),
+        }),
+        clock,
+    })
+}
+
 /// The checks of a caller who signed in 10 s ago.
 pub(crate) fn recent() -> StepUp {
     step_up(Some(Duration::from_secs(10)), MemoryStore::default(), false)

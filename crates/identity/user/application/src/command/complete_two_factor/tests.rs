@@ -598,3 +598,19 @@ async fn the_error_of_the_lock_has_a_stable_code() {
         "Too many two-factor attempts. Try again later."
     );
 }
+
+#[tokio::test]
+async fn a_busy_hasher_is_a_retryable_error_that_keeps_the_step_and_the_code() {
+    let mut parts = Parts::pending(false);
+    parts.hasher.busy = true;
+    let rig = parts.rig();
+    with_codes(&rig, 0);
+
+    let result = complete(&rig, "AAAA-0003").await;
+
+    assert!(matches!(
+        result,
+        Err(CompleteTwoFactorError::Unavailable { retry_after }) if retry_after == Duration::from_secs(1)
+    ));
+    assert!(rig.sessions.step(PENDING_ID).is_some());
+}

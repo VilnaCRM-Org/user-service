@@ -24,6 +24,10 @@ struct Store {
     fenced_from: Option<usize>,
     /// Every outcome write fails.
     broken: bool,
+    /// How long a claim takes.
+    claim_delay: Duration,
+    /// The claims that ended and the deliveries recorded as sent, in the order they happened.
+    order: Mutex<Vec<&'static str>>,
 }
 
 impl Store {
@@ -59,6 +63,11 @@ impl Store {
 #[async_trait::async_trait]
 impl MailDeliveryStore for Store {
     async fn claim(&self, _terms: LeaseTerms) -> Result<Option<Claim>, MailStoreError> {
+        tokio::time::sleep(self.claim_delay).await;
+        self.order
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push("claimed");
         self.claims
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
@@ -71,6 +80,10 @@ impl MailDeliveryStore for Store {
     }
 
     async fn mark_sent(&self, _claim: &Claim) -> Result<bool, MailStoreError> {
+        self.order
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push("sent");
         self.record("sent".to_owned())
     }
 
@@ -609,4 +622,38 @@ async fn a_failing_claim_waits_the_idle_time_and_asks_again() {
         .await;
 
     assert_eq!(sent(&rig), 1);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_delivery_in_flight_is_recorded_while_the_next_claim_is_running() {
+    let store = Store {
+        claim_delay: Duration::from_secs(5),
+        ..due(2)
+    };
+    let rig = rig_with(
+        store,
+        Ok(true),
+        true,
+        Transport {
+            delay: Duration::from_secs(1),
+            ..Transport::answering(Ok(()))
+        },
+        MailRelaySettings {
+            concurrency: 2,
+            ..MailRelaySettings::default()
+        },
+    );
+
+    rig.relay
+        .run(tokio::time::sleep(Duration::from_secs(12)))
+        .await;
+
+    let order = rig
+        .store
+        .order
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .clone();
+    // The first mail is sent one second into the second claim, which ends five seconds in.
+    assert_eq!(&order[..3], ["claimed", "sent", "claimed"]);
 }

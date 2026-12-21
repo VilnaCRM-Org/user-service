@@ -258,7 +258,10 @@ fn the_operation_is_documented_as_the_contract_has_it() {
         .map(String::as_str)
         .collect();
     statuses.sort_unstable();
-    assert_eq!(statuses, ["200", "400", "401", "415", "422", "423", "500"]);
+    assert_eq!(
+        statuses,
+        ["200", "400", "401", "415", "422", "423", "500", "503"]
+    );
 }
 
 #[test]

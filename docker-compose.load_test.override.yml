@@ -60,8 +60,19 @@ services:
     cap_drop: [ALL]
     security_opt: ['no-new-privileges:true']
     restart: 'no'
+  # PgBouncer in transaction mode with the values of the production Pooler: the app and every worker reach the database
+  # through it, as in production. It is part of this stack (the base file starts it only with the `pooler` profile), and
+  # the migrations stay on the direct connection.
+  pooler:
+    profiles: !reset []
+    volumes: !override
+      - ./scripts/compose/pgbouncer/pgbouncer.load.ini:/etc/pgbouncer/pgbouncer.ini:ro
+      - ./scripts/compose/pgbouncer/userlist.txt:/etc/pgbouncer/userlist.txt:ro
+    restart: 'no'
   app:
     depends_on:
+      pooler:
+        condition: service_healthy
       provider-stub:
         condition: service_healthy
       keygen:
@@ -72,6 +83,9 @@ services:
       - load_test_keys:/run/secrets:ro
     environment:
       APP_ENV: test
+      # Through the pooler, as production: the URL names it and the declaration says so.
+      DATABASE_URL: postgres://${DB_USER:-app}:${DB_PASSWORD:-local-dev-only}@pooler:6432/${DB_NAME:-app}
+      DATABASE_POOLED: 'true'
       # The pool size of the web role, as the Helm chart sets it (database.maxConnections.web in values.yaml,
       # docs/environment.md, docs/operations.md "Connection budget"); the default of 10 is not what production runs.
       DATABASE_MAX_CONNECTIONS: '8'
@@ -149,8 +163,8 @@ services:
       # override it below.
       DATABASE_MAX_CONNECTIONS: '3'
       LOG_LEVEL: ${LOG_LEVEL:-info}
-      DATABASE_URL: postgres://${DB_USER:-app}:${DB_PASSWORD:-local-dev-only}@database:5432/${DB_NAME:-app}
-      DATABASE_POOLED: 'false'
+      DATABASE_URL: postgres://${DB_USER:-app}:${DB_PASSWORD:-local-dev-only}@pooler:6432/${DB_NAME:-app}
+      DATABASE_POOLED: 'true'
       VALKEY_URL: redis://valkey:6379/0
       KAFKA_BOOTSTRAP_SERVERS: kafka:9092
       SMTP_HOST: mailpit

@@ -87,7 +87,7 @@ tests:
           pattern: namespace="users", service="rel-user-service-metrics"
       - matchRegex:
           path: spec.groups[3].rules[0].expr
-          pattern: user_service_outbox_pending\{namespace="users"\}
+          pattern: user_service_outbox_pending\{ namespace="users" \}
       - notMatchRegex:
           path: spec.groups[3].rules[0].expr
           pattern: service=

@@ -106,3 +106,17 @@ fn every_failure_of_a_port_becomes_a_failed_use_case() {
         ));
     }
 }
+
+#[test]
+fn a_busy_hasher_is_a_retryable_error_and_a_failed_one_is_not() {
+    assert!(matches!(
+        TwoFactorError::from(HashingFailed::busy()),
+        TwoFactorError::Unavailable { retry_after } if retry_after == std::time::Duration::from_secs(1)
+    ));
+    assert!(matches!(
+        TwoFactorError::from(HashingFailed {
+            reason: "x".to_owned()
+        }),
+        TwoFactorError::Failed(TwoFactorFailure::Hashing(_))
+    ));
+}

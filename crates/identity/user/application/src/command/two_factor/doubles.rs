@@ -186,6 +186,8 @@ impl SecretCipher for PrefixCipher {
 #[derive(Debug, Default)]
 pub(crate) struct PrefixHasher {
     pub(crate) failing: bool,
+    /// The queue of the hasher is full: every check is refused without running.
+    pub(crate) busy: bool,
 }
 
 #[async_trait]
@@ -201,7 +203,9 @@ impl RecoveryCodeHasher for PrefixHasher {
 
 impl PrefixHasher {
     fn answer<T>(&self, value: T) -> Result<T, HashingFailed> {
-        if self.failing {
+        if self.busy {
+            Err(HashingFailed::busy())
+        } else if self.failing {
             Err(HashingFailed {
                 reason: "double".to_owned(),
             })
