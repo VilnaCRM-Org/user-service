@@ -9,7 +9,7 @@ use std::collections::{HashMap, HashSet};
 
 use shared_infrastructure::persistence::UnitOfWork;
 use shared_infrastructure::persistence::outbox;
-use sqlx::{PgConnection, PgPool, Row as _};
+use sqlx::{PgConnection, PgPool};
 use time::OffsetDateTime;
 use user_domain::confirmation::Registration;
 use user_domain::user::{AvatarKey, SavedUser, UserRepositoryError};
@@ -181,28 +181,24 @@ async fn upsert_users(
     registrations: &[Registration],
 ) -> Result<Vec<SavedUser>, sqlx::Error> {
     let columns = UserColumns::of(registrations);
-    let rows = sqlx::query(UPSERT_ALL)
-        .bind(&columns.ids)
-        .bind(&columns.emails)
-        .bind(&columns.normalized)
-        .bind(&columns.initials)
-        .bind(&columns.passwords)
-        .bind(&columns.confirmed)
-        .bind(&columns.two_factor_enabled)
-        .bind(&columns.two_factor_secrets)
-        .bind(&columns.timesteps)
-        .bind(&columns.has_password)
-        .bind(&columns.pending_emails)
-        .bind(&columns.avatar_keys)
-        .fetch_all(&mut *connection)
-        .await?;
-    let mut previous = HashMap::with_capacity(rows.len());
-    for row in &rows {
-        previous.insert(
-            row.try_get::<uuid::Uuid, _>("id")?,
-            row.try_get::<Option<String>, _>("previous_email")?,
-        );
-    }
+    let previous: HashMap<uuid::Uuid, Option<String>> =
+        sqlx::query_as::<_, (uuid::Uuid, Option<String>)>(UPSERT_ALL)
+            .bind(&columns.ids)
+            .bind(&columns.emails)
+            .bind(&columns.normalized)
+            .bind(&columns.initials)
+            .bind(&columns.passwords)
+            .bind(&columns.confirmed)
+            .bind(&columns.two_factor_enabled)
+            .bind(&columns.two_factor_secrets)
+            .bind(&columns.timesteps)
+            .bind(&columns.has_password)
+            .bind(&columns.pending_emails)
+            .bind(&columns.avatar_keys)
+            .fetch_all(&mut *connection)
+            .await?
+            .into_iter()
+            .collect();
     Ok(columns
         .ids
         .iter()
