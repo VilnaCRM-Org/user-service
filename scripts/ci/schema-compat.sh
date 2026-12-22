@@ -15,8 +15,7 @@
 # Environment:
 #   SCHEMA_COMPAT_TEST_CMD   The test command, run inside the worktree (default: the command of
 #                            `make integration-tests`, which `make schema-compat` passes in).
-#   SCHEMA_COMPAT_EXCLUDE    An optional nextest filter expression of the tests to leave out, each with a reason in
-#                            this file (see EXCLUDED below); empty by default.
+#   SCHEMA_COMPAT_EXCLUDE    A nextest filter expression of the tests to leave out, in place of EXCLUDED below.
 #   SCHEMA_COMPAT_WORKTREE   Where the merge base is checked out (default: target/schema-compat/base, which is removed
 #                            at the end; its build output stays in CARGO_TARGET_DIR).
 #   CARGO_TARGET_DIR         Where the old code is built (default: target/ of this checkout, so that the compiled
@@ -30,10 +29,12 @@ base_ref="${1:-origin/main}"
 root="$(git rev-parse --show-toplevel)"
 cd "$root"
 
-# Tests of the merge base that assert the exact schema or the exact set of migrations of their own tree, and so
-# cannot hold against another set. None needs leaving out at the moment: `migrate.rs` counts the migrations that
-# the binary embeds, and the schema conventions are checked for every table whatever the set is.
-EXCLUDED='none()'
+# Tests of the merge base that are left out, each with its reason. None asserts the exact schema or set of
+# migrations of its own tree: `migrate.rs` counts the migrations that the binary embeds, and the schema
+# conventions are checked for every table whatever the set is.
+# - package(xtask): the tests of the repository tooling open no database, and the ones that run cargo on a whole
+#   workspace pass nextest's time limit in a fresh worktree.
+EXCLUDED='package(xtask)'
 
 if ! merge_base="$(git merge-base HEAD "$base_ref" 2>/dev/null)"; then
   echo "schema-compat: cannot find the merge base of HEAD and ${base_ref}; fetch it (a shallow clone needs fetch-depth: 0)" >&2
