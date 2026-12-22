@@ -1,6 +1,6 @@
 # Targets of this service that the template does not have. Documented in docs/make-targets-service.md.
 
-.PHONY: pooler-safety migration-lint integration-tests-pooler no-emf no-legacy no-legacy-selftest secret-isolation service-checks flags-lint image-runtime-test helm-test observability-lint check-gate-lanes routes-drift dlq-retention dlq-retention-selftest
+.PHONY: pooler-safety migration-lint integration-tests-pooler no-emf no-legacy no-legacy-selftest secret-isolation service-checks flags-lint image-runtime-test helm-test observability-lint check-gate-lanes routes-drift dlq-retention dlq-retention-selftest schema-compat schema-compat-selftest
 
 pooler-safety: ## Fail when SQL in the sources or migrations needs session state behind a transaction pooler
 	python3 scripts/service/pooler-safety.py
@@ -40,6 +40,12 @@ ROUTES_EXPORT_CMD = cargo run --locked --quiet -p service -- routes-export
 
 routes-drift: ## Fail when deploy/routes/user-service.json differs from the routes that the router serves
 	@$(EXEC) $(ROUTES_EXPORT_CMD) | diff -u $(ROUTES_FILE) - || { echo 'routes-drift: $(ROUTES_FILE) is stale; regenerate it with: $(ROUTES_EXPORT_CMD) --output $(ROUTES_FILE)' >&2; exit 1; }
+
+schema-compat: ensure-deps setup-test-db ## Prove schema N works with code N-1: run the integration tests of the merge base against the migrations of this tree (FR-9)
+	SCHEMA_COMPAT_TEST_CMD='$(INTEGRATION_CMD)' scripts/ci/schema-compat.sh $(base_ref)
+
+schema-compat-selftest: ## Prove in scratch repositories that schema-compat skips an unchanged migrations directory, runs the old tests on the new one and fails when they fail
+	bash scripts/ci/test_schema_compat.sh
 
 integration-tests-pooler: ensure-deps setup-test-db ## Run the integration tests through PgBouncer in transaction mode
 	$(DOCKER_COMPOSE) --profile pooler up --detach --wait --no-recreate pooler
@@ -96,7 +102,7 @@ secret-isolation: ## Fail when a pull-request job has a write token, a secret or
 
 # The gate of the service workflow (story 16.4). helm-test and observability-lint need Docker, routes-drift builds
 # the service. The cheap greps run first.
-SERVICE_CHECKS := pooler-safety migration-lint no-emf no-legacy no-legacy-selftest secret-isolation flags-lint check-gate-lanes dlq-retention dlq-retention-selftest helm-test observability-lint routes-drift
+SERVICE_CHECKS := pooler-safety migration-lint no-emf no-legacy no-legacy-selftest secret-isolation flags-lint check-gate-lanes dlq-retention dlq-retention-selftest schema-compat-selftest helm-test observability-lint routes-drift
 
 service-checks: ## Run the checks of this service: pooler safety, migration lint, no-EMF, no-legacy, secret isolation, flags, gate lanes, chart tests, promtool, route drift
 	@for target in $(SERVICE_CHECKS); do \
