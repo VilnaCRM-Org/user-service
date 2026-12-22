@@ -3,7 +3,7 @@ use std::time::Duration;
 use rstest::rstest;
 use shared_domain::port::kv::{KeyValueError, KeyValueStore as _, Window};
 
-use super::{InvalidValkeyUrl, ValkeySettings, ValkeyStore, millis, window_of};
+use super::{InvalidValkeyUrl, ValkeySettings, ValkeyStore, left_of, millis, window_of};
 
 const RETRY_AFTER: Duration = Duration::from_secs(3);
 
@@ -80,6 +80,7 @@ async fn every_operation_of_an_unreachable_store_is_unavailable_with_the_retry_h
     let ttl = Duration::from_secs(60);
 
     assert_eq!(store.get("k").await, Err(unavailable));
+    assert_eq!(store.expires_in("k").await, Err(unavailable));
     assert_eq!(store.set("k", "v", ttl).await, Err(unavailable));
     assert_eq!(store.set_if_absent("k", "v", ttl).await, Err(unavailable));
     assert_eq!(
@@ -108,4 +109,12 @@ async fn forgetting_a_generation_that_is_not_cached_changes_nothing() {
     store.forget(99).await;
 
     assert!(store.slot.lock().await.connection.is_none());
+}
+
+#[test]
+fn a_negative_answer_of_pttl_is_no_time_left_to_report() {
+    assert_eq!(left_of(1_500), Some(Duration::from_millis(1_500)));
+    assert_eq!(left_of(0), Some(Duration::ZERO));
+    assert_eq!(left_of(-1), None);
+    assert_eq!(left_of(-2), None);
 }

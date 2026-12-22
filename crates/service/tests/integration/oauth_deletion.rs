@@ -123,6 +123,16 @@ async fn deleting_an_account_revokes_its_credentials_and_only_its_credentials(po
     users.save(&owner).await.unwrap();
     issue(&pool, &clock, "ann", ANN).await;
     issue(&pool, &clock, "bob", BOB).await;
+    for email in [ANN, BOB] {
+        sqlx::query(
+            "INSERT INTO oauth2_family_generations (user_identifier, client, generation) \
+             VALUES ($1, 'alpha', 3)",
+        )
+        .bind(email)
+        .execute(&pool)
+        .await
+        .unwrap();
+    }
     let cleanups: Vec<Arc<dyn UserDeletionCleanup>> = vec![Arc::new(OAuthCredentialsCleanup)];
 
     remover
@@ -139,6 +149,12 @@ async fn deleting_an_account_revokes_its_credentials_and_only_its_credentials(po
 
     assert_eq!(revoked(&pool, &clock, "ann").await, [true, true, true]);
     assert_eq!(revoked(&pool, &clock, "bob").await, [false, false, false]);
+    let families: Vec<String> =
+        sqlx::query_scalar("SELECT user_identifier FROM oauth2_family_generations")
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+    assert_eq!(families, [BOB]);
     assert_eq!(
         users
             .find_by_id("00000000-0000-4000-8000-000000000001")

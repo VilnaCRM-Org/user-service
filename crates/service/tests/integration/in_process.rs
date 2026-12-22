@@ -197,6 +197,12 @@ impl Stack {
         self
     }
 
+    /// The same stack seen from the client address `peer`.
+    pub(crate) fn with_peer(mut self, peer: IpAddr) -> Self {
+        self.peer = peer;
+        self
+    }
+
     /// The same stack with another lockout store, as when the cache comes back.
     pub(crate) fn replace_lockout(&mut self, lockout: Arc<dyn KeyValueStore>) {
         self.lockout = lockout;

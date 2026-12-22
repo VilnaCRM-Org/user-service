@@ -196,6 +196,7 @@ check_workflow_hygiene() {
   local file=$1 pull_requests=0
   runs_on_pull_requests "${file}" && pull_requests=1
   awk -v exempt_list='release sync' -v scanning_list='codeql clippy-sarif-upload code-scanning' \
+    -v reporting_list='image-findings-issue' \
     -v pull_requests="${pull_requests}" '
     function out(msg) { print "(a) " FILENAME ": " msg }
     # The line with the quotes (single or double) of a key at its start removed: "lint": reads as lint:.
@@ -234,6 +235,7 @@ check_workflow_hygiene() {
     function grant(scope) {
       if (scope == "security-events" && (job in scanning)) return
       if (!pull_requests && (job in exempt)) return
+      if (scope == "issues" && !pull_requests && (job in reporting)) return
       out("job " job " grants " scope ": write")
     }
     # The value of a permissions key, read in full and failing closed: read-all, write-all, or a mapping (a block or
@@ -299,6 +301,8 @@ check_workflow_hygiene() {
       else if (text + 0 > limit) out("job " job " has timeout-minutes " text ", above the limit of " limit " of NFR39")
     }
     BEGIN {
+      n = split(reporting_list, r, " ")
+      for (i = 1; i <= n; i++) reporting[r[i]] = 1
       n = split(exempt_list, e, " ")
       for (i = 1; i <= n; i++) exempt[e[i]] = 1
       n = split(scanning_list, e, " ")
@@ -881,7 +885,7 @@ rule_c() {
 # Make targets of the CI-only list of DD-02 and of the scheduled and release workflows: not gates of make ci.
 # Scheduled-only steps are CI-only by the FR66(d) reading of architecture-delivery.md, readings item 11.
 # start-deps: run inside the development container by the dev-container step of DD-02 (FR118).
-ci_only_targets=' ci bootstrap check-commit-message mutation-tests static-analysis-sarif start stop start-deps check-database-isolation image-runtime-test integration-tests-pooler restart-load-test '
+ci_only_targets=' ci bootstrap check-commit-message mutation-tests static-analysis-sarif start stop start-deps check-database-isolation image-runtime-test integration-tests-pooler restart-load-test soak-load-tests '
 # Gates of make ci that the workflows reach without naming them in a make command: the test database through the
 # prerequisites of validate-sqlx-metadata, and the production image through the buildx step (DD-02, S5).
 indirect_targets=' setup-test-db build-prod-image '

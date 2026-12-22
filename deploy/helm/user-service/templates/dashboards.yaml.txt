@@ -1,0 +1,19 @@
+{{- $dashboards := .Values.observability.dashboards }}
+{{- if and .Values.observability.enabled $dashboards.enabled }}
+# Story 15.5: the dashboard of the service, as the ConfigMap the dashboard loader of the platform picks up by its label.
+# files/dashboards/ is a copy of deploy/observability/dashboards/ (`make observability-lint` fails when they differ).
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "user-service.fullname" . }}-dashboards
+  labels:
+    {{- include "user-service.labels" . | nindent 4 }}
+    {{- with $dashboards.labels }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+data:
+  {{- range $path, $_ := .Files.Glob "files/dashboards/*.json" }}
+  {{ base $path }}: |-
+    {{- $.Files.Get $path | trimSuffix "\n" | nindent 4 }}
+  {{- end }}
+{{- end }}

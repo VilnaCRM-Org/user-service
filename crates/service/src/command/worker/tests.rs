@@ -1,5 +1,6 @@
 use std::process::ExitCode;
 
+use shared_domain::port::sampling::{ConsumerBacklog, ConsumerBacklogUnavailable};
 use shared_domain::{Counter, Label, Metrics as _};
 
 use super::*;
@@ -194,6 +195,37 @@ async fn the_pool_gauges_are_sampled_until_the_task_is_aborted() {
         "{text}"
     );
     assert!(sampling.await.unwrap_err().is_cancelled());
+}
+
+/// Answers one backlog.
+#[derive(Debug)]
+struct Waiting;
+
+#[async_trait::async_trait]
+impl ConsumerBacklogProbe for Waiting {
+    async fn backlog(&self) -> Result<ConsumerBacklog, ConsumerBacklogUnavailable> {
+        Ok(ConsumerBacklog {
+            lag: 5,
+            dead_letters: 1,
+        })
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_consumer_gauges_are_sampled_with_the_pool_gauges() {
+    let metrics = Arc::new(PrometheusMetrics::new());
+    let pool = shared_infrastructure::persistence::connect_lazy(&settings().database).unwrap();
+
+    let sampling = sample_consumer(&metrics, &pool, Arc::new(Waiting));
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    sampling.abort();
+
+    let text = metrics.render();
+    assert!(text.contains("\nuser_service_consumer_lag 5\n"), "{text}");
+    assert!(
+        text.contains("\nuser_service_dead_letter_messages 1\n"),
+        "{text}"
+    );
 }
 
 #[test]

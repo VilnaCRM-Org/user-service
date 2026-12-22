@@ -80,3 +80,13 @@ pub(crate) fn bucket_settings(prefix: &str) -> shared_infrastructure::storage::S
 pub(crate) fn flags_url() -> String {
     env("FEATURE_FLAGS_OFREP_URL")
 }
+
+/// `host:port` of the Valkey of the stack that has ACL users and no default user.
+pub(crate) fn valkey_acl_addr() -> String {
+    env("VALKEY_ACL_ADDR")
+}
+
+/// `host:port` of the Valkey of the stack that speaks TLS only.
+pub(crate) fn valkey_tls_addr() -> String {
+    env("VALKEY_TLS_ADDR")
+}

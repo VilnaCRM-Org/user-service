@@ -90,7 +90,7 @@ PNPM_INSTALL = corepack pnpm install --frozen-lockfile --ignore-scripts --store-
 # The five stages of `make ci` (DD-02), in order; `ci-list` prints the targets of all of them.
 CI_PREFLIGHT_TARGETS := validate-configuration validate-invariants secrets-scan lint-repo lint-load-tests validate-architecture-model
 CI_STATIC_ANALYSIS_TARGETS := format-check validate-manifest check-crate-isolation static-analysis complexity architecture check-security unused-dependencies check-requirements docs-check
-CI_TESTS_TARGETS := setup-test-db validate-sqlx-metadata tests-with-coverage doc-tests e2e-tests
+CI_TESTS_TARGETS := setup-test-db validate-sqlx-metadata tests-with-coverage doc-tests e2e-tests schema-compat
 CI_CONTRACTS_TARGETS := validate-contract-snapshots validate-openapi-spec openapi-diff graphql-diff
 CI_DELIVERY_TARGETS := build-prod-image image-scan schemathesis-validate smoke-load-tests service-checks
 CI_GATES = $(CI_PREFLIGHT_TARGETS) $(CI_STATIC_ANALYSIS_TARGETS) $(CI_TESTS_TARGETS) $(CI_CONTRACTS_TARGETS) $(CI_DELIVERY_TARGETS)
@@ -264,6 +264,10 @@ unit-tests: ## Run the unit tests and the documentation tests
 
 doc-tests: ## Run the documentation tests
 	$(EXEC) $(DOCTEST_CMD)
+
+# ensure-secured-valkey (make/service.mk) starts the Valkey servers with access control and TLS that the
+# integration tests connect to.
+integration-tests integration-tests-pooler all-tests tests-with-coverage coverage-xml coverage-html mutation-tests mutation-tests-diff: ensure-secured-valkey
 
 integration-tests: ensure-deps setup-test-db ## Run the integration tests against the compose backing services
 	$(EXEC) $(TEST_ENV) $(INTEGRATION_CMD)
@@ -551,7 +555,7 @@ ci-preflight: ## Stage 1 of make ci: configuration, invariants, secrets, reposit
 ci-static-analysis: ## Stage 2 of make ci: formatting, manifest, analysis, complexity, security, docs
 	$(call STAGE_RECIPE,$(CI_STATIC_ANALYSIS_TARGETS))
 
-ci-tests: ## Stage 3 of make ci: test database, query metadata, coverage, doc tests, end-to-end tests
+ci-tests: ## Stage 3 of make ci: test database, query metadata, coverage, doc tests, end-to-end tests, schema compatibility
 	$(call STAGE_RECIPE,$(CI_TESTS_TARGETS))
 
 ci-contracts: ## Stage 4 of make ci: contract snapshots, OpenAPI lint and diff, GraphQL diff

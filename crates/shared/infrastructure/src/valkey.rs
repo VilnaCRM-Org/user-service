@@ -306,6 +306,13 @@ impl ValkeyStore {
         self.query(Repeat::Idempotent, command).await
     }
 
+    async fn remaining(&self, key: &str) -> Result<Option<Duration>, KeyValueError> {
+        let mut command = redis::cmd("PTTL");
+        command.arg(key);
+        let left: i64 = self.query(Repeat::Idempotent, command).await?;
+        Ok(left_of(left))
+    }
+
     async fn write(&self, key: &str, value: &str, ttl: Duration) -> Result<(), KeyValueError> {
         let mut command = redis::cmd("SET");
         command.arg(key).arg(value).arg("PX").arg(millis(ttl));
@@ -344,6 +351,12 @@ fn millis(duration: Duration) -> i64 {
         .max(1)
 }
 
+/// The answer of `PTTL`: the milliseconds left, -1 for a key that never expires and -2 for a key
+/// that is not there.
+fn left_of(milliseconds: i64) -> Option<Duration> {
+    u64::try_from(milliseconds).ok().map(Duration::from_millis)
+}
+
 /// What the script answered: the count and the milliseconds left.
 fn window_of((count, left): (i64, i64)) -> Window {
     Window {
@@ -373,6 +386,10 @@ impl KeyValueStore for ValkeyStore {
 
     async fn get(&self, key: &str) -> Result<Option<String>, KeyValueError> {
         self.read(key).await
+    }
+
+    async fn expires_in(&self, key: &str) -> Result<Option<Duration>, KeyValueError> {
+        self.remaining(key).await
     }
 
     async fn set(&self, key: &str, value: &str, ttl: Duration) -> Result<(), KeyValueError> {

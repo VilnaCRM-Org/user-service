@@ -42,7 +42,7 @@ The ordered list of gate targets is not repeated here. It lives in one place, th
 | `ci-preflight` | TOOL + HOST | as the targets it runs | yes | Stage 1 of make ci: configuration, invariants, secrets, repository lint, model |
 | `ci-sequential` | TOOL + HOST | as the targets it runs (all services) | the aggregate itself | Alias of ci |
 | `ci-static-analysis` | TOOL + HOST | as the targets it runs | yes | Stage 2 of make ci: formatting, manifest, analysis, complexity, security, docs |
-| `ci-tests` | TOOL + HOST | as the targets it runs | yes | Stage 3 of make ci: test database, query metadata, coverage, doc tests, end-to-end tests |
+| `ci-tests` | TOOL + HOST | as the targets it runs | yes | Stage 3 of make ci: test database, query metadata, coverage, doc tests, end-to-end tests, schema compatibility |
 | `clean` | HOST | none | no | Alias of purge |
 | `complexity` | TOOL | none | yes (G3) | Check the complexity limits of production code |
 | `coverage-html` | TOOL | backing services, test database | no | Write the HTML coverage report to target/coverage/html |

@@ -700,6 +700,14 @@
             "runbookBaseUrl": { "type": "string", "pattern": "^https?://.+" }
           }
         },
+        "dashboards": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": { "type": "boolean" },
+            "labels": { "type": ["object", "null"], "additionalProperties": { "type": "string" } }
+          }
+        },
         "slo": {
           "type": "object",
           "additionalProperties": false,
@@ -713,7 +721,8 @@
           "properties": {
             "outboxPending": { "type": "integer", "minimum": 1 },
             "outboxOldestAgeSeconds": { "type": "integer", "minimum": 1 },
-            "mailBacklog": { "type": "integer", "minimum": 1 }
+            "mailBacklog": { "type": "integer", "minimum": 1 },
+            "consumerLag": { "type": "integer", "minimum": 1 }
           }
         }
       }

@@ -174,4 +174,22 @@ spec:
             summary: "The subscriber {{ `{{ $labels.subscriber }}` }} keeps failing"
             description: "The event consumer failed to handle messages of {{ `{{ $labels.subscriber }}` }} over the last 15 minutes; the message goes to the retry and dead-letter topics."
             runbook_url: {{ $base }}/UserServiceEventSubscriberFailures.md
+        - alert: UserServiceConsumerLag
+          expr: max(user_service_consumer_lag{ {{ $bgSel }} }) > {{ $o.thresholds.consumerLag }}
+          for: 10m
+          labels:
+            severity: warning
+          annotations:
+            summary: "The event consumer lags behind its topics"
+            description: "More than {{ $o.thresholds.consumerLag }} records of the events and retry topics wait for the consumer group for 10 minutes."
+            runbook_url: {{ $base }}/UserServiceConsumerLag.md
+        - alert: UserServiceDeadLetters
+          expr: max(user_service_dead_letter_messages{ {{ $bgSel }} }) > 0
+          for: 15m
+          labels:
+            severity: warning
+          annotations:
+            summary: "Dead letters wait for an operator"
+            description: "The dead-letter topic has held records that no redrive has republished for 15 minutes; they are dropped when their retention ends."
+            runbook_url: {{ $base }}/UserServiceDeadLetters.md
 {{- end }}

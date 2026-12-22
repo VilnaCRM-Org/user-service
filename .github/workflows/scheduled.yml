@@ -327,6 +327,8 @@ jobs:
     env:
       APP_IMAGE: service-under-test:prod
       BUILD_IMAGE: '0'
+    outputs:
+      image-findings: ${{ steps.findings.outputs.findings }}
     steps:
       - name: Check out the full history
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -370,6 +372,11 @@ jobs:
           mkdir -p target
           make image-scan 2>&1 | tee target/image-scan.log
 
+      - name: Decide whether the image scan has findings
+        id: findings
+        if: ${{ failure() && steps.image.outcome == 'failure' }}
+        run: python3 scripts/service/image-findings-issue.py detect target/image-scan.log >> "$GITHUB_OUTPUT"
+
       - name: Summarize the failure
         if: ${{ failure() }}
         env:
@@ -391,6 +398,27 @@ jobs:
             if [ -n "$log" ] && [ -f "$log" ]; then tail -n 40 "$log"; else echo 'no output captured'; fi
             echo "\`\`\`"
           } >> "$GITHUB_STEP_SUMMARY"
+
+  image-findings-issue:
+    name: Image findings issue
+    needs: security-gates
+    if: ${{ failure() && github.ref == 'refs/heads/main' && needs.security-gates.outputs.image-findings == 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Open or update the findings issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: python3 scripts/service/image-findings-issue.py report
 
   code-scanning:
     name: Code scanning (${{ matrix.language }})

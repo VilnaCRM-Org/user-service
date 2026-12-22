@@ -23,8 +23,38 @@ defaults:
     shell: bash
 
 jobs:
+  # The publish precondition: nothing is built, pushed or signed unless every required check of
+  # docs/repository-settings.md passed on the released commit (scripts/service/release-ci-check.py, from main).
+  verify-ci:
+    name: CI passed on the released commit
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    if: ${{ github.ref == 'refs/heads/main' }}
+    permissions:
+      contents: read
+      checks: read
+    outputs:
+      sha: ${{ steps.verify.outputs.sha }}
+    env:
+      TAG: ${{ inputs.tag }}
+    steps:
+      - name: Check out main with the tags
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      # release.yml starts this workflow while CI on main still runs, so a missing or pending check is waited for,
+      # for 40 minutes at most; then the run fails.
+      - name: Verify CI
+        id: verify
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/service/release-ci-check.py --repo "$GITHUB_REPOSITORY" --tag "$TAG" --timeout 2400
+
   release:
     name: Release image (${{ matrix.arch }})
+    needs: verify-ci
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 45
     # The Environment is the boundary: it allows only the main branch (docs/repository-settings.md), so a branch that
@@ -52,10 +82,10 @@ jobs:
             exit 1
           fi
 
-      - name: Check out the tag
+      - name: Check out the verified commit of the tag
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: refs/tags/${{ inputs.tag }}
+          ref: ${{ needs.verify-ci.outputs.sha }}
           fetch-depth: 0
           persist-credentials: false
 

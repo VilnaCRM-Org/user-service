@@ -4,6 +4,7 @@
 //! as the message of the client, which can name a host or a user. The port's error is
 //! [`MessagingError::Unavailable`].
 
+pub mod backlog;
 pub mod consumer;
 pub mod metadata;
 pub mod producer;
@@ -21,6 +22,7 @@ use krafka::{Kafka, KafkaBuilder, KrafkaError};
 use shared_domain::port::messaging::MessagingError;
 use tokio::time::error::Elapsed;
 
+pub use backlog::{BacklogTarget, KrafkaBacklog};
 pub use consumer::{KrafkaSource, SourceConfig};
 pub use metadata::KrafkaMetadata;
 pub use producer::KrafkaPublisher;

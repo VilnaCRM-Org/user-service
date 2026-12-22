@@ -1,0 +1,84 @@
+suite: CORS origin of the frontend
+templates:
+  - configmap.yaml.txt
+values:
+  - ../values-prod.yaml
+release:
+  name: rel
+  namespace: users
+tests:
+  - it: allows the frontend origin in production
+    asserts:
+      - equal:
+          path: data.CORS_ALLOW_ORIGIN
+          value: ^https://app\.vilnacrm\.com$
+      - equal:
+          path: data.FRONTEND_BASE_URL
+          value: https://app.vilnacrm.com
+
+  - it: allows the frontend origin in test
+    values:
+      - ../values-test.yaml
+    asserts:
+      - equal:
+          path: data.CORS_ALLOW_ORIGIN
+          value: ^https://app\.vilnacrmtest\.com$
+
+  - it: accepts an anchored pattern that adds another origin of ours
+    set:
+      config.CORS_ALLOW_ORIGIN: ^https://(app|admin)\.vilnacrm\.com$
+    asserts:
+      - isKind:
+          of: ConfigMap
+
+  - it: refuses to render in production without a CORS origin
+    set:
+      config.CORS_ALLOW_ORIGIN: ''
+    asserts:
+      - failedTemplate:
+          errorPattern: config.CORS_ALLOW_ORIGIN is required when appEnv is prod
+
+  - it: refuses to render in test without a CORS origin
+    set:
+      appEnv: test
+      config.CORS_ALLOW_ORIGIN: ''
+    asserts:
+      - failedTemplate:
+          errorPattern: config.CORS_ALLOW_ORIGIN is required when appEnv is test
+
+  - it: refuses the origin of another site
+    set:
+      config.CORS_ALLOW_ORIGIN: ^https://api\.vilnacrm\.com$
+    asserts:
+      - failedTemplate:
+          errorPattern: config.CORS_ALLOW_ORIGIN is inconsistent with frontendBaseUrl
+
+  - it: refuses the origin of production for the frontend of test
+    set:
+      frontendBaseUrl: https://app.vilnacrmtest.com
+    asserts:
+      - failedTemplate:
+          errorPattern: config.CORS_ALLOW_ORIGIN is inconsistent with frontendBaseUrl
+
+  - it: refuses a pattern that allows every site
+    set:
+      config.CORS_ALLOW_ORIGIN: ^.*$
+    asserts:
+      - failedTemplate:
+          errorPattern: config.CORS_ALLOW_ORIGIN is inconsistent with frontendBaseUrl
+
+  - it: refuses a pattern that is not anchored
+    set:
+      config.CORS_ALLOW_ORIGIN: https://app\.vilnacrm\.com
+    asserts:
+      - failedTemplate:
+          errorPattern: config.CORS_ALLOW_ORIGIN is inconsistent with frontendBaseUrl
+
+  - it: asks nothing of development, where the service keeps its closed default
+    set:
+      appEnv: dev
+      config.CORS_ALLOW_ORIGIN: ''
+    asserts:
+      - equal:
+          path: data.CORS_ALLOW_ORIGIN
+          value: ''

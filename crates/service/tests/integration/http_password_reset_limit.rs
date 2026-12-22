@@ -1,7 +1,9 @@
 //! `POST /api/reset-password` over the assembled router with the rate limiters on: an address is
 //! served three times an hour and refused with 429 the fourth time, whatever its case, and the
-//! answer for an address that has no account is the same as for one that has.
+//! answer for an address that has no account is the same as for one that has. A client address is
+//! served five times an hour whatever the e-mail addresses it names.
 
+use std::net::{IpAddr, Ipv4Addr};
 use std::sync::Arc;
 
 use serde_json::json;
@@ -58,4 +60,39 @@ async fn an_address_without_an_account_is_limited_like_one_with_an_account(pool:
     ];
 
     assert_eq!(statuses, [204, 204, 204, 429]);
+}
+
+/// One stack per client address, all over the same buckets, as the replicas of the service share
+/// Valkey.
+fn stacks_over(url: &str, buckets: &Arc<InMemoryBuckets>, peers: &[[u8; 4]]) -> Vec<Stack> {
+    peers
+        .iter()
+        .map(|peer| {
+            Stack::new(url)
+                .with_rate_limits(Arc::<InMemoryBuckets>::clone(buckets))
+                .with_peer(IpAddr::V4(Ipv4Addr::from(*peer)))
+        })
+        .collect()
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn the_sixth_reset_request_of_one_client_address_within_the_hour_is_refused_with_429(
+    pool: PgPool,
+) {
+    let buckets = Arc::new(InMemoryBuckets::new());
+    let stacks = stacks_over(
+        &database_url(&pool).await,
+        &buckets,
+        &[[203, 0, 113, 50], [203, 0, 113, 51]],
+    );
+    let (busy, quiet) = (&stacks[0], &stacks[1]);
+
+    let mut statuses = Vec::new();
+    for number in 0..6 {
+        // A different address every time: only the client address can trip the limit.
+        statuses.push(reset(busy, &format!("person{number}@reset.example")).await);
+    }
+
+    assert_eq!(statuses, [204, 204, 204, 204, 204, 429]);
+    assert_eq!(reset(quiet, "person0@reset.example").await, 204);
 }
