@@ -82,7 +82,7 @@ run "$repo" 'true' no-such-ref || status=$?
 [ "$status" -eq 2 ] || fail "an unknown base must exit with 2, got ${status}"
 
 status=0
-SCHEMA_COMPAT_WORKTREE_PARENT="$scratch/blocked"
+SCHEMA_COMPAT_WORKTREE_PARENT="$scratch/not-a-directory"
 : >"$SCHEMA_COMPAT_WORKTREE_PARENT"
 repo="$(new_repo blocked)"
 echo 'SELECT 1;' >"$repo/migrations/2_x.up.sql"
