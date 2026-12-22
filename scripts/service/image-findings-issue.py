@@ -1,11 +1,14 @@
 #!/usr/bin/env python3
-"""Open or update the one issue that lists the findings of the weekly production-image scan.
+"""Open or update the one issue that says the weekly production-image scan has findings.
 
-Usage: image-findings-issue.py <log of `make image-scan`>
+Usage: image-findings-issue.py detect <log of `make image-scan`>
+       image-findings-issue.py report
 
-Reads GITHUB_REPOSITORY and RUN_URL, and calls the REST API with `gh`, which needs `issues: write`.
-A log without a finding (a scan that failed to run, or a clean one) changes no issue. The open issue
-of an earlier run is found by the marker in its body and updated, so there is never a second one.
+`detect` prints `findings=true` or `findings=false`, the job output that decides whether `report` runs;
+a scan that failed to run has no finding. `report` reads GITHUB_REPOSITORY and RUN_URL, never the log,
+and calls the REST API with `gh`, which needs `issues: write`. The repository is public, so the issue
+holds no vulnerability id, package name, count or log text. The open issue of an earlier run is found
+by the marker in its body and updated, so there is never a second one.
 """
 import json
 import os
@@ -18,19 +21,13 @@ MARKER = "<!-- image-scan-findings -->"
 TITLE = "Weekly image scan: HIGH or CRITICAL findings in the production image"
 # The summary line that Trivy prints for every scanned target that has findings.
 FINDINGS = re.compile(r"^Total: [1-9]\d* \(", re.MULTILINE)
-# The API refuses a body above 65536 characters.
-LOG_LIMIT = 60000
 
 
-def body(log, run_url):
-    if len(log) > LOG_LIMIT:
-        log = log[:LOG_LIMIT] + "\n... truncated, see the run"
-    # A fence longer than any in the log keeps the log inside the code block.
-    fence = "`" * max([4] + [len(run) + 1 for run in re.findall(r"`+", log)])
+def body(run_url):
     return (
-        f"{MARKER}\nThe scheduled `make image-scan` reported findings: {run_url}\n\n"
-        "Update the base image or the dependency; an accepted finding goes to `.trivyignore`.\n\n"
-        f"{fence}text\n{log}\n{fence}\n"
+        f"{MARKER}\nThe weekly image scan reported HIGH or CRITICAL findings: {run_url}\n\n"
+        "To handle them, run `make image-scan` locally, then update the base image or the dependency; "
+        "an accepted finding goes to `.trivyignore`. Do not copy the details of a finding into this issue.\n"
     )
 
 
@@ -56,16 +53,9 @@ def open_issue_number(repository):
     return None
 
 
-def main(argv):
-    if len(argv) != 2:
-        print("usage: image-findings-issue.py <log of make image-scan>", file=sys.stderr)
-        return 2
-    log = pathlib.Path(argv[1]).read_text(encoding="utf-8", errors="replace")
-    if not FINDINGS.search(log):
-        print("image-findings-issue: the log reports no finding; no issue is opened or changed")
-        return 0
+def report():
     repository = os.environ["GITHUB_REPOSITORY"]
-    content = {"title": TITLE, "body": body(log, os.environ["RUN_URL"])}
+    content = {"title": TITLE, "body": body(os.environ["RUN_URL"])}
     number = open_issue_number(repository)
     if number is None:
         gh(["--method", "POST", f"repos/{repository}/issues"], content)
@@ -73,7 +63,18 @@ def main(argv):
     else:
         gh(["--method", "PATCH", f"repos/{repository}/issues/{number}"], content)
         print(f"image-findings-issue: updated issue #{number}")
-    return 0
+
+
+def main(argv):
+    if len(argv) == 3 and argv[1] == "detect":
+        log = pathlib.Path(argv[2]).read_text(encoding="utf-8", errors="replace")
+        print(f"findings={'true' if FINDINGS.search(log) else 'false'}")
+        return 0
+    if argv[1:] == ["report"]:
+        report()
+        return 0
+    print("usage: image-findings-issue.py detect <log of make image-scan> | report", file=sys.stderr)
+    return 2
 
 
 if __name__ == "__main__":
