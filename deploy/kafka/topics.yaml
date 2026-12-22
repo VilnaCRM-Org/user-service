@@ -1,6 +1,7 @@
-# The Kafka topics of user-service. The compose service `kafka-init` creates them on the local broker, and the chart
-# Job creates them in the cluster (the platform runs Kafka without Strimzi), both through scripts/compose/kafka-init.sh
-# semantics: create if absent, never alter. Replication comes from the environment (1 locally, 3 in the cluster).
+# The Kafka topics of user-service. The compose service `kafka-init` creates them on the local broker through
+# scripts/compose/kafka-init.sh: create if absent, never alter. In the cluster the platform owns topic creation
+# (docs/operations.md, "Kafka ACLs"): the chart renders no topic Job, and the platform team declares these topics with
+# this retention and the replication factor of the environment (1 locally, 3 in production).
 # The format is read by a line parser: keep one `- name:` per topic and one `key: value` per line below it.
 topics:
   - name: user.events.v1

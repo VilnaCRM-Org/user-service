@@ -23,6 +23,15 @@
 {{- if not (trim (toString (get $env "GATEWAY_TRUSTED_CIDRS"))) -}}
 {{- fail (printf "config.GATEWAY_TRUSTED_CIDRS is required when appEnv is %s: the network of the gateway pods, for example 10.42.0.0/16 on k3s (docs/operations.md)" .Values.appEnv) -}}
 {{- end -}}
+{{- /* CORS belongs to the page that calls the API, the frontend of frontendBaseUrl. The service default allows no origin, so a missing rule would block the frontend, and a rule for another origin would open the API to it (#571). */ -}}
+{{- $cors := toString (default "" (get $env "CORS_ALLOW_ORIGIN")) -}}
+{{- if not $cors -}}
+{{- fail (printf "config.CORS_ALLOW_ORIGIN is required when appEnv is %s: the anchored pattern of the frontend origin, ^%s$" .Values.appEnv (regexQuoteMeta .Values.frontendBaseUrl)) -}}
+{{- end -}}
+{{- $whole := printf "^(?:%s)$" $cors -}}
+{{- if or (not (and (hasPrefix "^" $cors) (hasSuffix "$" $cors))) (not (regexMatch $whole .Values.frontendBaseUrl)) (regexMatch $whole "https://origin.invalid") -}}
+{{- fail (printf "config.CORS_ALLOW_ORIGIN is inconsistent with frontendBaseUrl %s: it must be anchored with ^ and $, match that origin and not match any other site, such as ^%s$" .Values.frontendBaseUrl (regexQuoteMeta .Values.frontendBaseUrl)) -}}
+{{- end -}}
 {{- end -}}
 apiVersion: v1
 kind: ConfigMap

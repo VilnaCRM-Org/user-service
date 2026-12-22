@@ -2,14 +2,17 @@
 //! the mail deliveries.
 //!
 //! One sample is one `PoolProbe::usage` (memory only) and, where the process serves the backlogs,
-//! a few cheap queries. A sample that cannot read the database keeps the last values of the backlog
-//! gauges and logs a warning, so a scrape never blocks on the database.
+//! a few cheap queries or, for the consumer, a few requests to the broker. A sample that cannot
+//! read the database or the broker keeps the last values of its gauges and logs a warning, so a
+//! scrape never blocks on either.
 
 use std::future::Future;
 use std::sync::Arc;
 use std::time::Duration;
 
-use shared_domain::port::sampling::{BacklogProbe, BacklogUnavailable, PoolProbe};
+use shared_domain::port::sampling::{
+    BacklogProbe, BacklogUnavailable, ConsumerBacklogProbe, ConsumerBacklogUnavailable, PoolProbe,
+};
 use shared_domain::{Gauge, Metrics};
 
 /// How often the gauges are sampled.
@@ -21,11 +24,16 @@ pub struct Sampler {
     metrics: Arc<dyn Metrics>,
     pool: Option<Arc<dyn PoolProbe>>,
     backlog: Option<Arc<dyn BacklogProbe>>,
+    consumer: Option<Arc<dyn ConsumerBacklogProbe>>,
     interval: Duration,
 }
 
 fn log_unreadable(error: BacklogUnavailable) {
     tracing::warn!(error = %error, "the backlog gauges keep their last values");
+}
+
+fn log_broker_unreadable(error: ConsumerBacklogUnavailable) {
+    tracing::warn!(error = %error, "the consumer backlog gauges keep their last values");
 }
 
 /// A count as a gauge value; a count above `u32::MAX` reads as `u32::MAX`.
@@ -41,6 +49,7 @@ impl Sampler {
             metrics,
             pool: None,
             backlog: None,
+            consumer: None,
             interval,
         }
     }
@@ -56,6 +65,13 @@ impl Sampler {
     #[must_use]
     pub fn with_backlog(mut self, probe: Arc<dyn BacklogProbe>) -> Self {
         self.backlog = Some(probe);
+        self
+    }
+
+    /// The same sampler, also reading the consumer lag and the dead letters from `probe`.
+    #[must_use]
+    pub fn with_consumer_backlog(mut self, probe: Arc<dyn ConsumerBacklogProbe>) -> Self {
+        self.consumer = Some(probe);
         self
     }
 
@@ -90,6 +106,16 @@ impl Sampler {
                     );
                 }
                 Err(error) => log_unreadable(error),
+            }
+        }
+        if let Some(probe) = &self.consumer {
+            match probe.backlog().await {
+                Ok(backlog) => {
+                    self.metrics.set(Gauge::ConsumerLag, gauge_of(backlog.lag));
+                    self.metrics
+                        .set(Gauge::DeadLetterMessages, gauge_of(backlog.dead_letters));
+                }
+                Err(error) => log_broker_unreadable(error),
             }
         }
     }

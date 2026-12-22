@@ -129,6 +129,8 @@ for name in "${reserved[@]}" "${secrets[@]}"; do
   grep -qx "${name}" <<< "${documented}" || fail "the chart lists ${name} as managed or secret, and docs/environment.md does not document it"
 done
 {
+  # Development: the rules that prod and test have on values (CORS_ALLOW_ORIGIN against frontendBaseUrl) would refuse the probe text.
+  echo "appEnv: dev"
   echo "config:"
   while read -r name; do
     [[ -z "${name}" ]] && continue

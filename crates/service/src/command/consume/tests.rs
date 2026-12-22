@@ -129,3 +129,17 @@ fn a_consumer_with_a_valid_configuration_starts_and_stops_on_a_signal() {
     assert_eq!(status, ExitCode::SUCCESS);
     assert!(!PathBuf::from(&file).exists());
 }
+
+#[tokio::test]
+async fn the_backlog_probe_watches_the_events_topics_and_the_dead_letters_of_the_redrive() {
+    let shown = format!("{:?}", backlog_probe(&settings()));
+
+    assert!(
+        shown.contains(r#""user.events.v1", "user.events.v1.retry""#),
+        "{shown}"
+    );
+    assert!(
+        shown.contains(r#"group: "user-service.redrive", topics: ["user.events.v1.dlq"]"#),
+        "{shown}"
+    );
+}

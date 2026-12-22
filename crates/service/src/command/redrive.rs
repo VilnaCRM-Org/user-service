@@ -40,9 +40,14 @@ fn render(report: &RedriveReport, dry_run: bool) -> String {
     lines.join("\n")
 }
 
+/// The consumer group of the redrive of the consumer group `consumer_group`.
+pub(crate) fn group(consumer_group: &str) -> String {
+    format!("{consumer_group}.redrive")
+}
+
 /// Reads the dead-letter topic and, unless it is a dry run, republishes what it read.
 async fn execute(settings: &WorkerSettings, args: &RedriveArgs) -> Result<RedriveReport, BoxError> {
-    let group = format!("{}.redrive", settings.kafka.consumer_group);
+    let group = group(&settings.kafka.consumer_group);
     let source = dead_letter_source(
         settings.client.clone(),
         &group,

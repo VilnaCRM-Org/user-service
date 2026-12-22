@@ -6,7 +6,7 @@ use std::process::ExitCode;
 use std::sync::Arc;
 use std::time::Duration;
 
-use shared_application::consumer::dead_letter::retry_topic;
+use shared_application::consumer::dead_letter::{dead_letter_topic, retry_topic};
 use shared_application::consumer::{
     ConsumerPorts, ConsumerSettings, HandlerRegistry, MessageConsumer, RetryPolicy,
 };
@@ -14,7 +14,9 @@ use shared_domain::port::storage::StorageError;
 use shared_domain::{BoxError, Clock};
 use shared_infrastructure::clock::SystemClock;
 use shared_infrastructure::heartbeat::FileHeartbeat;
-use shared_infrastructure::kafka::{KrafkaPublisher, KrafkaSource, SourceConfig};
+use shared_infrastructure::kafka::{
+    BacklogTarget, KrafkaBacklog, KrafkaPublisher, KrafkaSource, SourceConfig,
+};
 use shared_infrastructure::persistence::connect_lazy_as;
 use shared_infrastructure::persistence::processed_messages::{
     PgProcessedMessages, ProcessedWindow,
@@ -27,8 +29,8 @@ use user_infrastructure::persistence::{PgMailRecords, PgNotificationQueue};
 
 use crate::bootstrap::avatars::storage_settings;
 use crate::cli::WorkerArgs;
-use crate::command::serve;
 use crate::command::worker::{self, Stop};
+use crate::command::{redrive, serve};
 use crate::config::WorkerSettings;
 use crate::consumers::{SubscriberPorts, registry};
 
@@ -109,13 +111,28 @@ fn consumer(
     ))
 }
 
+/// The probe of the consumer lag (the events and retry topics of the group) and of the dead
+/// letters (the dead-letter topic, behind the group of `service redrive`).
+fn backlog_probe(settings: &WorkerSettings) -> KrafkaBacklog {
+    let kafka = &settings.kafka;
+    let consumed = BacklogTarget {
+        group: kafka.consumer_group.clone(),
+        topics: vec![kafka.events_topic.clone(), retry_topic(&kafka.events_topic)],
+    };
+    let dead = BacklogTarget {
+        group: redrive::group(&kafka.consumer_group),
+        topics: vec![dead_letter_topic(&kafka.events_topic)],
+    };
+    KrafkaBacklog::new(settings.client.clone(), consumed, dead)
+}
+
 async fn execute(
     settings: &WorkerSettings,
     stop: Stop,
     metrics: Arc<PrometheusMetrics>,
 ) -> Result<(), BoxError> {
     let pool = connect_lazy_as(&settings.database, "consume")?;
-    let sampling = worker::sample_pool(&metrics, &pool);
+    let sampling = worker::sample_consumer(&metrics, &pool, Arc::new(backlog_probe(settings)));
     let ended = consumer(settings, pool, metrics)?.run(stop).await;
     sampling.abort();
     Ok(ended?)

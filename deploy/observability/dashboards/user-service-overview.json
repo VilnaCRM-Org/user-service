@@ -497,7 +497,7 @@
       },
       "options": {
         "mode": "markdown",
-        "content": "These signals have no metric in the service catalogue (`crates/shared/domain/src/metrics.rs`), so this dashboard has no panel for them: **request latency (p95)**, **lockouts**, **database pool saturation**, **consumer lag** and **rate-limiter store state**. Use the sign-in 4xx share above for lockouts, the readiness panels for the pool and Valkey, and the subscriber failures below for the consumer. When the catalogue grows, add the panel here and the alert in the chart."
+        "content": "These signals have no metric in the service catalogue (`crates/shared/domain/src/metrics.rs`), so this dashboard has no panel for them: **request latency (p95)**, **lockouts**, **database pool saturation** and **rate-limiter store state**. Use the sign-in 4xx share above for lockouts, the readiness panels for the pool and Valkey. When the catalogue grows, add the panel here and the alert in the chart."
       }
     },
     {
@@ -762,13 +762,68 @@
       ]
     },
     {
+      "id": 22,
+      "type": "timeseries",
+      "title": "Consumer lag and dead letters",
+      "description": "",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 39,
+        "w": 24,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "custom": {
+            "fillOpacity": 10,
+            "lineWidth": 1
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "max(user_service_consumer_lag{namespace=\"$namespace\"})",
+          "legendFormat": "lag"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "max(user_service_dead_letter_messages{namespace=\"$namespace\"})",
+          "legendFormat": "dead letters"
+        }
+      ]
+    },
+    {
       "id": 19,
       "type": "row",
       "title": "Pods",
       "collapsed": false,
       "gridPos": {
         "x": 0,
-        "y": 39,
+        "y": 47,
         "w": 24,
         "h": 1
       },
@@ -785,7 +840,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 40,
+        "y": 48,
         "w": 12,
         "h": 8
       },
@@ -840,7 +895,7 @@
       },
       "gridPos": {
         "x": 12,
-        "y": 40,
+        "y": 48,
         "w": 12,
         "h": 8
       },

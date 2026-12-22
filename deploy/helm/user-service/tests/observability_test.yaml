@@ -2,6 +2,7 @@ suite: observability
 templates:
   - servicemonitor.yaml.txt
   - prometheusrule.yaml.txt
+  - dashboards.yaml.txt
 values:
   - ../values-prod.yaml
 release:
@@ -130,6 +131,18 @@ tests:
           path: spec.groups[3].rules[0].expr
           pattern: '> 7$'
 
+  - it: alerts on the consumer lag above its threshold and on any dead letter
+    template: prometheusrule.yaml.txt
+    set:
+      observability.thresholds.consumerLag: 9
+    asserts:
+      - equal:
+          path: spec.groups[3].rules[6].expr
+          value: max(user_service_consumer_lag{ namespace="users" }) > 9
+      - equal:
+          path: spec.groups[3].rules[7].expr
+          value: max(user_service_dead_letter_messages{ namespace="users" }) > 0
+
   - it: links the runbook of every alert under the base URL
     template: prometheusrule.yaml.txt
     set:
@@ -142,6 +155,29 @@ tests:
           path: spec.groups[3].rules[0].annotations.runbook_url
           value: https://runbooks.example.com/user-service/UserServiceOutboxBacklog.md
 
+  - it: ships the dashboard as a ConfigMap with the label of the dashboard loader
+    template: dashboards.yaml.txt
+    asserts:
+      - isKind:
+          of: ConfigMap
+      - equal:
+          path: metadata.name
+          value: rel-user-service-dashboards
+      - equal:
+          path: metadata.labels.grafana_dashboard
+          value: '1'
+      - matchRegex:
+          path: data["user-service-overview.json"]
+          pattern: '"uid": "user-service-overview"'
+
+  - it: leaves the dashboard out when it is switched off
+    template: dashboards.yaml.txt
+    set:
+      observability.dashboards.enabled: false
+    asserts:
+      - hasDocuments:
+          count: 0
+
   - it: renders nothing when observability is off
     set:
       observability.enabled: false
@@ -152,6 +188,9 @@ tests:
       - hasDocuments:
           count: 0
         template: servicemonitor.yaml.txt
+      - hasDocuments:
+          count: 0
+        template: dashboards.yaml.txt
 
   - it: refuses an error budget outside (0, 1]
     template: prometheusrule.yaml.txt

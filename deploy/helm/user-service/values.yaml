@@ -569,6 +569,11 @@ observability:
   prometheusRule:
     labels:
     runbookBaseUrl: https://github.com/VilnaCRM-Org/user-service/blob/main/docs/runbooks
+  dashboards:
+    enabled: true
+    # Labels the dashboard loader of the platform selects ConfigMaps by (the Grafana sidecar default).
+    labels:
+      grafana_dashboard: '1'
   slo:
     # The error budget of the 99.5 % availability SLO of sign-in and registration (NFR-21): 1 - 0.995.
     errorBudget: 0.005
@@ -576,3 +581,4 @@ observability:
     outboxPending: 1000
     outboxOldestAgeSeconds: 300
     mailBacklog: 500
+    consumerLag: 1000

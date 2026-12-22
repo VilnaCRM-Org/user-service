@@ -6,11 +6,11 @@ workspace "Service architecture" "C4 model of the service: system context, conta
         }
         apiClient = person "API client" "A person or program that calls the REST and GraphQL API."
         system = softwareSystem "Service" "The VilnaCRM user service: accounts, sessions, two-factor authentication, passkeys, social sign-in, avatars and the OAuth 2 server, written in Rust and run on k3s." {
-            database = container "PostgreSQL" "Stores the data of every bounded context, the outbox and the processed-message ledger." "PostgreSQL 16 (CloudNativePG)" {
+            database = container "PostgreSQL" "Stores the data of every bounded context, the outbox and the processed-message ledger." "PostgreSQL 19 (CloudNativePG)" {
                 tags "Database"
             }
             pooler = container "PgBouncer" "Pools connections to PostgreSQL in transaction mode; the service never relies on session state." "PgBouncer"
-            valkey = container "Valkey" "Cache, sign-in lockout counters and in-process rate-limit fallbacks; rebuildable from PostgreSQL." "Valkey 8" {
+            valkey = container "Valkey" "Cache, sign-in lockout counters and in-process rate-limit fallbacks; rebuildable from PostgreSQL." "Valkey 9.2" {
                 tags "Database"
             }
             kafka = container "Kafka" "Carries user.events.v1, its retry and dead-letter topics and the notifications topic." "Apache Kafka" {

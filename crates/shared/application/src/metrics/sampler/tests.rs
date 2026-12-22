@@ -2,7 +2,9 @@ use std::collections::BTreeMap;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use shared_domain::port::sampling::{Backlog, BacklogUnavailable, PoolUsage};
+use shared_domain::port::sampling::{
+    Backlog, BacklogUnavailable, ConsumerBacklog, ConsumerBacklogUnavailable, PoolUsage,
+};
 use shared_domain::{Counter, Histogram, Label};
 
 use super::*;
@@ -164,4 +166,45 @@ async fn the_loop_samples_at_once_and_every_interval_until_it_is_told_to_stop() 
 
     assert_eq!(probe.asked.load(Ordering::SeqCst), 2);
     assert_eq!(metrics.get(Gauge::OutboxPending), Some(2.0));
+}
+
+/// Answers the consumer backlog once, then fails.
+#[derive(Debug)]
+struct OnceThenDown(AtomicUsize);
+
+#[async_trait::async_trait]
+impl ConsumerBacklogProbe for OnceThenDown {
+    async fn backlog(&self) -> Result<ConsumerBacklog, ConsumerBacklogUnavailable> {
+        if self.0.fetch_add(1, Ordering::SeqCst) == 0 {
+            return Ok(ConsumerBacklog {
+                lag: 12,
+                dead_letters: 3,
+            });
+        }
+        Err(ConsumerBacklogUnavailable)
+    }
+}
+
+#[tokio::test]
+async fn the_consumer_gauges_keep_their_last_values_when_the_broker_is_unreadable() {
+    let (recorder, _guard) = test_support::log::LogRecorder::install();
+    let metrics = Arc::new(Gauges::default());
+    let sampler =
+        sampler(&metrics).with_consumer_backlog(Arc::new(OnceThenDown(AtomicUsize::new(0))));
+
+    sampler.sample().await;
+    sampler.sample().await;
+
+    assert_eq!(metrics.get(Gauge::ConsumerLag), Some(12.0));
+    assert_eq!(metrics.get(Gauge::DeadLetterMessages), Some(3.0));
+    let lines = recorder.lines();
+    assert_eq!(lines.len(), 1);
+    assert_eq!(
+        lines[0].message,
+        "the consumer backlog gauges keep their last values"
+    );
+    assert_eq!(
+        lines[0].field("error"),
+        Some("the offsets of the consumer and dead-letter topics could not be read")
+    );
 }
