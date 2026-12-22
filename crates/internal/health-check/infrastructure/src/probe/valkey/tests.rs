@@ -50,6 +50,10 @@ impl KeyValueStore for Reading {
         }
     }
 
+    async fn expires_in(&self, _key: &str) -> Result<Option<Duration>, KeyValueError> {
+        unavailable()
+    }
+
     async fn set(&self, _key: &str, _value: &str, _ttl: Duration) -> Result<(), KeyValueError> {
         Ok(())
     }

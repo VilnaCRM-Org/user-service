@@ -146,6 +146,18 @@ async fn the_lock_stands_for_fifteen_minutes() {
 }
 
 #[tokio::test]
+async fn the_time_left_of_a_lock_shrinks_with_the_clock() {
+    let fixture = fixture();
+    let unlocked = fixture.store.lock_remaining(EMAIL, CLIENT).await.unwrap();
+    fail(&fixture.store, 20).await;
+    fixture.clock.advance(Duration::from_mins(14));
+    let last_minute = fixture.store.lock_remaining(EMAIL, CLIENT).await.unwrap();
+
+    assert_eq!(unlocked, Duration::ZERO);
+    assert_eq!(last_minute, Duration::from_mins(1));
+}
+
+#[tokio::test]
 async fn failures_inside_the_window_add_up() {
     let fixture = fixture();
     fail(&fixture.store, 19).await;
@@ -228,6 +240,14 @@ async fn an_unavailable_store_refuses_every_operation_with_the_retry_hint() {
     );
     assert_eq!(
         store.clear(EMAIL, CLIENT).await.unwrap_err().retry_after,
+        RETRY_AFTER
+    );
+    assert_eq!(
+        store
+            .lock_remaining(EMAIL, CLIENT)
+            .await
+            .unwrap_err()
+            .retry_after,
         RETRY_AFTER
     );
     assert_eq!(

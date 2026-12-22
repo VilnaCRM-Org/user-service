@@ -120,6 +120,8 @@ pub(crate) struct CountingLockout {
     pub(crate) fail_from_read: Option<u32>,
     /// The client address of every call, in order.
     pub(crate) clients: Mutex<Vec<String>>,
+    /// How much longer a lock stands; the store cannot say without one.
+    pub(crate) remaining: Option<Duration>,
 }
 
 impl CountingLockout {
@@ -129,6 +131,7 @@ impl CountingLockout {
             failures: Mutex::new(0),
             failing: false,
             locked_from_read: None,
+            remaining: Some(LockoutPolicy::default().lock_duration),
             reads: Mutex::new(0),
             fail_from_read: None,
             clients: Mutex::new(Vec::new()),
@@ -180,6 +183,17 @@ impl LockoutStore for CountingLockout {
         }
         let raced = self.locked_from_read.is_some_and(|from| read >= from);
         Ok(raced || *locked(&self.failures) >= self.limit)
+    }
+
+    async fn lock_remaining(
+        &self,
+        _email: &str,
+        _client: &str,
+    ) -> Result<Duration, LockoutStoreError> {
+        self.check()?;
+        self.remaining.ok_or(LockoutStoreError {
+            retry_after: Duration::from_secs(5),
+        })
     }
 
     async fn record_failure(&self, _email: &str, client: &str) -> Result<bool, LockoutStoreError> {
