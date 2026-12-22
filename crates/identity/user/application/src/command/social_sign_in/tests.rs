@@ -243,6 +243,29 @@ async fn a_linked_identity_of_a_locked_account_gets_no_session() {
     );
 }
 
+#[rstest::rstest]
+#[case(Some(Duration::from_mins(7)), Duration::from_mins(7))]
+// A store that cannot say how long the lock stands answers with the whole duration.
+#[case(None, Duration::from_mins(15))]
+#[tokio::test]
+async fn the_refusal_of_a_locked_account_says_how_long_the_lock_has_left(
+    #[case] remaining: Option<Duration>,
+    #[case] expected: Duration,
+) {
+    let rig = linked_known_user(CountingLockout {
+        remaining,
+        ..CountingLockout::new(0)
+    })
+    .rig();
+
+    let error = rig.handler.callback(&callback("github")).await.unwrap_err();
+
+    assert!(matches!(
+        error,
+        SocialSignInError::Locked { retry_after } if retry_after == expected
+    ));
+}
+
 #[tokio::test]
 async fn a_locked_account_with_two_factor_gets_no_pending_step() {
     let mut parts = linked_known_user(CountingLockout::new(0));

@@ -148,14 +148,22 @@ impl RefreshTokenGrant {
     ///
     /// The user comes from the sealed payload of a token that is stored, so it is authentic. A
     /// token without a user (it was issued to the client itself) has no family to revoke.
+    ///
+    /// The owner that is gone has no family either: everything issued to that address is revoked
+    /// without a generation, so that the rows that the removal of the account deleted are not
+    /// written again. A directory that cannot answer revokes the family as for a live owner.
     async fn reuse_detected(&self, client: &Client, user: Option<&str>) -> Result<(), TokenError> {
         let Some(user) = user else {
             return Ok(());
         };
-        self.ports
-            .credentials
-            .revoke_for_user_and_client(user, &client.id)
-            .await?;
+        if matches!(self.ports.owners.has_account(user).await, Ok(false)) {
+            self.ports.credentials.revoke_for_user(user).await?;
+        } else {
+            self.ports
+                .credentials
+                .revoke_for_user_and_client(user, &client.id)
+                .await?;
+        }
         Ok(())
     }
 
@@ -317,6 +325,9 @@ impl GrantHandler for RefreshTokenGrant {
                 },
             )
             .await?;
+        // Asked again now that the tokens are stored: an account removed since the first check
+        // did not see them. Before the generation, whose rows the removal deleted.
+        self.confirm_owner(&client, &token).await?;
         self.confirm_family(&client, &token, generation).await?;
         self.confirm_code(&token).await?;
         Ok(TokenResponse {

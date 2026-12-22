@@ -79,6 +79,9 @@ services:
       APP_ENV: ${APP_ENV:-prod}
       # The migrations run over a direct connection.
       DATABASE_POOLED: 'false'
+      # As the migrate Job of the chart: a migration may run longer than a request, over one connection.
+      DATABASE_STATEMENT_TIMEOUT: ${DATABASE_STATEMENT_TIMEOUT:-60s}
+      DATABASE_MAX_CONNECTIONS: '1'
     restart: 'no'
 
   database:

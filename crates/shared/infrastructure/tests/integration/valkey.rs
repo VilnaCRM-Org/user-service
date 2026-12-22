@@ -412,3 +412,16 @@ async fn deleting_one_key_is_not_sent_again_because_its_answer_decides() {
     assert!(store.delete("a").await.is_err());
     assert_eq!(accepted.load(Ordering::SeqCst), 1);
 }
+
+#[tokio::test]
+async fn the_time_left_of_a_key_is_reported_while_it_lives() {
+    let key = "it:valkey:expires-in";
+    let store = store_without(key).await;
+
+    let absent = store.expires_in(key).await.unwrap();
+    store.set(key, "v", MINUTE).await.unwrap();
+    let live = store.expires_in(key).await.unwrap().unwrap();
+
+    assert_eq!(absent, None);
+    assert!(live <= MINUTE && live > Duration::from_secs(50), "{live:?}");
+}

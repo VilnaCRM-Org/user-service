@@ -12,9 +12,9 @@
 //! bounded: a request that finds every permit taken is answered as any other and logged as
 //! dropped, without the address. A store that fails is logged, without the address, and the
 //! request is not retried: the caller has been answered, as for an unknown address, and asks
-//! again. A task that is still running when the process stops is dropped with the runtime, as
-//! one that was never started: nothing is stored and the caller asks again; the service does not
-//! wait for these tasks at shutdown.
+//! again. A graceful stop of the server drains these tasks ([`PendingStores::drain`]) within its
+//! grace period; a task that is still running when that period ends is dropped with the runtime,
+//! as one that was never started: nothing is stored and the caller asks again.
 //!
 //! The token, its two events and the intent of the mail are stored in one transaction, so a
 //! request that is visible has its mail queued and a failed one leaves nothing behind. The mail
@@ -105,24 +105,57 @@ pub struct RequestPasswordResetSettings {
     pub max_pending_stores: usize,
 }
 
+/// The stores that run after their request was answered.
+#[derive(Debug, Clone)]
+pub struct PendingStores {
+    permits: Arc<Semaphore>,
+    limit: u32,
+}
+
+impl PendingStores {
+    fn new(limit: usize) -> Self {
+        // More permits than the semaphore takes all at once would make the drain incomplete.
+        let limit = u32::try_from(limit).unwrap_or(u32::MAX);
+        Self {
+            permits: Arc::new(Semaphore::new(usize::try_from(limit).unwrap_or_default())),
+            limit,
+        }
+    }
+
+    /// Completes when every store that runs has ended; no store starts after that.
+    pub async fn drain(&self) {
+        // The semaphore is closed by this drain only, so a closed one was drained already.
+        if let Ok(every_permit) = self.permits.acquire_many(self.limit).await {
+            self.permits.close();
+            drop(every_permit);
+        }
+    }
+}
+
 /// Handles [`RequestPasswordReset`].
 #[derive(Debug, Clone)]
 pub struct RequestPasswordResetHandler {
     ports: RequestPasswordResetPorts,
     settings: RequestPasswordResetSettings,
-    pending: Arc<Semaphore>,
+    pending: PendingStores,
 }
 
 impl RequestPasswordResetHandler {
     /// The handler over `ports`.
     #[must_use]
     pub fn new(ports: RequestPasswordResetPorts, settings: RequestPasswordResetSettings) -> Self {
-        let pending = Arc::new(Semaphore::new(settings.max_pending_stores));
+        let pending = PendingStores::new(settings.max_pending_stores);
         Self {
             ports,
             settings,
             pending,
         }
+    }
+
+    /// The stores of this handler and of its clones, for the shutdown to drain.
+    #[must_use]
+    pub fn pending_stores(&self) -> PendingStores {
+        self.pending.clone()
     }
 
     async fn request(
@@ -143,7 +176,7 @@ impl RequestPasswordResetHandler {
         };
         // The write is the one step that takes visibly longer for a known address, so it runs
         // after the answer: both cases return after the limiter, the lookup and the token.
-        let Ok(permit) = Arc::clone(&self.pending).try_acquire_owned() else {
+        let Ok(permit) = Arc::clone(&self.pending.permits).try_acquire_owned() else {
             tracing::warn!("a password-reset request was dropped: too many stores are pending");
             return Ok(());
         };

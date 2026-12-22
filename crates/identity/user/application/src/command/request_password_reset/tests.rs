@@ -632,3 +632,39 @@ async fn a_request_beyond_the_pending_stores_is_answered_the_same_and_dropped() 
     assert!(third.is_ok());
     assert_eq!(fixture.store.kept().issues, 2);
 }
+
+#[tokio::test]
+async fn a_drain_waits_for_the_pending_store_and_no_store_starts_after_it() {
+    let gate = Arc::new(Semaphore::new(0));
+    let fixture = Setup {
+        gate: Some(Arc::clone(&gate)),
+        ..Setup::new()
+    }
+    .build();
+    fixture
+        .handler
+        .handle(RequestPasswordReset::new("owner@example.com"))
+        .await
+        .unwrap();
+    let pending = fixture.handler.pending_stores();
+    let draining = tokio::spawn({
+        let pending = pending.clone();
+        async move { pending.drain().await }
+    });
+    settle().await;
+    assert!(!draining.is_finished(), "the store is still waiting");
+
+    gate.add_permits(2);
+    draining.await.unwrap();
+
+    assert_eq!(fixture.store.kept().issues, 1);
+    let late = fixture
+        .handler
+        .handle(RequestPasswordReset::new("owner@example.com"))
+        .await;
+    settle().await;
+    assert!(late.is_ok());
+    assert_eq!(fixture.store.kept().issues, 1);
+    // A second drain has nothing to wait for.
+    pending.drain().await;
+}

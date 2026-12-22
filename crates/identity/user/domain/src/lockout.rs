@@ -118,6 +118,18 @@ pub trait LockoutStore: std::fmt::Debug + Send + Sync {
     async fn is_locked(&self, email: &str, client_address: &str)
     -> Result<bool, LockoutStoreError>;
 
+    /// How much longer the account of `email` stays locked for the client at `client_address`:
+    /// the longer of its two locks, zero when neither stands.
+    ///
+    /// # Errors
+    ///
+    /// [`LockoutStoreError`] when the store cannot answer.
+    async fn lock_remaining(
+        &self,
+        email: &str,
+        client_address: &str,
+    ) -> Result<Duration, LockoutStoreError>;
+
     /// Counts one failed sign-in, for the network of `client_address` and for the account, and
     /// answers whether the account is locked for this client now.
     ///

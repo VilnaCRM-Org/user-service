@@ -19,6 +19,7 @@ new_repo() {
   local dir="$scratch/$1"
   mkdir -p "$dir/scripts" "$dir/migrations"
   git -C "$dir" init --quiet --initial-branch=main
+  # shellcheck disable=SC2016 # the variables belong to the script that is written, not to this one
   printf '#!/bin/sh\nwhile [ "$1" != -- ]; do shift; done\nshift\nexec "$@"\n' >"$dir/scripts/with-env.sh"
   chmod +x "$dir/scripts/with-env.sh"
   : >"$dir/.env"
@@ -29,7 +30,9 @@ new_repo() {
   echo "$dir"
 }
 
-# The stand-in test command: it evaluates $STUB inside the worktree and ignores the filter that the gate appends.
+# The stand-in test command: it evaluates $STUB inside the worktree; its arguments are the filter that the gate
+# appends.
+# shellcheck disable=SC2016 # the variables belong to the script that is written, not to this one
 printf '#!/bin/sh\neval "$STUB"\n' >"$scratch/stub.sh"
 chmod +x "$scratch/stub.sh"
 
@@ -46,6 +49,10 @@ repo="$(new_repo added)"
 echo 'ALTER TABLE a ADD COLUMN b int;' >"$repo/migrations/2_b.up.sql"
 run "$repo" 'test -f migrations/2_b.up.sql' || fail "the old tests must see the new migration: $(cat "$scratch/out")"
 grep -q 'runs on the new schema' "$scratch/out" || fail "a passing run must say so"
+
+# The tooling tests open no database, so the default filter leaves them out.
+run "$repo" 'echo "filter: $*"' || fail "the filter must be passed on: $(cat "$scratch/out")"
+grep -qF 'filter: -E not (package(xtask))' "$scratch/out" || fail "the xtask tests must be left out: $(cat "$scratch/out")"
 
 repo="$(new_repo edited)"
 echo 'ALTER TABLE a RENAME COLUMN id TO key;' >"$repo/migrations/1_a.up.sql"

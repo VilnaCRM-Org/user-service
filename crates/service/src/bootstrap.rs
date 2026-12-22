@@ -50,7 +50,7 @@ use user_application::command::remove_avatar::{
     RemoveAvatar, RemoveAvatarHandler, RemoveAvatarPorts,
 };
 use user_application::command::request_password_reset::{
-    RequestPasswordReset, RequestPasswordResetHandler,
+    PendingStores, RequestPasswordReset, RequestPasswordResetHandler,
 };
 use user_application::command::resend_confirmation::{
     ResendConfirmation, ResendConfirmationHandler, ResendConfirmationPorts,
@@ -661,8 +661,8 @@ fn rate_limit_state(
         .transpose()
 }
 
-/// The two buses of the application.
-type Buses = (Arc<dyn CommandBus>, Arc<dyn QueryBus>);
+/// The two buses of the application and the work its handlers leave running.
+type Buses = (Arc<dyn CommandBus>, Arc<dyn QueryBus>, PendingStores);
 
 /// The command and the query bus with every handler of the application registered.
 fn buses(
@@ -670,16 +670,15 @@ fn buses(
     metrics: &Arc<dyn Metrics>,
     config: &Config,
 ) -> Result<Buses, BootstrapError> {
-    let resets = (
-        password_reset::handler(adapters, metrics, config),
-        password_reset::confirm_handler(adapters, config),
-    );
+    let request_reset = password_reset::handler(adapters, metrics, config)?;
+    let pending = request_reset.pending_stores();
+    let confirm_reset = password_reset::confirm_handler(adapters, config);
     let registered = register_commands(
         InMemoryCommandBus::new(),
         create_user_handler(adapters, metrics, config),
         create_user_batch_handler(adapters, metrics, config),
         delete_user_handler(adapters, config),
-        (resets.0?, resets.1),
+        (request_reset, confirm_reset),
     );
     let commands = register_confirmation_commands(registered?, adapters, config)?;
     let commands = profile::register_commands(commands, adapters, config)?;
@@ -696,7 +695,7 @@ fn buses(
         adapters.avatars.serves_itself,
     );
     let queries: Arc<dyn QueryBus> = Arc::new(queries.register::<ServeAvatar, _>(serve)?);
-    Ok((commands, queries))
+    Ok((commands, queries, pending))
 }
 
 /// The metrics recorder of the adapters, as the port the handlers know.
@@ -726,8 +725,30 @@ pub fn router_with_consent(
     config: &Config,
     consent: Arc<dyn AuthorizationConsent>,
 ) -> Result<Router, BootstrapError> {
+    wire(adapters, config, consent).map(|(router, _pending)| router)
+}
+
+/// [`router`] with the password-reset stores that run after their answer, which a graceful stop
+/// drains.
+///
+/// # Errors
+///
+/// Returns [`BootstrapError::DuplicateHandler`] when a message has two handlers.
+pub fn draining_router(
+    adapters: Adapters,
+    config: &Config,
+) -> Result<(Router, PendingStores), BootstrapError> {
+    let consent = oauth::configured_consent(config.auth.oauth_authorize_implicit_consent);
+    wire(adapters, config, consent)
+}
+
+fn wire(
+    adapters: Adapters,
+    config: &Config,
+    consent: Arc<dyn AuthorizationConsent>,
+) -> Result<(Router, PendingStores), BootstrapError> {
     let metrics = metrics_port(&adapters);
-    let (commands, queries) = buses(&adapters, &metrics, config)?;
+    let (commands, queries, pending) = buses(&adapters, &metrics, config)?;
     let sign_in = sign_in::state(&adapters, config);
     let complete_two_factor = complete_two_factor::state(&adapters, config);
     let refresh_token = refresh_token::state(&adapters, config);
@@ -770,7 +791,7 @@ pub fn router_with_consent(
         passkey_sign_in,
     };
     let schema = graphql_schema(&state, schema_ports, config);
-    Ok(assemble(&state, schema, config))
+    Ok((assemble(&state, schema, config), pending))
 }
 
 /// The `GraphQL` schema over the buses, the handlers and the ports of `state`.
