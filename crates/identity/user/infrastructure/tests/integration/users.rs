@@ -1,10 +1,11 @@
 use shared_infrastructure::persistence::MIGRATOR;
 use sqlx::PgPool;
 use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
+use user_domain::deletion::UnconfirmedAccounts as _;
 use user_domain::user::{User, UserColumn, UserRecord, UserRepository as _, UserRepositoryError};
 use user_infrastructure::persistence::PgUserRepository;
 
-use crate::support::{busy_pool, id, record, user};
+use crate::support::{at, busy_pool, id, record, user};
 
 #[sqlx::test(migrator = "MIGRATOR")]
 async fn a_saved_user_reads_back_by_id_and_by_address_with_every_field(pool: PgPool) {
@@ -491,4 +492,36 @@ async fn a_column_write_fails_as_unavailable_when_the_database_does(pool: PgPool
 
         assert_eq!(written.unwrap_err(), UserRepositoryError::Unavailable);
     }
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn only_unconfirmed_accounts_created_before_the_cutoff_are_listed_oldest_first(pool: PgPool) {
+    let users = PgUserRepository::new(pool.clone());
+    // (number, confirmed, created at)
+    for (number, confirmed, created) in [
+        (1, false, 20),
+        (2, false, 10),
+        (3, true, 5),
+        (4, false, 100),
+        (5, false, 30),
+    ] {
+        let account = UserRecord {
+            confirmed,
+            ..record(number, &format!("account{number}@example.com"))
+        };
+        users.save(&User::restore(account)).await.unwrap();
+        sqlx::query("UPDATE users SET created_at = $2 WHERE id = $1")
+            .bind(id(number).as_uuid())
+            .bind(time::OffsetDateTime::from(at(created)))
+            .execute(&pool)
+            .await
+            .unwrap();
+    }
+
+    let all = users.unconfirmed_before(at(100), 10).await.unwrap();
+    let first_two = users.unconfirmed_before(at(100), 2).await.unwrap();
+
+    let ids = |found: &[User]| found.iter().map(User::id).collect::<Vec<_>>();
+    assert_eq!(ids(&all), [id(2), id(1), id(5)]);
+    assert_eq!(ids(&first_two), [id(2), id(1)]);
 }
