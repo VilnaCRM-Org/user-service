@@ -12,8 +12,9 @@ description: Use when running the repository checks or fixing a failing gate bef
 
 ## Commands
 
-- `make ci` runs every gate in order and prints `CI checks successfully passed!`; it stops at the first failure.
-- `make ci-list` prints the gate targets of `make ci`; the same list is the block in the [verification section](../../../AGENTS.md#verification) of `AGENTS.md`, which this skill never repeats.
+- `make ci-full` runs every gate in order, as GitHub does, and prints `CI checks successfully passed!`; it stops at the first failure.
+- `make ci` is the fast local run: the preflight stage first, then the static-analysis and tests stages in parallel, then the contracts stage (`CI_JOBS`, default 2; the output of a stage appears when it finishes), and no delivery stage. It prints the success line and a note that the delivery stage was skipped. With `CI` set it is the same as `make ci-full`.
+- `make ci-list` prints the gate targets of `make ci-full`; the same list is the block in the [verification section](../../../AGENTS.md#verification) of `AGENTS.md`, which this skill never repeats.
 - The stages can be run alone, in this order:
   - `make ci-preflight`
   - `make ci-static-analysis`
@@ -23,7 +24,7 @@ description: Use when running the repository checks or fixing a failing gate bef
 
 ## Rules
 
-- Run the narrowest stage that covers the change while iterating, and `make ci` before declaring completion.
+- Run the narrowest stage that covers the change while iterating, `make ci` before declaring completion, and `make ci-full` when the change touches the image, the load tests, the contract tooling of the delivery stage or the service checks.
 - Fix the root cause of a failing gate; never edit a protected file to obtain a pass (see `quality-standards`).
 - Find the owner of a failure by gate (the ids are those of the gate table in `quality-standards`); every gate from G1 to G31 has one:
   - repository lint (G23), configuration guard (G25) and repository invariants (G31): `documentation-sync`, `quality-standards`;

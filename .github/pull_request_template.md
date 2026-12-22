@@ -23,7 +23,7 @@ Closes #
 ## Checklist
 
 - [ ] The title is `type(#issue): subject`
-- [ ] `make ci` or the relevant gates pass
+- [ ] `make ci-full` or the relevant gates pass
 - [ ] Contract snapshots are regenerated when the API changed
 - [ ] `workspace.dsl` is updated when the architecture changed
 - [ ] Documentation is updated

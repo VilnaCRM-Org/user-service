@@ -79,7 +79,7 @@ Keep one and delete the other workflow (`template-sync-app.yml` or `template-syn
 ```bash
 make doctor
 make bootstrap
-make ci
+make ci-full
 ```
 
-`make ci` runs every gate; the ordered list is in the verification section of [`AGENTS.md`](../AGENTS.md#verification). A change that passes it meets every gate of the service.
+`make ci-full` runs every gate (`make ci` is the fast local subset without the delivery stage); the ordered list is in the verification section of [`AGENTS.md`](../AGENTS.md#verification). A change that passes it meets every gate of the service.

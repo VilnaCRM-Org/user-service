@@ -2,9 +2,11 @@
 # Scan the git history and the working files for secrets with gitleaks
 # (architecture-delivery.md DD-21, gate G9).
 #
-# Usage: scripts/secrets-scan.sh
+# Usage: scripts/secrets-scan.sh [--since <ref>]
 #
-# Steps: `gitleaks git` over the full history; then `gitleaks dir` over a temporary copy of the
+# Steps: `gitleaks git` over the full history, or with --since <ref> only over the commits in
+# `$(git merge-base <ref> HEAD)..HEAD` (a ref that does not resolve falls back to the full history, and no commit in the
+# range skips the step); then `gitleaks dir` over a temporary copy of the
 # files that `git ls-files --cached --others --exclude-standard` lists (tracked files and untracked
 # files that are not ignored), run from inside the copy so that fingerprints are relative to the
 # repository. The copy uses only `cp` and `mkdir` with options that GNU and BSD (macOS) share, and skips a listed
@@ -15,14 +17,16 @@
 set -euo pipefail
 
 usage() {
-  echo "usage: scripts/secrets-scan.sh" >&2
+  echo "usage: scripts/secrets-scan.sh [--since <ref>]" >&2
 }
 
+since=""
 if [[ $# -eq 1 && ( "$1" == "-h" || "$1" == "--help" ) ]]; then
   usage
   exit 0
-fi
-if [[ $# -ne 0 ]]; then
+elif [[ $# -eq 2 && "$1" == "--since" && -n "$2" ]]; then
+  since="$2"
+elif [[ $# -ne 0 ]]; then
   usage
   exit 2
 fi
@@ -61,10 +65,31 @@ run_scanner=("${docker_cmd}" run --rm --network none --user "$(id -u):$(id -g)" 
 
 status=0
 
-echo "secrets-scan: scanning the git history"
-if ! "${run_scanner[@]}" "${mounts[@]}" -w "${root}" "${GITLEAKS_IMAGE}" \
-  git --config .gitleaks.toml --gitleaks-ignore-path .gitleaksignore --redact --verbose --no-banner "${root}"; then
-  status=1
+# The history step: the full history, or with --since the commits after the merge base of <ref> and HEAD.
+log_opts=()
+scan_history=1
+if [[ -n "${since}" ]]; then
+  if base="$(git merge-base "${since}" HEAD 2> /dev/null)" && [[ -n "${base}" ]]; then
+    if ! commits="$(git rev-list --max-count=1 "${base}..HEAD")"; then
+      echo "secrets-scan: could not list the commits since ${since}; scanning the full git history"
+    elif [[ -z "${commits}" ]]; then
+      echo "secrets-scan: no commits since ${since}; skipping the git history"
+      scan_history=0
+    else
+      echo "secrets-scan: scanning the git history since ${since} (${base}..HEAD)"
+      log_opts=("--log-opts=${base}..HEAD")
+    fi
+  else
+    echo "secrets-scan: ${since} does not resolve to a common ancestor of HEAD; scanning the full git history"
+  fi
+fi
+if [[ "${scan_history}" -eq 1 ]]; then
+  [[ ${#log_opts[@]} -gt 0 ]] || echo "secrets-scan: scanning the git history"
+  if ! "${run_scanner[@]}" "${mounts[@]}" -w "${root}" "${GITLEAKS_IMAGE}" \
+    git --config .gitleaks.toml --gitleaks-ignore-path .gitleaksignore --redact --verbose --no-banner \
+    ${log_opts[@]+"${log_opts[@]}"} "${root}"; then
+    status=1
+  fi
 fi
 
 # Copies one listed path below the copy directory. A path that is gone (deleted in the working tree, or removed

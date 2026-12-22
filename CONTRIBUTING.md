@@ -61,7 +61,7 @@ A pull request contains:
 - an updated `workspace.dsl` when the architecture changed;
 - updated documentation.
 
-Run the verification list in the "Verification" section of [`AGENTS.md`](AGENTS.md) before you open the pull request. The list is kept in one place; do not copy it here.
+Run the verification list in the "Verification" section of [`AGENTS.md`](AGENTS.md) before you open the pull request. The list is kept in one place; do not copy it here. `make ci` is the fast local run (stages in parallel, no delivery stage); `make ci-full` runs every gate, as GitHub does, and is the check before a pull request that touches the image, the load tests or the service checks.
 
 ### Approval labels
 

@@ -270,7 +270,7 @@ Every variable a caller may set, except `PROJECT_NAME` (see below the table), is
 | `RUN_IN_CONTAINER` | empty | `1` or `true`: targets of class TOOL run in the `app` container | none |
 | `CI` | from the environment | non-empty: native mode is forced, `COMPOSE_PROFILES` defaults to empty and `CARGO_BUILD_WARNINGS=deny` is exported | `CI` |
 | `IN_DEV_CONTAINER` | from the environment (`1` in the `app` container of the development environment) | native mode is forced; `ensure-deps` and `ensure-database` start nothing | none |
-| `CARGO_BUILD_WARNINGS` | `deny` when `CI` is set and inside `make ci`; otherwise from the environment | Cargo's `build.warnings`; unset again for cargo-mutants | none |
+| `CARGO_BUILD_WARNINGS` | `deny` when `CI` is set and inside `make ci` and `make ci-full`; otherwise from the environment | Cargo's `build.warnings`; unset again for cargo-mutants | none |
 | `DOCKER` | `docker` | exported; container engine command, also used by the scripts | `DOCKER` |
 | `DOCKER_COMPOSE` | `docker compose` | exported; Compose command, also used by the scripts | `DOCKER_COMPOSE` |
 | `HOST_UID` | `$(shell id -u)` | exported; user of the development container and of `docker run` tools | none |
@@ -304,7 +304,11 @@ Every variable a caller may set, except `PROJECT_NAME` (see below the table), is
 | `DOCKERFILES` | `Dockerfile` | test hook: the files `lint-docker` checks | none |
 | `IMAGE_TO_SCAN` | empty | test hook: the image `image-scan` scans instead of the production image | none |
 | `OPENAPI_DIFF_IMAGE` | the pinned oasdiff image | overrides the image of `openapi-diff`; the PHP variable name is kept | `OPENAPI_DIFF_IMAGE` |
-| `CI_STAGES` | the five stages of `make ci` | stages run by `ci`; lets Bats test the aggregate without running it | none |
+| `CI_STAGES` | the five stages of `make ci-full` | stages run by `ci-full`; lets Bats test the aggregate without running it | none |
+| `CI_JOBS` | `2` | number of stages that the fast `make ci` runs side by side after the preflight stage; `1` runs them in sequence | none |
+| `IMAGE_PROFILE` | empty | `release`: a local `build-prod-image` keeps the production profile of `Cargo.toml` (fat LTO, one codegen unit) instead of thin LTO; `make ci-full` and `make ci-delivery` set it | none |
+| `LOCAL_IMAGE_BUILD_ARGS` | `--build-arg RELEASE_LTO=thin --build-arg RELEASE_CODEGEN_UNITS=16` when `CI` is empty and `IMAGE_PROFILE` is not `release`, else empty | extra `docker build` arguments of `build-prod-image`; GitHub builds the image without them | none |
+| `SECRETS_SCAN_ARGS` | `--since $(base_ref)` when `CI` is empty, else empty | arguments of `scripts/secrets-scan.sh`; a local scan covers the commits since `base_ref` and the working files, CI and `make ci-full` scan the full history | none |
 | `HELM_CHART_DIR` | `deploy/helm/user-service` | the Helm chart that `helm-test`, `observability-lint` and `check-gate-lanes` check | none |
 | `BMALPH_PLATFORM` | `claude-code` | parameter of the bmalph targets (`claude-code` or `codex`) | none |
 | `BMALPH_DRY_RUN` | `false` | `true`: the bmalph targets preview without changing files | none |

@@ -19,7 +19,7 @@ CHECK_CONFIG_CMD = cargo run --locked --quiet -p service -- check-config
 UNIT_CMD         = cargo nextest run --locked --workspace --lib --bins --features service/test-fixtures
 DOCTEST_CMD      = cargo test --locked --workspace --doc
 INTEGRATION_CMD  = cargo nextest run --locked --workspace --test integration --features service/test-fixtures
-E2E_CMD          = cargo test --locked -p e2e-tests --test e2e
+E2E_CMD          = cargo test --locked --workspace --test e2e
 # Coverage of the unit and integration suites (QG-16). This group is the coverage exclusion record of NFR19:
 # an exclusion is an `--ignore-filename-regex` alternative added to these commands with a comment that gives
 # the reason. The first release has none.

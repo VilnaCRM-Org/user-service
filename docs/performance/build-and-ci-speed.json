@@ -71,7 +71,7 @@
   },
   "local_make_ci": {
     "unit": "seconds, cold target/",
-    "note": "Gates that pull packages inside containers (lint-yaml, lint-prettier, lint-load-tests, validate-architecture-model, validate-openapi-spec, openapi-diff, graphql-diff) fail in this container because the proxy CA is not trusted inside them; they are environment failures, not timings.",
+    "note": "Gates that pull packages inside containers (lint-yaml, lint-prettier, lint-load-tests, validate-architecture-model, validate-openapi-spec, openapi-diff, graphql-diff) fail in this container because the proxy CA is not trusted inside them; they are environment failures, not timings. fast_local_make_ci.complete_runs used local NODE_IMAGE and PYTHON_IMAGE that trust the CA, so these gates ran and passed there.",
     "baseline": {
       "ci-preflight": {
         "total": 107,
@@ -122,6 +122,50 @@
         "scenarios": "877/877 passed both"
       },
       "complexity_after_lint_code_if_unified": 0.4
+    }
+  },
+  "fast_local_make_ci": {
+    "unit": "seconds",
+    "excluded": "ci-delivery",
+    "complete_runs": {
+      "measured_on": "2026-12-22",
+      "machine": "4 vCPU, 15 GiB",
+      "runs_each": 1,
+      "before_commit": "da5cdfd3",
+      "after_commit": "e2ec8c09",
+      "after_ci_jobs": 2,
+      "overrides": "NODE_IMAGE and PYTHON_IMAGE: local images that trust the proxy CA; the same in both runs",
+      "before_cold": 1737,
+      "after_cold": 1456,
+      "before_warm": null,
+      "after_warm": 925,
+      "before_warm_note": "Cut off after 840 s with 647 of 918 end-to-end scenarios started; about 1000 s by extrapolation."
+    },
+    "single_gates": {
+      "tree": "aa0857a5, another machine",
+      "secrets-scan": {
+        "before": 96,
+        "after": 14
+      },
+      "complexity": {
+        "before": 11,
+        "after": 0.5
+      },
+      "e2e-tests cold": {
+        "before": 498,
+        "after": 436
+      }
+    },
+    "local_image_build": {
+      "fat_cold": 592,
+      "thin_cold": 389,
+      "fat_source_change": 325,
+      "thin_source_change": 179
+    },
+    "delivery_reported_by_owner": {
+      "seconds": 1492,
+      "machine": "another 4 vCPU machine",
+      "breakdown": null
     }
   },
   "github_ci": {

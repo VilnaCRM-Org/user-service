@@ -58,7 +58,7 @@ When the stack is running, these addresses answer:
 
 The repository carries guidance for AI coding assistants in `AGENTS.md`, `CLAUDE.md` and `.claude/skills/`. The prompt pattern that works best is explicit and repository-aware:
 
-> Read `AGENTS.md`, pick the matching skill, implement the change, and verify it with `make ci`.
+> Read `AGENTS.md`, pick the matching skill, implement the change, and verify it with `make ci` (the fast local run; `make ci-full` adds the delivery stage that GitHub also runs).
 
 The single list of verification targets is in the "Verification" section of [`AGENTS.md`](AGENTS.md). Other files link to it and do not repeat it.
 
@@ -68,7 +68,7 @@ The single list of verification targets is in the "Verification" section of [`AG
 
 ## CI model
 
-Pull requests run the Quality, Tests, Contracts, Change control, Security, Repository and Load tests workflows, including the smoke load profile. Mutation testing is on demand (`make mutation-tests`, `make mutation-tests-diff`) and is no gate of `make ci` or of a pull request; a weekly schedule runs the full mutation suite, a clean bootstrap, the security gates and the dev-container build. The average, stress and spike load profiles run on demand (`make load-tests`). A release is cut from `main` when conventional commits call for one. Every workflow calls the same Make targets that run locally, so a green local run predicts a green pull request. [`docs/repository-settings.md`](docs/repository-settings.md) lists the required status checks and repository settings.
+Pull requests run the Quality, Tests, Contracts, Change control, Security, Repository and Load tests workflows, including the smoke load profile. Mutation testing is on demand (`make mutation-tests`, `make mutation-tests-diff`) and is no gate of `make ci`, `make ci-full` or of a pull request; a weekly schedule runs the full mutation suite, a clean bootstrap, the security gates and the dev-container build. The average, stress and spike load profiles run on demand (`make load-tests`). A release is cut from `main` when conventional commits call for one. Every workflow calls the same Make targets that run locally, so a green `make ci-full` predicts a green pull request; `make ci` skips the delivery stage (production image, image scan, Schemathesis, smoke load tests, service checks). [`docs/repository-settings.md`](docs/repository-settings.md) lists the required status checks and repository settings.
 
 ## Adding a bounded context
 

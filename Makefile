@@ -27,7 +27,12 @@ else
 export COMPOSE_PROFILES ?=
 export CARGO_BUILD_WARNINGS ?= deny
 endif
-ci: export CARGO_BUILD_WARNINGS ?= deny
+ci ci-full: export CARGO_BUILD_WARNINGS ?= deny
+# The load-test stack and the fixtures image always build with the production profile: a thin image here would only be
+# built again, and ci-full tests what GitHub tests.
+ci-full ci-delivery: export IMAGE_PROFILE := $(or $(IMAGE_PROFILE),release)
+# ci-full scans the full history for secrets, as GitHub does.
+ci-full: export SECRETS_SCAN_ARGS :=
 
 # sccache, when it is installed, caches compiled dependencies across target directories, checkouts and branches
 # (cargo's own target/ already caches them within one directory). SCCACHE=0 switches it off; a RUSTC_WRAPPER set by
@@ -57,6 +62,14 @@ TEST_ENV = env -u DATABASE_URL scripts/with-env.sh .env .env.test --
 RUN_IN_CONTAINER ?=
 CI ?=
 IN_DEV_CONTAINER ?=
+# Parallel stages of the fast local `make ci`; CI_JOBS=1 runs them one after the other.
+CI_JOBS ?= 2
+# Local image builds use thin LTO and 16 codegen units (a much shorter build); CI (and IMAGE_PROFILE=release) keeps the
+# production profile of Cargo.toml. A caller can set LOCAL_IMAGE_BUILD_ARGS to anything, an empty value included.
+IMAGE_PROFILE ?=
+LOCAL_IMAGE_BUILD_ARGS ?= $(if $(or $(strip $(CI)),$(filter release,$(IMAGE_PROFILE))),,--build-arg RELEASE_LTO=thin --build-arg RELEASE_CODEGEN_UNITS=16)
+# Local secret scans cover the commits since base_ref; CI and ci-full scan the full history. SECRETS_SCAN_ARGS can be overridden.
+SECRETS_SCAN_ARGS ?= $(if $(strip $(CI)),,--since $(base_ref))
 DEPS ?= database valkey kafka kafka-init mailpit minio minio-init flags
 base_ref ?= origin/main
 SCHEMATHESIS_URL ?= http://localhost:$(LOAD_TEST_APP_PORT)
@@ -87,15 +100,18 @@ SCHEMATHESIS_RUN = $(DOCKER) run --rm --network host -v "$(CURDIR)/.github/opena
 PRETTIER_REPO_ARGS = --config /repo/.prettierrc.yml --ignore-path /repo/.gitignore --ignore-path /repo/.prettierignore /repo
 PNPM_INSTALL = corepack pnpm install --frozen-lockfile --ignore-scripts --store-dir /tmp/pnpm-store
 
-# The five stages of `make ci` (DD-02), in order; `ci-list` prints the targets of all of them.
+# The five stages of `make ci-full` (DD-02), in order; `ci-list` prints the targets of all of them.
 CI_PREFLIGHT_TARGETS := validate-configuration validate-invariants secrets-scan lint-repo lint-load-tests validate-architecture-model
 CI_STATIC_ANALYSIS_TARGETS := format-check validate-manifest check-crate-isolation static-analysis complexity architecture check-security unused-dependencies check-requirements docs-check
 CI_TESTS_TARGETS := setup-test-db validate-sqlx-metadata tests-with-coverage doc-tests e2e-tests
 CI_CONTRACTS_TARGETS := validate-contract-snapshots validate-openapi-spec openapi-diff graphql-diff
 CI_DELIVERY_TARGETS := build-prod-image image-scan schemathesis-validate smoke-load-tests service-checks
+# The stages that `make ci` runs side by side after ci-preflight. ci-contracts follows them, because it rewrites the
+# contract snapshots that docs-check and the tests read; delivery is left out.
+CI_FAST_PARALLEL_STAGES := ci-static-analysis ci-tests
 CI_GATES = $(CI_PREFLIGHT_TARGETS) $(CI_STATIC_ANALYSIS_TARGETS) $(CI_TESTS_TARGETS) $(CI_CONTRACTS_TARGETS) $(CI_DELIVERY_TARGETS)
 
-# A stage of `make ci` has no gate list of its own: its recipe is generated from the CI_*_TARGETS variable that
+# A stage of `make ci-full` has no gate list of its own: its recipe is generated from the CI_*_TARGETS variable that
 # `ci-list`, the invariants check and AGENTS.md read. One recipe line per gate, so the first failing gate stops the stage.
 define NEWLINE
 
@@ -188,9 +204,9 @@ install: ## Install the pinned tools and Bats on this machine and fetch dependen
 update: ## Update Cargo.lock within the version requirements of the manifests
 	$(EXEC) cargo update
 
-build-prod-image: ## Build the production image
+build-prod-image: ## Build the production image (local: thin LTO; CI, ci-full or IMAGE_PROFILE=release: fat LTO)
 	$(REQUIRE_DOCKER)
-	@[ "$(BUILD_IMAGE)" = 0 ] || $(DOCKER) build --target prod --tag $(APP_IMAGE) .
+	@[ "$(BUILD_IMAGE)" = 0 ] || $(DOCKER) build --target prod $(LOCAL_IMAGE_BUILD_ARGS) --tag $(APP_IMAGE) .
 
 # ---------------------------------------------------------------------------------------------------------------
 # Formatting, lint and analysis
@@ -209,9 +225,10 @@ format-repo: ## Format TOML, YAML, JSON and the load-test JavaScript
 	$(NODE_RUN) sh -c '$(PNPM_INSTALL) && corepack pnpm exec prettier --write $(PRETTIER_REPO_ARGS)'
 	$(NODE_RUN) sh -c '$(PNPM_INSTALL) && corepack pnpm exec prettier --write --config /repo/.prettierrc.yml . "!results/**" "!pnpm-lock.yaml"'
 
-lint-code: ## Lint production code, then all targets with tests relaxed
-	$(EXEC) $(LINT_PROD_CMD)
+# The production lint runs last: the complexity gate has the same command line, so cargo replays its cached result.
+lint-code: ## Lint all targets with tests relaxed, then production code
 	$(EXEC) $(LINT_ALL_CMD)
+	$(EXEC) $(LINT_PROD_CMD)
 
 lint-rustdoc: ## Lint the documentation comments
 	$(EXEC) $(LINT_RUSTDOC_CMD)
@@ -275,7 +292,7 @@ all-tests: unit-tests integration-tests e2e-tests ## Run unit, integration and e
 
 test: all-tests ## Alias of all-tests
 
-bats: ## Run the Makefile tests (on demand; not a gate of make ci)
+bats: ## Run the Makefile tests (on demand; not a gate of make ci-full)
 	$(REQUIRE_DOCKER)
 	BATS_LIB_PATH="$(CURDIR)/.tools/bats/lib:/opt/bats/lib:/usr/lib/bats" $(BATS) $(BATS_ARGS) $(BATS_PATH)
 
@@ -427,9 +444,9 @@ check-security: ## Check advisories, licences, bans and sources of the locked de
 check-security-offline: ## Check licences, bans and sources without network access
 	$(EXEC) $(DENY_OFFLINE_CMD)
 
-secrets-scan: ## Scan the history and the working files for secrets
+secrets-scan: ## Scan the working files and the commits since base_ref for secrets (CI and ci-full: the full history)
 	$(REQUIRE_DOCKER)
-	scripts/secrets-scan.sh
+	scripts/secrets-scan.sh $(SECRETS_SCAN_ARGS)
 
 image-scan: ## Scan the production image for HIGH and CRITICAL vulnerabilities
 	$(REQUIRE_DOCKER)
@@ -512,7 +529,7 @@ check-commit-message: ## Check the commit message in COMMIT_MSG_FILE or the titl
 # ---------------------------------------------------------------------------------------------------------------
 # bmalph, scaffolding and aggregates
 # ---------------------------------------------------------------------------------------------------------------
-.PHONY: bmalph-install bmalph-claude bmalph-codex bmalph-init bmalph-setup new-context ci all ci-sequential ci-list ci-preflight ci-static-analysis ci-tests ci-contracts ci-delivery
+.PHONY: bmalph-install bmalph-claude bmalph-codex bmalph-init bmalph-setup new-context ci ci-full all ci-sequential ci-list ci-preflight ci-static-analysis ci-tests ci-contracts ci-delivery
 
 bmalph-install: ## Install and verify bmalph for BMALPH_PLATFORM=claude-code|codex
 	bash scripts/install-bmalph.sh --platform "$(BMALPH_PLATFORM)"
@@ -533,31 +550,47 @@ new-context: ## Create a bounded context: group=<group> context=<context>
 	@test -n "$(group)" -a -n "$(context)" || { echo 'Usage: make new-context group=<group> context=<context>' >&2; exit 2; }
 	$(EXEC) cargo xtask new-context $(group) $(context)
 
-ci: ## Run every gate in order and print the success line
+ci-full: ## Run every gate in order, as GitHub does (production image and smoke load tests included), and print the success line
 	@$(MAKE) --no-print-directory doctor
 	@for stage in $(CI_STAGES); do $(MAKE) --no-print-directory $$stage; done
 	@echo "CI checks successfully passed!"
 
+# `make ci` is the fast local run: the preflight stage first, then static analysis and the tests side by side, then the contracts. Each
+# stage prints its output as one block when it finishes and keeps its gates in order (scripts/run-ci-stages.sh). With CI
+# set it is exactly ci-full, which is what the GitHub workflows run.
+ci: ## Run the fast local gates (stages in parallel, no delivery stage; with CI set, every gate)
+ifeq ($(strip $(CI)),)
+	@$(MAKE) --no-print-directory doctor
+	@$(MAKE) --no-print-directory ci-preflight
+	@echo "Running in parallel with CI_JOBS=$(CI_JOBS): $(CI_FAST_PARALLEL_STAGES); the output of a stage appears when it finishes."
+	@CI_JOBS="$(CI_JOBS)" MAKE_COMMAND="$(DOCTOR_MAKE)" scripts/run-ci-stages.sh $(CI_FAST_PARALLEL_STAGES)
+	@$(MAKE) --no-print-directory ci-contracts
+	@echo "CI checks successfully passed!"
+	@echo "Skipped the delivery stage (production image, image scan, Schemathesis, smoke load tests, service checks); make ci-full runs it."
+else
+	@$(MAKE) --no-print-directory ci-full
+endif
+
 all: ci ## Alias of ci
 
-ci-sequential: ci ## Alias of ci
+ci-sequential: ci-full ## Alias of ci-full
 
-ci-list: ## Print the ordered gate targets of make ci, one per line
+ci-list: ## Print the ordered gate targets of make ci-full, one per line
 	@printf '%s\n' $(CI_GATES)
 
-ci-preflight: ## Stage 1 of make ci: configuration, invariants, secrets, repository lint, model
+ci-preflight: ## Stage 1 of make ci-full: configuration, invariants, secrets, repository lint, model
 	$(call STAGE_RECIPE,$(CI_PREFLIGHT_TARGETS))
 
-ci-static-analysis: ## Stage 2 of make ci: formatting, manifest, analysis, complexity, security, docs
+ci-static-analysis: ## Stage 2 of make ci-full: formatting, manifest, analysis, complexity, security, docs
 	$(call STAGE_RECIPE,$(CI_STATIC_ANALYSIS_TARGETS))
 
-ci-tests: ## Stage 3 of make ci: test database, query metadata, coverage, doc tests, end-to-end tests
+ci-tests: ## Stage 3 of make ci-full: test database, query metadata, coverage, doc tests, end-to-end tests
 	$(call STAGE_RECIPE,$(CI_TESTS_TARGETS))
 
-ci-contracts: ## Stage 4 of make ci: contract snapshots, OpenAPI lint and diff, GraphQL diff
+ci-contracts: ## Stage 4 of make ci-full: contract snapshots, OpenAPI lint and diff, GraphQL diff
 	$(call STAGE_RECIPE,$(CI_CONTRACTS_TARGETS))
 
-ci-delivery: ## Stage 5 of make ci: production image, image scan, Schemathesis, smoke load tests
+ci-delivery: ## Stage 5 of make ci-full: production image, image scan, Schemathesis, smoke load tests
 	$(call STAGE_RECIPE,$(CI_DELIVERY_TARGETS))
 
 -include make/service.mk
