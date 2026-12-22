@@ -263,23 +263,38 @@ STUB
   cat >"${tmp}/make" <<STUB
 #!/bin/bash
 trap '' HUP INT TERM
-echo "\$\$" >"${tmp}/pid"
-while :; do sleep 0.2; done
+sleep 30 &
+echo "\$!" >"${tmp}/child"
+wait
 STUB
   chmod +x "${tmp}/make"
   local runner status=0 state
   MAKE_COMMAND="${tmp}/make" scripts/run-ci-stages.sh stubborn >/dev/null 2>"${tmp}/errors" 3>&- &
   runner=$!
   for _ in {1..50}; do
-    [[ ! -s "${tmp}/pid" ]] || break
+    [[ ! -s "${tmp}/child" ]] || break
     sleep 0.1
   done
   kill -s TERM "${runner}"
   wait "${runner}" || status=$?
   assert_equal "${status}" 143
-  state="$(ps -o stat= -p "$(cat "${tmp}/pid")" || true)"
-  [[ -z "${state}" || "${state}" == Z* ]] || fail 'the stage outlived the runner'
+  state="$(ps -o stat= -p "$(cat "${tmp}/child")" || true)"
+  [[ -z "${state}" || "${state}" == Z* ]] || fail 'a command of the stage outlived the runner'
   assert_equal "$(cat "${tmp}/errors")" ''
+}
+
+@test "run-ci-stages.sh ends when the reader of its output is gone and fails for a stage killed from outside" {
+  # The reader leaves in the middle of the first stage, whose output is more than a pipe holds.
+  printf '#!/bin/bash\nseq 100000\n' >"${tmp}/make"
+  chmod +x "${tmp}/make"
+  local script='set -o pipefail; timeout 20 scripts/run-ci-stages.sh one two | head -n 3'
+  MAKE_COMMAND="${tmp}/make" run bash -c "${script}"
+  assert_failure 141
+  # shellcheck disable=SC2016 # the dollar sign belongs to the stand-in
+  printf '#!/bin/bash\nkill -s KILL "$PPID"\n' >"${tmp}/make"
+  MAKE_COMMAND="${tmp}/make" run timeout 20 scripts/run-ci-stages.sh one
+  assert_failure 1
+  assert_line 'Failed stages: one'
 }
 
 # Prints what a stand-in for docker is given by the target or script that follows.

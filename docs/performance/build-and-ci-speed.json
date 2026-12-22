@@ -71,7 +71,7 @@
   },
   "local_make_ci": {
     "unit": "seconds, cold target/",
-    "note": "Gates that pull packages inside containers (lint-yaml, lint-prettier, lint-load-tests, validate-architecture-model, validate-openapi-spec, openapi-diff, graphql-diff) fail in this container because the proxy CA is not trusted inside them; they are environment failures, not timings.",
+    "note": "Gates that pull packages inside containers (lint-yaml, lint-prettier, lint-load-tests, validate-architecture-model, validate-openapi-spec, openapi-diff, graphql-diff) fail in this container because the proxy CA is not trusted inside them; they are environment failures, not timings. fast_local_make_ci.complete_runs used local NODE_IMAGE and PYTHON_IMAGE that trust the CA, so these gates ran and passed there.",
     "baseline": {
       "ci-preflight": {
         "total": 107,
@@ -134,6 +134,7 @@
       "before_commit": "da5cdfd3",
       "after_commit": "e2ec8c09",
       "after_ci_jobs": 2,
+      "overrides": "NODE_IMAGE and PYTHON_IMAGE: local images that trust the proxy CA; the same in both runs",
       "before_cold": 1737,
       "after_cold": 1456,
       "before_warm": null,

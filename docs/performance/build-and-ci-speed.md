@@ -26,7 +26,7 @@ Issue #621, pull request 622. Scope: the local edit, compile and test loop; the 
 - Local: a 4 vCPU, 15 GiB container, Rust 1.100.1, Docker 29.9.3 and the compose backing services. Wall time, peak RSS and CPU come from `/usr/bin/time -v`. Incremental rebuilds come from `hyperfine` (three runs after one warm-up), each after a `touch` of the named file. Measurements run back to back on an idle host unless noted.
 - GitHub: job durations, runner-minutes (the sum of all job durations) and the critical path (first job created to last job finished) come from the REST API for every workflow run of one commit.
   - Baseline: `0384f38b`, the first complete run after mutation testing left the pipeline. The earlier `2f502512`, with mutation testing, took 51.6 minutes and 517 runner-minutes.
-- Gates that download packages inside a container fail in this environment because the proxy CA is not trusted there. These are `lint-yaml`, `lint-prettier`, `lint-load-tests`, `validate-architecture-model`, `validate-openapi-spec`, `openapi-diff` and `graphql-diff`. Their failures are environmental and are not timed here.
+- Gates that download packages inside a container fail in this environment because the proxy CA is not trusted there. These are `lint-yaml`, `lint-prettier`, `lint-load-tests`, `validate-architecture-model`, `validate-openapi-spec`, `openapi-diff` and `graphql-diff`. Their failures are environmental and are not timed here. The complete runs under "Fast local `make ci`" are the exception: they passed `NODE_IMAGE` and `PYTHON_IMAGE` as local images that trust the proxy CA, so these gates ran and passed.
 
 ## Local development loop
 
