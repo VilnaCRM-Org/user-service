@@ -3,3 +3,6 @@
 #   # <date of acceptance>: <reason>. Review by <review date, at most three months later>.
 #   <identifier, for example CVE-2026-00000>
 # A fix is preferred; an entry is only for a finding that has no fix yet.
+# 2026-12-22: glibc (libc6 of the distroless base) has no fix in Debian 13, which rates it a minor issue; it needs the
+# CP1255 character set (locale yi_US), and the service sets no locale. Review by 2027-01-22.
+CVE-2026-146838
