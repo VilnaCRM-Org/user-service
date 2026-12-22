@@ -11,11 +11,16 @@ const soakUtils = new SoakUtils(utils);
 const flows = new SoakFlowUtils(utils);
 const mailCatcher = new MailCatcherUtils(utils);
 const mailWaitSeconds = 30;
+// An iteration waits for its mail, and an idle mail relay claims again only after 5 s. Each virtual user owns an
+// account, so enough of both keep the arrival rate of the profile.
+const virtualUsers = 60;
 
 export const options = soakUtils.getOptions();
+options.scenarios.soak.preAllocatedVUs = virtualUsers;
+options.scenarios.soak.maxVUs = virtualUsers;
 
 export function setup() {
-  return { users: soakUtils.seedUsers(20) };
+  return { users: soakUtils.seedUsers(virtualUsers) };
 }
 
 // The address and the token of the account of this virtual user: a confirmed change replaces both.
