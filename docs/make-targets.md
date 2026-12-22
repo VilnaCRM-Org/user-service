@@ -1,6 +1,6 @@
 # Make targets
 
-`make help` lists every target with its help text. This reference adds, for each target, its class, what it needs and whether `make ci` runs it, and then covers the PHP-to-Rust target mapping, the CI-only steps, where each gate's passing run and negative test are, the targets without a Bats test, and the inputs that only a script reads.
+`make help` lists every target with its help text. This reference adds, for each target, its class, what it needs and whether `make ci-full` runs it, and then covers the PHP-to-Rust target mapping, the CI-only steps, where each gate's passing run and negative test are, the targets without a Bats test, and the inputs that only a script reads.
 
 The ordered list of gate targets is not repeated here. It lives in one place, the verification section of [`AGENTS.md`](../AGENTS.md#verification), and `make ci-list` prints it.
 
@@ -10,7 +10,7 @@ The ordered list of gate targets is not repeated here. It lives in one place, th
 - **HOST** targets drive Docker themselves (lifecycle, image-based tools, load tests, Bats) or are plain host commands. They always run where Make runs and print nothing special in container mode. A HOST target that calls the container engine exits with status 2 and `This target needs a reachable container engine (docker).` when `docker info` fails.
 - **Needs** names the compose services that must be healthy: `database` is PostgreSQL, `valkey`, `kafka` (with its topic-init service `kafka-init`), `mailpit` (SMTP), `minio` (S3-compatible, with its bucket-init service `minio-init`) and `flags` (the GO Feature Flag relay, probed by `flags-ready`) are the other backing services, `pooler` is PgBouncer in transaction mode (compose profile `pooler`, started on demand), `app` is the development container. Targets that need services start them through their prerequisites (`ensure-deps`, `ensure-database`, `setup-test-db`) with `docker compose up --no-recreate`, so a service that already runs is never stopped or altered. "The isolated environment" means the target starts and removes the production-image environment of the load tests itself.
 - **The test database.** The targets that use it (`setup-test-db`, `validate-sqlx-metadata`, `integration-tests`, `e2e-tests`, the coverage and mutation targets, `sqlx-prepare`) run behind `scripts/with-env.sh .env .env.test --` with `DATABASE_URL` removed first, so they always use the database `<DB_NAME>_test` of `.env.test`, even when the shell exports a `DATABASE_URL` for the development database (a habit of `sqlx-cli` users). Every other variable of the caller still wins over the two files; set `DB_PORT` or `DB_NAME` to move the test database. `scripts/setup-test-db.sh` itself refuses, with status 2, a database whose name does not end in `_test`, because it drops the database it is given.
-- **In `make ci`** says whether the aggregate runs the target; the gate in brackets is the gate it passes (G1 to G31).
+- **In `make ci`** says whether the aggregate `make ci-full` runs the target (`make ci` itself skips the delivery stage); the gate in brackets is the gate it passes (G1 to G31).
 
 ## All targets
 
@@ -20,7 +20,7 @@ The ordered list of gate targets is not repeated here. It lives in one place, th
 | `all-tests` | TOOL | none | no | Run unit, integration and end-to-end tests |
 | `architecture` | TOOL | none | yes (G4) | Check layer and bounded-context boundaries |
 | `average-load-tests` | HOST | the isolated environment (the target starts and removes it) | no | Run every load scenario with the average profile |
-| `bats` | HOST | Docker | no (on demand) | Run the Makefile tests (on demand; not a gate of make ci) |
+| `bats` | HOST | Docker | no (on demand) | Run the Makefile tests (on demand; not a gate of make ci-full) |
 | `bmalph-claude` | HOST | none | no | Install and verify bmalph for Claude Code |
 | `bmalph-codex` | HOST | none | no | Install and verify bmalph for Codex |
 | `bmalph-init` | HOST | none | no | Initialise bmalph in this project; BMALPH_DRY_RUN=true previews |
@@ -28,21 +28,22 @@ The ordered list of gate targets is not repeated here. It lives in one place, th
 | `bmalph-setup` | HOST | none | no | Install and initialise bmalph in one step |
 | `bootstrap` | HOST | all services | no | Prepare a fresh clone: check, install tools, hooks, build, start, migrate |
 | `build` | HOST | none | no | Rebuild the development images from scratch |
-| `build-prod-image` | HOST | none | yes | Build the production image |
+| `build-prod-image` | HOST | none | yes | Build the production image (local: thin LTO; CI, ci-full or IMAGE_PROFILE=release: fat LTO) |
 | `check-commit-message` | HOST | none | no | Check the commit message in COMMIT_MSG_FILE or the title in COMMIT_TITLE |
 | `check-crate-isolation` | TOOL | none | yes (G29) | Check that every crate builds alone, with each feature |
 | `check-database-isolation` | HOST | database | no | Prove that the application login opens its own database and no other (NFR-16) |
 | `check-requirements` | TOOL | none | yes (G6) | Check that the service configuration is valid |
 | `check-security` | TOOL | network | yes (G7) | Check advisories, licences, bans and sources of the locked dependencies |
 | `check-security-offline` | TOOL | none | no (hook) | Check licences, bans and sources without network access |
-| `ci` | TOOL + HOST | as the targets it runs (all services) | the aggregate itself | Run every gate in order and print the success line |
-| `ci-contracts` | TOOL + HOST | as the targets it runs | yes | Stage 4 of make ci: contract snapshots, OpenAPI lint and diff, GraphQL diff |
-| `ci-delivery` | TOOL + HOST | as the targets it runs | yes | Stage 5 of make ci: production image, image scan, Schemathesis, smoke load tests |
-| `ci-list` | HOST | none | no | Print the ordered gate targets of make ci, one per line |
-| `ci-preflight` | TOOL + HOST | as the targets it runs | yes | Stage 1 of make ci: configuration, invariants, secrets, repository lint, model |
-| `ci-sequential` | TOOL + HOST | as the targets it runs (all services) | the aggregate itself | Alias of ci |
-| `ci-static-analysis` | TOOL + HOST | as the targets it runs | yes | Stage 2 of make ci: formatting, manifest, analysis, complexity, security, docs |
-| `ci-tests` | TOOL + HOST | as the targets it runs | yes | Stage 3 of make ci: test database, query metadata, coverage, doc tests, end-to-end tests, schema compatibility |
+| `ci` | TOOL + HOST | as the targets it runs (all services) | the fast local subset (without the delivery stage); with `CI` set, the aggregate itself | Run the fast local gates (stages in parallel, no delivery stage; with CI set, every gate) |
+| `ci-contracts` | TOOL + HOST | as the targets it runs | yes | Stage 4 of make ci-full: contract snapshots, OpenAPI lint and diff, GraphQL diff |
+| `ci-delivery` | TOOL + HOST | as the targets it runs | yes | Stage 5 of make ci-full: production image, image scan, Schemathesis, smoke load tests |
+| `ci-full` | TOOL + HOST | as the targets it runs (all services) | the aggregate itself | Run every gate in order, as GitHub does (production image and smoke load tests included), and print the success line |
+| `ci-list` | HOST | none | no | Print the ordered gate targets of make ci-full, one per line |
+| `ci-preflight` | TOOL + HOST | as the targets it runs | yes | Stage 1 of make ci-full: configuration, invariants, secrets, repository lint, model |
+| `ci-sequential` | TOOL + HOST | as the targets it runs (all services) | the aggregate itself | Alias of ci-full |
+| `ci-static-analysis` | TOOL + HOST | as the targets it runs | yes | Stage 2 of make ci-full: formatting, manifest, analysis, complexity, security, docs |
+| `ci-tests` | TOOL + HOST | as the targets it runs | yes | Stage 3 of make ci-full: test database, query metadata, coverage, doc tests, end-to-end tests, schema compatibility |
 | `clean` | HOST | none | no | Alias of purge |
 | `complexity` | TOOL | none | yes (G3) | Check the complexity limits of production code |
 | `coverage-html` | TOOL | backing services, test database | no | Write the HTML coverage report to target/coverage/html |
@@ -68,7 +69,7 @@ The ordered list of gate targets is not repeated here. It lives in one place, th
 | `install-hooks` | HOST | none | no | Activate the git hooks of .githooks |
 | `integration-tests` | TOOL | backing services, test database | via coverage (G12) | Run the integration tests against the compose backing services |
 | `lint-actions` | HOST + TOOL | none | via `lint-repo` | Lint the workflows (syntax and security) |
-| `lint-code` | TOOL | none | via `static-analysis` | Lint production code, then all targets with tests relaxed |
+| `lint-code` | TOOL | none | via `static-analysis` | Lint all targets with tests relaxed, then production code |
 | `lint-docker` | HOST | none | via `lint-repo` | Lint the Dockerfile |
 | `lint-load-tests` | HOST | none | yes (G24) | Lint and format-check the load-test JavaScript |
 | `lint-markdown` | HOST | none | via `lint-repo` | Lint the Markdown files |
@@ -93,7 +94,7 @@ The ordered list of gate targets is not repeated here. It lives in one place, th
 | `purge` | HOST | none | no | Remove generated reports and load-test results |
 | `restart-load-test` | HOST | the isolated environment (the target starts and removes it) | no | Restart the app of the isolated environment under load and fail when an accepted request is lost |
 | `schemathesis-validate` | HOST | the isolated environment (the target starts and removes it) | yes (G21) | Test the production image against the OpenAPI snapshot with Schemathesis |
-| `secrets-scan` | HOST | none | yes (G9) | Scan the history and the working files for secrets |
+| `secrets-scan` | HOST | none | yes (G9) | Scan the working files and the commits since base_ref for secrets (CI and ci-full: the full history) |
 | `setup-load-test-db` | HOST | the isolated environment already running (the target neither starts nor removes it) | via the wrapper | Drop, create and migrate the database of the isolated load-test environment |
 | `setup-test-db` | TOOL | database | yes | Drop, create and migrate the test database |
 | `sh` | HOST | app | no | Open a shell in the development container |
@@ -160,19 +161,19 @@ All 68 targets of the PHP template are accounted for. "Kept" means the same name
 | `build-k6-docker` | dropped | the stock K6 image is used |
 | `smoke-load-tests`, `average-load-tests`, `stress-load-tests`, `spike-load-tests`, `load-tests` | kept | isolated environment |
 | `execute-load-tests-script` | kept | starts the isolated environment; rejects an empty `scenario` |
-| `ci`, `all`, `ci-sequential` | kept | the five stages in order |
+| `ci`, `all`, `ci-sequential` | kept | `ci-full` and `ci-sequential` run the five stages in order; `ci` and `all` run the fast local subset (preflight, then static analysis and the tests in parallel, then the contracts, no delivery) and, with `CI` set, the same as `ci-full` |
 | `ci-preflight`, `ci-static-analysis` | kept | contents redefined; no mutating step |
-| `ci-mutation` | dropped | owner decision 2026-12-20: mutation testing is on demand and scheduled, no stage of `make ci` |
+| `ci-mutation` | dropped | owner decision 2026-12-20: mutation testing is on demand and scheduled, no stage of `make ci-full` |
 | `ci-deptrac` | merged into `ci-static-analysis` | |
 | `ci-tests-and-openapi` | split into `ci-tests` and `ci-contracts` | |
 
-New targets without a PHP counterpart: `doctor`, `bootstrap`, `start-deps`, `ensure-deps`, `ensure-database`, `check-database-isolation`, `build-prod-image`, `format-repo`, `lint-code`, `lint-rustdoc`, `check-crate-isolation`, `validate-sqlx-metadata`, `doc-tests`, `unused-dependencies`, `unused-dependencies-fix`, `mutation-tests-diff`, `validate-contract-snapshots`, `graphql-diff`, `lint-load-tests`, `migrate-rollback`, `sqlx-prepare`, `check-security-offline`, `secrets-scan`, `image-scan`, `docs-check`, `validate-architecture-model`, the ten `lint-*` and `validate-invariants` targets, `install-hooks`, `pre-commit`, `pre-push`, `check-commit-message`, the five `bmalph-*` targets, `new-context`, `ci-list` and `ci-delivery`.
+New targets without a PHP counterpart: `doctor`, `bootstrap`, `start-deps`, `ensure-deps`, `ensure-database`, `check-database-isolation`, `build-prod-image`, `format-repo`, `lint-code`, `lint-rustdoc`, `check-crate-isolation`, `validate-sqlx-metadata`, `doc-tests`, `unused-dependencies`, `unused-dependencies-fix`, `mutation-tests-diff`, `validate-contract-snapshots`, `graphql-diff`, `lint-load-tests`, `migrate-rollback`, `sqlx-prepare`, `check-security-offline`, `secrets-scan`, `image-scan`, `docs-check`, `validate-architecture-model`, the ten `lint-*` and `validate-invariants` targets, `install-hooks`, `pre-commit`, `pre-push`, `check-commit-message`, the five `bmalph-*` targets, `new-context`, `ci-full`, `ci-list` and `ci-delivery`.
 
 Removed since the first version because no requirement asks for them: `run` (it ran cargo on the host outside the execution switch; `cargo run -p service -- serve` works without a wrapper) and `migrate-status`.
 
 ## CI-only steps
 
-These steps of the hosted pipeline have no place in `make ci`. Each has a reason.
+These steps of the hosted pipeline have no place in `make ci-full`. Each has a reason.
 
 | Step | Reason |
 | --- | --- |
@@ -180,17 +181,17 @@ These steps of the hosted pipeline have no place in `make ci`. Each has a reason
 | Evaluation of the two approval labels | local runs read `CONFIG_CHANGE_APPROVED` and `BREAKING_CHANGE_APPROVED` from the environment and otherwise fail and print the label name; only CI can read the labels |
 | CodeQL analysis and the SARIF upload | publications without a threshold of their own; no local runner exists |
 | The Codecov upload and the artifact uploads | publication, not verification |
-| The full sharded mutation run | `make mutation-tests` exists locally but is not part of `make ci`: it takes up to an hour, so it runs on a schedule and on demand; since 2026-12-20 neither `make ci` nor a pull request runs `mutation-tests-diff` either |
-| The build of the development container definition and the checks run in it (scheduled workflow) | it needs the devcontainers CLI through npx and builds an image for several minutes; FR95 and FR118 ask for it on a schedule only and no gate of `make ci` covers it. The local commands are those of the workflow: `npx --yes @devcontainers/cli@<version> build --workspace-folder .`, then `up --workspace-folder .` and `exec --workspace-folder .` with `docker info`, `make format-check` and `make start-deps`, with the version `DEVCONTAINER_CLI_VERSION` of `make/tool-versions.mk` |
-| The stop and the timed start of the development stack (scheduled clean-clone job) | the measurement of the `make start` budget of NFR35 (60 s, images and build output present) on a hosted runner; no gate of `make ci` measures it. Locally `make stop` and `make start` |
+| The full sharded mutation run | `make mutation-tests` exists locally but is not part of `make ci-full`: it takes up to an hour, so it runs on a schedule and on demand; since 2026-12-20 neither `make ci-full` nor a pull request runs `mutation-tests-diff` either |
+| The build of the development container definition and the checks run in it (scheduled workflow) | it needs the devcontainers CLI through npx and builds an image for several minutes; FR95 and FR118 ask for it on a schedule only and no gate of `make ci-full` covers it. The local commands are those of the workflow: `npx --yes @devcontainers/cli@<version> build --workspace-folder .`, then `up --workspace-folder .` and `exec --workspace-folder .` with `docker info`, `make format-check` and `make start-deps`, with the version `DEVCONTAINER_CLI_VERSION` of `make/tool-versions.mk` |
+| The stop and the timed start of the development stack (scheduled clean-clone job) | the measurement of the `make start` budget of NFR35 (60 s, images and build output present) on a hosted runner; no gate of `make ci-full` measures it. Locally `make stop` and `make start` |
 
 ## Gate targets: passing run and negative test
 
-A gate target has its negative test in the Bats suite and no second passing run there. The passing run is the stage of `make ci` named below and the CI job of the gate, so the suite does not repeat it. The suite itself is not a stage: `make bats` runs it on demand.
+A gate target has its negative test in the Bats suite and no second passing run there. The passing run is the stage of `make ci-full` named below and the CI job of the gate, so the suite does not repeat it. The suite itself is not a stage: `make bats` runs it on demand.
 
 | Gate | Target | Passing run | Negative test (Bats file) |
 | --- | --- | --- | --- |
-| G1 | `format-check` | stage 2 of `make ci` | `make_quality_gates.bats` (unformatted lines appended to `xtask/src/main.rs`) |
+| G1 | `format-check` | stage 2 of `make ci-full` | `make_quality_gates.bats` (unformatted lines appended to `xtask/src/main.rs`) |
 | G2 | `static-analysis` | stage 2 | `make_quality_gates.bats` (an `unwrap`; a `SystemTime::now()` call; a suppression without a reason; a broken intra-doc link, which rustdoc rejects; an unused import in the test module of `xtask`, which only the pass over all targets analyses; an `unsafe` block under an expectation that only the `forbid` level of `unsafe_code` overrules) |
 | G3 | `complexity` | stage 2 | `make_quality_gates.bats` (one test per limit: a six-parameter function; a function over the line limit; a function nested six levels deep; a function over the cognitive-complexity limit) |
 | G4 | `architecture` | stage 2 | `make_quality_gates.bats` (the checker's fixture workspace) |
@@ -205,7 +206,7 @@ A gate target has its negative test in the Bats suite and no second passing run 
 | G13 | `e2e-tests` | stage 3 | `make_tests.bats` (a feature with an undefined step; the same step in a scenario tagged `@allow.skipped`) |
 | G14 | `tests-with-coverage` | stage 3 | `make_tests.bats` (an uncovered function) |
 | G15 | `mutation-tests-diff` | on demand, no stage | `make_tests.bats` (an uncovered function: a `MISSED` line; runs with `RUN_MUTATION_TESTS=1`) |
-| G16 | `bats` | on demand (owner decision 2026-12-20: not a stage of `make ci` and no pull-request job) | `make_general.bats` (a failing suite fixture) |
+| G16 | `bats` | on demand (owner decision 2026-12-20: not a stage of `make ci-full` and no pull-request job) | `make_general.bats` (a failing suite fixture) |
 | G17 | `validate-contract-snapshots` | stage 4 | `make_contracts.bats` (a changed snapshot per file) |
 | G18 | `validate-openapi-spec` | stage 4 | `make_contracts.bats` (an operation description removed) |
 | G19 | `openapi-diff` | stage 4 | `make_contracts.bats` (a required response property removed) |
@@ -234,16 +235,16 @@ The suite tests the targets that are not gates and the surface behaviour; the pa
 - `integration-tests-pooler`, `image-runtime-test`, `check-database-isolation` and `restart-load-test`: run by the jobs `integration-tests-pooler`, `image-runtime-test`, `database-isolation` and `restart-load-test` of the scheduled workflow (weekly, and on dispatch). They need the pooler profile, a production image build, the compose database or the isolated load-test environment, and minutes of runner time, so no pull-request workflow runs them.
 - `update`: rewrites the lock file.
 - `build`: minutes of image build. Its command line is tested with a Make dry run (`-n`) in `make_execution_mode.bats`, together with the `--build` and `--no-build` forms of `start`.
-- `build-prod-image`: minutes of image build. Stage 5 of `make ci` (`ci-delivery`) runs it, and the hosted jobs build the production image with the cached build action instead.
+- `build-prod-image`: minutes of image build. Stage 5 of `make ci-full` (`ci-delivery`) runs it, and the hosted jobs build the production image with the cached build action instead.
 - `format`, `format-repo`, `static-analysis-fix`, `unused-dependencies-fix` and `sqlx-prepare`: fix-style targets that rewrite tracked files.
-- `ci` in full: tested with `CI_STAGES` and a Make dry run (`-n`).
-- `check-database-isolation`: it proves the isolation of the application login on the running compose database with [`scripts/compose/check-isolation.sh`](../scripts/compose/check-isolation.sh). It needs a database that the Bats suite does not keep, and it is not a stage of `make ci`.
-- The targets of `make/service.mk`, which [`make-targets-service.md`](make-targets-service.md) describes: `check-gate-lanes`, `dlq-retention`, `dlq-retention-selftest`, `flags-lint`, `helm-test`, `image-runtime-test`, `integration-tests-pooler`, `migration-lint`, `no-emf`, `no-legacy`, `no-legacy-selftest`, `observability-lint`, `pooler-safety`, `routes-drift`, `secret-isolation` and `service-checks`. Only `service-checks`, which runs most of the others, is a gate of `make ci` (stage 5, `ci-delivery`); the others are run by it or by hand. `check-gate-lanes` and `flags-lint` have a Bats file that runs their script on fixture trees (`check_gate_lanes.bats` and `flags_lint.bats`); `flags-lint` also runs `scripts/service/flags-lint-selftest.py`, which repeats the cases of its Bats file. `dlq-retention` has the self-test target `dlq-retention-selftest` (`scripts/service/test_dlq_retention.py`, no Bats). The others need a Helm and promtool image, PgBouncer, the production image or the router, or scan the whole repository, so the Make target and its script are run by hand or by the post-deploy gate and have no Bats test.
+- `ci-full` in full (and `ci` with its parallel stages): tested with `CI_STAGES` and a Make dry run (`-n`).
+- `check-database-isolation`: it proves the isolation of the application login on the running compose database with [`scripts/compose/check-isolation.sh`](../scripts/compose/check-isolation.sh). It needs a database that the Bats suite does not keep, and it is not a stage of `make ci-full`.
+- The targets of `make/service.mk`, which [`make-targets-service.md`](make-targets-service.md) describes: `check-gate-lanes`, `dlq-retention`, `dlq-retention-selftest`, `flags-lint`, `helm-test`, `image-runtime-test`, `integration-tests-pooler`, `migration-lint`, `no-emf`, `no-legacy`, `no-legacy-selftest`, `observability-lint`, `pooler-safety`, `routes-drift`, `secret-isolation` and `service-checks`. Only `service-checks`, which runs most of the others, is a gate of `make ci-full` (stage 5, `ci-delivery`); the others are run by it or by hand. `check-gate-lanes` and `flags-lint` have a Bats file that runs their script on fixture trees (`check_gate_lanes.bats` and `flags_lint.bats`); `flags-lint` also runs `scripts/service/flags-lint-selftest.py`, which repeats the cases of its Bats file. `dlq-retention` has the self-test target `dlq-retention-selftest` (`scripts/service/test_dlq_retention.py`, no Bats). The others need a Helm and promtool image, PgBouncer, the production image or the router, or scan the whole repository, so the Make target and its script are run by hand or by the post-deploy gate and have no Bats test.
 
 The aliases and helper targets have no test of their own either; the target they point at, or the target that calls them, carries the test:
 
-- Aliases: `up` (alias of `start`), `clean` (alias of `purge`), `test` (alias of `all-tests`), `all` and `ci-sequential` (aliases of `ci`). The five are PHP target names of FR62, so the test "FR62: the 40 PHP target names are targets of make help" of `make_general.bats` checks that they exist: it fails and prints every name of FR62 that is no longer a target of `make help`.
-- Helper targets: `ensure-deps` and `ensure-database` (prerequisites of the tested targets that need services), `setup-load-test-db` (called by the isolated-environment wrapper), `check-security-offline` (a prerequisite of `pre-commit`; the offline subset of the tested `check-security`), `bmalph-claude` and `bmalph-codex` (call `bmalph-install` with a fixed platform), the stage targets `ci-preflight`, `ci-static-analysis`, `ci-tests`, `ci-contracts` and `ci-delivery` (each recipe is generated from its `CI_*_TARGETS` variable, one line per gate, so a failing gate stops its stage; a Bats test checks that a dry run of `make ci` runs exactly the sequence that `make ci-list` prints), `static-analysis-sarif` (writes the lint findings in a publication format; the gate is `static-analysis`), `lint-code` and `lint-rustdoc` (the two halves of `static-analysis`), `all-tests`, `unit-tests` and `integration-tests` (compositions of the suites that the gates G11 to G13 run), `install` (downloads tools; run by `bootstrap`), `pre-push` (runs `unit-tests`) and `sh` (opens an interactive shell).
+- Aliases: `up` (alias of `start`), `clean` (alias of `purge`), `test` (alias of `all-tests`), `all` (alias of `ci`) and `ci-sequential` (alias of `ci-full`). The five are PHP target names of FR62, so the test "FR62: the 40 PHP target names are targets of make help" of `make_general.bats` checks that they exist: it fails and prints every name of FR62 that is no longer a target of `make help`.
+- Helper targets: `ensure-deps` and `ensure-database` (prerequisites of the tested targets that need services), `setup-load-test-db` (called by the isolated-environment wrapper), `check-security-offline` (a prerequisite of `pre-commit`; the offline subset of the tested `check-security`), `bmalph-claude` and `bmalph-codex` (call `bmalph-install` with a fixed platform), the stage targets `ci-preflight`, `ci-static-analysis`, `ci-tests`, `ci-contracts` and `ci-delivery` (each recipe is generated from its `CI_*_TARGETS` variable, one line per gate, so a failing gate stops its stage; a Bats test checks that a dry run of `make ci-full` runs exactly the sequence that `make ci-list` prints), `static-analysis-sarif` (writes the lint findings in a publication format; the gate is `static-analysis`), `lint-code` and `lint-rustdoc` (the two halves of `static-analysis`), `all-tests`, `unit-tests` and `integration-tests` (compositions of the suites that the gates G11 to G13 run), `install` (downloads tools; run by `bootstrap`), `pre-push` (runs `unit-tests`) and `sh` (opens an interactive shell).
 
 ## Inputs that only a script reads
 

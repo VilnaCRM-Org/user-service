@@ -114,6 +114,6 @@ The command lists every path that your repository has and the template does not.
    Differences that your service made on purpose appear in the diff too; read it as a list of candidates, not as a patch to apply wholesale. After a sync, `git log template/main -- <path>` shows the template commits that touched a path.
 3. Copy the template's change into your file and keep your own additions. For `Cargo.toml` that means the lint tables and dependency versions; for the load-test budgets the four `threshold` values.
 4. Open a normal pull request. A change to a protected file (the lint policy and the budgets are protected) needs the label `approved-config-change`.
-5. Run `make ci` before merging.
+5. Run `make ci-full` before merging.
 
 Do this after every sync pull request, and at least once a quarter, so that the service does not fall behind the template's lint policy, budgets and exception lists.

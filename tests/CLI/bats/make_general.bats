@@ -134,8 +134,8 @@ run_hook() {
   assert_equal "${listed}" "${block}"
 }
 
-@test "make -n ci shows the five stages in order" {
-  run make -n ci
+@test "make -n ci-full shows the five stages in order" {
+  run make -n ci-full
   assert_success
   # shellcheck disable=SC2016 # the dollar sign belongs to the recipe text
   assert_line 'for stage in ci-preflight ci-static-analysis ci-tests ci-contracts ci-delivery; do make --no-print-directory $stage; done'
@@ -144,23 +144,223 @@ run_hook() {
   local previous=0 gate line
   for gate in "${gates[@]}"; do
     line="$(awk -v gate="make --no-print-directory ${gate}" '$0 == gate {print NR; exit}' <<<"${output}")"
-    [[ -n "${line}" ]] || fail "the dry run of make ci does not start ${gate}"
+    [[ -n "${line}" ]] || fail "the dry run of make ci-full does not start ${gate}"
     [[ "${line}" -gt "${previous}" ]] || fail "${gate} is out of order"
     previous="${line}"
   done
 }
 
-@test "make -n ci runs exactly the gates of make ci-list, in the same order" {
-  local planned listed
+@test "make -n ci-full and make -n ci with CI set run exactly the gates of make ci-list, in the same order" {
+  local planned listed target
   run make --no-print-directory ci-list
   assert_success
   listed="${output}"
-  run make -n ci
+  # The recipe of every stage has one line per gate; the stage targets themselves are reached through the loop of `ci-full`.
+  for target in "ci-full" "ci CI=1"; do
+    # shellcheck disable=SC2086 # the target and the variable are two words
+    run make -n ${target}
+    assert_success
+    planned="$(awk '/^make --no-print-directory [a-z0-9-]+$/ && $3 != "doctor" && $3 != "ci-full" {print $3}' <<<"${output}")"
+    [[ -n "${planned}" ]]
+    assert_equal "${planned}" "${listed}"
+  done
+}
+
+@test "make -n ci without CI runs the preflight stage, then two stages in parallel and the contracts stage, and not the delivery stage" {
+  local listed gate
+  run make --no-print-directory ci-list
   assert_success
-  # The recipe of every stage has one line per gate; the stage targets themselves are reached through the loop of `ci`.
-  planned="$(awk '/^make --no-print-directory [a-z0-9-]+$/ && $3 != "doctor" {print $3}' <<<"${output}")"
-  [[ -n "${planned}" ]]
-  assert_equal "${planned}" "${listed}"
+  listed="${output}"
+  run make -n ci CI=
+  assert_success
+  assert_output --partial 'make --no-print-directory ci-preflight'
+  assert_output --partial 'CI_JOBS="2"'
+  assert_line --regexp 'scripts/run-ci-stages\.sh ci-static-analysis ci-tests$'
+  # The contracts stage rewrites the snapshots that the parallel stages read.
+  [[ "${output}" == *'scripts/run-ci-stages.sh ci-static-analysis ci-tests'*'make --no-print-directory ci-contracts'* ]] ||
+    fail 'the contracts stage does not follow the parallel stages'
+  refute_output --partial 'ci-delivery'
+  assert_output --partial 'make ci-full runs it'
+  # The preflight gates run in the dry run itself; the other stages are started by the parallel make, so the delivery
+  # gates are absent and the first gate of the list is present.
+  assert_line 'make --no-print-directory validate-configuration'
+  for gate in $(tail -n 5 <<<"${listed}"); do
+    refute_line "make --no-print-directory ${gate}"
+  done
+  # CI_JOBS is the caller's to set.
+  run make -n ci CI= CI_JOBS=1
+  assert_success
+  assert_output --partial 'CI_JOBS="1"'
+}
+
+# A stand-in for make: `slow` ends after `bad`, `bad` fails, every stage reports the jobserver flags it was given.
+stage_make_stub() {
+  cat >"${tmp}/make" <<'STUB'
+#!/bin/bash
+stage="${*: -1}"
+echo "${stage} begins, MAKEFLAGS=[${MAKEFLAGS:-}]"
+[[ "${stage}" != slow ]] || sleep 1
+echo "${stage} ends"
+[[ "${stage}" != bad ]] || exit 3
+STUB
+  chmod +x "${tmp}/make"
+}
+
+@test "run-ci-stages.sh prints each stage as one block, waits for all and names every failed stage" {
+  stage_make_stub
+  MAKE_COMMAND="${tmp}/make" run scripts/run-ci-stages.sh slow bad good
+  assert_failure 1
+  assert_line 'Failed stages: bad'
+  assert_line 'slow ends'
+  [[ "${output}" == *"slow begins, MAKEFLAGS=[${MAKEFLAGS:-}]"$'\n''slow ends'* ]] || fail "the output of slow is not one block"
+  MAKE_COMMAND="${tmp}/make" CI_JOBS=1 run scripts/run-ci-stages.sh slow good
+  assert_success
+  refute_output --partial 'Failed stages'
+  CI_JOBS=0 run scripts/run-ci-stages.sh good
+  assert_failure 2
+}
+
+@test "an interrupt of run-ci-stages.sh ends the running stages and starts nothing after them" {
+  # A stage of two gates: the command of the first one runs until it is stopped, the second one leaves a mark.
+  cat >"${tmp}/make" <<STUB
+#!/bin/bash
+bash -c 'echo "\$\$" >>"${tmp}/pids"; sleep 30; true'
+touch "${tmp}/second-gate"
+STUB
+  chmod +x "${tmp}/make"
+  local signal expected runner status pid state
+  for signal in HUP INT TERM; do
+    expected=$((128 + $(kill -l "${signal}")))
+    rm -f -- "${tmp}/pids"
+    # A process group of its own, signalled as a whole, is what a terminal does on Ctrl-C.
+    set -m
+    MAKE_COMMAND="${tmp}/make" scripts/run-ci-stages.sh one two >/dev/null 2>&1 3>&- &
+    runner=$!
+    set +m
+    for _ in {1..50}; do
+      [[ ! -f "${tmp}/pids" || "$(wc -l <"${tmp}/pids")" -lt 2 ]] || break
+      sleep 0.1
+    done
+    kill -s "${signal}" -- "-${runner}"
+    status=0
+    wait "${runner}" || status=$?
+    assert_equal "${status}" "${expected}"
+    [[ "$(wc -l <"${tmp}/pids")" -eq 2 ]] || fail 'the two stages did not start'
+    while read -r pid; do
+      # A process that ended and was not reaped yet (state Z) is gone; the others get two seconds.
+      for _ in {1..20}; do
+        state="$(ps -o stat= -p "${pid}" || true)"
+        [[ -n "${state}" && "${state}" != Z* ]] || break
+        sleep 0.1
+      done
+      [[ -z "${state}" || "${state}" == Z* ]] || fail "a command of a stage outlived SIG${signal}"
+    done <"${tmp}/pids"
+    assert_not_exists "${tmp}/second-gate"
+  done
+}
+
+@test "run-ci-stages.sh kills a stage that ignores the signals and reports nothing left" {
+  cat >"${tmp}/make" <<STUB
+#!/bin/bash
+trap '' HUP INT TERM
+sleep 30 &
+echo "\$!" >"${tmp}/child"
+wait
+STUB
+  chmod +x "${tmp}/make"
+  local runner status=0 state
+  MAKE_COMMAND="${tmp}/make" scripts/run-ci-stages.sh stubborn >/dev/null 2>"${tmp}/errors" 3>&- &
+  runner=$!
+  for _ in {1..50}; do
+    [[ ! -s "${tmp}/child" ]] || break
+    sleep 0.1
+  done
+  kill -s TERM "${runner}"
+  wait "${runner}" || status=$?
+  assert_equal "${status}" 143
+  state="$(ps -o stat= -p "$(cat "${tmp}/child")" || true)"
+  [[ -z "${state}" || "${state}" == Z* ]] || fail 'a command of the stage outlived the runner'
+  assert_equal "$(cat "${tmp}/errors")" ''
+}
+
+@test "run-ci-stages.sh ends when the reader of its output is gone and fails for a stage killed from outside" {
+  # The reader leaves in the middle of the first stage, whose output is more than a pipe holds.
+  printf '#!/bin/bash\nseq 100000\n' >"${tmp}/make"
+  chmod +x "${tmp}/make"
+  local script='set -o pipefail; timeout 20 scripts/run-ci-stages.sh one two | head -n 3'
+  MAKE_COMMAND="${tmp}/make" run bash -c "${script}"
+  assert_failure 141
+  # shellcheck disable=SC2016 # the dollar sign belongs to the stand-in
+  printf '#!/bin/bash\nkill -s KILL "$PPID"\n' >"${tmp}/make"
+  MAKE_COMMAND="${tmp}/make" run timeout 20 scripts/run-ci-stages.sh one
+  assert_failure 1
+  assert_line 'Failed stages: one'
+}
+
+# Prints what a stand-in for docker is given by the target or script that follows.
+docker_arguments_stub() {
+  # shellcheck disable=SC2016 # the dollar signs belong to the stand-in
+  printf '#!/bin/sh\n[ "$1" = info ] || echo "docker-arguments: $*"\n' >"${tmp}/docker"
+  chmod +x "${tmp}/docker"
+}
+
+@test "secrets-scan covers the commits since base_ref locally and the full history in CI and in ci-full" {
+  docker_arguments_stub
+  local base
+  base="$(git rev-parse HEAD~1)" || skip "the checkout has no parent commit"
+  run make --no-print-directory secrets-scan CI= DOCKER="${tmp}/docker" base_ref="${base}"
+  assert_success
+  assert_output --partial "--log-opts=${base}..HEAD"
+  run make --no-print-directory secrets-scan CI=true DOCKER="${tmp}/docker" base_ref="${base}"
+  assert_success
+  assert_output --partial 'scanning the git history'
+  refute_output --partial '--log-opts'
+  # A stand-in named docker on the PATH, so that the doctor of ci-full still finds the real one behind it.
+  # shellcheck disable=SC2016 # the dollar signs belong to the stand-in
+  printf '#!/bin/sh\n[ "$1" = run ] || exec "%s" "$@"\necho "docker-arguments: $*"\n' "$(command -v docker)" >"${tmp}/docker"
+  PATH="${tmp}:${PATH}" run make --no-print-directory ci-full CI= CI_STAGES=ci-preflight CI_PREFLIGHT_TARGETS=secrets-scan base_ref="${base}"
+  assert_success
+  assert_output --partial 'scanning the git history'
+  refute_output --partial '--log-opts'
+}
+
+@test "secrets-scan.sh --since falls back to the full history when the range cannot be read" {
+  docker_arguments_stub
+  DOCKER="${tmp}/docker" GITLEAKS_IMAGE=stub run scripts/secrets-scan.sh --since HEAD
+  assert_success
+  assert_output --partial 'no commits since HEAD; skipping the git history'
+  assert_output --partial 'scanning the working files'
+  DOCKER="${tmp}/docker" GITLEAKS_IMAGE=stub run scripts/secrets-scan.sh --since no-such-ref
+  assert_success
+  assert_output --partial 'scanning the full git history'
+  assert_output --regexp 'docker-arguments: .* git --config'
+  # git rev-list fails after git merge-base succeeded.
+  local real
+  real="$(command -v git)"
+  # shellcheck disable=SC2016 # the dollar signs belong to the stand-in
+  printf '#!/bin/sh\n[ "$1" != rev-list ] || exit 128\nexec "%s" "$@"\n' "${real}" >"${tmp}/git"
+  chmod +x "${tmp}/git"
+  PATH="${tmp}:${PATH}" DOCKER="${tmp}/docker" GITLEAKS_IMAGE=stub run scripts/secrets-scan.sh --since HEAD
+  assert_success
+  assert_output --partial 'scanning the full git history'
+  assert_output --regexp 'docker-arguments: .* git --config'
+}
+
+@test "build-prod-image uses thin LTO only for a standalone local build" {
+  docker_arguments_stub
+  local thin='--build-arg RELEASE_LTO=thin --build-arg RELEASE_CODEGEN_UNITS=16'
+  run make --no-print-directory build-prod-image CI= DOCKER="${tmp}/docker"
+  assert_success
+  assert_output --partial "${thin}"
+  local arguments
+  for arguments in 'build-prod-image CI=true' 'build-prod-image CI= IMAGE_PROFILE=release' \
+    'ci-delivery CI= CI_DELIVERY_TARGETS=build-prod-image'; do
+    # shellcheck disable=SC2086 # the target and the variables are separate words
+    run make --no-print-directory ${arguments} DOCKER="${tmp}/docker"
+    assert_success
+    assert_output --partial 'docker-arguments: build --target prod'
+    refute_output --partial 'RELEASE_LTO'
+  done
 }
 
 @test "a gate added to a stage variable is run by that stage and one removed from it is not" {
@@ -190,8 +390,8 @@ run_hook() {
   assert_output --partial 'second-ran'
 }
 
-@test "make ci CI_STAGES=help prints the success line" {
-  run make --no-print-directory ci CI_STAGES=help
+@test "make ci-full CI_STAGES=help prints the success line" {
+  run make --no-print-directory ci-full CI_STAGES=help
   assert_success
   assert_line 'CI checks successfully passed!'
   assert_output --partial 'Usage:'
@@ -260,12 +460,12 @@ run_hook() {
   assert_line --partial '[MISSING] cargo:'
 }
 
-@test "make ci with a planted protected change fails without the success line" {
+@test "make ci-full with a planted protected change fails without the success line" {
   require_command cargo
   printf '\n# planted by a Bats test\n' >"${tmp}/comment.txt"
   plant_append clippy.toml "${tmp}/comment.txt"
-  # A second stage follows the failing one: make ci must stop at the failure and never start it.
-  run make --no-print-directory ci CI_STAGES='validate-configuration help' base_ref=HEAD
+  # A second stage follows the failing one: make ci-full must stop at the failure and never start it.
+  run make --no-print-directory ci-full CI_STAGES='validate-configuration help' base_ref=HEAD
   assert_failure
   assert_output --partial 'Modification of locked configuration file is not allowed: clippy.toml'
   refute_output --partial 'CI checks successfully passed!'

@@ -26,7 +26,7 @@ Issue #621, pull request 622. Scope: the local edit, compile and test loop; the 
 - Local: a 4 vCPU, 15 GiB container, Rust 1.100.1, Docker 29.9.3 and the compose backing services. Wall time, peak RSS and CPU come from `/usr/bin/time -v`. Incremental rebuilds come from `hyperfine` (three runs after one warm-up), each after a `touch` of the named file. Measurements run back to back on an idle host unless noted.
 - GitHub: job durations, runner-minutes (the sum of all job durations) and the critical path (first job created to last job finished) come from the REST API for every workflow run of one commit.
   - Baseline: `0384f38b`, the first complete run after mutation testing left the pipeline. The earlier `2f502512`, with mutation testing, took 51.6 minutes and 517 runner-minutes.
-- Gates that download packages inside a container fail in this environment because the proxy CA is not trusted there. These are `lint-yaml`, `lint-prettier`, `lint-load-tests`, `validate-architecture-model`, `validate-openapi-spec`, `openapi-diff` and `graphql-diff`. Their failures are environmental and are not timed here.
+- Gates that download packages inside a container fail in this environment because the proxy CA is not trusted there. These are `lint-yaml`, `lint-prettier`, `lint-load-tests`, `validate-architecture-model`, `validate-openapi-spec`, `openapi-diff` and `graphql-diff`. Their failures are environmental and are not timed here. The complete runs under "Fast local `make ci`" are the exception: they passed `NODE_IMAGE` and `PYTHON_IMAGE` as local images that trust the proxy CA, so these gates ran and passed.
 
 ## Local development loop
 
@@ -69,6 +69,32 @@ These are cold `target/` timings in seconds, for the baseline tree, with one row
 | `build-prod-image`, after a source change | 300 | unchanged | cargo-chef already caches the dependency layer locally |
 | `build-prod-image`, nothing changed | 1 | unchanged | |
 | ci-delivery in GitHub, per run | 6 image builds | 1 prod build and 1 fixtures build | see below |
+
+## Fast local `make ci`
+
+`make ci` is the fast local run and `make ci-full` keeps every gate that GitHub runs (see the amendment of [ADR 0009](../adr/0009-make-execution-model.md)). The main saving is the delivery stage, which only `make ci-full` runs: 1492 s in an earlier run on another 4 vCPU machine, reported by the owner without a breakdown. It is not timed here, because the image build, Trivy, k6 and kubeconform cannot reach their registries through the proxy of this container.
+
+The table compares the rest. Each figure is the wall time of one complete run on the same machine (4 vCPU, 15 GiB) on 2026-12-22, in seconds, with 6404 tests and 918 end-to-end scenarios. Cold means an empty `target/` with the tool images and the cargo registry present; warm is an immediate rerun.
+
+| Run | Before | After | Change |
+| --- | --- | --- | --- |
+| Cold | 1737 | 1456 | −16 % |
+| Warm | not finished | 925 | not proven |
+
+- **Before** is `make ci` of `main` (`da5cdfd3`) with its first four stages, one after the other. **After** is `make ci` of this change (`e2ec8c09`) with `CI_JOBS=2`. The later commits change only the interrupt handling and the output of `scripts/run-ci-stages.sh`, the tests and this document.
+- **One run each.** Small differences between runs are not separated from noise.
+- **Warm.** The run of `main` was cut off after 840 s, with 647 of 918 end-to-end scenarios started. At that rate it would have taken about 1000 s, which is an extrapolation. The end-to-end scenarios and the coverage run dominate a warm run, and this change does not make them faster.
+
+Single gates, timed on an older tree (`aa0857a5` and this change on top of it) and on another machine, in seconds:
+
+| Gate | Before | After | Why |
+| --- | --- | --- | --- |
+| `secrets-scan` | 96 | 14 | commits since `base_ref` and the working files instead of the full history |
+| `complexity` | 11 | 0.5 | `lint-code` runs the production lint last, so the gate replays its cached result |
+| `e2e-tests`, cold | 498 | 436 | it reuses the dependencies that the doc tests compiled |
+
+- **Parallel stages.** On that tree, running the stages in parallel gained almost nothing over running them one after the other: they compete for the CPU and for the lock of `target/`, and the tests stage is most of the time. A failing stage does not stop the others, so a run takes as long as its slowest stage.
+- **Local image build.** Thin LTO with 16 codegen units against the production profile (fat LTO, one unit): 592 to 389 s cold and 325 to 179 s after a source change. It applies to a local `make build-prod-image` and `make image-scan`. `CI`, `make ci-full` and `IMAGE_PROFILE=release` keep the production profile, which is also the default of the Dockerfile: the load-test stack builds with it, so a thin image in `make ci-full` would only be built twice.
 
 ## GitHub CI
 
