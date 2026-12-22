@@ -965,3 +965,112 @@ async fn a_grace_reuse_racing_a_sign_out_never_leaves_an_active_token_on_a_revok
         }
     }
 }
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn a_token_of_an_expired_session_is_not_read_with_it(pool: PgPool) {
+    let store = PgSessionStore::new(pool);
+    // The token outlives its session (which ends at 1000), so at 1001 only the session has expired.
+    let mut stored_token = token("t1", "s1", "u1", 'a');
+    stored_token.expires_at = at(2_000);
+    store.insert_session(&session("s1", "u1")).await.unwrap();
+    store.insert_refresh_token(&stored_token).await.unwrap();
+
+    let live = store
+        .find_refresh_token_with_session(&hash('a'), at(1_000))
+        .await
+        .unwrap();
+    let late = store
+        .find_refresh_token_with_session(&hash('a'), at(1_001))
+        .await
+        .unwrap();
+
+    assert!(live.is_some());
+    assert!(late.is_none(), "an expired session is not found");
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn an_expired_token_is_not_rotated_and_stores_no_successor(pool: PgPool) {
+    let store = PgSessionStore::new(pool);
+    store
+        .insert_refresh_token(&token("t1", "s1", "u1", 'a'))
+        .await
+        .unwrap();
+    let mut successor = token("t2", "s1", "u1", 'b');
+    successor.expires_at = at(2_000);
+
+    for now in [at(1_000), at(1_001)] {
+        let won = store
+            .rotate_refresh_token(&hash('a'), &successor, now)
+            .await
+            .unwrap();
+        assert!(!won);
+    }
+
+    assert!(
+        store
+            .find_refresh_token(&hash('b'), at(1_000))
+            .await
+            .unwrap()
+            .is_none()
+    );
+}
+
+/// A token that was rotated at 990, inside its grace window until it ends at 1000.
+async fn rotated_just_before_the_expiry(store: &PgSessionStore) {
+    store
+        .insert_refresh_token(&token("t1", "s1", "u1", 'a'))
+        .await
+        .unwrap();
+    assert!(
+        store
+            .mark_rotated_if_active(&hash('a'), at(990))
+            .await
+            .unwrap()
+    );
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn the_grace_guard_refuses_an_expired_token_inside_its_window(pool: PgPool) {
+    let store = PgSessionStore::new(pool);
+    rotated_just_before_the_expiry(&store).await;
+    let window_started_at = at(950);
+
+    for now in [at(1_000), at(1_001)] {
+        let spent = store
+            .mark_grace_used_if_eligible(&hash('a'), window_started_at, now)
+            .await
+            .unwrap();
+        assert!(!spent);
+    }
+
+    assert!(
+        store
+            .mark_grace_used_if_eligible(&hash('a'), window_started_at, at(999))
+            .await
+            .unwrap()
+    );
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn a_grace_reuse_of_an_expired_token_stores_no_successor(pool: PgPool) {
+    let store = PgSessionStore::new(pool);
+    rotated_just_before_the_expiry(&store).await;
+    let mut successor = token("t2", "s1", "u1", 'b');
+    successor.expires_at = at(2_000);
+
+    for now in [at(1_000), at(1_001)] {
+        let won = store
+            .reuse_refresh_token_in_grace(&hash('a'), at(950), &successor, now)
+            .await
+            .unwrap();
+        assert!(!won);
+    }
+
+    assert!(
+        store
+            .find_refresh_token(&hash('b'), at(1_000))
+            .await
+            .unwrap()
+            .is_none()
+    );
+}
