@@ -6,8 +6,8 @@
 # At most CI_JOBS stages (default 3) run at a time. Each is a make of its own, started without -j, so the gates of a
 # stage stay in order and cargo does not take its number of jobs from a jobserver of make. The output of a stage is
 # printed as one block when it finishes. A failed stage does not stop the others; the last line names every failed one.
-# An interrupt (Ctrl-C, SIGTERM) ends every stage with the commands it has started.
-# Exit status: 0 every stage passed; 1 at least one failed; 2 usage error; 130 or 143 interrupted.
+# An interrupt (Ctrl-C, SIGTERM, a closed terminal) ends every stage with the commands it has started.
+# Exit status: 0 every stage passed; 1 at least one failed; 2 usage error; 129, 130 or 143 interrupted.
 set -euo pipefail
 
 jobs_limit="${CI_JOBS:-3}"
@@ -28,6 +28,7 @@ cleanup() {
   rm -rf -- "${work}"
 }
 trap cleanup EXIT
+trap 'exit 129' HUP
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
@@ -39,7 +40,7 @@ run_stage() {
   "${MAKE_COMMAND:-make}" --no-print-directory "${stage}" > "${work}/${stage}.log" 2>&1 < /dev/null &
   child=$!
   set +m
-  trap 'kill -- "-${child}" 2> /dev/null || true; exit 143' INT TERM
+  trap 'kill -- "-${child}" 2> /dev/null || true; exit 143' HUP INT TERM
   wait "${child}" || status=$?
   # One block at a time: mkdir is the lock.
   until mkdir "${work}/print.lock" 2> /dev/null; do sleep 0.1; done

@@ -226,9 +226,8 @@ touch "${tmp}/second-gate"
 STUB
   chmod +x "${tmp}/make"
   local signal expected runner status pid state
-  for signal in INT TERM; do
-    expected=143
-    [[ "${signal}" != INT ]] || expected=130
+  for signal in HUP INT TERM; do
+    expected=$((128 + $(kill -l "${signal}")))
     rm -f -- "${tmp}/pids"
     # A process group of its own, signalled as a whole, is what a terminal does on Ctrl-C.
     set -m
