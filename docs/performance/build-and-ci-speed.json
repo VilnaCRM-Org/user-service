@@ -126,44 +126,34 @@
   },
   "fast_local_make_ci": {
     "unit": "seconds",
-    "machine": "4 vCPU, 15 GiB",
-    "before": "aa0857a5",
     "excluded": "ci-delivery",
-    "stages": {
-      "doctor and ci-preflight": {
-        "before_cold": 156,
-        "after_cold": 68,
-        "before_warm": 135,
-        "after_warm": 58
-      },
-      "ci-static-analysis": {
-        "before_cold": 421,
-        "after_cold": 433,
-        "before_warm": 55,
-        "after_warm": 55
-      },
-      "ci-tests": {
-        "before_cold": 969,
-        "after_cold": 894,
-        "before_warm": 704,
-        "after_warm": 702
-      },
-      "ci-contracts": {
-        "before_cold": 24,
-        "after_cold": 23,
-        "before_warm": 23,
-        "after_warm": 22
-      },
-      "last three stages as make ci runs them": {
-        "before_cold": 1414,
-        "after_cold": 1353,
-        "before_warm": 781,
-        "after_warm": 774
-      }
+    "complete_runs": {
+      "measured_on": "2026-12-22",
+      "machine": "4 vCPU, 15 GiB",
+      "runs_each": 1,
+      "before_commit": "da5cdfd3",
+      "after_commit": "e2ec8c09",
+      "after_ci_jobs": 2,
+      "before_cold": 1737,
+      "after_cold": 1456,
+      "before_warm": null,
+      "after_warm": 925,
+      "before_warm_note": "Cut off after 840 s with 647 of 918 end-to-end scenarios started; about 1000 s by extrapolation."
     },
-    "complexity_after_lint_reorder": {
-      "before": 11,
-      "after": 0.5
+    "single_gates": {
+      "tree": "aa0857a5, another machine",
+      "secrets-scan": {
+        "before": 96,
+        "after": 14
+      },
+      "complexity": {
+        "before": 11,
+        "after": 0.5
+      },
+      "e2e-tests cold": {
+        "before": 498,
+        "after": 436
+      }
     },
     "local_image_build": {
       "fat_cold": 592,

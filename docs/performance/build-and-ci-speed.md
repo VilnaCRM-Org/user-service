@@ -72,20 +72,28 @@ These are cold `target/` timings in seconds, for the baseline tree, with one row
 
 ## Fast local `make ci`
 
-`make ci` is the fast local run and `make ci-full` keeps every gate that GitHub runs (see the amendment of [ADR 0009](../adr/0009-make-execution-model.md)). Before is the head of pull request 622 (`aa0857a5`). Before and after ran on the same machine (4 vCPU, 15 GiB); each gate was timed on its own, except the parallel row, which is the wall time of the three stages as `make ci` starts them. Cold means an empty `target/` and an empty Docker build cache, with the tool images present; warm is an immediate rerun. All times are seconds.
+`make ci` is the fast local run and `make ci-full` keeps every gate that GitHub runs (see the amendment of [ADR 0009](../adr/0009-make-execution-model.md)). The main saving is the delivery stage, which only `make ci-full` runs: 1492 s in an earlier run on another 4 vCPU machine, reported by the owner without a breakdown. It is not timed here, because the image build, Trivy, k6 and kubeconform cannot reach their registries through the proxy of this container.
 
-| Stage | Before, cold | After, cold | Before, warm | After, warm | Note |
-| --- | --- | --- | --- | --- | --- |
-| Doctor and preflight | 156 | 68 | 135 | 58 | `secrets-scan` 96 to 14: commits since `base_ref` and the working files |
-| Static analysis | 421 | 433 | 55 | 55 | measured before the lint reorder below |
-| Tests | 969 | 894 | 704 | 702 | `e2e-tests` cold 498 to 436: it reuses the dependencies of the doc tests |
-| Contracts | 24 | 23 | 23 | 22 | unchanged |
-| The last three stages as `make ci` runs them | 1414 in sequence | 1353 in parallel | 781 in sequence | 774 in parallel | the parallel run itself gains almost nothing |
-| Total without the delivery stage | 1570 | about 1420 | 916 | about 832 | |
+The table compares the rest. Each figure is the wall time of one complete run on the same machine (4 vCPU, 15 GiB) on 2026-12-22, in seconds, with 6404 tests and 918 end-to-end scenarios. Cold means an empty `target/` with the tool images and the cargo registry present; warm is an immediate rerun.
 
-- **Delivery stage.** It left `make ci` and is the largest saving: 1492 s in an earlier run on another 4 vCPU machine, reported by the owner without a breakdown. It is not timed here, because the image build, Trivy, k6 and kubeconform cannot reach their registries through the proxy of this container.
-- **Parallel stages.** On 4 vCPUs the three stages compete for the CPU and for the lock of `target/`, and the tests stage alone is about 90 % of the warm time. A failing stage does not stop the others, so a run always takes as long as its slowest stage. The parallel times were measured with the parallel mode of make, before `scripts/run-ci-stages.sh` replaced it.
-- **Complexity.** `lint-code` now runs the production lint last, so `complexity` replays its result: 11 to 0.5 s. With the other order the lint of all targets replaced the cached result.
+| Run | Before | After | Change |
+| --- | --- | --- | --- |
+| Cold | 1737 | 1456 | −16 % |
+| Warm | not finished | 925 | not proven |
+
+- **Before** is `make ci` of `main` (`da5cdfd3`) with its first four stages, one after the other. **After** is `make ci` of this change (`e2ec8c09`) with `CI_JOBS=2`. The later commits change only the interrupt handling and the output of `scripts/run-ci-stages.sh`, the tests and this document.
+- **One run each.** Small differences between runs are not separated from noise.
+- **Warm.** The run of `main` was cut off after 840 s, with 647 of 918 end-to-end scenarios started. At that rate it would have taken about 1000 s, which is an extrapolation. The end-to-end scenarios and the coverage run dominate a warm run, and this change does not make them faster.
+
+Single gates, timed on an older tree (`aa0857a5` and this change on top of it) and on another machine, in seconds:
+
+| Gate | Before | After | Why |
+| --- | --- | --- | --- |
+| `secrets-scan` | 96 | 14 | commits since `base_ref` and the working files instead of the full history |
+| `complexity` | 11 | 0.5 | `lint-code` runs the production lint last, so the gate replays its cached result |
+| `e2e-tests`, cold | 498 | 436 | it reuses the dependencies that the doc tests compiled |
+
+- **Parallel stages.** On that tree, running the stages in parallel gained almost nothing over running them one after the other: they compete for the CPU and for the lock of `target/`, and the tests stage is most of the time. A failing stage does not stop the others, so a run takes as long as its slowest stage.
 - **Local image build.** Thin LTO with 16 codegen units against the production profile (fat LTO, one unit): 592 to 389 s cold and 325 to 179 s after a source change. It applies to a local `make build-prod-image` and `make image-scan`. `CI`, `make ci-full` and `IMAGE_PROFILE=release` keep the production profile, which is also the default of the Dockerfile: the load-test stack builds with it, so a thin image in `make ci-full` would only be built twice.
 
 ## GitHub CI
