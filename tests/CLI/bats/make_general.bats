@@ -134,8 +134,8 @@ run_hook() {
   assert_equal "${listed}" "${block}"
 }
 
-@test "make -n ci shows the five stages in order" {
-  run make -n ci
+@test "make -n ci-full shows the five stages in order" {
+  run make -n ci-full
   assert_success
   # shellcheck disable=SC2016 # the dollar sign belongs to the recipe text
   assert_line 'for stage in ci-preflight ci-static-analysis ci-tests ci-contracts ci-delivery; do make --no-print-directory $stage; done'
@@ -144,23 +144,49 @@ run_hook() {
   local previous=0 gate line
   for gate in "${gates[@]}"; do
     line="$(awk -v gate="make --no-print-directory ${gate}" '$0 == gate {print NR; exit}' <<<"${output}")"
-    [[ -n "${line}" ]] || fail "the dry run of make ci does not start ${gate}"
+    [[ -n "${line}" ]] || fail "the dry run of make ci-full does not start ${gate}"
     [[ "${line}" -gt "${previous}" ]] || fail "${gate} is out of order"
     previous="${line}"
   done
 }
 
-@test "make -n ci runs exactly the gates of make ci-list, in the same order" {
-  local planned listed
+@test "make -n ci-full and make -n ci with CI set run exactly the gates of make ci-list, in the same order" {
+  local planned listed target
   run make --no-print-directory ci-list
   assert_success
   listed="${output}"
-  run make -n ci
+  # The recipe of every stage has one line per gate; the stage targets themselves are reached through the loop of `ci-full`.
+  for target in "ci-full" "ci CI=1"; do
+    # shellcheck disable=SC2086 # the target and the variable are two words
+    run make -n ${target}
+    assert_success
+    planned="$(awk '/^make --no-print-directory [a-z0-9-]+$/ && $3 != "doctor" && $3 != "ci-full" {print $3}' <<<"${output}")"
+    [[ -n "${planned}" ]]
+    assert_equal "${planned}" "${listed}"
+  done
+}
+
+@test "make -n ci without CI runs the preflight stage, then the three parallel stages, and not the delivery stage" {
+  local listed gate
+  run make --no-print-directory ci-list
   assert_success
-  # The recipe of every stage has one line per gate; the stage targets themselves are reached through the loop of `ci`.
-  planned="$(awk '/^make --no-print-directory [a-z0-9-]+$/ && $3 != "doctor" {print $3}' <<<"${output}")"
-  [[ -n "${planned}" ]]
-  assert_equal "${planned}" "${listed}"
+  listed="${output}"
+  run make -n ci CI=
+  assert_success
+  assert_output --partial 'make --no-print-directory ci-preflight'
+  assert_output --partial 'make --no-print-directory -j3 --output-sync=target CI_LANES=1 ci-static-analysis ci-tests ci-contracts'
+  refute_output --partial 'ci-delivery'
+  assert_output --partial 'make ci-full runs it'
+  # The preflight gates run in the dry run itself; the other stages are started by the parallel make, so the delivery
+  # gates are absent and the first gate of the list is present.
+  assert_line 'make --no-print-directory validate-configuration'
+  for gate in $(tail -n 5 <<<"${listed}"); do
+    refute_line "make --no-print-directory ${gate}"
+  done
+  # CI_JOBS is the caller's to set.
+  run make -n ci CI= CI_JOBS=1
+  assert_success
+  assert_output --partial '-j1 --output-sync=target'
 }
 
 @test "a gate added to a stage variable is run by that stage and one removed from it is not" {
@@ -190,8 +216,8 @@ run_hook() {
   assert_output --partial 'second-ran'
 }
 
-@test "make ci CI_STAGES=help prints the success line" {
-  run make --no-print-directory ci CI_STAGES=help
+@test "make ci-full CI_STAGES=help prints the success line" {
+  run make --no-print-directory ci-full CI_STAGES=help
   assert_success
   assert_line 'CI checks successfully passed!'
   assert_output --partial 'Usage:'
@@ -260,12 +286,12 @@ run_hook() {
   assert_line --partial '[MISSING] cargo:'
 }
 
-@test "make ci with a planted protected change fails without the success line" {
+@test "make ci-full with a planted protected change fails without the success line" {
   require_command cargo
   printf '\n# planted by a Bats test\n' >"${tmp}/comment.txt"
   plant_append clippy.toml "${tmp}/comment.txt"
-  # A second stage follows the failing one: make ci must stop at the failure and never start it.
-  run make --no-print-directory ci CI_STAGES='validate-configuration help' base_ref=HEAD
+  # A second stage follows the failing one: make ci-full must stop at the failure and never start it.
+  run make --no-print-directory ci-full CI_STAGES='validate-configuration help' base_ref=HEAD
   assert_failure
   assert_output --partial 'Modification of locked configuration file is not allowed: clippy.toml'
   refute_output --partial 'CI checks successfully passed!'

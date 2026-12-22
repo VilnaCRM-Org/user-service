@@ -70,6 +70,24 @@ These are cold `target/` timings in seconds, for the baseline tree, with one row
 | `build-prod-image`, nothing changed | 1 | unchanged | |
 | ci-delivery in GitHub, per run | 6 image builds | 1 prod build and 1 fixtures build | see below |
 
+## Fast local `make ci`
+
+`make ci` is the fast local run and `make ci-full` keeps every gate that GitHub runs (see the amendment of [ADR 0009](../adr/0009-make-execution-model.md)). Before is the head of pull request 622 (`aa0857a5`). Before and after ran on the same machine (4 vCPU, 15 GiB); each gate was timed on its own, except the parallel row, which is the wall time of the three stages as `make ci` starts them. Cold means an empty `target/` and an empty Docker build cache, with the tool images present; warm is an immediate rerun. All times are seconds.
+
+| Stage | Before, cold | After, cold | Before, warm | After, warm | Note |
+| --- | --- | --- | --- | --- | --- |
+| Doctor and preflight | 156 | 68 | 135 | 58 | `secrets-scan` 96 to 14: commits since `base_ref` and the working files |
+| Static analysis | 421 | 433 | 55 | 55 | measured before the lint reorder below |
+| Tests | 969 | 894 | 704 | 702 | `e2e-tests` cold 498 to 436: it reuses the dependencies of the doc tests |
+| Contracts | 24 | 23 | 23 | 22 | unchanged |
+| The last three stages as `make ci` runs them | 1414 in sequence | 1353 in parallel | 781 in sequence | 774 in parallel | the parallel run itself gains almost nothing |
+| Total without the delivery stage | 1570 | about 1420 | 916 | about 832 | |
+
+- **Delivery stage.** It left `make ci` and is the largest saving: 1492 s in an earlier run on another 4 vCPU machine. It is not timed here, because the image build, Trivy, k6 and kubeconform cannot reach their registries through the proxy of this container.
+- **Parallel stages.** On 4 vCPUs the three stages compete for the CPU and for the lock of `target/`, and the tests stage alone is about 90 % of the warm time. More cores should help more; that is not measured.
+- **Complexity.** `lint-code` now runs the production lint last, so `complexity` replays its result: 11 to 0.5 s. With the other order the lint of all targets replaced the cached result.
+- **Local image build.** Thin LTO with 16 codegen units against the production profile (fat LTO, one unit): 592 to 389 s cold and 325 to 179 s after a source change. `CI` or `IMAGE_PROFILE=release` keeps the production profile, which is also the default of the Dockerfile.
+
 ## GitHub CI
 
 | Job | Baseline `0384f38b` | After, run 1 `99fcb614` (no PR cache yet) | After, run 2 `39e4fa16` (cached) |

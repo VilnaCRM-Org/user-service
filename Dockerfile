@@ -24,6 +24,13 @@ FROM chef AS cook
 COPY --from=planner /app/recipe.json recipe.json
 # Dependency layer: rebuilt only when a manifest or Cargo.lock changes. The production and the fixtures build both
 # start here, so they run side by side in CI and share this layer.
+# The release profile of Cargo.toml (fat LTO, one codegen unit) is the default; a local `make build-prod-image` passes
+# thin LTO and 16 codegen units for a faster build. The values are exported once here, so the dependency layer, the
+# production build and the fixtures build below agree and never recompile the dependencies against each other.
+ARG RELEASE_LTO=fat
+ARG RELEASE_CODEGEN_UNITS=1
+ENV CARGO_PROFILE_RELEASE_LTO=${RELEASE_LTO} \
+    CARGO_PROFILE_RELEASE_CODEGEN_UNITS=${RELEASE_CODEGEN_UNITS}
 RUN cargo chef cook --release --locked --package service --recipe-path recipe.json
 
 FROM cook AS builder
