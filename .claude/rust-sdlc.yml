@@ -51,7 +51,7 @@ service:
   openapi_snapshot: '.github/openapi-spec/spec.yaml'
   graphql_snapshot: '.github/graphql-spec/spec'
 make:
-  ci: ci
+  ci: ci-full
   ci_list: ci-list
   ci_preflight: ci-preflight
   ci_static_analysis: ci-static-analysis

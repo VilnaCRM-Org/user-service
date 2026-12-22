@@ -174,7 +174,8 @@ run_hook() {
   run make -n ci CI=
   assert_success
   assert_output --partial 'make --no-print-directory ci-preflight'
-  assert_output --partial 'make --no-print-directory -j3 --output-sync=target CI_LANES=1 ci-static-analysis ci-tests ci-contracts'
+  assert_output --partial 'CI_JOBS="3"'
+  assert_output --partial 'scripts/run-ci-stages.sh ci-static-analysis ci-tests ci-contracts'
   refute_output --partial 'ci-delivery'
   assert_output --partial 'make ci-full runs it'
   # The preflight gates run in the dry run itself; the other stages are started by the parallel make, so the delivery
@@ -186,7 +187,100 @@ run_hook() {
   # CI_JOBS is the caller's to set.
   run make -n ci CI= CI_JOBS=1
   assert_success
-  assert_output --partial '-j1 --output-sync=target'
+  assert_output --partial 'CI_JOBS="1"'
+}
+
+# A stand-in for make: `slow` ends after `bad`, `bad` fails, every stage reports the jobserver flags it was given.
+stage_make_stub() {
+  cat >"${tmp}/make" <<'STUB'
+#!/bin/bash
+stage="${*: -1}"
+echo "${stage} begins, MAKEFLAGS=[${MAKEFLAGS:-}]"
+[[ "${stage}" != slow ]] || sleep 1
+echo "${stage} ends"
+[[ "${stage}" != bad ]] || exit 3
+STUB
+  chmod +x "${tmp}/make"
+}
+
+@test "run-ci-stages.sh prints each stage as one block, waits for all and names every failed stage" {
+  stage_make_stub
+  MAKE_COMMAND="${tmp}/make" run scripts/run-ci-stages.sh slow bad good
+  assert_failure 1
+  assert_line 'Failed stages: bad'
+  assert_line 'slow ends'
+  [[ "${output}" == *"slow begins, MAKEFLAGS=[${MAKEFLAGS:-}]"$'\n''slow ends'* ]] || fail "the output of slow is not one block"
+  MAKE_COMMAND="${tmp}/make" CI_JOBS=1 run scripts/run-ci-stages.sh slow good
+  assert_success
+  refute_output --partial 'Failed stages'
+  CI_JOBS=0 run scripts/run-ci-stages.sh good
+  assert_failure 2
+}
+
+# Prints what a stand-in for docker is given by the target or script that follows.
+docker_arguments_stub() {
+  # shellcheck disable=SC2016 # the dollar signs belong to the stand-in
+  printf '#!/bin/sh\n[ "$1" = info ] || echo "docker-arguments: $*"\n' >"${tmp}/docker"
+  chmod +x "${tmp}/docker"
+}
+
+@test "secrets-scan covers the commits since base_ref locally and the full history in CI and in ci-full" {
+  docker_arguments_stub
+  local base
+  base="$(git rev-parse HEAD~1)" || skip "the checkout has no parent commit"
+  run make --no-print-directory secrets-scan CI= DOCKER="${tmp}/docker" base_ref="${base}"
+  assert_success
+  assert_output --partial "--log-opts=${base}..HEAD"
+  run make --no-print-directory secrets-scan CI=true DOCKER="${tmp}/docker" base_ref="${base}"
+  assert_success
+  assert_output --partial 'scanning the git history'
+  refute_output --partial '--log-opts'
+  # A stand-in named docker on the PATH, so that the doctor of ci-full still finds the real one behind it.
+  # shellcheck disable=SC2016 # the dollar signs belong to the stand-in
+  printf '#!/bin/sh\n[ "$1" = run ] || exec "%s" "$@"\necho "docker-arguments: $*"\n' "$(command -v docker)" >"${tmp}/docker"
+  PATH="${tmp}:${PATH}" run make --no-print-directory ci-full CI= CI_STAGES=ci-preflight CI_PREFLIGHT_TARGETS=secrets-scan base_ref="${base}"
+  assert_success
+  assert_output --partial 'scanning the git history'
+  refute_output --partial '--log-opts'
+}
+
+@test "secrets-scan.sh --since falls back to the full history when the range cannot be read" {
+  docker_arguments_stub
+  DOCKER="${tmp}/docker" GITLEAKS_IMAGE=stub run scripts/secrets-scan.sh --since HEAD
+  assert_success
+  assert_output --partial 'no commits since HEAD; skipping the git history'
+  assert_output --partial 'scanning the working files'
+  DOCKER="${tmp}/docker" GITLEAKS_IMAGE=stub run scripts/secrets-scan.sh --since no-such-ref
+  assert_success
+  assert_output --partial 'scanning the full git history'
+  assert_output --regexp 'docker-arguments: .* git --config'
+  # git rev-list fails after git merge-base succeeded.
+  local real
+  real="$(command -v git)"
+  # shellcheck disable=SC2016 # the dollar signs belong to the stand-in
+  printf '#!/bin/sh\n[ "$1" != rev-list ] || exit 128\nexec "%s" "$@"\n' "${real}" >"${tmp}/git"
+  chmod +x "${tmp}/git"
+  PATH="${tmp}:${PATH}" DOCKER="${tmp}/docker" GITLEAKS_IMAGE=stub run scripts/secrets-scan.sh --since HEAD
+  assert_success
+  assert_output --partial 'scanning the full git history'
+  assert_output --regexp 'docker-arguments: .* git --config'
+}
+
+@test "build-prod-image uses thin LTO only for a standalone local build" {
+  docker_arguments_stub
+  local thin='--build-arg RELEASE_LTO=thin --build-arg RELEASE_CODEGEN_UNITS=16'
+  run make --no-print-directory build-prod-image CI= DOCKER="${tmp}/docker"
+  assert_success
+  assert_output --partial "${thin}"
+  local arguments
+  for arguments in 'build-prod-image CI=true' 'build-prod-image CI= IMAGE_PROFILE=release' \
+    'ci-delivery CI= CI_DELIVERY_TARGETS=build-prod-image'; do
+    # shellcheck disable=SC2086 # the target and the variables are separate words
+    run make --no-print-directory ${arguments} DOCKER="${tmp}/docker"
+    assert_success
+    assert_output --partial 'docker-arguments: build --target prod'
+    refute_output --partial 'RELEASE_LTO'
+  done
 }
 
 @test "a gate added to a stage variable is run by that stage and one removed from it is not" {

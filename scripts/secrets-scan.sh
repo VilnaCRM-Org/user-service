@@ -70,7 +70,9 @@ log_opts=()
 scan_history=1
 if [[ -n "${since}" ]]; then
   if base="$(git merge-base "${since}" HEAD 2> /dev/null)" && [[ -n "${base}" ]]; then
-    if [[ -z "$(git rev-list --max-count=1 "${base}..HEAD")" ]]; then
+    if ! commits="$(git rev-list --max-count=1 "${base}..HEAD")"; then
+      echo "secrets-scan: could not list the commits since ${since}; scanning the full git history"
+    elif [[ -z "${commits}" ]]; then
       echo "secrets-scan: no commits since ${since}; skipping the git history"
       scan_history=0
     else

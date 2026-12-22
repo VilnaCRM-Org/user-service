@@ -31,6 +31,8 @@ ci ci-full: export CARGO_BUILD_WARNINGS ?= deny
 # The load-test stack and the fixtures image always build with the production profile: a thin image here would only be
 # built again, and ci-full tests what GitHub tests.
 ci-full ci-delivery: export IMAGE_PROFILE := $(or $(IMAGE_PROFILE),release)
+# ci-full scans the full history for secrets, as GitHub does.
+ci-full: export SECRETS_SCAN_ARGS :=
 
 # sccache, when it is installed, caches compiled dependencies across target directories, checkouts and branches
 # (cargo's own target/ already caches them within one directory). SCCACHE=0 switches it off; a RUSTC_WRAPPER set by
@@ -66,7 +68,7 @@ CI_JOBS ?= 3
 # production profile of Cargo.toml. A caller can set LOCAL_IMAGE_BUILD_ARGS to anything, an empty value included.
 IMAGE_PROFILE ?=
 LOCAL_IMAGE_BUILD_ARGS ?= $(if $(or $(strip $(CI)),$(filter release,$(IMAGE_PROFILE))),,--build-arg RELEASE_LTO=thin --build-arg RELEASE_CODEGEN_UNITS=16)
-# Local secret scans cover the commits since base_ref; CI scans the full history. SECRETS_SCAN_ARGS can be overridden.
+# Local secret scans cover the commits since base_ref; CI and ci-full scan the full history. SECRETS_SCAN_ARGS can be overridden.
 SECRETS_SCAN_ARGS ?= $(if $(strip $(CI)),,--since $(base_ref))
 DEPS ?= database valkey kafka kafka-init mailpit minio minio-init flags
 base_ref ?= origin/main
@@ -117,13 +119,6 @@ endef
 # The make that runs this Makefile, handed to the doctor. The indirection keeps `make -n` from running the doctor
 # (a recipe line that names MAKE literally is executed even in a dry run).
 DOCTOR_MAKE = $(MAKE)
-# The gates of a stage stay in order when `make ci` runs stages in parallel: a make started by a stage recipe inherits
-# the jobserver, so below the lane make (make level 2 and deeper, CI_LANES set) the prerequisites of a gate run one by one.
-ifneq ($(CI_LANES),)
-ifneq ($(filter-out 0 1,$(MAKELEVEL)),)
-.NOTPARALLEL:
-endif
-endif
 STAGE_RECIPE = $(foreach gate,$(1),@$(MAKE) --no-print-directory $(gate)$(NEWLINE))
 
 # ---------------------------------------------------------------------------------------------------------------
@@ -448,7 +443,7 @@ check-security: ## Check advisories, licences, bans and sources of the locked de
 check-security-offline: ## Check licences, bans and sources without network access
 	$(EXEC) $(DENY_OFFLINE_CMD)
 
-secrets-scan: ## Scan the working files and the commits since base_ref for secrets (CI: the full history)
+secrets-scan: ## Scan the working files and the commits since base_ref for secrets (CI and ci-full: the full history)
 	$(REQUIRE_DOCKER)
 	scripts/secrets-scan.sh $(SECRETS_SCAN_ARGS)
 
@@ -560,14 +555,14 @@ ci-full: ## Run every gate in order, as GitHub does (production image and smoke 
 	@echo "CI checks successfully passed!"
 
 # `make ci` is the fast local run: the preflight stage first, then the three independent stages side by side. Each
-# stage prints its output as one block when it finishes (--output-sync=target) and keeps its gates in order. With CI
+# stage prints its output as one block when it finishes and keeps its gates in order (scripts/run-ci-stages.sh). With CI
 # set it is exactly ci-full, which is what the GitHub workflows run.
 ci: ## Run the fast local gates (stages in parallel, no delivery stage; with CI set, every gate)
 ifeq ($(strip $(CI)),)
 	@$(MAKE) --no-print-directory doctor
 	@$(MAKE) --no-print-directory ci-preflight
 	@echo "Running in parallel with CI_JOBS=$(CI_JOBS): $(CI_FAST_PARALLEL_STAGES); the output of a stage appears when it finishes."
-	@$(MAKE) --no-print-directory -j$(CI_JOBS) --output-sync=target CI_LANES=1 $(CI_FAST_PARALLEL_STAGES)
+	@CI_JOBS="$(CI_JOBS)" MAKE_COMMAND="$(DOCTOR_MAKE)" scripts/run-ci-stages.sh $(CI_FAST_PARALLEL_STAGES)
 	@echo "CI checks successfully passed!"
 	@echo "Skipped the delivery stage (production image, image scan, Schemathesis, smoke load tests, service checks); make ci-full runs it."
 else
