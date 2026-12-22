@@ -28,7 +28,7 @@ The ordered list of gate targets is not repeated here. It lives in one place, th
 | `bmalph-setup` | HOST | none | no | Install and initialise bmalph in one step |
 | `bootstrap` | HOST | all services | no | Prepare a fresh clone: check, install tools, hooks, build, start, migrate |
 | `build` | HOST | none | no | Rebuild the development images from scratch |
-| `build-prod-image` | HOST | none | yes | Build the production image (local: thin LTO; CI or IMAGE_PROFILE=release: fat LTO) |
+| `build-prod-image` | HOST | none | yes | Build the production image (local: thin LTO; CI, ci-full or IMAGE_PROFILE=release: fat LTO) |
 | `check-commit-message` | HOST | none | no | Check the commit message in COMMIT_MSG_FILE or the title in COMMIT_TITLE |
 | `check-crate-isolation` | TOOL | none | yes (G29) | Check that every crate builds alone, with each feature |
 | `check-database-isolation` | HOST | database | no | Prove that the application login opens its own database and no other (NFR-16) |

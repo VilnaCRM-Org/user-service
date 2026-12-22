@@ -306,7 +306,7 @@ Every variable a caller may set, except `PROJECT_NAME` (see below the table), is
 | `OPENAPI_DIFF_IMAGE` | the pinned oasdiff image | overrides the image of `openapi-diff`; the PHP variable name is kept | `OPENAPI_DIFF_IMAGE` |
 | `CI_STAGES` | the five stages of `make ci-full` | stages run by `ci-full`; lets Bats test the aggregate without running it | none |
 | `CI_JOBS` | `3` | number of stages that the fast `make ci` runs side by side after the preflight stage; `1` runs them in sequence | none |
-| `IMAGE_PROFILE` | empty | `release`: a local `build-prod-image` keeps the production profile of `Cargo.toml` (fat LTO, one codegen unit) instead of thin LTO | none |
+| `IMAGE_PROFILE` | empty | `release`: a local `build-prod-image` keeps the production profile of `Cargo.toml` (fat LTO, one codegen unit) instead of thin LTO; `make ci-full` and `make ci-delivery` set it | none |
 | `LOCAL_IMAGE_BUILD_ARGS` | `--build-arg RELEASE_LTO=thin --build-arg RELEASE_CODEGEN_UNITS=16` when `CI` is empty and `IMAGE_PROFILE` is not `release`, else empty | extra `docker build` arguments of `build-prod-image`; GitHub builds the image without them | none |
 | `SECRETS_SCAN_ARGS` | `--since $(base_ref)` when `CI` is empty, else empty | arguments of `scripts/secrets-scan.sh`; a local scan covers the commits since `base_ref` and the working files, CI scans the full history | none |
 | `HELM_CHART_DIR` | `deploy/helm/user-service` | the Helm chart that `helm-test`, `observability-lint` and `check-gate-lanes` check | none |

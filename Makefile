@@ -28,6 +28,9 @@ export COMPOSE_PROFILES ?=
 export CARGO_BUILD_WARNINGS ?= deny
 endif
 ci ci-full: export CARGO_BUILD_WARNINGS ?= deny
+# The load-test stack and the fixtures image always build with the production profile: a thin image here would only be
+# built again, and ci-full tests what GitHub tests.
+ci-full ci-delivery: export IMAGE_PROFILE := $(or $(IMAGE_PROFILE),release)
 
 # sccache, when it is installed, caches compiled dependencies across target directories, checkouts and branches
 # (cargo's own target/ already caches them within one directory). SCCACHE=0 switches it off; a RUSTC_WRAPPER set by
@@ -205,7 +208,7 @@ install: ## Install the pinned tools and Bats on this machine and fetch dependen
 update: ## Update Cargo.lock within the version requirements of the manifests
 	$(EXEC) cargo update
 
-build-prod-image: ## Build the production image (local: thin LTO; CI or IMAGE_PROFILE=release: fat LTO)
+build-prod-image: ## Build the production image (local: thin LTO; CI, ci-full or IMAGE_PROFILE=release: fat LTO)
 	$(REQUIRE_DOCKER)
 	@[ "$(BUILD_IMAGE)" = 0 ] || $(DOCKER) build --target prod $(LOCAL_IMAGE_BUILD_ARGS) --tag $(APP_IMAGE) .
 

@@ -86,7 +86,7 @@ These are cold `target/` timings in seconds, for the baseline tree, with one row
 - **Delivery stage.** It left `make ci` and is the largest saving: 1492 s in an earlier run on another 4 vCPU machine. It is not timed here, because the image build, Trivy, k6 and kubeconform cannot reach their registries through the proxy of this container.
 - **Parallel stages.** On 4 vCPUs the three stages compete for the CPU and for the lock of `target/`, and the tests stage alone is about 90 % of the warm time. More cores should help more; that is not measured.
 - **Complexity.** `lint-code` now runs the production lint last, so `complexity` replays its result: 11 to 0.5 s. With the other order the lint of all targets replaced the cached result.
-- **Local image build.** Thin LTO with 16 codegen units against the production profile (fat LTO, one unit): 592 to 389 s cold and 325 to 179 s after a source change. `CI` or `IMAGE_PROFILE=release` keeps the production profile, which is also the default of the Dockerfile.
+- **Local image build.** Thin LTO with 16 codegen units against the production profile (fat LTO, one unit): 592 to 389 s cold and 325 to 179 s after a source change. It applies to a local `make build-prod-image` and `make image-scan`. `CI`, `make ci-full` and `IMAGE_PROFILE=release` keep the production profile, which is also the default of the Dockerfile: the load-test stack builds with it, so a thin image in `make ci-full` would only be built twice.
 
 ## GitHub CI
 
