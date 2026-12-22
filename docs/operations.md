@@ -533,6 +533,8 @@ The subscriber `account_notifications` of `service consume` turns the account ev
 
 **The gateway network** (SEC-09). The chart refuses to render with `appEnv` `prod` or `test` unless `config.GATEWAY_TRUSTED_CIDRS` is set, because without it the service reads the address of the gateway as the client address and every rate limit acts on the gateway. `values-prod.yaml` and `values-test.yaml` set `10.42.0.0/16`, the default pod network of k3s, where the gateway pods of the `gateway` namespace run; only they reach the API port (`networkPolicy.ingress.gateway`). It is a placeholder that the deployer must check: replace it with the pod CIDR of the gateway when the cluster uses another network, and narrow it to the gateway pods when the CNI gives them a range of their own (`kubectl -n gateway get pods -o wide`).
 
+**The CORS origin.** With `appEnv` `prod` or `test` the chart also refuses to render unless `config.CORS_ALLOW_ORIGIN` is an anchored pattern (`^…$`) that matches `frontendBaseUrl` and does not match an unrelated site. The default of the service stays closed: it allows no origin.
+
 **Implicit consent** (SEC-14). `OAUTH_AUTHORIZE_IMPLICIT_CONSENT=1` makes the authorization endpoint grant every request of a signed-in user without a consent screen. Production refuses to start with it; the test environment of the cluster (`appEnv: test`) and the compose QA stack keep it because their end-to-end scenarios have no consent screen to click.
 
 ## OAuth clients: grants
