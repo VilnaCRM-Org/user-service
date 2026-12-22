@@ -141,6 +141,27 @@ pub async fn revoke_user_credentials(
     Ok(())
 }
 
+/// Forgets the family generations of the user `user_identifier` (the e-mail), on `connection`.
+///
+/// Only for the removal of an account, in its transaction and after [`revoke_user_credentials`]: a
+/// missing row reads as generation 0, so the row of a live account is never deleted, by age or
+/// otherwise. A refresh that runs at the same time checks its owner again after it stored its
+/// tokens, and the reuse of a token of a removed account writes no row again.
+///
+/// # Errors
+///
+/// Returns the error of the database.
+pub async fn forget_family_generations(
+    connection: &mut PgConnection,
+    user_identifier: &str,
+) -> Result<(), sqlx::Error> {
+    sqlx::query("DELETE FROM oauth2_family_generations WHERE user_identifier = $1")
+        .bind(user_identifier)
+        .execute(&mut *connection)
+        .await?;
+    Ok(())
+}
+
 async fn revoke_of_user_at_client(
     transaction: &mut sqlx::PgTransaction<'_>,
     user_identifier: &str,

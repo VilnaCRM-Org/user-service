@@ -3,9 +3,12 @@
 //! The access tokens, the authorization codes and the refresh tokens that were issued to the user
 //! are revoked in the transaction that removes the account, so that a token of a deleted user is
 //! never valid after the deletion commits. The rows stay until they expire, like the tokens of a
-//! removed client.
+//! removed client. The generations of the refresh-token families of the user are deleted with the
+//! account: nothing of a removed account is refreshed again.
 
-use oauth_infrastructure::persistence::credentials_revoker::revoke_user_credentials;
+use oauth_infrastructure::persistence::credentials_revoker::{
+    forget_family_generations, revoke_user_credentials,
+};
 use shared_domain::BoxError;
 use user_domain::deletion::{DeletionTransaction, UserDeletionCleanup};
 use user_domain::user::User;
@@ -26,6 +29,7 @@ impl UserDeletionCleanup for OAuthCredentialsCleanup {
         let transaction = PgDeletionTransaction::of(transaction)
             .ok_or("the deletion does not run on PostgreSQL")?;
         revoke_user_credentials(transaction.connection(), user.email()).await?;
+        forget_family_generations(transaction.connection(), user.email()).await?;
         Ok(())
     }
 }

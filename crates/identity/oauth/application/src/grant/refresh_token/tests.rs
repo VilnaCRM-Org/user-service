@@ -82,8 +82,12 @@ struct Credentials {
 
 #[async_trait::async_trait]
 impl CredentialsRevoker for Credentials {
-    async fn revoke_for_user(&self, _user_identifier: &str) -> Result<(), OAuthStoreError> {
-        Err(OAuthStoreError)
+    async fn revoke_for_user(&self, user_identifier: &str) -> Result<(), OAuthStoreError> {
+        self.revoked
+            .lock()
+            .unwrap()
+            .push(format!("{user_identifier} everywhere"));
+        Ok(())
     }
 
     async fn revoke_for_client(&self, _client: &ClientId) -> Result<(), OAuthStoreError> {
@@ -131,10 +135,13 @@ impl CredentialsRevoker for Credentials {
 }
 
 /// The accounts of the owners: only the one named is present, or the directory fails.
-#[derive(Debug)]
+#[derive(Debug, Default)]
 struct Directory {
     present: Option<&'static str>,
     failing: bool,
+    /// How many questions are answered before the account is removed; never removed without one.
+    removed_after: Option<usize>,
+    asked: Mutex<usize>,
 }
 
 #[async_trait::async_trait]
@@ -143,7 +150,11 @@ impl OwnerDirectory for Directory {
         if self.failing {
             return Err(OwnerDirectoryUnavailable);
         }
-        Ok(self.present == Some(identifier))
+        let mut asked = self.asked.lock().unwrap();
+        *asked = asked.saturating_add(1);
+        let removed = self.removed_after.is_some_and(|answered| *asked > answered);
+        drop(asked);
+        Ok(!removed && self.present == Some(identifier))
     }
 }
 
@@ -326,9 +337,9 @@ async fn rig(clients: Vec<Client>, setup: Setup) -> Rig {
         sealer: Arc::clone(&sealer),
         refresh_tokens: Arc::<Refresh>::clone(&store),
         access_token_store: Arc::<AccessStore>::clone(&access),
-        owners: Arc::new(setup.directory.unwrap_or(Directory {
+        owners: Arc::new(setup.directory.unwrap_or_else(|| Directory {
             present: Some(OWNER),
-            failing: false,
+            ..Directory::default()
         })),
         credentials: Arc::<Credentials>::clone(&credentials),
         access_tokens: Arc::clone(&grant_fixture.issuance),
@@ -995,6 +1006,30 @@ async fn presenting_a_rotated_refresh_token_again_revokes_the_credentials_of_the
 }
 
 #[tokio::test]
+async fn a_reuse_revokes_the_family_even_when_the_directory_fails() {
+    let rig = rig(
+        vec![confidential()],
+        Setup {
+            directory: Some(Directory {
+                failing: true,
+                ..Directory::default()
+            }),
+            ..Setup::default()
+        },
+    )
+    .await;
+    rig.server.refresh_tokens.stored.lock().unwrap()[0].revoked = true;
+
+    let result = rig
+        .grant
+        .respond(&request(&rig.refresh_token, Some(AUTH), &json!({})))
+        .await;
+
+    assert!(result.is_err());
+    assert_eq!(families(&rig), [format!("{OWNER} at ClientCredId")]);
+}
+
+#[tokio::test]
 async fn a_request_that_loses_the_race_for_a_refresh_token_revokes_the_family_too() {
     let rig = rig(
         vec![confidential()],
@@ -1088,7 +1123,7 @@ async fn a_token_whose_owner_changed_the_address_or_is_gone_is_refused_and_its_f
             Setup {
                 directory: Some(Directory {
                     present,
-                    failing: false,
+                    ..Directory::default()
                 }),
                 ..Setup::default()
             },
@@ -1102,10 +1137,37 @@ async fn a_token_whose_owner_changed_the_address_or_is_gone_is_refused_and_its_f
         );
 
         assert_eq!(error.error(), "invalid_grant");
-        assert_eq!(families(&rig), [format!("{OWNER} at ClientCredId")]);
+        // No generation is written for an address without an account.
+        assert_eq!(families(&rig), [format!("{OWNER} everywhere")]);
         assert!(tail(&rig).revoked);
         assert!(rig.issued.saved.lock().unwrap().is_empty());
     }
+}
+
+#[tokio::test]
+async fn an_account_removed_while_the_new_tokens_are_stored_gets_them_revoked() {
+    let rig = rig(
+        vec![confidential()],
+        Setup {
+            directory: Some(Directory {
+                present: Some(OWNER),
+                removed_after: Some(1),
+                ..Directory::default()
+            }),
+            ..Setup::default()
+        },
+    )
+    .await;
+
+    let error = error_of(
+        rig.grant
+            .respond(&request(&rig.refresh_token, Some(AUTH), &json!({})))
+            .await,
+    );
+
+    assert_eq!(error.error(), "invalid_grant");
+    assert_eq!(rig.issued.saved.lock().unwrap().len(), 1);
+    assert_eq!(families(&rig), [format!("{OWNER} everywhere")]);
 }
 
 #[tokio::test]
@@ -1114,8 +1176,8 @@ async fn a_directory_that_fails_makes_the_refresh_unavailable() {
         vec![confidential()],
         Setup {
             directory: Some(Directory {
-                present: None,
                 failing: true,
+                ..Directory::default()
             }),
             ..Setup::default()
         },
@@ -1137,8 +1199,8 @@ async fn a_token_without_a_user_needs_no_owner() {
         vec![confidential()],
         Setup {
             directory: Some(Directory {
-                present: None,
                 failing: true,
+                ..Directory::default()
             }),
             ..Setup::default()
         },
