@@ -10,7 +10,10 @@
 #   3. every alert has a case in the tests, a runbook_url, and the runbook file in docs/runbooks/ named after the alert;
 #   4. every `user_service_*` metric that a rule or a dashboard uses is in the metric catalogue of the code
 #      (crates/shared/domain/src/metrics.rs);
-#   5. every dashboard under deploy/observability/dashboards/ is valid JSON with the panels the story names.
+#   5. every dashboard under deploy/observability/dashboards/ is valid JSON with the panels the story names, and the
+#      chart renders it: files/dashboards/ of the chart is the same set of files, byte for byte, and each is in the
+#      dashboard ConfigMap;
+#   6. every alert carries a severity that the alert routing of the platform matches (alert-routing.py).
 # Helm and promtool run in containers, so neither is needed on the host. Environment (each with the default below):
 # HELM_UNITTEST_IMAGE (ships Helm, as in helm-test.sh), PROMTOOL_IMAGE (pinned by tag and digest), DOCKER, and
 # HELM_TEST_DOCKER_ARGS (extra `docker run` arguments, for a host behind a TLS-inspecting proxy).
@@ -76,6 +79,21 @@ echo "observability-lint: promtool check rules"
 echo "observability-lint: promtool test rules"
 for test_file in "${work_dir}"/*.test.yaml; do
   "${promtool[@]}" test rules "/work/$(basename "${test_file}")" || status=1
+done
+
+echo "observability-lint: every alert is routed"
+python3 scripts/service/test_alert_routing.py > /dev/null 2>&1 || fail "the self-test of alert-routing.py fails"
+python3 scripts/service/alert-routing.py "${work_dir}/user-service.rules.yaml" || status=1
+
+echo "observability-lint: the chart ships the dashboards"
+diff -r "${obs}/dashboards" "${chart}/files/dashboards" \
+  || fail "${chart}/files/dashboards differs from ${obs}/dashboards; copy the files over"
+if ! "${helm[@]}" template rel "${chart}" --namespace users --values "${chart}/values-prod.yaml" \
+  --show-only templates/dashboards.yaml.txt > "${work_dir}/dashboards.yaml"; then
+  fail "helm could not render templates/dashboards.yaml.txt"
+fi
+for dashboard in "${obs}"/dashboards/*.json; do
+  grep -q "^  $(basename "${dashboard}"): |-\$" "${work_dir}/dashboards.yaml" || fail "the chart does not render $(basename "${dashboard}")"
 done
 
 echo "observability-lint: every alert has a test case, a runbook link and a runbook"
