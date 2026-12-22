@@ -22,7 +22,8 @@
 #                            dependencies are shared).
 #
 # Exit status: 0 when the migrations do not differ from the merge base ("nothing to check") or the old tests pass,
-# 1 when an old test fails against the new schema, 2 when the base cannot be read or the worktree cannot be built.
+# 1 when an old test fails against the new schema (status 100 of nextest), 2 when there is no verdict: the base
+# cannot be read, the worktree cannot be made, or the old code does not build or its test command does not run.
 set -euo pipefail
 
 base_ref="${1:-origin/main}"
@@ -49,12 +50,15 @@ cleanup() {
   rm -rf "$worktree"
 }
 cleanup
-mkdir -p "$(dirname "$worktree")"
 trap cleanup EXIT
 
-git worktree add --quiet --detach "$worktree" "$merge_base"
-rm -rf "${worktree:?}/migrations"
-cp -R "$root/migrations" "$worktree/migrations"
+if ! { mkdir -p "$(dirname "$worktree")" &&
+  git worktree add --quiet --detach "$worktree" "$merge_base" &&
+  rm -rf "${worktree:?}/migrations" &&
+  cp -R "$root/migrations" "$worktree/migrations"; }; then
+  echo "schema-compat: cannot check out ${merge_base:0:12} in ${worktree}" >&2
+  exit 2
+fi
 
 if [ -z "$(git -C "$worktree" status --porcelain --untracked-files=all -- migrations)" ]; then
   echo "schema-compat: migrations/ does not differ from the merge base ${merge_base:0:12}; nothing to check"
@@ -75,6 +79,10 @@ if env -u DATABASE_URL scripts/with-env.sh .env .env.test -- $test_cmd -E "not (
   echo "schema-compat: the code of the merge base runs on the new schema"
 else
   status=$?
-  echo "schema-compat: the code of the merge base fails on the new schema (status ${status}); the migration is not expand-only" >&2
-  exit 1
+  if [ "$status" -eq 100 ]; then
+    echo "schema-compat: tests of the merge base fail on the new schema; the migration is not expand-only" >&2
+    exit 1
+  fi
+  echo "schema-compat: the tests of the merge base did not run (status ${status}); this says nothing about the migration" >&2
+  exit 2
 fi

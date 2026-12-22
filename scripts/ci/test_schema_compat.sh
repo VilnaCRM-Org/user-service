@@ -64,13 +64,29 @@ run "$repo" 'grep -q RENAME migrations/1_a.up.sql' || fail "the old tests must s
 
 repo="$(new_repo breaking)"
 echo 'ALTER TABLE a RENAME COLUMN id TO key;' >"$repo/migrations/2_rename.up.sql"
-if run "$repo" 'false'; then fail "a failing old test must fail the gate"; fi
+# nextest exits with 100 for a failed test and with another status for a build or a setup that failed.
+status=0
+run "$repo" 'exit 100' || status=$?
+[ "$status" -eq 1 ] || fail "a failing old test must exit with 1, got ${status}"
 grep -q 'not expand-only' "$scratch/out" || fail "a failure must name the cause"
+
+status=0
+run "$repo" 'exit 101' || status=$?
+[ "$status" -eq 2 ] || fail "old code that cannot be built must exit with 2, got ${status}"
+if grep -q 'not expand-only' "$scratch/out"; then fail "a broken build is not a verdict on the migration"; fi
 
 repo="$(new_repo unreadable)"
 echo 'SELECT 1;' >"$repo/migrations/2_x.up.sql"
 status=0
 run "$repo" 'true' no-such-ref || status=$?
 [ "$status" -eq 2 ] || fail "an unknown base must exit with 2, got ${status}"
+
+status=0
+SCHEMA_COMPAT_WORKTREE_PARENT="$scratch/blocked"
+: >"$SCHEMA_COMPAT_WORKTREE_PARENT"
+repo="$(new_repo blocked)"
+echo 'SELECT 1;' >"$repo/migrations/2_x.up.sql"
+(cd "$repo" && SCHEMA_COMPAT_WORKTREE="$SCHEMA_COMPAT_WORKTREE_PARENT/worktree" "$script" main) >"$scratch/out" 2>&1 || status=$?
+[ "$status" -eq 2 ] || fail "a worktree that cannot be built must exit with 2, got ${status}"
 
 echo 'test_schema_compat: the gate passes, fails and skips as it must'
