@@ -20,6 +20,9 @@ options.scenarios.soak.preAllocatedVUs = virtualUsers;
 options.scenarios.soak.maxVUs = virtualUsers;
 
 export function setup() {
+  // Mailpit keeps every message of the earlier rounds, and a search slows down with their number.
+  mailCatcher.clearMessages();
+
   return { users: soakUtils.seedUsers(virtualUsers) };
 }
 
