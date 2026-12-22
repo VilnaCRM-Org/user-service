@@ -6,7 +6,8 @@
 # At most CI_JOBS stages (default 3) run at a time. Each is a make of its own, started without -j, so the gates of a
 # stage stay in order and cargo does not take its number of jobs from a jobserver of make. The output of a stage is
 # printed as one block when it finishes. A failed stage does not stop the others; the last line names every failed one.
-# Exit status: 0 every stage passed; 1 at least one failed; 2 usage error.
+# An interrupt (Ctrl-C, SIGTERM) ends every stage with the commands it has started.
+# Exit status: 0 every stage passed; 1 at least one failed; 2 usage error; 130 or 143 interrupted.
 set -euo pipefail
 
 jobs_limit="${CI_JOBS:-3}"
@@ -23,6 +24,7 @@ cleanup() {
   for pid in ${pids[@]+"${pids[@]}"}; do
     kill "${pid}" 2> /dev/null || true
   done
+  wait 2> /dev/null || true
   rm -rf -- "${work}"
 }
 trap cleanup EXIT
@@ -31,9 +33,13 @@ trap 'exit 143' TERM
 
 run_stage() {
   local stage="$1" child status=0
-  "${MAKE_COMMAND:-make}" --no-print-directory "${stage}" > "${work}/${stage}.log" 2>&1 &
+  # The stage gets a process group of its own (set -m), so that an interrupt ends every command it has started: a
+  # command that a script starts in the background ignores SIGINT.
+  set -m
+  "${MAKE_COMMAND:-make}" --no-print-directory "${stage}" > "${work}/${stage}.log" 2>&1 < /dev/null &
   child=$!
-  trap 'kill "${child}" 2> /dev/null || true; exit 143' TERM
+  set +m
+  trap 'kill -- "-${child}" 2> /dev/null || true; exit 143' INT TERM
   wait "${child}" || status=$?
   # One block at a time: mkdir is the lock.
   until mkdir "${work}/print.lock" 2> /dev/null; do sleep 0.1; done

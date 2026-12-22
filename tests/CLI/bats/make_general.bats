@@ -217,6 +217,46 @@ STUB
   assert_failure 2
 }
 
+@test "an interrupt of run-ci-stages.sh ends the running stages and starts nothing after them" {
+  # A stage of two gates: the command of the first one runs until it is stopped, the second one leaves a mark.
+  cat >"${tmp}/make" <<STUB
+#!/bin/bash
+bash -c 'echo "\$\$" >>"${tmp}/pids"; sleep 30; true'
+touch "${tmp}/second-gate"
+STUB
+  chmod +x "${tmp}/make"
+  local signal expected runner status pid state
+  for signal in INT TERM; do
+    expected=143
+    [[ "${signal}" != INT ]] || expected=130
+    rm -f -- "${tmp}/pids"
+    # A process group of its own, signalled as a whole, is what a terminal does on Ctrl-C.
+    set -m
+    MAKE_COMMAND="${tmp}/make" scripts/run-ci-stages.sh one two >/dev/null 2>&1 3>&- &
+    runner=$!
+    set +m
+    for _ in {1..50}; do
+      [[ ! -f "${tmp}/pids" || "$(wc -l <"${tmp}/pids")" -lt 2 ]] || break
+      sleep 0.1
+    done
+    kill -s "${signal}" -- "-${runner}"
+    status=0
+    wait "${runner}" || status=$?
+    assert_equal "${status}" "${expected}"
+    [[ "$(wc -l <"${tmp}/pids")" -eq 2 ]] || fail 'the two stages did not start'
+    while read -r pid; do
+      # A process that ended and was not reaped yet (state Z) is gone; the others get two seconds.
+      for _ in {1..20}; do
+        state="$(ps -o stat= -p "${pid}" || true)"
+        [[ -n "${state}" && "${state}" != Z* ]] || break
+        sleep 0.1
+      done
+      [[ -z "${state}" || "${state}" == Z* ]] || fail "a command of a stage outlived SIG${signal}"
+    done <"${tmp}/pids"
+    assert_not_exists "${tmp}/second-gate"
+  done
+}
+
 # Prints what a stand-in for docker is given by the target or script that follows.
 docker_arguments_stub() {
   # shellcheck disable=SC2016 # the dollar signs belong to the stand-in
