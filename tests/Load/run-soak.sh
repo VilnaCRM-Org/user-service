@@ -8,9 +8,12 @@
 # than SOAK_STEP_TOLERANCE_KB from one round to the next, nor by more than SOAK_TOTAL_TOLERANCE_KB over all the
 # rounds that follow the warm-up.
 #
+# Growth is judged on a sample taken SOAK_SETTLE_SECONDS after a round. At 5 s a 19 MiB Argon2 buffer may still be
+# held; after an idle minute only retained memory is left. The sample at 5 s is recorded for information.
+#
 # Usage: run-soak.sh [scenario...]            (default: every script of tests/Load/soak)
 # Reads: SOAK_ROUNDS (6), SOAK_WARMUP_ROUNDS (2), SOAK_STEP_TOLERANCE_KB (8192), SOAK_TOTAL_TOLERANCE_KB (32768),
-#   SOAK_SETTLE_SECONDS (5), SOAK_TARGETS (names of the processes to sample), SOAK_PIDS (name=pid pairs, to sample
+#   SOAK_SETTLE_SECONDS (60), SOAK_TARGETS (names of the processes to sample), SOAK_PIDS (name=pid pairs, to sample
 #   processes of the host instead of containers), SOAK_RESULTS_FILE, and what run-soak-flow.sh reads.
 # Targets are the compose services of the isolated project $LOAD_TEST_PROJECT (default targets: app, outbox-relay,
 # mail-relay); their memory is read with `docker stats`.
@@ -24,7 +27,8 @@ rounds="${SOAK_ROUNDS:-6}"
 warmup="${SOAK_WARMUP_ROUNDS:-2}"
 step_tolerance_kb="${SOAK_STEP_TOLERANCE_KB:-8192}"
 total_tolerance_kb="${SOAK_TOTAL_TOLERANCE_KB:-32768}"
-settle="${SOAK_SETTLE_SECONDS:-5}"
+settle="${SOAK_SETTLE_SECONDS:-60}"
+early_settle=$(( settle < 5 ? settle : 5 ))
 results_file="${SOAK_RESULTS_FILE:-${LOAD_DIR}/results/soak.csv}"
 project="${LOAD_TEST_PROJECT:-}"
 
@@ -68,19 +72,25 @@ sample_kb() {
 }
 
 mkdir -p "$(dirname "${results_file}")"
-printf 'scenario,round,target,rss_kb,delta_from_previous_kb,delta_from_first_measured_kb,warmup\n' >"${results_file}"
+printf 'scenario,round,target,rss_kb,delta_from_previous_kb,delta_from_first_measured_kb,warmup,rss_at_5s_kb\n' >"${results_file}"
 
 status=0
 for scenario in "${scenarios[@]}"; do
   [[ -f "${LOAD_DIR}/soak/${scenario}.js" ]] || { echo "run-soak.sh: soak/${scenario}.js does not exist." >&2; exit 2; }
-  declare -A previous=() first=()
+  declare -A previous=() first=() early=()
   echo "== soak ${scenario}: ${rounds} rounds, ${warmup} of warm-up"
   for (( round = 1; round <= rounds; round++ )); do
     if ! "${LOAD_DIR}/run-soak-flow.sh" "${scenario}"; then
       echo "run-soak.sh: ${scenario} crossed its thresholds in round ${round}." >&2
       status=1
     fi
-    sleep "${settle}"
+    round_end="${SECONDS}"
+    sleep "${early_settle}"
+    for target in "${targets[@]}"; do
+      early[${target%%=*}]="$(sample_kb "${target}")"
+    done
+    remaining=$(( round_end + settle - SECONDS ))
+    if (( remaining > 0 )); then sleep "${remaining}"; fi
     for target in "${targets[@]}"; do
       name="${target%%=*}"
       rss="$(sample_kb "${target}")"
@@ -93,9 +103,9 @@ for scenario in "${scenarios[@]}"; do
       fi
       delta_first=0
       [[ -n "${first[${name}]:-}" ]] && delta_first=$(( rss - first[${name}] ))
-      printf '%s,%s,%s,%s,%s,%s,%s\n' "${scenario}" "${round}" "${name}" "${rss}" "${delta_previous}" "${delta_first}" \
-        "${is_warmup}" >>"${results_file}"
-      echo "   round ${round} ${name}: ${rss} KiB (step ${delta_previous}, since the first measured round ${delta_first})"
+      printf '%s,%s,%s,%s,%s,%s,%s,%s\n' "${scenario}" "${round}" "${name}" "${rss}" "${delta_previous}" "${delta_first}" \
+        "${is_warmup}" "${early[${name}]}" >>"${results_file}"
+      echo "   round ${round} ${name}: ${rss} KiB, ${early[${name}]} KiB at ${early_settle} s (step ${delta_previous}, since the first measured round ${delta_first})"
       if [[ "${is_warmup}" == false ]]; then
         if (( delta_previous > step_tolerance_kb )); then
           echo "run-soak.sh: ${name} grew by ${delta_previous} KiB in round ${round} of ${scenario} (limit ${step_tolerance_kb})." >&2
@@ -109,7 +119,7 @@ for scenario in "${scenarios[@]}"; do
       previous[${name}]="${rss}"
     done
   done
-  unset previous first
+  unset previous first early
 done
 
 (( status == 0 )) && echo "run-soak.sh: memory stayed bounded; the samples are in ${results_file}."
