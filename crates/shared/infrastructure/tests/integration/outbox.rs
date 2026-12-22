@@ -679,9 +679,12 @@ async fn the_claim_leaves_no_transaction_open_while_the_broker_is_stalled(pool: 
     .fetch_one(&pool)
     .await
     .unwrap();
+    // Only the backends of the role that the relay's pool uses: an autovacuum worker, which has no
+    // role, holds a horizon of its own while it analyzes the catalogs of a new database.
     let holding_the_horizon: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM pg_stat_activity \
          WHERE datname = current_database() AND pid <> pg_backend_pid() \
+         AND usename = current_user \
          AND (backend_xid IS NOT NULL OR backend_xmin IS NOT NULL)",
     )
     .fetch_one(&pool)
