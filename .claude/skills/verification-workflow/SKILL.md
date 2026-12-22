@@ -13,7 +13,7 @@ description: Use when running the repository checks or fixing a failing gate bef
 ## Commands
 
 - `make ci-full` runs every gate in order, as GitHub does, and prints `CI checks successfully passed!`; it stops at the first failure.
-- `make ci` is the fast local run: the preflight stage first, then the static-analysis, tests and contracts stages in parallel (`CI_JOBS`, default 3; the output of a stage appears when it finishes), and no delivery stage. It prints the success line and a note that the delivery stage was skipped. With `CI` set it is the same as `make ci-full`.
+- `make ci` is the fast local run: the preflight stage first, then the static-analysis and tests stages in parallel, then the contracts stage (`CI_JOBS`, default 2; the output of a stage appears when it finishes), and no delivery stage. It prints the success line and a note that the delivery stage was skipped. With `CI` set it is the same as `make ci-full`.
 - `make ci-list` prints the gate targets of `make ci-full`; the same list is the block in the [verification section](../../../AGENTS.md#verification) of `AGENTS.md`, which this skill never repeats.
 - The stages can be run alone, in this order:
   - `make ci-preflight`

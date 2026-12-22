@@ -113,6 +113,6 @@ Two things carry the name.
 
 ## Next steps
 
-- Run the quality gates with `make ci`, the fast local run: the preflight stage first, then the static-analysis, tests and contracts stages in parallel (`CI_JOBS=1` runs them one after the other). `make ci-full` runs every gate in order, the delivery stage with the production image included, as GitHub does. The ordered list of gates is in the verification section of [`AGENTS.md`](../AGENTS.md#verification).
+- Run the quality gates with `make ci`, the fast local run: the preflight stage first, then the static-analysis and tests stages in parallel, then the contracts stage (`CI_JOBS=1` runs them one after the other). `make ci-full` runs every gate in order, the delivery stage with the production image included, as GitHub does. The ordered list of gates is in the verification section of [`AGENTS.md`](../AGENTS.md#verification).
 - Add a bounded context or a Make target: [`new-service.md`](new-service.md).
 - Look up a variable or a target: [`environment.md`](environment.md), [`make-targets.md`](make-targets.md).

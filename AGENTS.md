@@ -29,7 +29,7 @@ This file tells AI coding assistants how to work in this repository: the VilnaCR
 
 ## Verification
 
-Run the targets below, in this order, before you declare a change complete. The list is the output of `make ci-list`, the gate targets that `make ci-full` runs (GitHub runs the same set); `make ci` is the fast local subset: it runs the preflight stage and then the static-analysis, tests and contracts stages in parallel, and skips the delivery stage. Run `make ci-full` before you declare a change complete when it touches the image, the load tests or the service checks. `make docs-check` fails when the list and `make ci-list` differ. Other documents link to this section and do not repeat it.
+Run the targets below, in this order, before you declare a change complete. The list is the output of `make ci-list`, the gate targets that `make ci-full` runs (GitHub runs the same set); `make ci` is the fast local subset: it runs the preflight stage and then the static-analysis and tests stages in parallel, then the contracts stage, and skips the delivery stage. Run `make ci-full` before you declare a change complete when it touches the image, the load tests or the service checks. `make docs-check` fails when the list and `make ci-list` differ. Other documents link to this section and do not repeat it.
 
 <!-- verification:start -->
 

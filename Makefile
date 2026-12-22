@@ -63,7 +63,7 @@ RUN_IN_CONTAINER ?=
 CI ?=
 IN_DEV_CONTAINER ?=
 # Parallel stages of the fast local `make ci`; CI_JOBS=1 runs them one after the other.
-CI_JOBS ?= 3
+CI_JOBS ?= 2
 # Local image builds use thin LTO and 16 codegen units (a much shorter build); CI (and IMAGE_PROFILE=release) keeps the
 # production profile of Cargo.toml. A caller can set LOCAL_IMAGE_BUILD_ARGS to anything, an empty value included.
 IMAGE_PROFILE ?=
@@ -106,8 +106,9 @@ CI_STATIC_ANALYSIS_TARGETS := format-check validate-manifest check-crate-isolati
 CI_TESTS_TARGETS := setup-test-db validate-sqlx-metadata tests-with-coverage doc-tests e2e-tests
 CI_CONTRACTS_TARGETS := validate-contract-snapshots validate-openapi-spec openapi-diff graphql-diff
 CI_DELIVERY_TARGETS := build-prod-image image-scan schemathesis-validate smoke-load-tests service-checks
-# The stages that `make ci` runs side by side after ci-preflight: independent of each other, delivery is left out.
-CI_FAST_PARALLEL_STAGES := ci-static-analysis ci-tests ci-contracts
+# The stages that `make ci` runs side by side after ci-preflight. ci-contracts follows them, because it rewrites the
+# contract snapshots that docs-check and the tests read; delivery is left out.
+CI_FAST_PARALLEL_STAGES := ci-static-analysis ci-tests
 CI_GATES = $(CI_PREFLIGHT_TARGETS) $(CI_STATIC_ANALYSIS_TARGETS) $(CI_TESTS_TARGETS) $(CI_CONTRACTS_TARGETS) $(CI_DELIVERY_TARGETS)
 
 # A stage of `make ci-full` has no gate list of its own: its recipe is generated from the CI_*_TARGETS variable that
@@ -554,7 +555,7 @@ ci-full: ## Run every gate in order, as GitHub does (production image and smoke 
 	@for stage in $(CI_STAGES); do $(MAKE) --no-print-directory $$stage; done
 	@echo "CI checks successfully passed!"
 
-# `make ci` is the fast local run: the preflight stage first, then the three independent stages side by side. Each
+# `make ci` is the fast local run: the preflight stage first, then static analysis and the tests side by side, then the contracts. Each
 # stage prints its output as one block when it finishes and keeps its gates in order (scripts/run-ci-stages.sh). With CI
 # set it is exactly ci-full, which is what the GitHub workflows run.
 ci: ## Run the fast local gates (stages in parallel, no delivery stage; with CI set, every gate)
@@ -563,6 +564,7 @@ ifeq ($(strip $(CI)),)
 	@$(MAKE) --no-print-directory ci-preflight
 	@echo "Running in parallel with CI_JOBS=$(CI_JOBS): $(CI_FAST_PARALLEL_STAGES); the output of a stage appears when it finishes."
 	@CI_JOBS="$(CI_JOBS)" MAKE_COMMAND="$(DOCTOR_MAKE)" scripts/run-ci-stages.sh $(CI_FAST_PARALLEL_STAGES)
+	@$(MAKE) --no-print-directory ci-contracts
 	@echo "CI checks successfully passed!"
 	@echo "Skipped the delivery stage (production image, image scan, Schemathesis, smoke load tests, service checks); make ci-full runs it."
 else

@@ -166,7 +166,7 @@ run_hook() {
   done
 }
 
-@test "make -n ci without CI runs the preflight stage, then the three parallel stages, and not the delivery stage" {
+@test "make -n ci without CI runs the preflight stage, then two stages in parallel and the contracts stage, and not the delivery stage" {
   local listed gate
   run make --no-print-directory ci-list
   assert_success
@@ -174,8 +174,11 @@ run_hook() {
   run make -n ci CI=
   assert_success
   assert_output --partial 'make --no-print-directory ci-preflight'
-  assert_output --partial 'CI_JOBS="3"'
-  assert_output --partial 'scripts/run-ci-stages.sh ci-static-analysis ci-tests ci-contracts'
+  assert_output --partial 'CI_JOBS="2"'
+  assert_line --regexp 'scripts/run-ci-stages\.sh ci-static-analysis ci-tests$'
+  # The contracts stage rewrites the snapshots that the parallel stages read.
+  [[ "${output}" == *'scripts/run-ci-stages.sh ci-static-analysis ci-tests'*'make --no-print-directory ci-contracts'* ]] ||
+    fail 'the contracts stage does not follow the parallel stages'
   refute_output --partial 'ci-delivery'
   assert_output --partial 'make ci-full runs it'
   # The preflight gates run in the dry run itself; the other stages are started by the parallel make, so the delivery
