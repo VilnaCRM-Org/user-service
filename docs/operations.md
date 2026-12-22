@@ -529,7 +529,7 @@ The subscriber `account_notifications` of `service consume` turns the account ev
 | group `user-service` and `user-service.redrive` (`KAFKA_CONSUMER_GROUP` and `<group>.redrive`; one prefixed ACL on `user-service`) | `Read` | `consume`, `redrive` |
 | cluster | `Describe` | the readiness probe (the metadata request) |
 
-Topic creation is not an ACL of the service: the topic Job of the chart (`deploy/kafka/topics.yaml`) runs with the platform's own admin credentials.
+**Topics belong to the platform.** The service has no right to create a topic and the chart renders no topic Job: the platform creates the topics of `deploy/kafka/topics.yaml` with its own admin credentials, with the partitions and `retention.ms` listed there and the replication factor of the environment. The compose service `kafka-init` creates them for the local broker only. Create them before the first release: `consume` and the relay fail on a missing topic.
 
 **The gateway network** (SEC-09). The chart refuses to render with `appEnv` `prod` or `test` unless `config.GATEWAY_TRUSTED_CIDRS` is set, because without it the service reads the address of the gateway as the client address and every rate limit acts on the gateway. `values-prod.yaml` and `values-test.yaml` set `10.42.0.0/16`, the default pod network of k3s, where the gateway pods of the `gateway` namespace run; only they reach the API port (`networkPolicy.ingress.gateway`). It is a placeholder that the deployer must check: replace it with the pod CIDR of the gateway when the cluster uses another network, and narrow it to the gateway pods when the CNI gives them a range of their own (`kubectl -n gateway get pods -o wide`).
 

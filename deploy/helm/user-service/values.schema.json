@@ -712,7 +712,8 @@
           "properties": {
             "outboxPending": { "type": "integer", "minimum": 1 },
             "outboxOldestAgeSeconds": { "type": "integer", "minimum": 1 },
-            "mailBacklog": { "type": "integer", "minimum": 1 }
+            "mailBacklog": { "type": "integer", "minimum": 1 },
+            "consumerLag": { "type": "integer", "minimum": 1 }
           }
         }
       }

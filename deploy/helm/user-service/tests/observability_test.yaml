@@ -130,6 +130,18 @@ tests:
           path: spec.groups[3].rules[0].expr
           pattern: '> 7$'
 
+  - it: alerts on the consumer lag above its threshold and on any dead letter
+    template: prometheusrule.yaml.txt
+    set:
+      observability.thresholds.consumerLag: 9
+    asserts:
+      - equal:
+          path: spec.groups[3].rules[6].expr
+          value: max(user_service_consumer_lag{ namespace="users" }) > 9
+      - equal:
+          path: spec.groups[3].rules[7].expr
+          value: max(user_service_dead_letter_messages{ namespace="users" }) > 0
+
   - it: links the runbook of every alert under the base URL
     template: prometheusrule.yaml.txt
     set:

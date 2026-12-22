@@ -571,3 +571,4 @@ observability:
     outboxPending: 1000
     outboxOldestAgeSeconds: 300
     mailBacklog: 500
+    consumerLag: 1000
