@@ -1,6 +1,6 @@
 # Targets of this service that the template does not have. Documented in docs/make-targets-service.md.
 
-.PHONY: pooler-safety migration-lint integration-tests-pooler no-emf no-legacy no-legacy-selftest secret-isolation service-checks flags-lint image-runtime-test helm-test observability-lint check-gate-lanes routes-drift dlq-retention dlq-retention-selftest release-ci-check-selftest
+.PHONY: pooler-safety migration-lint integration-tests-pooler no-emf no-legacy no-legacy-selftest secret-isolation service-checks flags-lint image-runtime-test helm-test observability-lint check-gate-lanes routes-drift dlq-retention dlq-retention-selftest release-ci-check-selftest ensure-secured-valkey
 
 pooler-safety: ## Fail when SQL in the sources or migrations needs session state behind a transaction pooler
 	python3 scripts/service/pooler-safety.py
@@ -37,6 +37,10 @@ dlq-retention-selftest: ## Prove that dlq-retention fails on a dead-letter topic
 
 release-ci-check-selftest: ## Prove that the publish precondition of release-image.yml fails closed and requires the checks of docs/repository-settings.md
 	python3 scripts/service/test_release_ci_check.py
+
+# The secured Valkey servers that the integration tests connect to. Every target that runs those tests starts them.
+ensure-secured-valkey: ## Start the Valkey with ACL users and the TLS-only Valkey of the integration tests unless this shell is the development container
+	@[ "$(IN_DEV_CONTAINER)" = 1 ] || $(MAKE) --no-print-directory start-deps DEPS='valkey-acl valkey-certs valkey-tls'
 
 ROUTES_FILE := deploy/routes/user-service.json
 ROUTES_EXPORT_CMD = cargo run --locked --quiet -p service -- routes-export

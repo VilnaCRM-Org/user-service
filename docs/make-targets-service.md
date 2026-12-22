@@ -7,6 +7,7 @@ The targets of `make/service.mk`: what this service adds to the template. Class,
 | `check-gate-lanes` | HOST | none | no | Fail when a lane of the post-deploy gate is removed, undeclared, switched off in TEST or its copy of the smoke scripts is stale |
 | `dlq-retention` | HOST | none | no | Fail when a dead-letter topic of `deploy/kafka/topics.yaml` keeps its messages less than 14 days (NFR-20) |
 | `dlq-retention-selftest` | HOST | none | no | Prove that `dlq-retention` fails on a dead-letter topic below 14 days, without a retention, with a text, without a dead-letter topic and on a creation script override, and passes at exactly 14 days; part of `service-checks` |
+| `ensure-secured-valkey` | HOST | Docker | no | Start `valkey-acl`, `valkey-certs` and `valkey-tls` (compose profile `secured`) for the integration tests; a prerequisite of every target that runs them, and a no-op inside the development container |
 | `flags-lint` | HOST | none | no | Fail when a flag file has no default-off, a flag in use is removed or a step above 5 percent has no signed record, then self-test the linter |
 | `helm-test` | HOST | Docker and network access (kubeconform downloads the schemas) | no | Lint, unit-test (helm-unittest) and schema-check (kubeconform) the Helm chart for its three values files |
 | `image-runtime-test` | HOST | production image (built when `IMAGE_TO_TEST` is empty) | no | Prove the hardening of the production image: uid 10001, read-only root, no shell, no setuid, ports 8080 and 9090 |

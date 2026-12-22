@@ -31,3 +31,5 @@ mod support;
 mod valkey;
 #[cfg(test)]
 mod valkey_restart;
+#[cfg(test)]
+mod valkey_security;
