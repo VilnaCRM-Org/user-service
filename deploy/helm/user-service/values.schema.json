@@ -465,6 +465,7 @@
               "enabled": { "type": "boolean" },
               "deadlineSeconds": { "type": "integer", "minimum": 1 },
               "mailCatcherUrl": { "type": "string" },
+              "oauthClientSecret": { "type": "string" },
               "args": { "type": "array", "items": { "type": "string" } }
             },
             "additionalProperties": false

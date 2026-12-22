@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""Check the lanes of the post-deploy gate (story 15.7): `make check-gate-lanes`.
+"""Check the lanes of the post-deploy gate (story 15.7) and the test lanes of CI: `make check-gate-lanes`.
 
 The lanes are listed in tests/deployed-smoke/lanes.txt, one `<kind> <name>` per line, kind `gate` (a PostSync Job of a
-TEST deploy) or `analysis` (an AnalysisTemplate of the production canary). The check fails when
+TEST deploy), `analysis` (an AnalysisTemplate of the production canary) or `ci` (`<workflow>:<make target>`, a test lane
+of .github/workflows). The check fails when
 
   * a required lane (smoke, schemathesis, k6-smoke, canary-smoke) is missing from the list: a lane was removed;
   * a listed lane has no definition in the chart (`# lane: <name>` in gate-jobs.yaml.txt or analysis.yaml.txt), no entry
@@ -10,7 +11,13 @@ TEST deploy) or `analysis` (an AnalysisTemplate of the production canary). The c
   * the chart defines a lane that the list does not name: an undeclared Job;
   * the effective canary steps of values-prod.yaml run no `canary-smoke` analysis, or the TEST values leave the gate off;
   * the copy of the smoke scripts or of the OpenAPI snapshot under the chart's files/ differs from its source (a chart
-    cannot read outside its directory); `--sync` refreshes the copies.
+    cannot read outside its directory); `--sync` refreshes the copies;
+  * a required CI lane is missing from the list, or a listed one is removed or loosened: its workflow lost its trigger
+    (or gained a path filter), no step runs `make <target>` with its exit status kept, the job or the step may fail
+    without failing the run (`continue-on-error`) or runs under another condition than the change detection, or the
+    Makefile no longer lists the target in `make ci` (lanes of a pull request).
+
+The CI lanes are checked in a tree that holds a Makefile or .github/workflows: a copy of the chart alone has neither.
 
 Usage: check-gate-lanes.py [--root DIR] [--sync]     Exit status: 0 clean, 1 violations, 2 usage error.
 """
@@ -27,6 +34,22 @@ CHART = Path("deploy/helm/user-service")
 LANES = Path("tests/deployed-smoke/lanes.txt")
 SCRIPTS = Path("tests/deployed-smoke")
 SPEC = Path(".github/openapi-spec/spec.yaml")
+WORKFLOWS = Path(".github/workflows")
+# The test lanes that must stay listed, per workflow, with the event that has to start it.
+CI_LANES = {
+    "tests.yml": ("pull_request", ("tests-with-coverage", "doc-tests", "e2e-tests", "image-scan", "schemathesis-validate",
+                                   "smoke-load-tests")),
+    "load-tests.yml": ("pull_request", ("lint-load-tests",)),
+    "service.yml": ("pull_request", ("service-checks",)),
+    "contracts.yml": ("pull_request", ("validate-contract-snapshots", "validate-openapi-spec")),
+    "change-control.yml": ("pull_request", ("openapi-diff", "graphql-diff")),
+    "scheduled.yml": ("schedule", ("integration-tests-pooler", "restart-load-test")),
+}
+CHANGED = "needs.changes.outputs.code == 'true'"
+PUSHED = "(github.event_name == 'pull_request' || github.event.before != '0000000000000000000000000000000000000000')"
+CONDITIONS = {"", CHANGED, f"{CHANGED} && {PUSHED}"}
+# One `make` command whose exit status reaches the step: its arguments, and at most a `tee` (the run shell has pipefail).
+MAKE_LINE = re.compile(r"^make ((?:[\w./=\"$ -])+?)(?: 2>&1 \| tee \S+)?$")
 MARKER = re.compile(r"^\s*(?:\{\{-?\s*/\*\s*)?#?\s*lane:\s*([a-z0-9-]+)", re.MULTILINE)
 
 
@@ -39,8 +62,8 @@ def read_lanes(path):
         if not line or line.startswith("#"):
             continue
         parts = line.split()
-        if len(parts) != 2 or parts[0] not in ("gate", "analysis"):
-            problems.append(f"{path}:{number}: expected `gate <name>` or `analysis <name>`, found `{line}`")
+        if len(parts) != 2 or parts[0] not in ("gate", "analysis", "ci"):
+            problems.append(f"{path}:{number}: expected `gate <name>`, `analysis <name>` or `ci <name>`, found `{line}`")
             continue
         lanes.add((parts[0], parts[1]))
     return lanes, problems
@@ -59,6 +82,75 @@ def sync_pairs(root):
     pairs = [(root / SPEC, chart / "openapi-spec.txt")]
     pairs += [(source, chart / "deployed-smoke" / source.name) for source in sorted((root / SCRIPTS).glob("*.js"))]
     return pairs
+
+
+def condition(node):
+    text = str(node.get("if", "")).strip()
+    if text.startswith("${{") and text.endswith("}}"):
+        text = text[3:-2]
+    return " ".join(text.split())
+
+
+def binding(node):
+    return node.get("continue-on-error", False) is False and condition(node) in CONDITIONS
+
+
+def made_targets(workflow):
+    """The make targets that a step of a binding job runs with their exit status kept."""
+    targets = set()
+    for job in (workflow.get("jobs") or {}).values():
+        if not binding(job):
+            continue
+        for step in job.get("steps") or []:
+            if not binding(step):
+                continue
+            for line in str(step.get("run", "")).splitlines():
+                match = MAKE_LINE.match(line.strip())
+                words = match.group(1).split() if match else []
+                if not any(word.startswith("-") for word in words):
+                    targets.update(word for word in words if "=" not in word)
+    return targets
+
+
+def triggered(workflow, event):
+    # YAML 1.1 reads the key `on` as the boolean true.
+    events = workflow.get("on", workflow.get(True)) or {}
+    if event not in events:
+        return False
+    filters = events.get(event) if isinstance(events, dict) else None
+    if not isinstance(filters, dict):
+        return True
+    return not {"paths", "paths-ignore", "branches-ignore"} & set(filters) and "main" in filters.get("branches", ["main"])
+
+
+def ci_targets(makefile):
+    text = makefile.read_text() if makefile.is_file() else ""
+    return {word for line in re.findall(r"^CI_[A-Z_]+_TARGETS :?= (.*)$", text, re.MULTILINE) for word in line.split()}
+
+
+def check_ci(root, lanes):
+    if not (root / "Makefile").is_file() and not (root / WORKFLOWS).is_dir():
+        return []
+    problems = []
+    listed = {name for kind, name in lanes if kind == "ci"}
+    required = {f"{workflow}:{target}" for workflow, (_, targets) in CI_LANES.items() for target in targets}
+    for name in sorted(required - listed):
+        problems.append(f"{LANES}: the ci lane `{name}` is not listed (a lane was removed)")
+    in_make_ci = ci_targets(root / "Makefile")
+    for name in sorted(listed):
+        workflow_name, _, target = name.partition(":")
+        event = CI_LANES.get(workflow_name, ("pull_request", ()))[0]
+        workflow = load(root / WORKFLOWS / workflow_name)
+        if not workflow:
+            problems.append(f"{WORKFLOWS / workflow_name}: missing, the ci lane `{name}` is gone")
+            continue
+        if not triggered(workflow, event):
+            problems.append(f"{WORKFLOWS / workflow_name}: the ci lane `{name}` is not started by every {event}")
+        if target not in made_targets(workflow):
+            problems.append(f"{WORKFLOWS / workflow_name}: no binding step runs `make {target}` (ci lane `{name}`)")
+        if event == "pull_request" and target not in in_make_ci:
+            problems.append(f"Makefile: `{target}` is no target of make ci (ci lane `{name}`)")
+    return problems
 
 
 def check(root):
@@ -104,7 +196,7 @@ def check(root):
             problems.append(f"{source}: missing")
         elif not copy.is_file() or copy.read_bytes() != source.read_bytes():
             problems.append(f"{copy}: differs from {source}; run scripts/service/check-gate-lanes.py --sync")
-    return problems
+    return problems + check_ci(root, lanes)
 
 
 def main(argv):
