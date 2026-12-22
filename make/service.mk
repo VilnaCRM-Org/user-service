@@ -1,6 +1,6 @@
 # Targets of this service that the template does not have. Documented in docs/make-targets-service.md.
 
-.PHONY: pooler-safety migration-lint integration-tests-pooler no-emf no-legacy no-legacy-selftest secret-isolation service-checks flags-lint image-runtime-test helm-test observability-lint check-gate-lanes routes-drift dlq-retention dlq-retention-selftest release-ci-check-selftest ensure-secured-valkey
+.PHONY: pooler-safety migration-lint integration-tests-pooler no-emf no-legacy no-legacy-selftest secret-isolation service-checks flags-lint image-runtime-test helm-test observability-lint check-gate-lanes routes-drift dlq-retention dlq-retention-selftest release-ci-check-selftest image-findings-issue-selftest ensure-secured-valkey
 
 pooler-safety: ## Fail when SQL in the sources or migrations needs session state behind a transaction pooler
 	python3 scripts/service/pooler-safety.py
@@ -37,6 +37,9 @@ dlq-retention-selftest: ## Prove that dlq-retention fails on a dead-letter topic
 
 release-ci-check-selftest: ## Prove that the publish precondition of release-image.yml fails closed and requires the checks of docs/repository-settings.md
 	python3 scripts/service/test_release_ci_check.py
+
+image-findings-issue-selftest: ## Prove that the writer of the image-scan issue opens one issue, updates it instead of a second one and changes nothing without findings
+	python3 scripts/service/test_image_findings_issue.py
 
 # The secured Valkey servers that the integration tests connect to. Every target that runs those tests starts them.
 ensure-secured-valkey: ## Start the Valkey with ACL users and the TLS-only Valkey of the integration tests unless this shell is the development container
@@ -103,7 +106,7 @@ secret-isolation: ## Fail when a pull-request job has a write token, a secret or
 
 # The gate of the service workflow (story 16.4). helm-test and observability-lint need Docker, routes-drift builds
 # the service. The cheap greps run first.
-SERVICE_CHECKS := pooler-safety migration-lint no-emf no-legacy no-legacy-selftest secret-isolation flags-lint check-gate-lanes dlq-retention dlq-retention-selftest release-ci-check-selftest helm-test observability-lint routes-drift
+SERVICE_CHECKS := pooler-safety migration-lint no-emf no-legacy no-legacy-selftest secret-isolation flags-lint check-gate-lanes dlq-retention dlq-retention-selftest release-ci-check-selftest image-findings-issue-selftest helm-test observability-lint routes-drift
 
 service-checks: ## Run the checks of this service: pooler safety, migration lint, no-EMF, no-legacy, secret isolation, flags, gate lanes, chart tests, promtool, route drift
 	@for target in $(SERVICE_CHECKS); do \
