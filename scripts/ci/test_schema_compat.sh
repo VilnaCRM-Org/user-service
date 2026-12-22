@@ -41,6 +41,10 @@ run() {
   (cd "$1" && STUB="$2" SCHEMA_COMPAT_WORKTREE="$scratch/worktree" SCHEMA_COMPAT_TEST_CMD="$scratch/stub.sh" "$script" "${3:-main}") >"$scratch/out" 2>&1
 }
 
+# The integration tests of the merge base connect to the secured Valkey servers, so the target starts them.
+plan="$(make -C "$(dirname "$script")/../.." --no-print-directory -n schema-compat IN_DEV_CONTAINER=0)"
+grep -qF 'valkey-acl valkey-certs valkey-tls' <<<"$plan" || fail "make schema-compat must start the secured Valkey servers"
+
 repo="$(new_repo same)"
 run "$repo" 'false' || fail "an unchanged migrations directory must not run the tests: $(cat "$scratch/out")"
 grep -q 'nothing to check' "$scratch/out" || fail "an unchanged migrations directory must say so"

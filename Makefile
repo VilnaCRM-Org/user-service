@@ -282,10 +282,6 @@ unit-tests: ## Run the unit tests and the documentation tests
 doc-tests: ## Run the documentation tests
 	$(EXEC) $(DOCTEST_CMD)
 
-# ensure-secured-valkey (make/service.mk) starts the Valkey servers with access control and TLS that the
-# integration tests connect to.
-integration-tests integration-tests-pooler all-tests tests-with-coverage coverage-xml coverage-html mutation-tests mutation-tests-diff: ensure-secured-valkey
-
 integration-tests: ensure-deps setup-test-db ## Run the integration tests against the compose backing services
 	$(EXEC) $(TEST_ENV) $(INTEGRATION_CMD)
 
