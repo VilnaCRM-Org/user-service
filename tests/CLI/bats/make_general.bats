@@ -259,6 +259,29 @@ STUB
   done
 }
 
+@test "run-ci-stages.sh kills a stage that ignores the signals and reports nothing left" {
+  cat >"${tmp}/make" <<STUB
+#!/bin/bash
+trap '' HUP INT TERM
+echo "\$\$" >"${tmp}/pid"
+while :; do sleep 0.2; done
+STUB
+  chmod +x "${tmp}/make"
+  local runner status=0 state
+  MAKE_COMMAND="${tmp}/make" scripts/run-ci-stages.sh stubborn >/dev/null 2>"${tmp}/errors" 3>&- &
+  runner=$!
+  for _ in {1..50}; do
+    [[ ! -s "${tmp}/pid" ]] || break
+    sleep 0.1
+  done
+  kill -s TERM "${runner}"
+  wait "${runner}" || status=$?
+  assert_equal "${status}" 143
+  state="$(ps -o stat= -p "$(cat "${tmp}/pid")" || true)"
+  [[ -z "${state}" || "${state}" == Z* ]] || fail 'the stage outlived the runner'
+  assert_equal "$(cat "${tmp}/errors")" ''
+}
+
 # Prints what a stand-in for docker is given by the target or script that follows.
 docker_arguments_stub() {
   # shellcheck disable=SC2016 # the dollar signs belong to the stand-in

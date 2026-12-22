@@ -28,6 +28,15 @@ groups_run() {
   '
 }
 
+# Waits up to five seconds until no process of the given process groups runs.
+groups_end() {
+  for _ in {1..50}; do
+    groups_run "$@" || return 0
+    sleep 0.1
+  done
+  return 1
+}
+
 # Ends the stages that still run. `jobs -p` has a stage from the moment it is started, and prints the process group.
 cleanup() {
   local group stages=()
@@ -35,11 +44,10 @@ cleanup() {
   while IFS= read -r group; do stages+=("${group}"); done < <(jobs -p)
   if ((${#stages[@]} > 0)); then
     for group in "${stages[@]}"; do kill -- "-${group}" 2> /dev/null || true; done
-    for _ in {1..50}; do
-      groups_run "${stages[@]}" || break
-      sleep 0.1
-    done
-    for group in "${stages[@]}"; do kill -s KILL -- "-${group}" 2> /dev/null || true; done
+    if ! groups_end "${stages[@]}"; then
+      for group in "${stages[@]}"; do kill -s KILL -- "-${group}" 2> /dev/null || true; done
+      groups_end "${stages[@]}" || echo "run-ci-stages: a command of a stopped stage still runs" >&2
+    fi
   fi
   rm -rf -- "${work}"
 }
@@ -51,6 +59,8 @@ trap 'exit 143' TERM
 run_stage() {
   local stage="$1" status=0
   "${MAKE_COMMAND:-make}" --no-print-directory "${stage}" > "${work}/${stage}.log" 2>&1 < /dev/null || status=$?
+  # The stage is a background process group: without this, a terminal with `stty tostop` would stop it here.
+  trap '' TTOU
   # One block at a time: mkdir is the lock.
   until mkdir "${work}/print.lock" 2> /dev/null; do sleep 0.1; done
   echo "=== ${stage} ==="
