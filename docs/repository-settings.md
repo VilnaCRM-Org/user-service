@@ -124,7 +124,7 @@ The jobs that are not required have a reason:
 
 The jobs of `supply-chain.yml` named `dependency-policy` and `secrets-scan` run only on the daily schedule, and `dependency-review` only on pull requests. `cargo-audit` runs on all three.
 
-The workflows `release.yml`, `release-image.yml`, `template-sync-app.yml`, `template-sync-pat.yml`, `coverage.yml` and `scheduled.yml` do not run on pull requests, so they have no status check. A failed scheduled run is a failed workflow run with GitHub's standard notification; no issue is opened automatically.
+The workflows `release.yml`, `release-image.yml`, `template-sync-app.yml`, `template-sync-pat.yml`, `coverage.yml` and `scheduled.yml` do not run on pull requests, so they have no status check. A failed scheduled run is a failed workflow run with GitHub's standard notification; an issue is opened automatically only for findings of the weekly image scan (job `image-findings-issue` of `scheduled.yml`, which links to the run and names no finding).
 
 ## Merging
 

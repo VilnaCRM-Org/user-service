@@ -196,6 +196,7 @@ check_workflow_hygiene() {
   local file=$1 pull_requests=0
   runs_on_pull_requests "${file}" && pull_requests=1
   awk -v exempt_list='release sync' -v scanning_list='codeql clippy-sarif-upload code-scanning' \
+    -v reporting_list='image-findings-issue' \
     -v pull_requests="${pull_requests}" '
     function out(msg) { print "(a) " FILENAME ": " msg }
     # The line with the quotes (single or double) of a key at its start removed: "lint": reads as lint:.
@@ -234,6 +235,7 @@ check_workflow_hygiene() {
     function grant(scope) {
       if (scope == "security-events" && (job in scanning)) return
       if (!pull_requests && (job in exempt)) return
+      if (scope == "issues" && !pull_requests && (job in reporting)) return
       out("job " job " grants " scope ": write")
     }
     # The value of a permissions key, read in full and failing closed: read-all, write-all, or a mapping (a block or
@@ -299,6 +301,8 @@ check_workflow_hygiene() {
       else if (text + 0 > limit) out("job " job " has timeout-minutes " text ", above the limit of " limit " of NFR39")
     }
     BEGIN {
+      n = split(reporting_list, r, " ")
+      for (i = 1; i <= n; i++) reporting[r[i]] = 1
       n = split(exempt_list, e, " ")
       for (i = 1; i <= n; i++) exempt[e[i]] = 1
       n = split(scanning_list, e, " ")
