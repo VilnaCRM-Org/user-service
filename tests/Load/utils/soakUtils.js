@@ -1,5 +1,7 @@
 import http from 'k6/http';
 
+import MailCatcherUtils from './mailCatcherUtils.js';
+
 /**
  * Helpers of the soak scenarios: a steady, long arrival rate against one long-running flow.
  *
@@ -75,5 +77,22 @@ export default class SoakUtils {
     });
 
     return users;
+  }
+
+  /**
+   * Confirms the accounts with the tokens of their confirmation mails: a social link is refused for an unconfirmed one.
+   */
+  confirmUsers(users) {
+    const mailCatcher = new MailCatcherUtils(this.utils);
+    mailCatcher.getConfirmationTokensFor(users.map(user => user.email)).forEach(token => {
+      const response = http.patch(
+        `${this.utils.getBaseUsersUrl()}/confirm`,
+        JSON.stringify({ token }),
+        this.utils.getMergePatchHeader()
+      );
+      if (response.status !== 200) {
+        throw new Error(`Confirming a seeded user answered ${response.status}`);
+      }
+    });
   }
 }

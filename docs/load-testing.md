@@ -102,6 +102,20 @@ Every run writes one self-contained HTML dashboard to `tests/Load/results/<prefi
 
 The scenario script `execute-load-test.sh` in `tests/Load` is the single entry point of every runner. It exits with status 2 and prints its usage when the scenario is empty or unknown.
 
+## Soak
+
+`make soak-load-tests` runs every script of `tests/Load/soak` (except `restartUnderLoad`) in rounds and fails when a flow crosses its thresholds or the memory of the app or of a worker keeps growing; the rounds and tolerances are described at the top of `tests/Load/run-soak.sh`. `make soak-load-tests scenarios="socialLink setPassword"` runs some of them. It is not a gate of a pull request and no workflow runs it yet; run it by hand.
+
+| Scenario | The flow of one iteration |
+| --- | --- |
+| `avatar` | upload, serve (`GET /api/avatars/{key}`, `image/webp`), remove, `404` afterwards |
+| `socialLink` | start a link, complete it through the callback, unlink (tombstone), refused social sign-in with the unlinked account (`409`) |
+| `emailChange` | request a new address, then confirm it or cancel it (in turn) with the token of the mail |
+| `setPassword` | social sign-up (an account without a password), `setPasswordUser`, sign-in with the new password |
+| `graphqlErrors`, `mailFlow`, `notificationPublish`, `outboxRelay` | failing GraphQL requests; registration and reset mails; profile-change notifications; batch registrations |
+
+The social flows use the provider stand-in: a code `soak.<base64url of an e-mail address>` names its own GitHub account with that address, so that each virtual user links its own.
+
 ## Adding a scenario
 
 A scenario is one script and one configuration entry; no runner needs an edit.

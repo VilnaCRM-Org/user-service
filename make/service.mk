@@ -28,6 +28,7 @@ observability-lint: ## Check the alerts (promtool check and test), runbooks, met
 
 check-gate-lanes: ## Fail when a lane of the post-deploy gate is removed, undeclared, switched off in TEST or its copy of the smoke scripts is stale
 	python3 scripts/service/check-gate-lanes.py
+	python3 scripts/service/test_check_gate_lanes.py
 
 dlq-retention: ## Fail when a dead-letter topic of deploy/kafka/topics.yaml keeps its messages less than 14 days (NFR-20)
 	python3 scripts/service/dlq-retention.py

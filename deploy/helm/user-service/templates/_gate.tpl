@@ -11,7 +11,7 @@ The name of the ConfigMap that holds the deployed smoke scripts and the OpenAPI 
 
 {{- /*
 The pod of a gate or analysis Job. Call with (dict "root" . "component" "gate" "name" "smoke" "image" <image> "args" <list>
-"env" <dict> "resources" <resources>). The pod meets the restricted Pod Security profile like every pod of the release:
+"env" <dict> "secretEnv" <dict name -> (name, key)> "resources" <resources>). The pod meets the restricted Pod Security profile like every pod of the release:
 the root file system is read-only, /tmp is an in-memory volume, and the scripts are mounted read-only. No service account
 token is mounted. The pods carry the name, instance and component labels that the network policies select.
 */ -}}
@@ -39,6 +39,13 @@ spec:
         {{- range $key, $value := .env }}
         - name: {{ $key }}
           value: {{ $value | quote }}
+        {{- end }}
+        {{- range $key, $ref := .secretEnv }}
+        - name: {{ $key }}
+          valueFrom:
+            secretKeyRef:
+              name: {{ $ref.name | quote }}
+              key: {{ $ref.key | quote }}
         {{- end }}
       securityContext:
         {{- toYaml $root.Values.containerSecurityContext | nindent 8 }}

@@ -8,6 +8,7 @@
 {{- $image := "" }}
 {{- $args := list }}
 {{- $env := dict "BASE_URL" $base }}
+{{- $secretEnv := dict }}
 {{- if eq $lane "smoke" }}
 # lane: smoke
 {{- $image = $g.images.k6 }}
@@ -21,6 +22,10 @@
 # lane: k6-smoke
 {{- $image = $g.images.k6 }}
 {{- $args = list "run" "/scripts/load-smoke.js" }}
+{{- $_ := set $env "MAIL_CATCHER_URL" (required "gate.lanes.k6-smoke.mailCatcherUrl is required: the k6 smoke confirms its account with the token from the mail catcher of the environment" $cfg.mailCatcherUrl) }}
+{{- $secret := required "gate.lanes.k6-smoke.oauthClientSecret is required: the k6 smoke asks tokens for the OAuth client of this Secret" $cfg.oauthClientSecret }}
+{{- $_ := set $secretEnv "OAUTH_CLIENT_ID" (dict "name" $secret "key" "client-id") }}
+{{- $_ := set $secretEnv "OAUTH_CLIENT_SECRET" (dict "name" $secret "key" "client-secret") }}
 {{- else }}
 {{- fail (printf "gate.lanes.%s is not a lane of the chart: the lanes are smoke, schemathesis and k6-smoke (tests/deployed-smoke/lanes.txt)" $lane) }}
 {{- end }}
@@ -49,7 +54,7 @@ spec:
   activeDeadlineSeconds: {{ $cfg.deadlineSeconds }}
   ttlSecondsAfterFinished: {{ $g.ttlSecondsAfterFinished | default 3600 }}
   template:
-    {{- include "user-service.gatePod" (dict "root" $ "component" "gate" "name" $lane "image" $image "args" $args "env" $env "resources" $g.resources) | nindent 4 }}
+    {{- include "user-service.gatePod" (dict "root" $ "component" "gate" "name" $lane "image" $image "args" $args "env" $env "secretEnv" $secretEnv "resources" $g.resources) | nindent 4 }}
 {{- end }}
 {{- end }}
 {{- end }}
