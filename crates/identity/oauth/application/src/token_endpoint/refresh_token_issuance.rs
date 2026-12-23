@@ -80,6 +80,12 @@ impl RefreshTokenIssuance {
         }
     }
 
+    /// Revokes the refresh token `id` that this service stored.
+    pub(crate) async fn withdraw(&self, id: &TokenId) -> Result<(), TokenError> {
+        self.tokens.revoke(id).await?;
+        Ok(())
+    }
+
     /// The refresh token that goes with `access`, issued to `client` for `holder`.
     ///
     /// The record points to the access token only when that one was stored. It is saved last, so a
