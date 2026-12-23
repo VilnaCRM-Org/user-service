@@ -2,7 +2,9 @@ use shared_infrastructure::persistence::MIGRATOR;
 use sqlx::PgPool;
 use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
 use user_domain::deletion::UnconfirmedAccounts as _;
-use user_domain::user::{User, UserColumn, UserRecord, UserRepository as _, UserRepositoryError};
+use user_domain::user::{
+    AccountPresence as _, User, UserColumn, UserRecord, UserRepository as _, UserRepositoryError,
+};
 use user_infrastructure::persistence::PgUserRepository;
 
 use crate::support::{at, busy_pool, id, record, user};
@@ -190,6 +192,22 @@ async fn the_exact_lookup_is_case_sensitive_and_the_other_lookups_are_not(pool: 
     assert_eq!(any_case.len(), 1);
     assert_eq!(any_case[0].id(), id(1));
     assert_eq!(many.len(), 2);
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn a_settled_account_is_found_only_by_its_exact_address(pool: PgPool) {
+    let users = PgUserRepository::new(pool.clone());
+    users.save(&user(1, "Ann@Example.com")).await.unwrap();
+
+    assert!(users.has_settled_account("Ann@Example.com").await.unwrap());
+    assert!(!users.has_settled_account("ann@example.com").await.unwrap());
+    assert!(!users.has_settled_account("bob@example.com").await.unwrap());
+
+    pool.close().await;
+    assert_eq!(
+        users.has_settled_account("Ann@Example.com").await,
+        Err(UserRepositoryError::Unavailable)
+    );
 }
 
 #[sqlx::test(migrator = "MIGRATOR")]
