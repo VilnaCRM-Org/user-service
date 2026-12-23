@@ -109,18 +109,12 @@ pub enum GuardedSave {
 /// Stores the credentials of the users.
 #[async_trait::async_trait]
 pub trait PasskeyCredentialStore: std::fmt::Debug + Send + Sync {
-    /// Stores a new credential; answers `false`, and stores nothing, when a credential with the
-    /// same credential id is stored already (the unique index decides a race between two
-    /// registrations of one authenticator).
-    ///
-    /// # Errors
-    ///
-    /// [`PasskeyStoreError`] when the store fails.
-    async fn save(&self, credential: &PasskeyCredential) -> Result<bool, PasskeyStoreError>;
-
     /// Stores a new credential only while the password of its account is still
     /// `expected_password_hash`, in one transaction that keeps a change of the password waiting,
     /// so that a registration cannot outlive a reset that ran beside it.
+    ///
+    /// Answers [`GuardedSave::Taken`] when a credential with the same credential id is stored
+    /// already: the unique index decides a race between two registrations of one authenticator.
     ///
     /// # Errors
     ///

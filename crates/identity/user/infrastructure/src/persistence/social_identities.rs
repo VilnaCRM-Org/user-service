@@ -46,6 +46,19 @@ pub struct PgSocialIdentities {
 }
 
 impl PgSocialIdentities {
+    /// Stores `identity` whatever its account holds by now. The service links with
+    /// `link_if_unchanged`: this is for fixtures.
+    ///
+    /// # Errors
+    ///
+    /// The errors of `link_if_unchanged`.
+    pub async fn insert(&self, identity: &SocialIdentity) -> Result<(), SocialIdentityError> {
+        let mut connection = self.pool.acquire().await.map_err(failed_sql)?;
+        insert_identity(&mut connection, identity)
+            .await
+            .map_err(|error| link_failed(&error))
+    }
+
     /// The repository over `pool`.
     #[must_use]
     pub const fn new(pool: PgPool) -> Self {
@@ -87,21 +100,6 @@ impl PgSocialIdentities {
         if removed == 0 {
             return Err(SocialIdentityError::NotFound);
         }
-        transaction.commit().await.map_err(failed_sql)
-    }
-
-    async fn save_and_forget(
-        &self,
-        identity: &SocialIdentity,
-        record: &UnlinkedSocialIdentity,
-    ) -> Result<(), SocialIdentityError> {
-        let mut transaction = self.pool.begin().await.map_err(failed_sql)?;
-        insert_identity(&mut transaction, identity)
-            .await
-            .map_err(|error| link_failed(&error))?;
-        delete_tombstone(&mut transaction, record)
-            .await
-            .map_err(failed_sql)?;
         transaction.commit().await.map_err(failed_sql)
     }
 
@@ -234,13 +232,6 @@ pub(super) fn link_failed(error: &sqlx::Error) -> SocialIdentityError {
 
 #[async_trait]
 impl SocialIdentityRepository for PgSocialIdentities {
-    async fn insert(&self, identity: &SocialIdentity) -> Result<(), SocialIdentityError> {
-        let mut connection = self.pool.acquire().await.map_err(failed_sql)?;
-        insert_identity(&mut connection, identity)
-            .await
-            .map_err(|error| link_failed(&error))
-    }
-
     async fn link_if_unchanged(
         &self,
         identity: &SocialIdentity,
@@ -307,14 +298,6 @@ impl SocialIdentityRepository for PgSocialIdentities {
         record: &UnlinkedSocialIdentity,
     ) -> Result<(), SocialIdentityError> {
         self.remove_and_record(identity, record).await
-    }
-
-    async fn save_and_forget_unlink(
-        &self,
-        identity: &SocialIdentity,
-        record: &UnlinkedSocialIdentity,
-    ) -> Result<(), SocialIdentityError> {
-        self.save_and_forget(identity, record).await
     }
 }
 

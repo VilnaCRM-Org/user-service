@@ -59,10 +59,6 @@ impl SocialIdentityRepository for Racy {
             .await
     }
 
-    async fn insert(&self, identity: &SocialIdentity) -> Result<(), SocialIdentityError> {
-        self.inner.insert(identity).await
-    }
-
     async fn touch_last_used(
         &self,
         id: &str,
@@ -118,14 +114,6 @@ impl SocialIdentityRepository for Racy {
     ) -> Result<(), SocialIdentityError> {
         self.removed.store(true, Ordering::SeqCst);
         self.inner.remove_and_record_unlink(identity, record).await
-    }
-
-    async fn save_and_forget_unlink(
-        &self,
-        identity: &SocialIdentity,
-        record: &UnlinkedSocialIdentity,
-    ) -> Result<(), SocialIdentityError> {
-        self.inner.save_and_forget_unlink(identity, record).await
     }
 }
 

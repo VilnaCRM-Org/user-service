@@ -282,13 +282,9 @@ impl PasskeyCredentialStore for MemoryCredentials {
         credential: &PasskeyCredential,
         _expected_password_hash: &str,
     ) -> Result<GuardedSave, PasskeyStoreError> {
-        self.save(credential).await.map(|_| GuardedSave::Stored)
-    }
-
-    async fn save(&self, credential: &PasskeyCredential) -> Result<bool, PasskeyStoreError> {
         self.check()?;
         locked(&self.rows).push(credential.clone());
-        Ok(true)
+        Ok(GuardedSave::Stored)
     }
 
     async fn record_usage(

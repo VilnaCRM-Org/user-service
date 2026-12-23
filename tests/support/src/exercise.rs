@@ -161,7 +161,6 @@ pub async fn passkey_credentials(store: &dyn PasskeyCredentialStore) {
 }
 
 async fn saves(store: &dyn PasskeyCredentialStore, credential: &PasskeyCredential) {
-    let _answer = store.save(credential).await;
     let _answer = store.save_if_password(credential, "hash").await;
 }
 
@@ -211,13 +210,11 @@ pub async fn social_identities(store: &dyn SocialIdentityRepository) {
 }
 
 async fn writes(store: &dyn SocialIdentityRepository, link: &SocialIdentity) {
-    let _answer = store.insert(link).await;
     let _answer = store.touch_last_used("i", SystemTime::UNIX_EPOCH).await;
     let _answer = store.delete(link).await;
 }
 
 async fn finders(store: &dyn SocialIdentityRepository) {
-    let _answer = store.insert(&social_link()).await;
     let _answer = store.find_by_account(SocialProvider::Github, "p").await;
     let _answer = store
         .find_by_user_and_provider("u", SocialProvider::Github)
@@ -227,7 +224,6 @@ async fn finders(store: &dyn SocialIdentityRepository) {
 
 async fn unlinking(store: &dyn SocialIdentityRepository, link: &SocialIdentity) {
     let _answer = store.remove_and_record_unlink(link, &social_unlink()).await;
-    let _answer = store.save_and_forget_unlink(link, &social_unlink()).await;
     let _answer = store
         .link_if_unchanged(link, None, LinkGuard::Password("hash"))
         .await;
