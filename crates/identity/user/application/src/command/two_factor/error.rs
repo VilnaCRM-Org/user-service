@@ -71,6 +71,23 @@ impl TwoFactorError {
     pub const TOO_MANY_ATTEMPTS_CODE: &'static str = "TWO_FACTOR_TOO_MANY_ATTEMPTS";
     /// The stable code of [`TwoFactorError::ReauthenticationRequired`].
     pub const REAUTHENTICATION_REQUIRED_CODE: &'static str = "REAUTHENTICATION_REQUIRED";
+
+    /// The reason of the audit line, when the caller may not make the change.
+    pub(crate) const fn refusal(&self) -> Option<&'static str> {
+        match self {
+            Self::AuthenticationRequired => Some("unauthenticated"),
+            Self::AccessDenied => Some("forbidden"),
+            Self::ReauthenticationRequired => Some("reauthentication_required"),
+            Self::AccountUnconfirmed => Some("account_unconfirmed"),
+            Self::AlreadyEnabled
+            | Self::NotEnabled
+            | Self::SetupNotInitiated
+            | Self::CodeInvalid
+            | Self::TooManyAttempts { .. }
+            | Self::Unavailable { .. }
+            | Self::Failed(..) => None,
+        }
+    }
 }
 
 /// What failed behind a [`TwoFactorError::Failed`].

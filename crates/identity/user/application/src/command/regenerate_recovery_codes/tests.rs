@@ -1,5 +1,6 @@
 use std::time::Duration;
 
+use crate::audit::doubles::assert_refused;
 use test_support::users::InMemoryUsers;
 
 use super::SUDO_MODE_TTL;
@@ -59,6 +60,7 @@ async fn an_older_session_must_sign_in_again() {
         Err(TwoFactorError::ReauthenticationRequired)
     ));
     assert_eq!(rig.store.stored()[0].id, "old");
+    assert_refused(&rig.audit, "reauthentication_required");
 }
 
 #[tokio::test]

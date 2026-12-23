@@ -5,6 +5,7 @@
 //! sessions this call revoked is written to the outbox in the same transaction, also when that
 //! number is zero.
 
+use crate::audit;
 use serde_json::json;
 use shared_application::outbox::user_event_message;
 use shared_domain::BoxError;
@@ -40,6 +41,12 @@ impl SignOutAllHandler {
         let user_id = user_of(caller)?;
         let holds = self.session.holds(caller).await;
         if !holds.map_err(SignOutError::Store)? {
+            audit::refused_change(
+                self.ports.audit.as_ref(),
+                Some(caller.subject()),
+                caller.session_id(),
+                Some("unauthenticated"),
+            );
             return Err(SignOutFailure::Unauthenticated);
         }
         let now = self.ports.clock.now();

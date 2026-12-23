@@ -1,5 +1,6 @@
 use std::time::Duration;
 
+use crate::audit::doubles::assert_refused;
 use test_support::users::InMemoryUsers;
 use user_domain::access_token::{Principal, ROLE_USER};
 use user_domain::user::{UserRecord, UserRepository as _};
@@ -33,6 +34,7 @@ async fn a_session_older_than_the_window_must_sign_in_again_and_nothing_is_store
     ));
     let stored = rig.users.find_by_id(USER_ID).await.unwrap().unwrap();
     assert_eq!(stored.two_factor_secret(), None);
+    assert_refused(&rig.audit, "reauthentication_required");
 }
 
 #[tokio::test]

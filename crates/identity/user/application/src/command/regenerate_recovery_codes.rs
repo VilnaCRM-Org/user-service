@@ -1,6 +1,8 @@
 //! Replaces the recovery codes (`RegenerateRecoveryCodesCommandHandler`): every old code stops
 //! working and eight new ones are shown once. It needs a recent sign-in (sudo mode).
 
+use crate::audit;
+use shared_domain::AuditLog;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -20,6 +22,8 @@ pub const SUDO_MODE_TTL: Duration = Duration::from_secs(300);
 /// What the regeneration reads and writes.
 #[derive(Debug, Clone)]
 pub struct RegeneratePorts {
+    /// The `auth_audit` channel.
+    pub audit: Arc<dyn AuditLog>,
     /// The users.
     pub users: Arc<dyn UserRepository>,
     /// The session of the caller.
@@ -54,6 +58,17 @@ impl RegenerateRecoveryCodesHandler {
     /// [`TwoFactorError::ReauthenticationRequired`] when the session is older than
     /// [`SUDO_MODE_TTL`] or unknown and [`TwoFactorError::Failed`] when a dependency fails.
     pub async fn regenerate(&self, caller: &Principal) -> Result<Vec<String>, TwoFactorError> {
+        self.replace(caller).await.inspect_err(|error| {
+            audit::refused_change(
+                self.ports.audit.as_ref(),
+                Some(caller.subject()),
+                caller.session_id(),
+                error.refusal(),
+            );
+        })
+    }
+
+    async fn replace(&self, caller: &Principal) -> Result<Vec<String>, TwoFactorError> {
         let user = resolve(self.ports.users.as_ref(), caller).await?;
         if !user.is_two_factor_enabled() {
             return Err(TwoFactorError::NotEnabled);

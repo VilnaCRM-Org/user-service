@@ -70,3 +70,15 @@ impl From<PasskeyEventsFailed> for PasskeyManagementError {
         Self::Failed(PasskeyManagementFailure::Events(error))
     }
 }
+
+impl PasskeyManagementError {
+    /// The reason of the audit line, when the caller may not make the change.
+    pub(crate) const fn refusal(&self) -> Option<&'static str> {
+        match self {
+            Self::Forbidden => Some("forbidden"),
+            Self::Unauthenticated => Some("unauthenticated"),
+            Self::StepUp(error) => error.refusal(),
+            Self::NotFound | Self::LastSignInMethod | Self::Failed(..) => None,
+        }
+    }
+}

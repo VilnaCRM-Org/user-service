@@ -509,3 +509,22 @@ async fn a_store_without_transactions_stores_a_pending_step_whatever_the_passwor
         Ok(true)
     );
 }
+
+/// The stores of the tests keep no password of their own to compare, so what the port does
+/// without a check is to store both rows.
+#[tokio::test]
+async fn a_store_without_a_check_of_its_own_opens_the_session() {
+    let rig = Parts::default().rig();
+    let session = rig.store.sessions.lock().unwrap()[0].clone();
+    let token = rig.store.token("digest:secret-0");
+
+    let opened = rig
+        .store
+        .open_session(&session, &token, "any-hash", false)
+        .await
+        .unwrap();
+
+    assert!(opened);
+    assert_eq!(rig.store.sessions.lock().unwrap().len(), 2);
+    assert_eq!(rig.store.tokens.lock().unwrap().len(), 2);
+}

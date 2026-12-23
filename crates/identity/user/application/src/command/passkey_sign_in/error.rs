@@ -65,12 +65,14 @@ pub enum PasskeySignInFailure {
 
 impl From<PasskeySignInFailure> for PasskeySignInError {
     fn from(failure: PasskeySignInFailure) -> Self {
-        match failure {
+        if matches!(
+            failure,
             PasskeySignInFailure::Session(SignInFailure::CredentialsChanged)
-            | PasskeySignInFailure::Pending(SignInFailure::CredentialsChanged) => {
-                Self::CredentialsChanged
-            }
-            other => Self::Failed(other),
+                | PasskeySignInFailure::Pending(SignInFailure::CredentialsChanged)
+        ) {
+            Self::CredentialsChanged
+        } else {
+            Self::Failed(failure)
         }
     }
 }

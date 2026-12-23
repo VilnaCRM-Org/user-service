@@ -143,7 +143,12 @@ impl From<TwoFactorStoreError> for CompleteTwoFactorError {
 fn not_issued(failure: SignInFailure) -> CompleteTwoFactorError {
     match failure {
         SignInFailure::CredentialsChanged => CompleteTwoFactorError::CredentialsChanged,
-        other => CompleteTwoFactorError::Failed(CompleteTwoFactorFailure::Issue(other)),
+        other @ (SignInFailure::Users(..)
+        | SignInFailure::Sessions(..)
+        | SignInFailure::Hashing(..)
+        | SignInFailure::Signing(..)) => {
+            CompleteTwoFactorError::Failed(CompleteTwoFactorFailure::Issue(other))
+        }
     }
 }
 

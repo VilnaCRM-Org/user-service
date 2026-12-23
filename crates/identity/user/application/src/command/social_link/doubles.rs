@@ -1,5 +1,6 @@
 //! Doubles of the ports of the social link, and a handler assembled from them.
 
+use crate::command::sign_in::doubles::RecordedAudit;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
@@ -76,11 +77,13 @@ pub(crate) struct Wiring {
     pub(crate) session: FoundSession,
     pub(crate) step_up: StepUp,
     pub(crate) sink: Arc<RecordedEvents>,
+    pub(crate) audit: Arc<RecordedAudit>,
 }
 
 /// The handler over the doubles of a test.
 pub(crate) fn handler(wiring: Wiring) -> SocialLinkHandler {
     SocialLinkHandler::new(SocialLinkPorts {
+        audit: wiring.audit,
         flows: wiring.flows,
         providers: wiring.providers,
         identities: Arc::<MemoryIdentities>::clone(&wiring.identities),
@@ -101,6 +104,7 @@ pub(crate) struct Rig {
     pub(crate) provider: Arc<ScriptedProvider>,
     pub(crate) identities: Arc<MemoryIdentities>,
     pub(crate) events: Arc<RecordedEvents>,
+    pub(crate) audit: Arc<RecordedAudit>,
 }
 
 /// The parts of a rig that a test replaces.
@@ -150,7 +154,9 @@ impl Parts {
         let identities = Arc::new(self.identities);
         let events = Arc::new(self.events);
         let client: Arc<dyn SocialProviderClient> = Arc::<ScriptedProvider>::clone(&provider);
+        let audit = Arc::new(RecordedAudit::default());
         let handler = handler(Wiring {
+            audit: Arc::<RecordedAudit>::clone(&audit),
             flows: Arc::<Flows>::clone(&flows),
             providers: SocialProviders::new(vec![client]),
             identities: Arc::<MemoryIdentities>::clone(&identities),
@@ -165,6 +171,7 @@ impl Parts {
             provider,
             identities,
             events,
+            audit,
         }
     }
 }

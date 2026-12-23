@@ -5,6 +5,8 @@
 //! the confirmation needs no check of its own, because it only completes a secret that a setup of
 //! a recent sign-in stored.
 
+use crate::audit;
+use shared_domain::AuditLog;
 use std::sync::Arc;
 
 use shared_domain::Clock;
@@ -20,6 +22,8 @@ use super::two_factor::{TwoFactorError, resolve};
 /// What the setup reads and writes.
 #[derive(Debug, Clone)]
 pub struct SetupPorts {
+    /// The `auth_audit` channel.
+    pub audit: Arc<dyn AuditLog>,
     /// The users.
     pub users: Arc<dyn UserRepository>,
     /// Creates the secret and the provisioning URI.
@@ -60,6 +64,17 @@ impl SetupTwoFactorHandler {
     /// [`SUDO_MODE_TTL`](super::regenerate_recovery_codes::SUDO_MODE_TTL) or unknown and
     /// [`TwoFactorError::Failed`] when a dependency fails. Nothing is stored for any of them.
     pub async fn setup(&self, caller: &Principal) -> Result<TotpSetup, TwoFactorError> {
+        self.store_secret(caller).await.inspect_err(|error| {
+            audit::refused_change(
+                self.ports.audit.as_ref(),
+                Some(caller.subject()),
+                caller.session_id(),
+                error.refusal(),
+            );
+        })
+    }
+
+    async fn store_secret(&self, caller: &Principal) -> Result<TotpSetup, TwoFactorError> {
         let mut user = resolve(self.ports.users.as_ref(), caller).await?;
         if !user.is_confirmed() {
             return Err(TwoFactorError::AccountUnconfirmed);

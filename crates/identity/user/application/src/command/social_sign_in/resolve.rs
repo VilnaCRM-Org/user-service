@@ -155,7 +155,10 @@ impl<'a> Resolver<'a> {
             .await
             .map_err(|error| match error {
                 SocialIdentityError::Unlinked => SocialSignInError::SocialIdentityUnlinked,
-                other => SocialSignInError::Identity(other),
+                other @ (SocialIdentityError::ProviderAlreadyLinked
+                | SocialIdentityError::ProviderAccountAlreadyLinked
+                | SocialIdentityError::NotFound
+                | SocialIdentityError::Unavailable) => SocialSignInError::Identity(other),
             })?;
         if linked {
             Ok(())

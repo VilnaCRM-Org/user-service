@@ -1,6 +1,7 @@
 //! Turns two-factor authentication off (`DisableTwoFactorCommandHandler`): a TOTP code or a
 //! recovery code proves the owner, the secret and the recovery codes are removed.
 
+use crate::audit;
 use std::sync::Arc;
 
 use crate::session_guard::SessionGuard;
@@ -57,6 +58,17 @@ impl DisableTwoFactorHandler {
     /// [`TwoFactorError::CodeInvalid`] for a wrong, replayed or used code and
     /// [`TwoFactorError::Failed`] when a dependency fails.
     pub async fn disable(&self, caller: &Principal, code: &str) -> Result<(), TwoFactorError> {
+        self.turn_off(caller, code).await.inspect_err(|error| {
+            audit::refused_change(
+                self.ports.audit.as_ref(),
+                Some(caller.subject()),
+                caller.session_id(),
+                error.refusal(),
+            );
+        })
+    }
+
+    async fn turn_off(&self, caller: &Principal, code: &str) -> Result<(), TwoFactorError> {
         let mut user =
             resolve_signed_in(self.ports.users.as_ref(), &self.ports.session, caller).await?;
         if !user.is_two_factor_enabled() {

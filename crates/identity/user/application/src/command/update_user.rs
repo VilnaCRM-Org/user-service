@@ -147,6 +147,21 @@ impl UpdateUserError {
     pub const INVALID_PASSWORD_CODE: &'static str = "INVALID_PASSWORD";
     /// The translation template of [`UpdateUserError::InvalidPassword`].
     pub const INVALID_PASSWORD_TEMPLATE: &'static str = "error.invalid-password";
+
+    /// The reason of the audit line, when the caller may not make the change.
+    pub(crate) const fn refusal(&self) -> Option<&'static str> {
+        match self {
+            Self::Forbidden => Some("forbidden"),
+            Self::InvalidPassword => Some("invalid_password"),
+            Self::StepUp(error) => error.refusal(),
+            Self::NotFound
+            | Self::Locked { .. }
+            | Self::Unavailable { .. }
+            | Self::Hashing(..)
+            | Self::Users(..)
+            | Self::Store(..) => None,
+        }
+    }
 }
 
 /// What the handler reads and writes.
@@ -520,7 +535,18 @@ const fn unwritable(_error: EnvelopeError) -> EventsFailed {
 #[async_trait::async_trait]
 impl CommandHandler<UpdateUser> for UpdateUserHandler {
     async fn handle(&self, command: UpdateUser) -> Result<(), UpdateUserError> {
-        self.update(command).await
+        let caller = (
+            Some(command.caller.subject().to_owned()),
+            command.caller.session_id().map(str::to_owned),
+        );
+        self.update(command).await.inspect_err(|error| {
+            audit::refused_change(
+                self.ports.audit.as_ref(),
+                caller.0.as_deref(),
+                caller.1.as_deref(),
+                error.refusal(),
+            );
+        })
     }
 }
 

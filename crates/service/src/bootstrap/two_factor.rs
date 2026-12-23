@@ -217,6 +217,19 @@ pub(super) fn code_services(adapters: &Adapters) -> (CodeChecker, RecoveryCodeIs
     (checker, issuer)
 }
 
+/// The handler that replaces the recovery codes.
+fn regeneration(adapters: &Adapters, issuer: RecoveryCodeIssuer) -> RegenerateRecoveryCodesHandler {
+    let ports = &adapters.two_factor;
+    RegenerateRecoveryCodesHandler::new(RegeneratePorts {
+        audit: Arc::clone(&adapters.audit),
+        users: Arc::clone(&adapters.users),
+        sessions: Arc::clone(&adapters.sign_in.sessions),
+        enrollment: Arc::clone(&ports.enrollment),
+        issuer,
+        clock: Arc::clone(&adapters.clock),
+    })
+}
+
 /// The state of the two-factor routes and mutations.
 #[must_use]
 pub(super) fn state(adapters: &Adapters, config: &Config) -> TwoFactorState {
@@ -225,6 +238,7 @@ pub(super) fn state(adapters: &Adapters, config: &Config) -> TwoFactorState {
     let topic = config.kafka.events_topic.clone();
     TwoFactorState {
         setup: Arc::new(SetupTwoFactorHandler::new(SetupPorts {
+            audit: Arc::clone(&adapters.audit),
             users: Arc::clone(&adapters.users),
             totp: Arc::new(RandomTotpGenerator),
             cipher: Arc::clone(&ports.cipher),
@@ -263,13 +277,7 @@ pub(super) fn state(adapters: &Adapters, config: &Config) -> TwoFactorState {
             },
             topic,
         )),
-        regenerate: Arc::new(RegenerateRecoveryCodesHandler::new(RegeneratePorts {
-            users: Arc::clone(&adapters.users),
-            sessions: Arc::clone(&adapters.sign_in.sessions),
-            enrollment: Arc::clone(&ports.enrollment),
-            issuer,
-            clock: Arc::clone(&adapters.clock),
-        })),
+        regenerate: Arc::new(regeneration(adapters, issuer)),
     }
 }
 

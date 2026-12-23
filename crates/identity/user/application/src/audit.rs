@@ -4,7 +4,7 @@
 //! else; the address is the only field that comes from the request, so it is the only one that
 //! needs care: a text that is not an IP address is dropped instead of being written.
 
-use shared_domain::AuditEvent;
+use shared_domain::{AuditEvent, AuditKind, AuditLog, AuditSubject, Uuid};
 
 /// `event` with the client address `address`, when `address` is one.
 ///
@@ -16,5 +16,28 @@ pub(crate) fn from_address(event: AuditEvent, address: &str) -> AuditEvent {
     }
 }
 
+/// Writes the line of a refused account change, when `reason` says that it was refused because
+/// the caller may not make it; a failure of another kind writes nothing.
+pub(crate) fn refused_change(
+    audit: &dyn AuditLog,
+    user_id: Option<&str>,
+    session_id: Option<&str>,
+    reason: Option<&'static str>,
+) {
+    let Some(reason) = reason else {
+        return;
+    };
+    let subject = user_id
+        .and_then(|id| Uuid::parse(id).ok())
+        .map_or(AuditSubject::Anonymous, AuditSubject::User);
+    let event = AuditEvent::new(AuditKind::AccountChangeRefused, subject).with_reason(reason);
+    audit.record(&match session_id.and_then(|id| Uuid::parse(id).ok()) {
+        Some(session) => event.with_session(session),
+        None => event,
+    });
+}
+
+#[cfg(test)]
+pub(crate) mod doubles;
 #[cfg(test)]
 mod tests;

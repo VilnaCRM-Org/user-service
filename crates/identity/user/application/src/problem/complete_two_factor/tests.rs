@@ -84,3 +84,12 @@ fn a_busy_hasher_is_a_503_with_retry_after_and_no_challenge() {
     assert_eq!(response.headers()["retry-after"], "1");
     assert!(!response.headers().contains_key(WWW_AUTHENTICATE));
 }
+
+#[test]
+fn a_sign_in_overtaken_by_a_change_is_the_401_of_a_wrong_password() {
+    let problem = of_complete(&CompleteTwoFactorError::CredentialsChanged).into_problem();
+
+    assert_eq!(problem.status, 401);
+    assert_eq!(problem.detail.as_deref(), Some("Invalid credentials."));
+    assert_eq!(problem.code(), None);
+}

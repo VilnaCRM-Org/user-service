@@ -10,6 +10,7 @@
 //! to the store in one transaction; the read cache of the account is forgotten with it. A pending
 //! e-mail change is withdrawn with it, as a password change through the profile update does.
 
+use crate::audit;
 use std::sync::Arc;
 
 use shared_domain::{
@@ -216,7 +217,33 @@ const fn not_stored(error: ProfileError) -> SetPasswordError {
 #[async_trait::async_trait]
 impl CommandHandler<SetPassword> for SetPasswordHandler {
     async fn handle(&self, command: SetPassword) -> Result<(), SetPasswordError> {
-        self.set(command).await
+        let caller = (
+            Some(command.caller.subject().to_owned()),
+            command.caller.session_id().map(str::to_owned),
+        );
+        self.set(command).await.inspect_err(|error| {
+            audit::refused_change(
+                self.ports.audit.as_ref(),
+                caller.0.as_deref(),
+                caller.1.as_deref(),
+                error.refusal(),
+            );
+        })
+    }
+}
+
+impl SetPasswordError {
+    /// The reason of the audit line, when the caller may not make the change.
+    pub(crate) const fn refusal(&self) -> Option<&'static str> {
+        match self {
+            Self::Forbidden => Some("forbidden"),
+            Self::StepUp(error) => error.refusal(),
+            Self::NotFound
+            | Self::AlreadySet(..)
+            | Self::Hashing(..)
+            | Self::Users(..)
+            | Self::Store(..) => None,
+        }
     }
 }
 

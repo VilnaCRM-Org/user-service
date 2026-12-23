@@ -380,7 +380,7 @@ impl TwoFactorEnrollment for FakeEnrollment {
         users
             .update_column(user, UserColumn::TwoFactorSecret)
             .await
-            .map_err(|_| EnrollmentError::Unavailable)
+            .map_err(|_failure| EnrollmentError::Unavailable)
     }
 
     async fn replace_codes(
@@ -392,7 +392,7 @@ impl TwoFactorEnrollment for FakeEnrollment {
         store
             .replace_recovery_codes(&user.id().to_string(), codes)
             .await
-            .map_err(|_| EnrollmentError::Unavailable)
+            .map_err(|_failure| EnrollmentError::Unavailable)
     }
 
     async fn enable(
@@ -819,6 +819,7 @@ impl Parts {
         );
         Rig {
             setup: SetupTwoFactorHandler::new(SetupPorts {
+                audit: Arc::<RecordedAudit>::clone(&audit),
                 users: Arc::<GatedUsers>::clone(&users),
                 totp: Arc::new(FixedTotp),
                 cipher: Arc::<PrefixCipher>::clone(&cipher),
@@ -858,6 +859,7 @@ impl Parts {
                 TOPIC.to_owned(),
             ),
             regenerate: RegenerateRecoveryCodesHandler::new(RegeneratePorts {
+                audit: Arc::<RecordedAudit>::clone(&audit),
                 users: Arc::<GatedUsers>::clone(&users),
                 sessions,
                 enrollment: Arc::<FakeEnrollment>::clone(&enrollment),

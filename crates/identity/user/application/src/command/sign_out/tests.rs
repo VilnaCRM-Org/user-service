@@ -149,6 +149,6 @@ async fn a_caller_whose_session_ended_signs_nothing_out() {
             !failing
         );
         assert!(refused.is_err());
-        assert!(rig.calls().is_empty());
+        assert_eq!(rig.calls(), []);
     }
 }

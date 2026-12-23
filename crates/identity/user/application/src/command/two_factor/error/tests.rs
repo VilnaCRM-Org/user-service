@@ -128,3 +128,11 @@ fn a_reset_that_runs_beside_an_enrolment_asks_to_sign_in_again() {
         TwoFactorError::AuthenticationRequired
     ));
 }
+
+#[test]
+fn recovery_codes_for_a_factor_that_was_turned_off_are_refused_as_not_enabled() {
+    assert!(matches!(
+        TwoFactorError::from(EnrollmentError::NotEnabled),
+        TwoFactorError::NotEnabled
+    ));
+}

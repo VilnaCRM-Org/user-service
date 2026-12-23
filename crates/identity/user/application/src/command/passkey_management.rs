@@ -19,6 +19,7 @@
 pub mod error;
 pub mod event;
 
+use crate::audit;
 use std::sync::Arc;
 use std::time::SystemTime;
 
@@ -144,6 +145,21 @@ impl PasskeyManagementHandler {
     /// [`PasskeyManagementError::Failed`] when a store fails. Nothing is removed for any of them,
     /// and a refusal before the second factor spends no code.
     pub async fn remove(
+        &self,
+        caller: Option<&Principal>,
+        request: &RemovePasskey,
+    ) -> Result<(), PasskeyManagementError> {
+        self.delete(caller, request).await.inspect_err(|error| {
+            audit::refused_change(
+                self.ports.audit.as_ref(),
+                caller.map(Principal::subject),
+                caller.and_then(Principal::session_id),
+                error.refusal(),
+            );
+        })
+    }
+
+    async fn delete(
         &self,
         caller: Option<&Principal>,
         request: &RemovePasskey,
