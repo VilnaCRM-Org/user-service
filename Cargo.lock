@@ -4667,6 +4667,7 @@ dependencies = [
  "humantime",
  "hyper-util",
  "jsonwebtoken",
+ "krafka",
  "mimalloc",
  "oauth-application",
  "oauth-domain",
