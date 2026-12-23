@@ -79,7 +79,7 @@ Every variable below is optional: an unset or blank value takes the default of t
 | `OAUTH_PASSPHRASE` | empty | Passphrase of the OAuth private key; empty when the key has none |
 | `OAUTH_ENCRYPTION_KEY` | empty | Key that encrypts authorization codes and refresh tokens; a non-development value is required in prod |
 | `OAUTH_AUTHORIZE_IMPLICIT_CONSENT` | `0` | Whether the authorization endpoint grants every request of a signed-in user without a consent screen; off refuses them all |
-| `OAUTH_ENABLE_IMPLICIT_GRANT` | `0` | Whether the implicit grant is enabled |
+| `OAUTH_ENABLE_IMPLICIT_GRANT` | `0` | Has no effect: the server has no implicit grant |
 | `OAUTH_PERSIST_ACCESS_TOKEN` | `1` | Whether issued access tokens are stored. Keep it on: a service token whose record is not stored is refused (401), as a revoked one is |
 | `TWO_FACTOR_ENCRYPTION_KEY` | empty | Key that encrypts the two-factor secrets: 32 bytes in base64. A non-development value is required in prod, where a key of another shape stops the start; elsewhere an unusable key leaves the service running and the two-factor setup answering 500 |
 | `ACCESS_TOKEN_TTL` | `PT1H` | ISO 8601 lifetime of an OAuth access token |
@@ -239,6 +239,10 @@ Every variable below is optional: an unset or blank value takes the default of t
 | `DB_ADMIN_PASSWORD` | string | `local-dev-only` | no | compose: the password of the `postgres` administrator, which only the `database` service uses | none |
 | `POOLER_PORT` | integer | `6432` | no | compose (the host port of the PgBouncer of the profile `pooler`) | none |
 | `VALKEY_PORT` | integer | `6379` | no | compose (the host port of `valkey`); `.env` interpolation of `VALKEY_URL` | none |
+| `VALKEY_ACL_PORT` | integer | `6380` | no | compose (the host port of `valkey-acl`, profile `secured`); `.env` interpolation of `VALKEY_ACL_ADDR` | none |
+| `VALKEY_ACL_ADDR` | host and port | `localhost:6380` | no | the integration tests of the Valkey client; compose sets `valkey-acl:6379` in the `app` container | none |
+| `VALKEY_TLS_PORT` | integer | `6381` | no | compose (the host port of `valkey-tls`, profile `secured`); `.env` interpolation of `VALKEY_TLS_ADDR` | none |
+| `VALKEY_TLS_ADDR` | host and port | `localhost:6381` | no | the integration tests of the Valkey client; compose sets `valkey-tls:6379` in the `app` container | none |
 | `KAFKA_PORT` | integer | `9095` | no | compose (the host port of the `EXTERNAL` listener of `kafka`, which it also advertises); `.env` interpolation of `KAFKA_BOOTSTRAP_SERVERS` | none |
 | `MAILPIT_SMTP_PORT` | integer | `1025` | no | compose (the host port of the SMTP listener of `mailpit`); `.env` interpolation of `SMTP_PORT` | none |
 | `MAILPIT_UI_PORT` | integer | `8025` | no | compose (the host port of the Mailpit web interface and API) | none |

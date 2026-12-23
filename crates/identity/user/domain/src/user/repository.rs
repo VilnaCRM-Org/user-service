@@ -3,6 +3,7 @@
 //! The infrastructure layer implements it over PostgreSQL and wraps it in a read cache. A lookup
 //! never fails for a malformed identifier: it answers "not found", as the PHP repository did.
 
+use shared_domain::Uuid;
 use shared_domain::{Classified, ErrorClass};
 
 use super::User;
@@ -59,6 +60,38 @@ pub enum UserColumn<'a> {
     },
     /// The sealed two-factor secret, while two-factor authentication is still off.
     TwoFactorSecret,
+}
+
+/// What identifies an account to the credentials of other contexts, which name it by its address:
+/// which account holds the address, and how often its credentials were ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AccountState {
+    /// The identifier of the account.
+    pub id: Uuid,
+    /// How many changes have ended every credential of the account.
+    pub credentials_epoch: i64,
+}
+
+/// The account behind an address, read from the store and never from a cache.
+#[async_trait::async_trait]
+pub trait AccountPresence: std::fmt::Debug + Send + Sync {
+    /// The account with exactly the address `email`, as last committed.
+    ///
+    /// # Errors
+    ///
+    /// [`UserRepositoryError::Unavailable`] when the store fails.
+    async fn account(&self, email: &str) -> Result<Option<AccountState>, UserRepositoryError>;
+
+    /// Like [`AccountPresence::account`], but waits for a change of the account that has not
+    /// committed yet and answers what it left behind: nothing after a removal.
+    ///
+    /// # Errors
+    ///
+    /// [`UserRepositoryError::Unavailable`] when the store fails.
+    async fn settled_account(
+        &self,
+        email: &str,
+    ) -> Result<Option<AccountState>, UserRepositoryError>;
 }
 
 /// Stores and finds users.

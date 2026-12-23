@@ -1,0 +1,266 @@
+//! `redrive` and `consume` against the broker of the stack: a dry run can be followed by a redrive
+//! at once, and the consumer exports what waits for it and for the operator.
+
+use std::process::{Child, Stdio};
+use std::time::{Duration, UNIX_EPOCH};
+
+use krafka::admin::{
+    CreateTopicsOptions, ListOffsetsOptions, NewTopic, OffsetSpec, TopicPartition,
+};
+use shared_domain::Clock as _;
+use shared_domain::port::messaging::{MessagePublisher as _, OutgoingRecord};
+use shared_infrastructure::clock::SystemClock;
+use shared_infrastructure::kafka::{KafkaSecurity, KafkaSettings, KrafkaPublisher};
+use sqlx::PgPool;
+
+use crate::support::{Scratch, database_url, from_environment, stack_with, stderr, stdout, worker};
+
+/// The name of a consumer group that no other run has used.
+fn fresh_group(purpose: &str) -> String {
+    let nanos = SystemClock
+        .now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    format!("it-{purpose}-{}-{nanos}", std::process::id())
+}
+
+fn bootstrap_servers() -> String {
+    from_environment("KAFKA_BOOTSTRAP_SERVERS")
+        .unwrap()
+        .into_string()
+        .unwrap()
+}
+
+/// Creates `topic` and its dead-letter topic with one partition each.
+async fn create_with_dead_letters(topic: &str) {
+    let kafka = krafka::Kafka::builder(bootstrap_servers())
+        .connect()
+        .await
+        .unwrap();
+    let names = [topic.to_owned(), format!("{topic}.dlq")];
+    let created = kafka
+        .admin()
+        .create_topics(
+            names.map(|name| NewTopic::new(name, 1, 1).unwrap()),
+            CreateTopicsOptions::default(),
+        )
+        .await
+        .unwrap();
+    assert!(created.values().all(Result::is_ok), "{created:?}");
+    drop(kafka);
+}
+
+async fn park(topic: &str) {
+    let publisher = KrafkaPublisher::new(KafkaSettings {
+        bootstrap_servers: bootstrap_servers(),
+        client_id: "user-service".to_owned(),
+        security: KafkaSecurity::Plaintext,
+        request_timeout: Duration::from_secs(10),
+    });
+    publisher
+        .publish(OutgoingRecord {
+            topic: format!("{topic}.dlq"),
+            key: None,
+            payload: b"{}".to_vec(),
+            headers: vec![
+                (
+                    "x-event-id".to_owned(),
+                    b"00000000-0000-4000-8000-000000000001".to_vec(),
+                ),
+                ("x-event-type".to_owned(), b"user.registered".to_vec()),
+            ],
+        })
+        .await
+        .unwrap();
+    drop(publisher);
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_redrive_runs_right_after_its_dry_run_and_asks_before_it_reads_from_the_oldest(
+    pool: PgPool,
+) {
+    // A topic of its own, so that exactly one dead letter waits and nobody else reads it.
+    let group = fresh_group("redrive");
+    let topic = format!("{group}.events");
+    let topic = topic.as_str();
+    create_with_dead_letters(topic).await;
+    park(topic).await;
+    let url = database_url(&pool).await;
+    let mut variables = stack_with(&url);
+    variables.push(("KAFKA_CONSUMER_GROUP", group));
+    let variables: Vec<(&str, &str)> = variables
+        .iter()
+        .map(|(name, value)| (*name, value.as_str()))
+        .collect();
+    let scratch = Scratch::new();
+    let redrive = |extra: &[&str]| {
+        let mut arguments = vec!["redrive", "--topic", topic, "--limit", "1"];
+        arguments.extend_from_slice(extra);
+        scratch.run(&arguments, &variables)
+    };
+
+    let listed = redrive(&["--dry-run"]);
+    let refused = redrive(&[]);
+    let published = redrive(&["--from-oldest"]);
+    let continued = redrive(&[]);
+
+    assert_eq!(listed.status.code(), Some(0), "{}", stderr(&listed));
+    assert!(stdout(&listed).contains("needs --from-oldest"));
+    assert_eq!(refused.status.code(), Some(1), "{}", stdout(&refused));
+    assert!(stderr(&refused).contains("holds no committed offset"));
+    assert_eq!(published.status.code(), Some(0), "{}", stderr(&published));
+    assert!(
+        stdout(&published).contains("redriven 1 message(s)"),
+        "{}",
+        stdout(&published)
+    );
+    assert_eq!(continued.status.code(), Some(0), "{}", stderr(&continued));
+    assert!(stdout(&continued).contains("redriven 0 message(s)"));
+}
+
+/// Waits until the one partition of `topic` holds `records` records.
+async fn wait_for_records(topic: &str, records: i64) {
+    let kafka = krafka::Kafka::builder(bootstrap_servers())
+        .connect()
+        .await
+        .unwrap();
+    let partition = TopicPartition::new(topic, 0);
+    let started = tokio::time::Instant::now();
+    loop {
+        let listed = kafka
+            .admin()
+            .list_offsets(
+                vec![(partition.clone(), OffsetSpec::Latest)],
+                ListOffsetsOptions::default(),
+            )
+            .await
+            .unwrap();
+        if listed[&partition].as_ref().unwrap().offset >= records {
+            break;
+        }
+        assert!(started.elapsed() < Duration::from_secs(30), "{topic}");
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    drop(kafka);
+}
+
+#[sqlx::test(migrations = false)]
+async fn what_a_redrive_published_stays_published_once_when_it_is_disturbed(pool: PgPool) {
+    let group = fresh_group("disturbed");
+    let topic = format!("{group}.events");
+    let topic = topic.as_str();
+    create_with_dead_letters(topic).await;
+    let url = database_url(&pool).await;
+    let mut variables = stack_with(&url);
+    variables.push(("KAFKA_CONSUMER_GROUP", group));
+    let variables: Vec<(&str, &str)> = variables
+        .iter()
+        .map(|(name, value)| (*name, value.as_str()))
+        .collect();
+    let scratch = Scratch::new();
+    // The limit is above what waits, so the run goes on polling after it published.
+    let arguments = ["redrive", "--topic", topic, "--limit", "5", "--from-oldest"];
+    let start = || -> Child {
+        scratch
+            .service(&arguments, &variables)
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap()
+    };
+
+    // A second redrive while the first one still polls.
+    park(topic).await;
+    let first = start();
+    wait_for_records(topic, 1).await;
+    let second = scratch.run(&arguments, &variables);
+    let first = first.wait_with_output().unwrap();
+    assert!(
+        !stdout(&second).contains("redriven 1"),
+        "{}",
+        stdout(&second)
+    );
+    assert_eq!(first.status.code(), Some(0), "{}", stderr(&first));
+
+    // Ctrl-C while it waits for more.
+    park(topic).await;
+    let mut interrupted = start();
+    wait_for_records(topic, 2).await;
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    let signal = std::process::Command::new("kill")
+        .args(["-INT", &interrupted.id().to_string()])
+        .status()
+        .unwrap();
+    assert!(signal.success());
+    assert!(
+        !interrupted.wait().unwrap().success(),
+        "it had ended already"
+    );
+    // The killed member keeps the partition until its session ends; the run says so meanwhile.
+    let killed = tokio::time::Instant::now();
+    let after = loop {
+        let after = scratch.run(&arguments, &variables);
+        if after.status.success() || killed.elapsed() > Duration::from_secs(90) {
+            break after;
+        }
+        assert!(
+            stderr(&after).contains("got no partition"),
+            "{}",
+            stderr(&after)
+        );
+    };
+    assert_eq!(after.status.code(), Some(0), "{}", stderr(&after));
+    assert!(
+        stdout(&after).contains("redriven 0 message(s)"),
+        "{}",
+        stdout(&after)
+    );
+    wait_for_records(topic, 2).await;
+}
+
+/// The value of the sample `name` in an exposition.
+fn sample(exposition: &str, name: &str) -> f64 {
+    exposition
+        .lines()
+        .find_map(|line| line.strip_prefix(name)?.strip_prefix(' '))
+        .map_or(0.0, |value| value.parse().unwrap())
+}
+
+#[sqlx::test(migrator = "shared_infrastructure::persistence::MIGRATOR")]
+async fn consume_exports_the_dead_letters_and_when_it_last_read_the_broker(pool: PgPool) {
+    park("user.events.v1").await;
+    let url = database_url(&pool).await;
+    let scratch = Scratch::new();
+    let heartbeat = scratch.path().join("heartbeat").display().to_string();
+    let mut variables = stack_with(&url);
+    variables.extend([
+        ("KAFKA_CONSUMER_GROUP", fresh_group("consume")),
+        ("WORKER_HEARTBEAT_FILE", heartbeat),
+    ]);
+    let variables: Vec<(&str, &str)> = variables
+        .iter()
+        .map(|(name, value)| (*name, value.as_str()))
+        .collect();
+    let server = worker(&scratch, "consume", &variables);
+
+    let started = tokio::time::Instant::now();
+    let exposition = loop {
+        let text = server.management_get("/metrics").body;
+        if sample(
+            &text,
+            "user_service_consumer_backlog_last_success_timestamp_seconds",
+        ) > 0.0
+        {
+            break text;
+        }
+        assert!(started.elapsed() < Duration::from_secs(60), "{text}");
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    };
+
+    // A group that never redrove has every dead letter waiting.
+    assert!(sample(&exposition, "user_service_dead_letter_messages") >= 1.0);
+    assert!(exposition.contains("\nuser_service_consumer_lag "));
+    server.signal("KILL");
+    drop(server);
+}

@@ -90,7 +90,7 @@ As a developer, I want the composition root skeleton with every configuration va
 
 As a developer, I want the local stack of the new platform, so that integration and e2e tests run against the real services.
 
-**Owns:** `docker-compose*.yml`, `.env.schemathesis`, `.env.load_test`, `scripts/compose/` (service-owned), `deploy/kafka/topics.yaml` (topic list applied by a chart Job; the platform runs Kafka without Strimzi).
+**Owns:** `docker-compose*.yml`, `scripts/compose/` (service-owned), `deploy/kafka/topics.yaml` (topic list: the compose service `kafka-init` creates it for the local broker; the chart renders no topic Job, the platform creates the topics and runs Kafka without Strimzi).
 
 **Acceptance Criteria:**
 - **Given** the template compose file, **When** LocalStack is removed and `postgres:19`, a PgBouncer in transaction mode (profile `pooler`), Valkey, Kafka with a topic-init service (`user.events.v1`, its `.retry` and `.dlq` with retention ≥ 14 days, `notifications`), Mailpit, MinIO with an `avatars` bucket and the GO Feature Flag relay are added, **Then** `make start` brings every service to healthy.

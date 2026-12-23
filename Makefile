@@ -103,7 +103,7 @@ PNPM_INSTALL = corepack pnpm install --frozen-lockfile --ignore-scripts --store-
 # The five stages of `make ci-full` (DD-02), in order; `ci-list` prints the targets of all of them.
 CI_PREFLIGHT_TARGETS := validate-configuration validate-invariants secrets-scan lint-repo lint-load-tests validate-architecture-model
 CI_STATIC_ANALYSIS_TARGETS := format-check validate-manifest check-crate-isolation static-analysis complexity architecture check-security unused-dependencies check-requirements docs-check
-CI_TESTS_TARGETS := setup-test-db validate-sqlx-metadata tests-with-coverage doc-tests e2e-tests
+CI_TESTS_TARGETS := setup-test-db validate-sqlx-metadata tests-with-coverage doc-tests e2e-tests schema-compat
 CI_CONTRACTS_TARGETS := validate-contract-snapshots validate-openapi-spec openapi-diff graphql-diff
 CI_DELIVERY_TARGETS := build-prod-image image-scan schemathesis-validate smoke-load-tests service-checks
 # The stages that `make ci` runs side by side after ci-preflight. ci-contracts follows them, because it rewrites the
@@ -584,7 +584,7 @@ ci-preflight: ## Stage 1 of make ci-full: configuration, invariants, secrets, re
 ci-static-analysis: ## Stage 2 of make ci-full: formatting, manifest, analysis, complexity, security, docs
 	$(call STAGE_RECIPE,$(CI_STATIC_ANALYSIS_TARGETS))
 
-ci-tests: ## Stage 3 of make ci-full: test database, query metadata, coverage, doc tests, end-to-end tests
+ci-tests: ## Stage 3 of make ci-full: test database, query metadata, coverage, doc tests, end-to-end tests, schema compatibility
 	$(call STAGE_RECIPE,$(CI_TESTS_TARGETS))
 
 ci-contracts: ## Stage 4 of make ci-full: contract snapshots, OpenAPI lint and diff, GraphQL diff

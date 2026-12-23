@@ -21,6 +21,8 @@ services:
       DB_HOST: database
       DB_PORT: '5432'
       VALKEY_URL: redis://valkey:6379/0
+      VALKEY_ACL_ADDR: valkey-acl:6379
+      VALKEY_TLS_ADDR: valkey-tls:6379
       KAFKA_BOOTSTRAP_SERVERS: kafka:9092
       SMTP_HOST: mailpit
       SMTP_PORT: '1025'

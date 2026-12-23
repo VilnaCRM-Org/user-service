@@ -146,6 +146,18 @@ async fn the_lock_stands_for_fifteen_minutes() {
 }
 
 #[tokio::test]
+async fn the_time_left_of_a_lock_shrinks_with_the_clock() {
+    let fixture = fixture();
+    let unlocked = fixture.store.lock_remaining(EMAIL, CLIENT).await.unwrap();
+    fail(&fixture.store, 20).await;
+    fixture.clock.advance(Duration::from_mins(14));
+    let last_minute = fixture.store.lock_remaining(EMAIL, CLIENT).await.unwrap();
+
+    assert_eq!(unlocked, Duration::ZERO);
+    assert_eq!(last_minute, Duration::from_mins(1));
+}
+
+#[tokio::test]
 async fn failures_inside_the_window_add_up() {
     let fixture = fixture();
     fail(&fixture.store, 19).await;
@@ -228,6 +240,14 @@ async fn an_unavailable_store_refuses_every_operation_with_the_retry_hint() {
     );
     assert_eq!(
         store.clear(EMAIL, CLIENT).await.unwrap_err().retry_after,
+        RETRY_AFTER
+    );
+    assert_eq!(
+        store
+            .lock_remaining(EMAIL, CLIENT)
+            .await
+            .unwrap_err()
+            .retry_after,
         RETRY_AFTER
     );
     assert_eq!(
@@ -382,4 +402,17 @@ fn the_network_keys_differ_by_address_and_by_network() {
     assert!(network_attempts_key("a", NETWORK, "").starts_with("signin_net_lockout_"));
     assert!(network_lock_key("a", NETWORK, "").starts_with("signin_net_lock_"));
     assert_ne!(network_lock_key("a", NETWORK, ""), lock_key("a"));
+}
+
+#[tokio::test]
+async fn the_lock_of_the_whole_account_has_a_time_left_for_a_network_that_is_not_locked() {
+    let fixture = fixture();
+    for host in 0..5_u8 {
+        fail_from(&fixture.store, &format!("198.51.{host}.9"), 20).await;
+    }
+    fixture.clock.advance(Duration::from_mins(5));
+
+    let left = fixture.store.lock_remaining(EMAIL, CLIENT).await.unwrap();
+
+    assert_eq!(left, Duration::from_mins(10));
 }

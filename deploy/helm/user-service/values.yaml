@@ -415,10 +415,15 @@ gate:
         - --include-method=GET
         - --max-examples=20
         - --checks=not_a_server_error,status_code_conformance
-    # tests/deployed-smoke/load-smoke.js: a few virtual users for a short time over the read-only operations.
+    # tests/deployed-smoke/load-smoke.js: the scenarios health, signin, getUser, refreshToken and oauth for a short time.
+    # It signs in with an account that it creates and deletes itself (mailCatcherUrl, as above) and asks tokens for one
+    # OAuth client: oauthClientSecret names a Secret of the release namespace with the keys client-id and client-secret of
+    # a confidential client with the client_credentials grant. Without it the Job cannot start and the sync fails.
     k6-smoke:
       enabled: true
       deadlineSeconds: 300
+      mailCatcherUrl: ''
+      oauthClientSecret: ''
 
 # ---------------------------------------------------------------------------------------------------------------------
 # Network policy (story 15.4). Every pod of the release is denied all traffic by default; one policy per role then
@@ -564,6 +569,11 @@ observability:
   prometheusRule:
     labels:
     runbookBaseUrl: https://github.com/VilnaCRM-Org/user-service/blob/main/docs/runbooks
+  dashboards:
+    enabled: true
+    # Labels the dashboard loader of the platform selects ConfigMaps by (the Grafana sidecar default).
+    labels:
+      grafana_dashboard: '1'
   slo:
     # The error budget of the 99.5 % availability SLO of sign-in and registration (NFR-21): 1 - 0.995.
     errorBudget: 0.005
@@ -571,3 +581,4 @@ observability:
     outboxPending: 1000
     outboxOldestAgeSeconds: 300
     mailBacklog: 500
+    consumerLag: 1000

@@ -8,7 +8,7 @@ use test_support::clock::FakeClock;
 
 use super::*;
 use crate::authorize_endpoint::consent::ImplicitConsent;
-use crate::authorize_endpoint::owner::ResourceOwner;
+use crate::authorize_endpoint::owner::{Account, ResourceOwner};
 use crate::fakes::{client_id, confidential, now, public, restricted};
 use crate::fakes_authorization::{Faults, Server, parameter, server, working_server};
 use crate::token_endpoint::access_token::SigningFailed;
@@ -352,6 +352,46 @@ async fn a_replay_that_cannot_be_read_back_is_unavailable() {
     let result = server.grant.respond(&redeem(&code, &json!({}))).await;
 
     assert_eq!(result, Err(TokenError::Unavailable));
+}
+
+#[tokio::test]
+async fn an_account_removed_while_the_code_is_redeemed_gets_the_tokens_revoked() {
+    let server = server(
+        vec![confidential()],
+        Arc::new(ImplicitConsent),
+        Faults {
+            removed_owners: true,
+            ..Faults::default()
+        },
+    );
+    let code = code(&server, "ClientCredId", "").await;
+
+    let error = error_of(server.grant.respond(&redeem(&code, &json!({}))).await);
+
+    assert_eq!(
+        error,
+        OAuthError::invalid_grant("Authorization code has been revoked")
+    );
+    assert!(everything_revoked(&server));
+}
+
+#[tokio::test]
+async fn a_code_of_no_user_asks_for_no_account() {
+    let server = server(
+        vec![confidential()],
+        Arc::new(ImplicitConsent),
+        Faults {
+            owners: true,
+            ..Faults::default()
+        },
+    );
+    let mut anonymous = payload("a");
+    anonymous["user_id"] = Value::Null;
+    let code = crafted(&server, &anonymous, Some(stored_code("a")));
+
+    let result = server.grant.respond(&redeem(&code, &json!({}))).await;
+
+    assert!(result.is_ok());
 }
 
 #[tokio::test]
@@ -739,6 +779,10 @@ async fn a_client_scope_restriction_applies_at_the_redemption() {
 async fn a_failing_port_is_unavailable() {
     let faults = [
         Faults {
+            owners: true,
+            ..Faults::default()
+        },
+        Faults {
             registry: true,
             ..Faults::default()
         },
@@ -809,4 +853,112 @@ async fn a_code_is_still_valid_in_the_second_it_expires() {
     let result = server.grant.respond(&redeem(&code, &json!({}))).await;
 
     assert!(result.is_ok());
+}
+
+#[tokio::test]
+async fn a_change_of_the_account_while_the_tokens_are_stored_revokes_them() {
+    let server = server(
+        vec![confidential()],
+        Arc::new(ImplicitConsent),
+        Faults {
+            credentials_ended: true,
+            ..Faults::default()
+        },
+    );
+    let code = code(&server, "ClientCredId", "").await;
+
+    let error = error_of(server.grant.respond(&redeem(&code, &json!({}))).await);
+
+    assert_eq!(
+        error,
+        OAuthError::invalid_grant("Authorization code has been revoked")
+    );
+    assert!(everything_revoked(&server));
+}
+
+#[tokio::test]
+async fn an_owner_check_that_fails_after_the_tokens_were_stored_revokes_them() {
+    let server = server(
+        vec![confidential()],
+        Arc::new(ImplicitConsent),
+        Faults {
+            settled_owners: true,
+            ..Faults::default()
+        },
+    );
+    let code = code(&server, "ClientCredId", "").await;
+
+    let result = server.grant.respond(&redeem(&code, &json!({}))).await;
+
+    assert_eq!(result, Err(TokenError::Unavailable));
+    assert!(everything_revoked(&server));
+}
+
+#[tokio::test]
+async fn a_code_of_an_ended_state_of_the_account_is_refused_before_it_is_claimed() {
+    for stale in [
+        json!({"account_id": "account-0", "credentials_epoch": 0}),
+        json!({"account_id": "account-1", "credentials_epoch": 7}),
+    ] {
+        let server = server_of(vec![confidential()]);
+        let mut sealed = payload("a");
+        sealed["account_id"] = stale["account_id"].clone();
+        sealed["credentials_epoch"] = stale["credentials_epoch"].clone();
+        let code = crafted(&server, &sealed, Some(stored_code("a")));
+
+        let error = error_of(server.grant.respond(&redeem(&code, &json!({}))).await);
+
+        assert_eq!(
+            error,
+            OAuthError::invalid_grant("Authorization code has been revoked"),
+            "{stale}"
+        );
+        assert!(!server.codes.stored.lock().unwrap().first().unwrap().revoked);
+        assert!(server.fixture.tokens.saved.lock().unwrap().is_empty());
+    }
+}
+
+#[tokio::test]
+async fn a_code_carries_the_account_of_its_owner_to_the_exchange() {
+    let server = server_of(vec![confidential()]);
+    let location = server
+        .endpoint
+        .authorize(
+            &query(
+                "response_type=code&client_id=ClientCredId&redirect_uri=https%3A%2F%2Fexample.com",
+            ),
+            &ResourceOwner::new(OWNER.to_owned()).with_account(Account {
+                id: "account-1".to_owned(),
+                credentials_epoch: 0,
+            }),
+        )
+        .await
+        .unwrap();
+    let code = parameter(&location, "code").unwrap();
+    assert!(code.contains(r#""account_id":"account-1","credentials_epoch":0"#));
+
+    let result = server.grant.respond(&redeem(&code, &json!({}))).await;
+
+    assert!(result.is_ok());
+}
+
+#[tokio::test]
+async fn a_code_of_an_address_without_an_account_is_refused_before_anything_is_issued() {
+    let server = server(
+        vec![confidential()],
+        Arc::new(ImplicitConsent),
+        Faults {
+            absent_owners: true,
+            ..Faults::default()
+        },
+    );
+    let code = code(&server, "ClientCredId", "").await;
+
+    let error = error_of(server.grant.respond(&redeem(&code, &json!({}))).await);
+
+    assert_eq!(
+        error,
+        OAuthError::invalid_grant("Authorization code has been revoked")
+    );
+    assert!(server.fixture.tokens.saved.lock().unwrap().is_empty());
 }

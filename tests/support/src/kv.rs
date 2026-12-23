@@ -150,6 +150,19 @@ impl FakeKeyValueStore {
         Ok(self.live()?.get(key).map(|entry| entry.value.clone()))
     }
 
+    /// The time the live value of `key` has left.
+    ///
+    /// # Errors
+    ///
+    /// [`KeyValueError::Unavailable`] for a failing store.
+    pub fn expires_in_now(&self, key: &str) -> Result<Option<Duration>, KeyValueError> {
+        let now = self.clock.now();
+        Ok(self
+            .live()?
+            .get(key)
+            .map(|entry| entry.expires_at.duration_since(now).unwrap_or_default()))
+    }
+
     /// Removes `key` and returns its live value.
     ///
     /// # Errors
@@ -244,6 +257,10 @@ impl KeyValueStore for FakeKeyValueStore {
 
     async fn get(&self, key: &str) -> Result<Option<String>, KeyValueError> {
         self.get_now(key)
+    }
+
+    async fn expires_in(&self, key: &str) -> Result<Option<Duration>, KeyValueError> {
+        self.expires_in_now(key)
     }
 
     async fn set(&self, key: &str, value: &str, ttl: Duration) -> Result<(), KeyValueError> {

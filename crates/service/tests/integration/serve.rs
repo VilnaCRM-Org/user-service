@@ -249,6 +249,61 @@ fn a_request_in_flight_completes_and_new_connections_are_refused() {
     assert_eq!(finished.lines.last().unwrap()["message"], "stopped");
 }
 
+/// The token of a reset request is stored after the `204`: a stop that follows the answer at once
+/// waits for that store.
+#[sqlx::test(migrator = "shared_infrastructure::persistence::MIGRATOR")]
+async fn a_stop_drains_the_reset_token_that_is_still_being_stored(pool: PgPool) {
+    sqlx::query(
+        "INSERT INTO users (id, email, normalized_email, initials, password, confirmed, \
+         has_password) VALUES ('8be90127-9840-4235-a6da-39b8debfb220', 'drain@example.com', \
+         'drain@example.com', 'DR', 'hash', true, true)",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    let scratch = Scratch::new();
+    let url = database_url(&pool).await;
+    let mut owned = stack_with(&url);
+    // The counts of the reset limiters outlive a run of the tests in Valkey.
+    owned.extend([
+        (
+            "PASSWORD_RESET_RATE_LIMIT_MAX_REQUESTS",
+            "100000".to_owned(),
+        ),
+        (
+            "PASSWORD_RESET_IP_RATE_LIMIT_MAX_REQUESTS",
+            "100000".to_owned(),
+        ),
+    ]);
+    let mut server = serve(&scratch, &as_pairs(&owned));
+    // Holds the insert of the token back until this transaction ends.
+    let mut held = pool.begin().await.unwrap();
+    sqlx::query("LOCK TABLE password_reset_tokens IN EXCLUSIVE MODE")
+        .execute(&mut *held)
+        .await
+        .unwrap();
+
+    let answer = server.request(
+        "POST",
+        "/api/reset-password",
+        &[("content-type", "application/json")],
+        r#"{"email":"drain@example.com"}"#,
+    );
+    server.signal("TERM");
+    server.read_until("shutdown signal received");
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    held.commit().await.unwrap();
+    let finished = server.finish();
+
+    assert_eq!(answer.status, 204);
+    assert_eq!(finished.code, Some(0));
+    let stored: i64 = sqlx::query_scalar("SELECT count(*) FROM password_reset_tokens")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(stored, 1);
+}
+
 #[test]
 fn a_connection_open_at_the_end_of_the_grace_period_forces_exit_status_1() {
     let scratch = Scratch::new();
@@ -433,10 +488,15 @@ async fn entries_written_while_a_request_runs_carry_the_request_id(pool: PgPool)
     let inside: Vec<_> = finished.lines[listening.unwrap().saturating_add(1)..signal.unwrap()]
         .iter()
         .filter(|line| !line["target"].as_str().unwrap().starts_with("krafka"))
-        // The backlog sampler runs beside the requests and writes its statements without a span.
+        // The backlog sampler runs beside the requests and writes its statements without a span,
+        // and so does the TLS library for a connection that such a task opens.
         .filter(|line| {
             let target = line["target"].as_str().unwrap();
-            !(target.starts_with("sqlx")
+            let tls = line["log.target"]
+                .as_str()
+                .is_some_and(|library| library.starts_with("rustls::"));
+            !(tls
+                || target.starts_with("sqlx")
                 || target.ends_with("persistence::backlog")
                 || target.ends_with("metrics::sampler"))
                 || line["spans"].as_array().is_some_and(|spans| !spans.is_empty())

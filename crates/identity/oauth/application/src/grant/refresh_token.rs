@@ -20,8 +20,8 @@ use serde::Deserialize;
 use shared_domain::Clock;
 
 use super::GrantHandler;
-use crate::authorize_endpoint::owner::OwnerDirectory;
-use crate::token_endpoint::access_token::AccessTokenIssuance;
+use crate::authorize_endpoint::owner::{Account, OwnerDirectory};
+use crate::token_endpoint::access_token::{AccessTokenIssuance, IssuedAccessToken};
 use crate::token_endpoint::client::ClientAuthenticator;
 use crate::token_endpoint::refresh_token_issuance::{Holder, RefreshTokenIssuance};
 use crate::token_endpoint::scopes;
@@ -42,6 +42,9 @@ struct RefreshPayload {
     access_token_id: String,
     scopes: Vec<String>,
     user_id: Option<String>,
+    /// Absent from a token that an earlier version sealed.
+    #[serde(default)]
+    account_id: Option<String>,
     expire_time: u64,
 }
 
@@ -53,6 +56,10 @@ struct Redeemable {
     access: Option<TokenId>,
     scopes: Vec<String>,
     user: Option<String>,
+    /// The account that the token was issued for, when it says.
+    account_id: Option<String>,
+    /// The account that held the address before the token was looked up.
+    account: Option<Account>,
     /// The authorization code the token descends from; the new tokens inherit it.
     code: Option<TokenId>,
 }
@@ -121,23 +128,38 @@ impl RefreshTokenGrant {
         }
         let revoked = || OAuthError::invalid_refresh_token(REVOKED);
         let id = TokenId::parse(&payload.refresh_token_id).map_err(|_malformed| revoked())?;
+        // Read before the stored token: a change of the credentials that commits from here on is
+        // told apart by what the account says then, and one that committed before is seen by the
+        // reads that follow.
+        // A failure of the read is answered after the reuse check, which does not need it.
+        let account = match payload.user_id.as_deref() {
+            Some(user) => self.ports.owners.account(user).await,
+            None => Ok(None),
+        };
         // A token that is not stored (removed by the reaper) counts as revoked, as in the bundle.
         let stored = self.ports.refresh_tokens.find(&id).await?;
         let code = match stored {
             None => return Err(revoked().into()),
             Some(token) if token.revoked => {
                 // A stored token that was revoked is a rotated one presented again.
-                self.reuse_detected(client, payload.user_id.as_deref())
-                    .await?;
+                self.reuse_detected(
+                    client,
+                    payload.user_id.as_deref(),
+                    payload.account_id.as_deref(),
+                )
+                .await?;
                 return Err(revoked().into());
             }
             Some(token) => token.authorization_code,
         };
+        let account = account.map_err(|_unavailable| TokenError::Unavailable)?;
         Ok(Redeemable {
             id,
             access: TokenId::parse(&payload.access_token_id).ok(),
             scopes: payload.scopes,
             user: payload.user_id,
+            account_id: payload.account_id,
+            account,
             code,
         })
     }
@@ -148,14 +170,30 @@ impl RefreshTokenGrant {
     ///
     /// The user comes from the sealed payload of a token that is stored, so it is authentic. A
     /// token without a user (it was issued to the client itself) has no family to revoke.
-    async fn reuse_detected(&self, client: &Client, user: Option<&str>) -> Result<(), TokenError> {
+    ///
+    /// The owner that is gone has no family either: everything issued to that address is revoked
+    /// without a generation, so that the rows that the removal of the account deleted are not
+    /// written again. An address that another account holds by now has nothing of the old owner
+    /// left to revoke. A directory that cannot answer revokes the family as for a live owner.
+    async fn reuse_detected(
+        &self,
+        client: &Client,
+        user: Option<&str>,
+        issued_for: Option<&str>,
+    ) -> Result<(), TokenError> {
         let Some(user) = user else {
             return Ok(());
         };
-        self.ports
-            .credentials
-            .revoke_for_user_and_client(user, &client.id)
-            .await?;
+        match self.ports.owners.account(user).await {
+            Ok(None) => self.ports.credentials.revoke_for_user(user).await?,
+            Ok(Some(holder)) if issued_for.is_some_and(|id| id != holder.id) => {}
+            Ok(Some(_)) | Err(_) => {
+                self.ports
+                    .credentials
+                    .revoke_for_user_and_client(user, &client.id)
+                    .await?;
+            }
+        }
         Ok(())
     }
 
@@ -190,24 +228,91 @@ impl RefreshTokenGrant {
         Ok(scopes::finalize(requested, client)?)
     }
 
-    /// A refresh token of a user is good only while that user still exists with the address the
-    /// token was issued for; otherwise its whole family is revoked.
-    async fn confirm_owner(&self, client: &Client, token: &Redeemable) -> Result<(), TokenError> {
+    /// A refresh token of a user is good only while the account it was issued for still holds the
+    /// address; otherwise the token, and the family of an owner that is gone, are revoked.
+    async fn confirm_owner_present(
+        &self,
+        client: &Client,
+        token: &Redeemable,
+    ) -> Result<(), TokenError> {
+        if token.user.is_none() {
+            return Ok(());
+        }
+        let Some(account) = token.account.as_ref() else {
+            return Err(self.refuse_gone(client, token).await);
+        };
+        if token
+            .account_id
+            .as_deref()
+            .is_some_and(|id| id != account.id)
+        {
+            self.ports.refresh_tokens.revoke(&token.id).await?;
+            return Err(OAuthError::invalid_refresh_token(OWNER_CHANGED).into());
+        }
+        Ok(())
+    }
+
+    /// The same, asked after the new tokens were stored: it waits for a change of the account that
+    /// is still open, whose revocation did not see them. A change that ended the credentials of the
+    /// account since it was first read, or removed the account, revokes what was stored.
+    async fn confirm_owner_settled(
+        &self,
+        client: &Client,
+        token: &Redeemable,
+        stored: (&IssuedAccessToken, &TokenId),
+    ) -> Result<(), TokenError> {
         let Some(user) = token.user.as_deref() else {
             return Ok(());
         };
-        let present = self
-            .ports
-            .owners
-            .has_account(user)
-            .await
-            .map_err(|_unavailable| TokenError::Unavailable)?;
-        if present {
+        let Ok(settled) = self.ports.owners.settled_account(user).await else {
+            // Nothing of the pair reaches the client, so none of it stays usable if it can be
+            // helped; the failure of the check is the answer either way.
+            let _best_effort = self.revoke_stored(stored).await;
+            return Err(TokenError::Unavailable);
+        };
+        if settled == token.account {
             return Ok(());
         }
-        self.reuse_detected(client, Some(user)).await?;
-        self.ports.refresh_tokens.revoke(&token.id).await?;
-        Err(OAuthError::invalid_refresh_token(OWNER_CHANGED).into())
+        self.revoke_stored(stored).await?;
+        match settled {
+            None => Err(self.refuse_gone(client, token).await),
+            Some(holder) if token.account.as_ref().is_none_or(|old| old.id != holder.id) => {
+                Err(OAuthError::invalid_refresh_token(OWNER_CHANGED).into())
+            }
+            Some(_) => Err(OAuthError::invalid_refresh_token(REVOKED).into()),
+        }
+    }
+
+    /// The refusal of a token whose owner is gone, after its family and itself were revoked.
+    async fn refuse_gone(&self, client: &Client, token: &Redeemable) -> TokenError {
+        let revoked = async {
+            self.reuse_detected(client, token.user.as_deref(), token.account_id.as_deref())
+                .await?;
+            self.ports.refresh_tokens.revoke(&token.id).await?;
+            Ok::<_, TokenError>(())
+        };
+        match revoked.await {
+            Ok(()) => OAuthError::invalid_refresh_token(OWNER_CHANGED).into(),
+            Err(failed) => failed,
+        }
+    }
+
+    /// Revokes the pair that this request stored.
+    async fn revoke_stored(
+        &self,
+        (access, refresh): (&IssuedAccessToken, &TokenId),
+    ) -> Result<(), TokenError> {
+        self.ports.refresh_tokens.revoke(refresh).await?;
+        self.revoke_access(&access.id).await
+    }
+
+    /// Revokes the access token `id`; one that was not stored, or is gone, needs no revocation.
+    async fn revoke_access(&self, id: &TokenId) -> Result<(), TokenError> {
+        if let Some(mut access) = self.ports.access_token_store.find(id).await? {
+            access.revoked = true;
+            self.ports.access_token_store.save(&access).await?;
+        }
+        Ok(())
     }
 
     /// The generation of the family of the user of `token` at `client`, before the rotation.
@@ -234,7 +339,8 @@ impl RefreshTokenGrant {
         if self.generation(client, token).await? == before {
             return Ok(());
         }
-        self.reuse_detected(client, token.user.as_deref()).await?;
+        self.reuse_detected(client, token.user.as_deref(), token.account_id.as_deref())
+            .await?;
         Err(OAuthError::invalid_refresh_token(REVOKED).into())
     }
 
@@ -267,18 +373,14 @@ impl RefreshTokenGrant {
     async fn expire(&self, client: &Client, token: &Redeemable) -> Result<(), TokenError> {
         if !self.ports.refresh_tokens.revoke(&token.id).await? {
             // Another request redeemed the same token first: a second use all the same.
-            self.reuse_detected(client, token.user.as_deref()).await?;
+            self.reuse_detected(client, token.user.as_deref(), token.account_id.as_deref())
+                .await?;
             return Err(OAuthError::invalid_refresh_token(REVOKED).into());
         }
-        // An access token that was not stored, or is gone, needs no revocation.
-        let Some(access_id) = token.access.as_ref() else {
-            return Ok(());
-        };
-        if let Some(mut access) = self.ports.access_token_store.find(access_id).await? {
-            access.revoked = true;
-            self.ports.access_token_store.save(&access).await?;
+        match token.access.as_ref() {
+            Some(access_id) => self.revoke_access(access_id).await,
+            None => Ok(()),
         }
-        Ok(())
     }
 }
 
@@ -296,7 +398,7 @@ impl GrantHandler for RefreshTokenGrant {
             .await?;
         let token = self.validate(request, &client).await?;
         let scopes = Self::scopes(request, &token, &client)?;
-        self.confirm_owner(&client, &token).await?;
+        self.confirm_owner_present(&client, &token).await?;
         let generation = self.generation(&client, &token).await?;
         self.expire(&client, &token).await?;
         let access = self
@@ -312,17 +414,23 @@ impl GrantHandler for RefreshTokenGrant {
                 &access,
                 Holder {
                     user: token.user.as_deref(),
+                    account: token.account.as_ref().map(|account| account.id.as_str()),
                     scopes: &scopes,
                     code: token.code.as_ref(),
                 },
             )
+            .await?;
+        // Asked again now that the tokens are stored: the revocation of a change of the account
+        // that ran meanwhile did not see them. The check waits for a change that has not
+        // committed, and comes before the generation, whose rows a removal deleted.
+        self.confirm_owner_settled(&client, &token, (&access, &refresh.id))
             .await?;
         self.confirm_family(&client, &token, generation).await?;
         self.confirm_code(&token).await?;
         Ok(TokenResponse {
             access_token: access.token,
             expires_in: access.expires_in,
-            refresh_token: Some(refresh),
+            refresh_token: Some(refresh.sealed),
         })
     }
 }

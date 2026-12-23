@@ -55,6 +55,7 @@ make validate-sqlx-metadata
 make tests-with-coverage
 make doc-tests
 make e2e-tests
+make schema-compat
 make validate-contract-snapshots
 make validate-openapi-spec
 make openapi-diff

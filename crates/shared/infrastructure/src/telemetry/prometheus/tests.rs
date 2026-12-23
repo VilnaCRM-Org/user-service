@@ -263,6 +263,11 @@ fn the_exposed_metric_names_are_this_literal_catalogue() {
     let expected = [
         ("user_service_account_lockouts_total", "counter"),
         ("user_service_client_address_fallbacks_total", "counter"),
+        (
+            "user_service_consumer_backlog_last_success_timestamp_seconds",
+            "gauge",
+        ),
+        ("user_service_consumer_lag", "gauge"),
         ("user_service_consumer_last_poll_timestamp_seconds", "gauge"),
         (
             "user_service_consumer_last_processed_timestamp_seconds",
@@ -274,6 +279,7 @@ fn the_exposed_metric_names_are_this_literal_catalogue() {
         ("user_service_db_pool_in_use_connections", "gauge"),
         ("user_service_db_pool_max_connections", "gauge"),
         ("user_service_db_pool_open_connections", "gauge"),
+        ("user_service_dead_letter_messages", "gauge"),
         ("user_service_endpoint_invocations_total", "counter"),
         ("user_service_endpoint_operations_total", "counter"),
         ("user_service_event_subscriber_failures_total", "counter"),

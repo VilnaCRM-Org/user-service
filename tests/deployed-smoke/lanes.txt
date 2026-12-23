@@ -7,3 +7,18 @@ gate schemathesis
 gate k6-smoke
 analysis canary-smoke
 analysis canary-health
+# The test lanes of CI: `<workflow of .github/workflows>:<make target>`. Removing one, or loosening it, fails the check.
+ci tests.yml:tests-with-coverage
+ci tests.yml:doc-tests
+ci tests.yml:e2e-tests
+ci tests.yml:image-scan
+ci tests.yml:schemathesis-validate
+ci tests.yml:smoke-load-tests
+ci load-tests.yml:lint-load-tests
+ci service.yml:service-checks
+ci contracts.yml:validate-contract-snapshots
+ci contracts.yml:validate-openapi-spec
+ci change-control.yml:openapi-diff
+ci change-control.yml:graphql-diff
+ci scheduled.yml:integration-tests-pooler
+ci scheduled.yml:restart-load-test

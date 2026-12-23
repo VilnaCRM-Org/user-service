@@ -3,8 +3,11 @@ use std::time::{Duration, SystemTime};
 
 use async_trait::async_trait;
 use axum::http::Extensions;
-use oauth_application::authorize_endpoint::owner::OwnerError;
+use oauth_application::authorize_endpoint::owner::{
+    Account, OwnerDirectory as _, OwnerDirectoryUnavailable, OwnerError,
+};
 use oauth_application::http::authorize::ResourceOwners as _;
+use shared_domain::Uuid;
 use test_support::clock::FakeClock;
 use test_support::users::{InMemoryUsers, record};
 use user_domain::access_token::Principal;
@@ -12,6 +15,7 @@ use user_domain::session::{
     ClientContext, PendingTwoFactor, RefreshToken, RevocationReason, RevokedCount, Session,
     SessionStore, SessionStoreError,
 };
+use user_domain::user::{AccountPresence, AccountState, UserRepositoryError};
 
 use super::PrincipalResourceOwners;
 
@@ -190,6 +194,18 @@ fn live() -> Sessions {
 }
 
 fn owners(users: InMemoryUsers, sessions: Sessions) -> PrincipalResourceOwners {
+    let accounts = Presence {
+        plain: Ok(Some(state(3))),
+        settled: Ok(None),
+    };
+    owners_over(users, sessions, accounts)
+}
+
+fn owners_over(
+    users: InMemoryUsers,
+    sessions: Sessions,
+    accounts: Presence,
+) -> PrincipalResourceOwners {
     PrincipalResourceOwners::new(
         Arc::new(users),
         Arc::new(sessions),
@@ -198,6 +214,7 @@ fn owners(users: InMemoryUsers, sessions: Sessions) -> PrincipalResourceOwners {
                 .checked_add(Duration::from_mins(1))
                 .unwrap(),
         )),
+        Arc::new(super::UserOwnerDirectory::new(Arc::new(accounts))),
     )
 }
 
@@ -223,6 +240,7 @@ async fn the_subject_that_is_an_id_names_the_user_by_email() {
         .unwrap();
 
     assert_eq!(owner.identifier(), EMAIL);
+    assert_eq!(owner.account(), Some(&read(3)));
 }
 
 #[tokio::test]
@@ -333,22 +351,89 @@ fn only_a_uuid_of_version_one_to_eight_is_an_id() {
     assert!(!looks_like_uuid(EMAIL));
 }
 
+/// The reads of the accounts, each answering what it holds.
+#[derive(Debug)]
+struct Presence {
+    plain: Result<Option<AccountState>, UserRepositoryError>,
+    settled: Result<Option<AccountState>, UserRepositoryError>,
+}
+
+#[async_trait::async_trait]
+impl AccountPresence for Presence {
+    async fn account(&self, _email: &str) -> Result<Option<AccountState>, UserRepositoryError> {
+        self.plain.clone()
+    }
+
+    async fn settled_account(
+        &self,
+        _email: &str,
+    ) -> Result<Option<AccountState>, UserRepositoryError> {
+        self.settled.clone()
+    }
+}
+
+fn state(credentials_epoch: i64) -> AccountState {
+    AccountState {
+        id: Uuid::parse(USER_ID).unwrap(),
+        credentials_epoch,
+    }
+}
+
+fn read(credentials_epoch: i64) -> Account {
+    Account {
+        id: USER_ID.to_owned(),
+        credentials_epoch,
+    }
+}
+
 #[tokio::test]
-async fn the_directory_knows_an_account_only_by_its_exact_address() {
-    use oauth_application::authorize_endpoint::owner::{
-        OwnerDirectory as _, OwnerDirectoryUnavailable,
-    };
+async fn the_directory_answers_each_read_in_its_own_terms() {
+    let directory = super::UserOwnerDirectory::new(Arc::new(Presence {
+        plain: Ok(Some(state(3))),
+        settled: Ok(Some(state(4))),
+    }));
+    let absent = super::UserOwnerDirectory::new(Arc::new(Presence {
+        plain: Ok(None),
+        settled: Ok(None),
+    }));
+    let broken = super::UserOwnerDirectory::new(Arc::new(Presence {
+        plain: Err(UserRepositoryError::Unavailable),
+        settled: Err(UserRepositoryError::Unavailable),
+    }));
 
-    let directory = super::UserOwnerDirectory::new(Arc::new(known()));
-    let broken = super::UserOwnerDirectory::new(Arc::new(InMemoryUsers::failing()));
-
-    assert_eq!(directory.has_account(EMAIL).await, Ok(true));
+    assert_eq!(directory.account(EMAIL).await, Ok(Some(read(3))));
+    assert_eq!(directory.settled_account(EMAIL).await, Ok(Some(read(4))));
+    assert_eq!(absent.account(EMAIL).await, Ok(None));
+    assert_eq!(absent.settled_account(EMAIL).await, Ok(None));
+    assert_eq!(broken.account(EMAIL).await, Err(OwnerDirectoryUnavailable));
     assert_eq!(
-        directory.has_account("renamed@example.com").await,
-        Ok(false)
-    );
-    assert_eq!(
-        broken.has_account(EMAIL).await,
+        broken.settled_account(EMAIL).await,
         Err(OwnerDirectoryUnavailable)
     );
+}
+
+#[tokio::test]
+async fn an_owner_without_a_stored_account_is_unauthenticated_and_a_failed_read_unavailable() {
+    for (plain, expected) in [
+        (
+            Ok(None),
+            OwnerError::Unauthenticated("Authentication required."),
+        ),
+        (
+            Err(UserRepositoryError::Unavailable),
+            OwnerError::Unavailable,
+        ),
+    ] {
+        let accounts = Presence {
+            plain,
+            settled: Ok(None),
+        };
+
+        let error = owners_over(known(), live(), accounts)
+            .resolve(&request(EMAIL, Some(SESSION)))
+            .await
+            .unwrap_err();
+
+        assert_eq!(error, expected);
+    }
 }

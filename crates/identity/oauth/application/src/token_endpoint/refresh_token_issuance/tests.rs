@@ -13,6 +13,7 @@ const LIFETIME: Duration = Duration::from_hours(24 * 30);
 
 /// A holder without a user, a scope or a code.
 const HOLDER: Holder<'static> = Holder {
+    account: None,
     user: None,
     scopes: &[],
     code: None,
@@ -50,6 +51,7 @@ async fn the_token_is_stored_and_its_payload_sealed() {
             &confidential(),
             &access(true),
             Holder {
+                account: None,
                 user: Some("user@example.com"),
                 scopes: &[Scope::Email, Scope::Profile],
                 code: None,
@@ -65,7 +67,8 @@ async fn the_token_is_stored_and_its_payload_sealed() {
         Some(TokenId::parse("access-1").unwrap())
     );
     assert_eq!(token.expiry, now().checked_add(LIFETIME).unwrap());
-    let payload = sealed.strip_prefix("oauth-refresh-token~").unwrap();
+    assert_eq!(sealed.id, token.id);
+    let payload = sealed.sealed.strip_prefix("oauth-refresh-token~").unwrap();
     let expire_time = LIFETIME.as_secs() + now().duration_since(UNIX_EPOCH).unwrap().as_secs();
     assert_eq!(
         payload,
@@ -135,6 +138,7 @@ async fn the_record_names_its_client_and_user_so_a_revocation_finds_it_without_t
             &confidential(),
             &access(false),
             Holder {
+                account: None,
                 user: Some("user@example.com"),
                 ..HOLDER
             },
@@ -158,6 +162,7 @@ async fn the_record_keeps_the_code_it_was_issued_from() {
             &confidential(),
             &access(true),
             Holder {
+                account: None,
                 code: Some(&code),
                 ..HOLDER
             },

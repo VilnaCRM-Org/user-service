@@ -30,9 +30,14 @@ mod migrations;
 mod oauth_code_replay;
 #[cfg(test)]
 mod oauth_deletion;
+#[cfg(test)]
+mod oauth_overlap;
+#[cfg(test)]
 mod oauth_refresh_race;
 #[cfg(test)]
 mod oauth_revocation;
+#[cfg(test)]
+mod oauth_stress;
 #[cfg(test)]
 mod oauth_token;
 #[cfg(test)]
@@ -60,5 +65,7 @@ mod user_read;
 
 #[cfg(test)]
 mod valkey_loss;
+#[cfg(test)]
+mod worker_broker;
 #[cfg(test)]
 mod worker_commands;

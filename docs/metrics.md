@@ -72,6 +72,9 @@ health check and unmatched routes are not observed. A p95 is
 | `user_service_db_pool_in_use_connections` | all | open connections a query uses; saturation is `in_use / max` |
 | `user_service_consumer_last_poll_timestamp_seconds` | `consume` | Unix time of the last successful poll of the broker; 0 until the first one |
 | `user_service_consumer_last_processed_timestamp_seconds` | `consume` | Unix time of the last handled message; 0 until the first one |
+| `user_service_consumer_lag` | `consume` | records of the events and retry topics that the consumer group has not committed |
+| `user_service_dead_letter_messages` | `consume` | records of the dead-letter topic that no redrive has republished |
+| `user_service_consumer_backlog_last_success_timestamp_seconds` | `consume` | Unix time of the last sample that read both of the two above; 0 until the first one |
 
 The pool and backlog gauges are sampled every 15 seconds by a task of the process, not on scrape, so a
 scrape never waits for the database. The pool gauges read the pool in memory. The backlog gauges run
@@ -83,11 +86,14 @@ behind `PgBouncer` in transaction mode. When the database cannot answer, the gau
 logs `the backlog gauges keep their last values`; the `/api/health` readiness probe tells the database
 is down.
 
-The consumer exposes timestamps and no lag: the Kafka client of the service does not return the end
-offsets of the partitions with a poll, and asking the broker for them is a request of its own. A
-stalled consumer shows as a stale `user_service_consumer_last_poll_timestamp_seconds`; a consumer that
-polls but cannot apply shows as `user_service_consumer_messages_failed_total` growing, and the dead-letter
-topic (see [Workers](operations.md#workers-consume-dead-letters-and-redrive)) holds the messages.
+Every `consume` replica reports the lag and the dead letters of the whole group, so take the `max`
+over them. It reads both from the broker every 15 seconds with `ListOffsets` and `OffsetFetch`
+(`Describe` on the topics and `Read` on the groups; nothing is joined or committed). A partition
+without a commit counts from the oldest record kept. The two are read one by one: when the broker
+cannot answer for every partition of one, that gauge keeps its last value (0 if it never had one), the
+other stays fresh, the sampler logs `a consumer backlog gauge keeps its last value` and
+`user_service_consumer_backlog_last_success_timestamp_seconds` stops advancing. The alert `UserServiceConsumerBacklogStale` fires when the event consumer's value is more than 10 minutes old or still 0.
+A stalled consumer also shows as a stale `user_service_consumer_last_poll_timestamp_seconds`.
 
 ## Adding a metric
 

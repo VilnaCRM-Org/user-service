@@ -1,6 +1,6 @@
 # Targets of this service that the template does not have. Documented in docs/make-targets-service.md.
 
-.PHONY: pooler-safety migration-lint integration-tests-pooler no-emf no-legacy no-legacy-selftest secret-isolation service-checks flags-lint image-runtime-test helm-test observability-lint check-gate-lanes routes-drift dlq-retention dlq-retention-selftest
+.PHONY: pooler-safety migration-lint integration-tests-pooler no-emf no-legacy no-legacy-selftest secret-isolation service-checks flags-lint image-runtime-test helm-test observability-lint check-gate-lanes routes-drift dlq-retention dlq-retention-selftest release-ci-check-selftest image-findings-issue-selftest ensure-secured-valkey schema-compat schema-compat-selftest
 
 pooler-safety: ## Fail when SQL in the sources or migrations needs session state behind a transaction pooler
 	python3 scripts/service/pooler-safety.py
@@ -28,6 +28,7 @@ observability-lint: ## Check the alerts (promtool check and test), runbooks, met
 
 check-gate-lanes: ## Fail when a lane of the post-deploy gate is removed, undeclared, switched off in TEST or its copy of the smoke scripts is stale
 	python3 scripts/service/check-gate-lanes.py
+	python3 scripts/service/test_check_gate_lanes.py
 
 dlq-retention: ## Fail when a dead-letter topic of deploy/kafka/topics.yaml keeps its messages less than 14 days (NFR-20)
 	python3 scripts/service/dlq-retention.py
@@ -35,11 +36,32 @@ dlq-retention: ## Fail when a dead-letter topic of deploy/kafka/topics.yaml keep
 dlq-retention-selftest: ## Prove that dlq-retention fails on a dead-letter topic below 14 days, without a retention, with a text, without a dead-letter topic and on a creation script override
 	python3 scripts/service/test_dlq_retention.py
 
+release-ci-check-selftest: ## Prove that the publish precondition of release-image.yml fails closed and requires the checks of docs/repository-settings.md
+	python3 scripts/service/test_release_ci_check.py
+
+image-findings-issue-selftest: ## Prove that the writer of the image-scan issue opens one issue, updates it instead of a second one and changes nothing without findings
+	python3 scripts/service/test_image_findings_issue.py
+
+# The secured Valkey servers that the integration tests connect to. Every target that runs those tests starts them.
+ensure-secured-valkey: ## Start the Valkey with ACL users and the TLS-only Valkey of the integration tests unless this shell is the development container
+	@[ "$(IN_DEV_CONTAINER)" = 1 ] || $(MAKE) --no-print-directory start-deps DEPS='valkey-acl valkey-certs valkey-tls'
+
+# Kept here and not in the Makefile, which the template sync overwrites.
+SECURED_VALKEY_TARGETS := integration-tests integration-tests-pooler all-tests tests-with-coverage coverage-xml coverage-html \
+	mutation-tests mutation-tests-diff schema-compat
+$(SECURED_VALKEY_TARGETS): ensure-secured-valkey
+
 ROUTES_FILE := deploy/routes/user-service.json
 ROUTES_EXPORT_CMD = cargo run --locked --quiet -p service -- routes-export
 
 routes-drift: ## Fail when deploy/routes/user-service.json differs from the routes that the router serves
 	@$(EXEC) $(ROUTES_EXPORT_CMD) | diff -u $(ROUTES_FILE) - || { echo 'routes-drift: $(ROUTES_FILE) is stale; regenerate it with: $(ROUTES_EXPORT_CMD) --output $(ROUTES_FILE)' >&2; exit 1; }
+
+schema-compat: ensure-deps setup-test-db ## Prove schema N works with code N-1: run the integration tests of the merge base against the migrations of this tree (FR-9)
+	SCHEMA_COMPAT_TEST_CMD='$(INTEGRATION_CMD)' scripts/ci/schema-compat.sh $(base_ref)
+
+schema-compat-selftest: ## Prove in scratch repositories that schema-compat skips an unchanged migrations directory, runs the old tests on the new one and fails when they fail
+	bash scripts/ci/test_schema_compat.sh
 
 integration-tests-pooler: ensure-deps setup-test-db ## Run the integration tests through PgBouncer in transaction mode
 	$(DOCKER_COMPOSE) --profile pooler up --detach --wait --no-recreate pooler
@@ -96,7 +118,7 @@ secret-isolation: ## Fail when a pull-request job has a write token, a secret or
 
 # The gate of the service workflow (story 16.4). helm-test and observability-lint need Docker, routes-drift builds
 # the service. The cheap greps run first.
-SERVICE_CHECKS := pooler-safety migration-lint no-emf no-legacy no-legacy-selftest secret-isolation flags-lint check-gate-lanes dlq-retention dlq-retention-selftest helm-test observability-lint routes-drift
+SERVICE_CHECKS := pooler-safety migration-lint no-emf no-legacy no-legacy-selftest secret-isolation flags-lint check-gate-lanes dlq-retention dlq-retention-selftest schema-compat-selftest release-ci-check-selftest image-findings-issue-selftest helm-test observability-lint routes-drift
 
 service-checks: ## Run the checks of this service: pooler safety, migration lint, no-EMF, no-legacy, secret isolation, flags, gate lanes, chart tests, promtool, route drift
 	@for target in $(SERVICE_CHECKS); do \

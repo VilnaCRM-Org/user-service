@@ -363,13 +363,18 @@ impl SocialSignInHandler {
             AuditEvent::new(AuditKind::Lockout, subject),
             &client.ip_address,
         ));
-        Err(self.locked())
+        Err(self.locked(&email, client).await)
     }
 
-    fn locked(&self) -> SocialSignInError {
-        SocialSignInError::Locked {
-            retry_after: self.ports.lockout.policy().lock_duration,
-        }
+    /// The refusal of a locked account, with the time the lock has left. The account is known to
+    /// be locked, so a store that cannot say how long answers with the whole lock duration.
+    async fn locked(&self, email: &str, client: &ClientContext) -> SocialSignInError {
+        let lockout = &self.ports.lockout;
+        let retry_after = lockout
+            .lock_remaining(email, &client.ip_address)
+            .await
+            .unwrap_or_else(|_unavailable| lockout.policy().lock_duration);
+        SocialSignInError::Locked { retry_after }
     }
 
     /// Refuses a locked account before a session or a pending step is opened, with the event of
@@ -391,7 +396,7 @@ impl SocialSignInHandler {
         let event = AuditEvent::new(AuditKind::Lockout, AuditSubject::User(user.id()));
         self.audit
             .record(&audit::from_address(event, &client.ip_address));
-        Err(self.locked())
+        Err(self.locked(&email, client).await)
     }
 
     async fn finish(

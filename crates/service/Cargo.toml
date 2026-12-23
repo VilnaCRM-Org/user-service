@@ -52,6 +52,7 @@ user-domain.workspace = true
 user-infrastructure.workspace = true
 
 [dev-dependencies]
+krafka.workspace = true
 http-body-util.workspace = true
 rstest.workspace = true
 test-support.workspace = true

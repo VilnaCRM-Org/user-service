@@ -2,8 +2,12 @@ use std::collections::BTreeMap;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use shared_domain::port::sampling::{Backlog, BacklogUnavailable, PoolUsage};
+use shared_domain::port::sampling::{
+    Backlog, BacklogUnavailable, ConsumerBacklog, ConsumerBacklogUnavailable, PoolUsage,
+};
 use shared_domain::{Counter, Histogram, Label};
+
+use test_support::clock::FakeClock;
 
 use super::*;
 
@@ -164,4 +168,57 @@ async fn the_loop_samples_at_once_and_every_interval_until_it_is_told_to_stop() 
 
     assert_eq!(probe.asked.load(Ordering::SeqCst), 2);
     assert_eq!(metrics.get(Gauge::OutboxPending), Some(2.0));
+}
+
+/// Answers the consumer backlog once, then fails.
+#[derive(Debug)]
+struct OnceThenDown(AtomicUsize);
+
+#[async_trait::async_trait]
+impl ConsumerBacklogProbe for OnceThenDown {
+    async fn backlog(&self) -> ConsumerBacklog {
+        let first = self.0.fetch_add(1, Ordering::SeqCst) == 0;
+        ConsumerBacklog {
+            lag: if first { Ok(12) } else { Ok(13) },
+            dead_letters: if first {
+                Ok(3)
+            } else {
+                Err(ConsumerBacklogUnavailable)
+            },
+        }
+    }
+}
+
+#[tokio::test]
+async fn an_unreadable_consumer_backlog_keeps_its_value_and_the_other_stays_fresh() {
+    let (recorder, _guard) = test_support::log::LogRecorder::install();
+    let metrics = Arc::new(Gauges::default());
+    let clock = Arc::new(FakeClock::at(
+        UNIX_EPOCH.checked_add(Duration::from_secs(1000)).unwrap(),
+    ));
+    let sampler = sampler(&metrics).with_consumer_backlog(
+        Arc::new(OnceThenDown(AtomicUsize::new(0))),
+        Arc::<FakeClock>::clone(&clock),
+    );
+
+    sampler.sample().await;
+    clock.advance(Duration::from_secs(15));
+    sampler.sample().await;
+
+    assert_eq!(metrics.get(Gauge::ConsumerLag), Some(13.0));
+    assert_eq!(metrics.get(Gauge::DeadLetterMessages), Some(3.0));
+    assert_eq!(
+        metrics.get(Gauge::ConsumerBacklogLastSuccessTimestampSeconds),
+        Some(1000.0)
+    );
+    let lines = recorder.lines();
+    assert_eq!(lines.len(), 1);
+    assert_eq!(
+        lines[0].message,
+        "a consumer backlog gauge keeps its last value"
+    );
+    assert_eq!(
+        lines[0].field("error"),
+        Some("the offsets of the consumer or dead-letter topics could not be read")
+    );
 }

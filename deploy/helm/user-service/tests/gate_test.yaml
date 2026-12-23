@@ -77,6 +77,32 @@ tests:
             name: MAIL_CATCHER_URL
             value: http://mailpit.mail.svc:8025
 
+  - it: gives the k6 smoke the mail catcher and the OAuth client of its Secret
+    template: gate-jobs.yaml.txt
+    documentIndex: 0
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: MAIL_CATCHER_URL
+            value: http://mailpit.mail.svc:8025
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: OAUTH_CLIENT_SECRET
+            valueFrom:
+              secretKeyRef:
+                name: user-service-smoke-oauth-client
+                key: client-secret
+
+  - it: refuses the k6 smoke without an OAuth client
+    template: gate-jobs.yaml.txt
+    set:
+      gate.lanes.k6-smoke.oauthClientSecret: ''
+    asserts:
+      - failedTemplate:
+          errorPattern: oauthClientSecret is required
+
   - it: runs Schemathesis over the snapshot on read-only operations only
     template: gate-jobs.yaml.txt
     documentIndex: 1
@@ -136,6 +162,8 @@ tests:
           path: data["load-smoke.js"]
       - exists:
           path: data["common.js"]
+      - exists:
+          path: data["account.js"]
       - matchRegex:
           path: data["openapi-spec.yaml"]
           pattern: '^openapi:'

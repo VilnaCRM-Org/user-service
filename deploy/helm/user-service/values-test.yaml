@@ -91,6 +91,10 @@ gate:
     smoke:
       # The mail catcher of the test environment (an assumption: the platform repository names it).
       mailCatcherUrl: http://mailpit.mail.svc:8025
+    k6-smoke:
+      mailCatcherUrl: http://mailpit.mail.svc:8025
+      # Provisioned by the platform: the OAuth client of the smoke run (keys client-id and client-secret).
+      oauthClientSecret: user-service-smoke-oauth-client
   additionalEgress:
     - to:
         - namespaceSelector:

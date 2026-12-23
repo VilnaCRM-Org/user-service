@@ -14,8 +14,8 @@ use sqlx::{PgConnection, PgPool, Row as _};
 use time::OffsetDateTime;
 use user_domain::deletion::UnconfirmedAccounts;
 use user_domain::user::{
-    AvatarKey, SavedUser, User, UserColumn, UserRecord, UserRepository, UserRepositoryError,
-    normalize_email,
+    AccountPresence, AccountState, AvatarKey, SavedUser, User, UserColumn, UserRecord,
+    UserRepository, UserRepositoryError, normalize_email,
 };
 
 /// The unique index that no two users may violate.
@@ -62,6 +62,16 @@ const UPDATE: &str = "WITH previous AS (SELECT email FROM users WHERE id = $1) \
     ELSE $9 END, \
     has_password = $10, pending_email = $11, avatar_key = $12 \
     WHERE id = $1 RETURNING (SELECT email FROM previous) AS previous_email";
+
+/// The state of an account by its address, as last committed.
+const ACCOUNT: &str = "SELECT id, email, credentials_epoch FROM users WHERE email = $1";
+
+/// The same read `FOR SHARE`: a change of the credentials and a removal hold the row locked from
+/// their first statement until they commit, so the read waits for them and then sees what they
+/// left. It is one statement of its own transaction, so the caller holds no other lock while it
+/// waits.
+const SETTLED_ACCOUNT: &str =
+    "SELECT id, email, credentials_epoch FROM users WHERE email = $1 FOR SHARE";
 
 /// The users over PostgreSQL.
 #[derive(Debug, Clone)]
@@ -178,6 +188,25 @@ impl PgUserRepository {
         .await
         .and_then(|row| row.as_ref().map(user_of).transpose())
         .map_err(|error| read_failed(&error))
+    }
+
+    /// The account of the row whose address is exactly `email`, as `statement` reads it.
+    async fn account_of(
+        &self,
+        statement: &'static str,
+        email: &str,
+    ) -> Result<Option<AccountState>, UserRepositoryError> {
+        let rows = sqlx::query_as::<_, (uuid::Uuid, String, i64)>(statement)
+            .bind(email)
+            .fetch_all(&self.pool)
+            .await
+            .map_err(|error| read_failed(&error))?;
+        Ok(rows.into_iter().find(|(_, stored, _)| stored == email).map(
+            |(id, _, credentials_epoch)| AccountState {
+                id: Uuid::from_uuid(id),
+                credentials_epoch,
+            },
+        ))
     }
 
     /// The users whose normalised address is one of `emails` after normalisation. An address that
@@ -380,6 +409,39 @@ fn write_failed(error: &sqlx::Error, email: &str) -> UserRepositoryError {
 fn read_failed(error: &sqlx::Error) -> UserRepositoryError {
     tracing::warn!(%error, "the users table could not be read or written");
     UserRepositoryError::Unavailable
+}
+
+#[async_trait]
+impl AccountPresence for PgUserRepository {
+    async fn account(&self, email: &str) -> Result<Option<AccountState>, UserRepositoryError> {
+        self.account_of(ACCOUNT, email).await
+    }
+
+    async fn settled_account(
+        &self,
+        email: &str,
+    ) -> Result<Option<AccountState>, UserRepositoryError> {
+        self.account_of(SETTLED_ACCOUNT, email).await
+    }
+}
+
+/// Raises the credentials epoch of the account with the address `email`.
+///
+/// Every token request that read the account before then sees another one. It runs first in the
+/// transaction that revokes the credentials, on a row that the transaction has locked already.
+///
+/// # Errors
+///
+/// The error of the database.
+pub async fn bump_credentials_epoch(
+    connection: &mut PgConnection,
+    email: &str,
+) -> Result<(), sqlx::Error> {
+    sqlx::query("UPDATE users SET credentials_epoch = credentials_epoch + 1 WHERE email = $1")
+        .bind(email)
+        .execute(connection)
+        .await
+        .map(|_updated| ())
 }
 
 #[async_trait]

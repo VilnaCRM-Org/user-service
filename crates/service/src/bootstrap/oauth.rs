@@ -8,6 +8,7 @@ use jsonwebtoken::{Algorithm, EncodingKey, Header};
 use oauth_application::authorize_endpoint::consent::{
     AuthorizationConsent, DeniedConsent, ImplicitConsent,
 };
+use oauth_application::authorize_endpoint::owner::OwnerDirectory;
 use oauth_application::authorize_endpoint::{AuthorizeEndpoint, AuthorizePorts};
 use oauth_application::grant::GrantHandler;
 use oauth_application::grant::authorization_code::{
@@ -42,6 +43,7 @@ use sqlx::PgPool;
 use user_domain::access_token::AccessTokenIssuer;
 use user_domain::session::SessionStore;
 use user_domain::user::UserRepository;
+use user_infrastructure::persistence::PgUserRepository;
 
 use super::Adapters;
 use crate::config::Config;
@@ -173,6 +175,7 @@ pub(super) fn state(dependencies: &Dependencies<'_>) -> OAuthState {
         Arc::clone(dependencies.users),
         Arc::clone(dependencies.sessions),
         Arc::clone(dependencies.clock),
+        owner_directory(&dependencies.pool),
     ));
     let server = server(dependencies.pool.clone(), dependencies);
     OAuthState {
@@ -283,6 +286,13 @@ fn issuers(
     }
 }
 
+/// The accounts of the resource owners, read from the database and never from a cache.
+fn owner_directory(pool: &PgPool) -> Arc<dyn OwnerDirectory> {
+    Arc::new(UserOwnerDirectory::new(Arc::new(PgUserRepository::new(
+        pool.clone(),
+    ))))
+}
+
 fn token_endpoint(
     pool: PgPool,
     dependencies: &Dependencies<'_>,
@@ -291,11 +301,13 @@ fn token_endpoint(
     sealer: Arc<dyn PayloadSealer>,
 ) -> Arc<TokenEndpoint> {
     let clock = dependencies.clock;
+    let owners = owner_directory(&pool);
     let issuers = issuers(pool, dependencies, registry, &sealer);
     let authorization_code = AuthorizationCodeGrant::new(AuthorizationCodePorts {
         clients: Arc::clone(&issuers.clients),
         codes,
         credentials: Arc::clone(&issuers.credentials),
+        owners: Arc::clone(&owners),
         sealer: Arc::clone(&sealer),
         access_tokens: Arc::clone(&issuers.access_tokens),
         refresh_tokens: Arc::clone(&issuers.refresh_tokens),
@@ -307,7 +319,7 @@ fn token_endpoint(
         sealer,
         refresh_tokens: issuers.refresh_store,
         access_token_store: issuers.access_store,
-        owners: Arc::new(UserOwnerDirectory::new(Arc::clone(dependencies.users))),
+        owners,
         credentials: issuers.credentials,
         access_tokens: Arc::clone(&issuers.access_tokens),
         issuance: issuers.refresh_tokens,

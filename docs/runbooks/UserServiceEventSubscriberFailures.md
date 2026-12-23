@@ -10,7 +10,7 @@ Severity: warning. Alert defined in `deploy/helm/user-service/templates/promethe
 
 ## Impact
 
-The work of that subscriber (a mail intent, a projection, a side effect of the event) is late or parked. Other subscribers are not affected. The service exports no consumer-lag metric: the lag is read from Kafka.
+The work of that subscriber (a mail intent, a projection, a side effect of the event) is late or parked. Other subscribers are not affected. The alerts `UserServiceConsumerLag` and `UserServiceDeadLetters` watch the backlog this leaves behind.
 
 ## Diagnosis
 
@@ -30,6 +30,6 @@ psql "$DATABASE_URL" -c "select count(*) from processed_messages"
 ## Mitigation
 
 - Find the cause in `x-error-class` and the scrubbed `x-error-message` of the dead letters (a database, SMTP or downstream outage, or a bug in the subscriber).
-- A transient cause that is fixed: redrive the dead letters, first with `--dry-run`, then `service redrive --topic user.events.v1 --limit 50` (`docs/operations.md`, Workers). `processed_messages` makes a second delivery a no-op.
+- A transient cause that is fixed: redrive the dead letters, first with `--dry-run`, then `kubectl -n $NS exec deploy/$REL-user-service-worker-events -- /app/service redrive --topic user.events.v1 --limit 50` (`docs/operations.md`, Workers; `UserServiceDeadLetters` explains `--from-oldest`). `processed_messages` makes a second delivery a no-op within `PROCESSED_MESSAGE_TTL_SECONDS` (7 days by default) only.
 - A bug: roll back the release or ship the fix, then redrive.
-- Lag growing with no failures: the consumer is slow or stopped; follow `UserServiceWorkerUnavailable`.
+- Lag growing with no failures: the consumer is slow or stopped; follow `UserServiceConsumerLag`.

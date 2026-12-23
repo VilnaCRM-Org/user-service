@@ -79,6 +79,9 @@ services:
       APP_ENV: ${APP_ENV:-prod}
       # The migrations run over a direct connection.
       DATABASE_POOLED: 'false'
+      # As the migrate Job of the chart: a migration may run longer than a request, over one connection.
+      DATABASE_STATEMENT_TIMEOUT: ${DATABASE_STATEMENT_TIMEOUT:-60s}
+      DATABASE_MAX_CONNECTIONS: '1'
     restart: 'no'
 
   database:
@@ -198,6 +201,101 @@ services:
       start_interval: 1s
     restart: unless-stopped
 
+  # Two secured servers for the integration tests of the Valkey client (NFR, story S14.16), in the profile
+  # `secured`: `make start` leaves them out and the test targets start them (`ensure-secured-valkey`). Their data,
+  # password and certificate are test values that never leave a developer machine or a CI runner.
+  valkey-acl:
+    <<: *hardening
+    image: valkey/valkey:9.2.1@sha256:1b0f8bddc9e92cfb06880738844dcfab84133c7b6a4825f5379cfcd7b8d53c70
+    profiles: [secured]
+    # The default user is off, so a client without a password can do nothing.
+    command:
+      - 'valkey-server'
+      - '--save'
+      - ''
+      - '--appendonly'
+      - 'no'
+      - '--user'
+      - 'default'
+      - 'off'
+      - '--user'
+      - 'app'
+      - 'on'
+      - '>local-dev-only'
+      - '~*'
+      - '&*'
+      - '+@all'
+    user: '999:999'
+    ports:
+      - '127.0.0.1:${VALKEY_ACL_PORT:-6380}:6379'
+    healthcheck:
+      test: ['CMD', 'valkey-cli', '--user', 'app', '--pass', 'local-dev-only', 'ping']
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 5s
+      start_interval: 1s
+    restart: unless-stopped
+
+  # Writes a throw-away certificate for valkey-tls, then idles. The image is used for its openssl.
+  valkey-certs:
+    <<: *hardening
+    image: ghcr.io/cloudnative-pg/pgbouncer:1.26.2@sha256:8f0205cc5aa3d5ee98a28183f41459a4d47cf83c7fa1a9b93ee19734d5c3e18d
+    profiles: [secured]
+    user: '0:0'
+    entrypoint:
+      - /bin/sh
+      - -c
+      - >-
+        openssl req -x509 -newkey rsa:2048 -nodes -days 3650 -subj /CN=valkey-tls
+        -addext subjectAltName=DNS:valkey-tls,DNS:localhost -keyout /certs/key.pem -out /certs/cert.pem
+        && chmod 0644 /certs/key.pem /certs/cert.pem && touch /tmp/ready && exec sleep infinity
+    volumes:
+      - valkey_tls:/certs
+    tmpfs: [/tmp]
+    healthcheck: *ready-file
+    restart: 'no'
+
+  valkey-tls:
+    <<: *hardening
+    image: valkey/valkey:9.2.1@sha256:1b0f8bddc9e92cfb06880738844dcfab84133c7b6a4825f5379cfcd7b8d53c70
+    profiles: [secured]
+    # `--port 0` closes the plain listener: TLS is the only way in.
+    command:
+      - 'valkey-server'
+      - '--save'
+      - ''
+      - '--appendonly'
+      - 'no'
+      - '--port'
+      - '0'
+      - '--tls-port'
+      - '6379'
+      - '--tls-cert-file'
+      - '/certs/cert.pem'
+      - '--tls-key-file'
+      - '/certs/key.pem'
+      - '--tls-ca-cert-file'
+      - '/certs/cert.pem'
+      - '--tls-auth-clients'
+      - 'no'
+    user: '999:999'
+    depends_on:
+      valkey-certs:
+        condition: service_healthy
+    volumes:
+      - valkey_tls:/certs:ro
+    ports:
+      - '127.0.0.1:${VALKEY_TLS_PORT:-6381}:6379'
+    healthcheck:
+      test: ['CMD', 'valkey-cli', '--tls', '--cacert', '/certs/cert.pem', 'ping']
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 5s
+      start_interval: 1s
+    restart: unless-stopped
+
   kafka:
     image: apache/kafka:4.3.1@sha256:77e3df9054047a88b520d0cc46e16696d3b22022e1d580aeccd2632df6532837
     environment:
@@ -216,6 +314,9 @@ services:
       KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: '1'
       KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: '0'
       KAFKA_AUTO_CREATE_TOPICS_ENABLE: 'false'
+      # 35 days, above the 30 days a dead letter is kept: the redrive group is empty between runs, and the broker
+      # drops the offsets of an empty group after this time (docs/operations.md).
+      KAFKA_OFFSETS_RETENTION_MINUTES: '50400'
       # The image writes its log to /tmp otherwise; the volume keeps the topics and their records across restarts.
       KAFKA_LOG_DIRS: /var/lib/kafka/data
     ports:
@@ -235,7 +336,7 @@ services:
       start_interval: 2s
     restart: unless-stopped
 
-  # Creates the topics of deploy/kafka/topics.yaml (the list the chart Job applies in the cluster), then idles.
+  # Creates the topics of deploy/kafka/topics.yaml (in the cluster the platform creates them), then idles.
   kafka-init:
     image: apache/kafka:4.3.1@sha256:77e3df9054047a88b520d0cc46e16696d3b22022e1d580aeccd2632df6532837
     entrypoint: ['bash', '-c', '/setup/kafka-init.sh && touch /tmp/ready && exec sleep infinity']
@@ -353,6 +454,7 @@ services:
     restart: unless-stopped
 
 volumes:
+  valkey_tls:
   db_data:
   kafka_data:
   minio_data:

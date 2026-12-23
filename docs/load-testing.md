@@ -102,6 +102,20 @@ Every run writes one self-contained HTML dashboard to `tests/Load/results/<prefi
 
 The scenario script `execute-load-test.sh` in `tests/Load` is the single entry point of every runner. It exits with status 2 and prints its usage when the scenario is empty or unknown.
 
+## Soak
+
+`make soak-load-tests` runs every script of `tests/Load/soak` (except `restartUnderLoad`) in rounds and fails when a flow crosses its thresholds or the memory of the app or of a worker keeps growing; the rounds and tolerances are described at the top of `tests/Load/run-soak.sh`. `make soak-load-tests scenarios="socialLink setPassword"` runs some of them. It is not a gate of a pull request; the workflow `Soak` runs it on demand (`workflow_dispatch`).
+
+| Scenario | The flow of one iteration |
+| --- | --- |
+| `avatar` | upload, serve (`GET /api/avatars/{key}`, `image/webp`), remove, `404` afterwards |
+| `socialLink` | start a link, complete it through the callback, unlink (tombstone), refused social sign-in with the unlinked account (`409`) |
+| `emailChange` | request a new address, then confirm it or cancel it (in turn) with the token of the mail |
+| `setPassword` | social sign-up (an account without a password), `setPasswordUser`, sign-in with the new password |
+| `graphqlErrors`, `mailFlow`, `notificationPublish`, `outboxRelay` | failing GraphQL requests; registration and reset mails; profile-change notifications; batch registrations |
+
+The social flows use the provider stand-in: a code `soak.<base64url of an e-mail address>` names its own GitHub account with that address, so that each virtual user links its own.
+
 ## Adding a scenario
 
 A scenario is one script and one configuration entry; no runner needs an edit.
@@ -165,7 +179,7 @@ The same stack serves `make schemathesis-validate`: its hooks file `tests/schema
 
 ## Soak and restart
 
-`tests/Load/soak` holds the long-running flows: `avatar` (upload and delete), `emailChange`, `graphqlErrors`, `mailFlow` (registrations and password resets, which feed the outbox relay and the mail relay), `notificationPublish` (profile updates, which the consumer turns into account notifications that the outbox relay publishes), `outboxRelay` (batch registrations, one outbox row per user) and `socialLink`. `make soak-load-tests` (or `tests/Load/run-soak.sh [scenario...]`) runs each of them in rounds (`SOAK_ROUNDS`, default 6; `SOAK_DURATION`, default 60 seconds at `SOAK_RPS`, default 10) and reads the resident memory of `app`, `outbox-relay`, `mail-relay` and `consumer` after each round. The first two rounds are warm-up. The run fails when a flow crosses its thresholds, when a target grows by more than 8 MiB from one round to the next, or by more than 32 MiB over the rounds after the warm-up. The samples go to `tests/Load/results/soak.csv`.
+`tests/Load/soak` holds the long-running flows: `avatar` (upload, serve and delete), `emailChange`, `graphqlErrors`, `mailFlow` (registrations and password resets, which feed the outbox relay and the mail relay), `notificationPublish` (profile updates, which the consumer turns into account notifications that the outbox relay publishes), `outboxRelay` (batch registrations, one outbox row per user), `setPassword` (a social sign-in that creates an account, its first password and a sign-in with it) and `socialLink`. `make soak-load-tests` (or `tests/Load/run-soak.sh [scenario...]`) runs each of them in rounds (`SOAK_ROUNDS`, default 6; `SOAK_DURATION`, default 60 seconds at `SOAK_RPS`, default 10) and reads the resident memory of `app`, `outbox-relay`, `mail-relay` and `consumer` after each round. Growth is judged on the sample taken 60 seconds after a round (`SOAK_SETTLE_SECONDS`): 5 seconds after it, the app may still hold 19 MiB Argon2 buffers, which it returns while idle. The sample at 5 seconds is kept in the `rss_at_5s_kb` column for information. The first two rounds are warm-up. The run fails when a flow crosses its thresholds, when a target grows by more than 8 MiB from one round to the next, or by more than 32 MiB over the rounds after the warm-up. The samples go to `tests/Load/results/soak.csv`.
 
 `make restart-load-test` restarts the `app` of the isolated environment 15 seconds into a 40-second sign-in load and fails when a request that the service accepted gets no answer (a reset, an end of stream, a timeout or a 5xx; `lost_requests` of `soak/restartUnderLoad.js`). A request that finds nothing listening is refused, not lost, and is counted as `refused_requests`: the service drains in-flight requests within the 15 seconds of `stop_grace_period`, and the client retries what was refused.
 

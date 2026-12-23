@@ -181,6 +181,8 @@ impl AuthorizeEndpoint {
                 .map(|scope| scope.as_str().to_owned())
                 .collect(),
             user_id: Some(owner.identifier().to_owned()),
+            account_id: owner.account().map(|account| account.id.clone()),
+            credentials_epoch: owner.account().map(|account| account.credentials_epoch),
             expire_time: expiry
                 .duration_since(UNIX_EPOCH)
                 .ok()

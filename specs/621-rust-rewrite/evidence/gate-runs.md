@@ -18,6 +18,67 @@ After the merge of the security and CI speed work (merge commit `f58213b4`, whic
 
 This is the evidence of FR-3 and NFR-22 (matrix).
 
+## `make soak-load-tests`, the passing run
+
+| Date (UTC) | HEAD | Command | Duration | Flows | Result |
+| --- | --- | --- | --- | --- | --- |
+| 2026-12-22 | `ddc1943b` | `make soak-load-tests BUILD_IMAGE=0` | 6,228 s | 8: avatar, emailChange, graphqlErrors, mailFlow, notificationPublish, outboxRelay, setPassword, socialLink | **passed** (exit status 0): every flow held its thresholds and every target stayed within both tolerances |
+
+Each flow ran 6 rounds of 60 s at 10 requests per second, 2 of them warm-up, with the tolerances of the run below (8,192 KiB from one round to the next, 32,768 KiB over the rounds after the warm-up). Unlike that run, growth is judged on the sample taken 60 s after a round; the sample at 5 s is recorded beside it and is not judged.
+
+| Flow | Result | App memory in KiB after 60 s, rounds 1 to 6 | App memory in KiB at 5 s, rounds 1 to 6 |
+| --- | --- | --- | --- |
+| avatar | passed | 46,581; 49,059; 47,093; 45,916; 42,946; 43,223 | 49,704; 52,981; 50,524; 48,537; 46,182; 46,417 |
+| emailChange | passed | 40,212; 40,294; 40,683; 40,540; 40,570; 40,499 | 123,289; 40,591; 40,867; 143,872; 40,806; 40,693 |
+| graphqlErrors | passed | 40,222; 40,007; 40,314; 39,976; 39,884; 42,209 | 40,212; 40,519; 40,007; 39,966; 39,884; 41,512 |
+| mailFlow | passed | 39,403; 39,270; 43,755; 44,759; 44,042; 44,083 | 60,497; 60,293; 62,044; 64,573; 64,624; 65,495 |
+| notificationPublish | passed | 44,247; 45,015; 44,339; 44,380; 44,349; 44,328 | 64,880; 64,849; 64,921; 45,219; 64,931; 64,901 |
+| outboxRelay | passed | 44,390; 44,369; 44,369; 44,421; 44,451; 44,523 | 85,667; 85,463; 105,984; 86,210; 85,534; 106,086 |
+| setPassword | passed | 44,666; 45,271; 44,820; 44,769; 44,697; 43,970 | 65,536; 65,638; 65,863; 86,118; 65,607; 64,931 |
+| socialLink | passed | 44,175; 44,052; 44,503; 44,380; 44,544; 44,656 | 45,209; 45,527; 45,086; 44,933; 45,148; 45,004 |
+
+Across all flows and rounds the workers held `outbox-relay` 14,346 to 17,213 KiB, `mail-relay` 12,072 to 12,963 KiB, `consumer` 18,401 to 21,104 KiB.
+
+The image was built from this tree before the run (`docker build --target prod`, 2026-12-22T22:18Z), with a sandbox copy of the `Dockerfile` that only adds the CA certificate of the sandbox proxy to the build stage. The service code of `ddc1943b` differs from `d7def993` (the head of the pull request then) only in tests, documentation, CI and make files, and in two `Dockerfile` build arguments whose defaults equal the release profile of `Cargo.toml` (`lto = "fat"`, `codegen-units = 1`). The machine had 4 CPUs.
+
+**Service changes the full run did not measure, and the rerun.** After `ddc1943b`, the code under `crates/` and its dependencies changed: the consumer backlog sampler and its Kafka probe, a new gauge and the redrive command (`c6bad508`), the account settled before a token refresh answers (`f44523d`), and `zeroize` switched on for `argon2`, which wipes the initial hash and the final block, not the memory buffer (`b877939`). `notificationPublish`, which drives the `consumer`, and `setPassword`, which hashes under memory pressure, were run again on `b8779393` (2026-12-23T02:01Z, image built from that commit in the same way, `make soak-load-tests scenarios="notificationPublish setPassword" BUILD_IMAGE=0`, 1,579 s). Both **passed** (exit status 0), 6 rounds each, with the same tolerances:
+
+| Flow | Target | Memory in KiB after 60 s, rounds 1 to 6 |
+| --- | --- | --- |
+| notificationPublish | `app` | 37,570; 37,724; 37,888; 35,993; 35,993; 35,860 |
+| notificationPublish | `outbox-relay` | 16,476; 16,476; 16,476; 16,793; 16,527; 16,404 |
+| notificationPublish | `mail-relay` | 12,636; 12,134; 12,165; 12,195; 12,226; 12,236 |
+| notificationPublish | `consumer` | 20,490; 20,756; 20,756; 20,746; 21,053; 21,043 |
+| setPassword | `app` | 36,321; 38,553; 38,666; 38,584; 38,533; 38,584 |
+| setPassword | `outbox-relay` | 16,691; 16,168; 16,168; 16,455; 16,762; 16,250 |
+| setPassword | `mail-relay` | 12,236; 12,492; 12,236; 12,697; 12,052; 12,308 |
+| setPassword | `consumer` | 20,787; 21,340; 20,787; 20,520; 21,063; 21,032 |
+
+The highest app sample at 5 s, which is not judged, was 79,923 KiB.
+
+Not measured by either run: no soak flow exercises token refresh, so the changed refresh path is not covered; the redrive command runs in no soak flow; the later refusal of a code exchange that overlaps an account deletion (`d38a983`) is in the `authorization_code` grant, which neither flow of the rerun reaches. The other six flows were not run again on the later code. Both of these runs predate the credentials epoch; the second rerun below came after it.
+
+**The second rerun, on `7bfdf0a2`.** Later code raises a counter (`users.credentials_epoch`, migration `20271222000000`) on the password path and changes how OAuth tokens are issued, refreshed and revoked, and how the redrive commits. `setPassword`, which signs in with a password on every iteration (no flow of the eight is a sign-in flow alone), and `emailChange`, which also verifies a password and signs in, were run on `7bfdf0a285ddb043eafecdc7a02688c7d653f39c` (2026-12-23T04:01Z, image built from that commit in the same way, `make soak-load-tests scenarios="setPassword emailChange" BUILD_IMAGE=0`, 1,620 s). Both **passed** (exit status 0), 6 rounds each, with the same tolerances:
+
+| Flow | Target | Memory in KiB after 60 s, rounds 1 to 6 |
+| --- | --- | --- |
+| setPassword | `app` | 39,997; 40,386; 41,052; 40,529; 40,509; 41,390 |
+| setPassword | `outbox-relay` | 16,414; 16,414; 16,599; 16,783; 16,547; 17,039 |
+| setPassword | `mail-relay` | 9,851; 9,851; 10,116; 9,860; 10,124; 9,868 |
+| setPassword | `consumer` | 18,616; 20,715; 20,715; 20,725; 20,971; 20,459 |
+| emailChange | `app` | 44,851; 46,397; 44,656; 44,871; 44,830; 44,349 |
+| emailChange | `outbox-relay` | 16,496; 16,496; 16,506; 16,578; 16,558; 16,547 |
+| emailChange | `mail-relay` | 12,359; 12,677; 12,718; 12,738; 12,359; 12,359 |
+| emailChange | `consumer` | 20,480; 20,520; 20,469; 20,736; 21,002; 20,756 |
+
+The highest app sample at 5 s, which is not judged, was 126,976 KiB.
+
+`notificationPublish` was not run again: since `b8779393` the consumer backlog sampling has not changed, and the redrive runs in no soak flow. Not measured on `7bfdf0a2`: the other six flows; token refresh, which no soak flow exercises; the authorization code grant and the redrive, which no soak flow runs.
+
+**Why the sample moved.** The growth that failed earlier runs is not a leak. Each password hash takes a 19 MiB Argon2 buffer and up to one hash per CPU runs at once; the allocator (mimalloc) returns the buffers while the service is idle, not at once. With `setPassword` alone, 14 rounds each: with 1 hashing permit the app held about 49 to 51 MiB at 5 s after a round (sometimes 29 to 31) and 26 to 31 MiB after 60 s; with 4 permits 58 to 59 or 78 to 81 MiB, then 37 to 40 MiB. `MIMALLOC_PURGE_DELAY=0` also kept the series flat but raised sign-in p95 at 40 requests per second by about 3 ms (33.7 to 37.7 ms without, 38.0 to 40.8 ms with, three runs each), so the service is unchanged.
+
+**The check still catches a leak.** A temporary build that kept 20 KiB per password check (not committed) failed the `setPassword` soak (exit status 1): the app held 51,589; 68,096; 86,691; 106,598; 122,163; 133,836 KiB at 60 s, above the step tolerance in rounds 3 to 6 and above the total tolerance in rounds 5 and 6. A leak smaller than the tolerances passes, as before.
+
 ## `make soak-load-tests`, one run
 
 | Date (UTC) | HEAD | Command | Duration | Flows | Result |
@@ -36,9 +97,9 @@ Each flow ran 6 rounds of 60 s at 10 requests per second, 2 of them warm-up; aft
 | outboxRelay | failed: `app grew by 61717 KiB in round 4 (limit 8192)`, `by 20562 KiB in round 5`, `by 82279 KiB over the rounds` after round 5 and `by 41134 KiB over the rounds (limit 32768)` after round 6 | 102,359; 103,014; 40,601; 102,318; 122,880; 81,735 |
 | socialLink | passed | 41,891; 41,932; 42,045; 42,004; 42,127; 42,147 |
 
-The run used the application image that was already in the local image store (`BUILD_IMAGE=0`), because the image build failed in the sandbox (see below); the commit of that image is not recorded, so the run does not satisfy "a fresh image". NFR-14 therefore stays PARTIAL: the scenarios exist and run, the avatar and outbox-relay (batch registration) flows exceed the memory tolerance of the app, and no passing run is recorded. In the outbox-relay flow the memory of the app falls from 103,014 KiB to 40,601 KiB in round 3 and rises again, a pattern that this record does not explain (a restart of the container and a release of memory by the allocator both fit); it is not proven to be a leak or not to be one.
+The run used the application image that was already in the local image store (`BUILD_IMAGE=0`), because the image build failed in the sandbox (see below); the commit of that image is not recorded, so the run does not satisfy "a fresh image". NFR-14 therefore stayed PARTIAL after this run: the scenarios exist and run, the avatar and outbox-relay (batch registration) flows exceed the memory tolerance of the app, and no passing run is recorded. In the outbox-relay flow the memory of the app falls from 103,014 KiB to 40,601 KiB in round 3 and rises again, a pattern that this record does not explain (a restart of the container and a release of memory by the allocator both fit); it is not proven to be a leak or not to be one.
 
-Release data and the owner's decision. In the full run the avatar flow grew by 9,114 KiB in round 3 (55,869 to 64,983 KiB) and released the memory the next round (59,412 KiB in round 4). The outbox-relay series of the full run is 102,359; 103,014; 40,601; 102,318; 122,880; 81,735 KiB: it rises and falls by tens of MiB between rounds instead of growing. In the recheck run the avatar flow grew by 15,463 KiB in round 5 and −11,121 KiB in round 6, a net of +3,809 KiB over all six rounds, and the outbox-relay flow ended −2,007 KiB net. The owner's decision: this is allocator churn, not a leak; the tolerance stays unchanged (8,192 KiB in one round, 32,768 KiB over the rounds). NFR-14 stays PARTIAL, because no passing `make soak-load-tests` run on a fresh image is recorded.
+Release data and the owner's decision. In the full run the avatar flow grew by 9,114 KiB in round 3 (55,869 to 64,983 KiB) and released the memory the next round (59,412 KiB in round 4). The outbox-relay series of the full run is 102,359; 103,014; 40,601; 102,318; 122,880; 81,735 KiB: it rises and falls by tens of MiB between rounds instead of growing. In the recheck run the avatar flow grew by 15,463 KiB in round 5 and −11,121 KiB in round 6, a net of +3,809 KiB over all six rounds, and the outbox-relay flow ended −2,007 KiB net. The owner's decision: this is allocator churn, not a leak; the tolerance stays unchanged (8,192 KiB in one round, 32,768 KiB over the rounds). NFR-14 stayed PARTIAL at that date; the passing run above closes it.
 
 ## Black-box QA run
 

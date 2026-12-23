@@ -276,10 +276,10 @@ Requirements of this PRD that come from the issue and the inventory rather than 
 | 534 | Superseded: PHP guidance removed; docs describe the Rust stack | 16.7 |
 | 535 | Superseded: Deptrac is PHP; every crate is in the architecture gate | 1.3, 16.7 |
 | 536 | Met: Kafka with a transactional outbox | 2.2, 2.3, 13.1 |
-| 554 | Met: soak and memory scenarios | 16.3 |
+| 554 | Met in the follow-up #624: a soak flow per listed feature, passed on 2026-12-22 (`evidence/gate-runs.md`); run on demand, not a PR gate | 16.3 |
 | 571 | Met: `FRONTEND_BASE_URL` and CORS through the chart | 1.5, 2.10, 15.2 |
 | 572 | Met in part: schema, indexes, guards, pooler rules on sqlx; ODM mechanics superseded | 2.1, 3.3, 3.5 |
-| 573 | Met: umbrella of the Kubernetes work | Epics 13, 15, 16 |
+| 573 | Met in part: umbrella of the Kubernetes work; the cluster rehearsals of #611, #613 and #614 are open | Epics 13, 15, 16 |
 | 574 | Met: side effects idempotent after a lease takeover | 2.6, 13.1 |
 | 582 | Superseded: PHP config-lockdown scripts; intent in NFR-9 | 1.3, 16.4 |
 | 587 | Met: PostgreSQL 19 compose and CI, legacy guard | 1.6, 16.4 |
@@ -303,14 +303,14 @@ Requirements of this PRD that come from the issue and the inventory rather than 
 | 605 | Met: Prometheus metrics, health, JSON logs | 2.9, 2.13 |
 | 606 | Met: SMTP mail and AWS removal | 1.6, 2.6, 2.7 |
 | 607 | Met: OpenFeature with GO Feature Flag | 2.8 |
-| 608 | Met: chart, values, Tilt, route file, CORS, workflows | 15.2, 15.8, 16.4 |
+| 608 | Met in part: chart, values, Tilt, route file, CORS, workflows; reviewer-gated promotion (acceptance criterion 4) does not exist and is owned by the cluster and repository owner | 15.2, 15.8, 16.4 |
 | 609 | Met: workers and PreSync migrations | 2.1, 15.3 |
 | 610 | Met: suites on PostgreSQL 19 | 16.5 |
 | 611 | Met in part: key handling; human sealing and rotation rehearsal deferred | 1.5, 15.4 |
 | 612 | Deferred permanently: A1-false only | none |
 | 613 | Met in part: flags and lint; rehearsal and signed record deferred to platform | 15.6 |
 | 614 | Met in part: budgets and egress policies; dark-promotion record deferred | 15.4, 16.3 |
-| 615 | Met: post-deploy gate | 15.7 |
+| 615 | Met in part: post-deploy gate; the nightly lane against TEST does not exist and is owned by the cluster and repository owner | 15.7 |
 | 616 | Met: operability pack | 2.9, 15.5 |
 | 617 | Met: Valkey loss behaviour | 4.1, 13.5 |
 | 618 | Met: redrive and DLQ retention | 2.3, 13.3 |

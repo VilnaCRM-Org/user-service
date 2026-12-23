@@ -61,6 +61,10 @@ pub trait KeyValueStore: std::fmt::Debug + Send + Sync {
     /// The live value of `key`.
     async fn get(&self, key: &str) -> Result<Option<String>, KeyValueError>;
 
+    /// The time the live value of `key` has left; `None` when there is no live value that
+    /// expires.
+    async fn expires_in(&self, key: &str) -> Result<Option<Duration>, KeyValueError>;
+
     /// Stores `value` under `key` for `ttl`, replacing any value.
     async fn set(&self, key: &str, value: &str, ttl: Duration) -> Result<(), KeyValueError>;
 

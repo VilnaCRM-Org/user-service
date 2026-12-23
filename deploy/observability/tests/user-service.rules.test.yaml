@@ -279,3 +279,86 @@ tests:
               summary: The subscriber welcome-mail keeps failing
               description: The event consumer failed to handle messages of welcome-mail over the last 15 minutes; the message goes to the retry and dead-letter topics.
               runbook_url: https://github.com/VilnaCRM-Org/user-service/blob/main/docs/runbooks/UserServiceEventSubscriberFailures.md
+
+  - interval: 1m
+    name: consumer lag above the limit
+    input_series:
+      - series: 'user_service_consumer_lag{namespace="users",pod="rel-user-service-worker-events-a"}'
+        values: '1001x30'
+    alert_rule_test:
+      - eval_time: 9m
+        alertname: UserServiceConsumerLag
+        exp_alerts: []
+      - eval_time: 15m
+        alertname: UserServiceConsumerLag
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+            exp_annotations:
+              summary: The event consumer lags behind its topics
+              description: More than 1000 records of the events and retry topics wait for the consumer group for 10 minutes.
+              runbook_url: https://github.com/VilnaCRM-Org/user-service/blob/main/docs/runbooks/UserServiceConsumerLag.md
+
+  - interval: 1m
+    name: consumer lag at the limit
+    input_series:
+      - series: 'user_service_consumer_lag{namespace="users",pod="rel-user-service-worker-events-a"}'
+        values: '1000x30'
+    alert_rule_test:
+      - eval_time: 25m
+        alertname: UserServiceConsumerLag
+        exp_alerts: []
+
+  - interval: 1m
+    name: a dead letter that waits
+    input_series:
+      - series: 'user_service_dead_letter_messages{namespace="users",pod="rel-user-service-worker-events-a"}'
+        values: '0x5 1x30'
+      - series: 'user_service_dead_letter_messages{namespace="users",pod="rel-user-service-web-a"}'
+        values: '0x35'
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: UserServiceDeadLetters
+        exp_alerts: []
+      - eval_time: 25m
+        alertname: UserServiceDeadLetters
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+            exp_annotations:
+              summary: Dead letters wait for an operator
+              description: The dead-letter topic has held records that no redrive has republished for 15 minutes; they are dropped when their retention ends.
+              runbook_url: https://github.com/VilnaCRM-Org/user-service/blob/main/docs/runbooks/UserServiceDeadLetters.md
+
+  - interval: 1m
+    name: a consumer worker that never read the broker
+    input_series:
+      - series: 'user_service_consumer_backlog_last_success_timestamp_seconds{namespace="users",pod="rel-user-service-worker-events-a"}'
+        values: '0x30'
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: UserServiceConsumerBacklogStale
+        exp_alerts: []
+      - eval_time: 20m
+        alertname: UserServiceConsumerBacklogStale
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+            exp_annotations:
+              summary: The consumer backlog is not being measured
+              description: No event consumer has read the backlog from the broker for more than 10 minutes, so the lag and dead-letter gauges are stale or were never set.
+              runbook_url: https://github.com/VilnaCRM-Org/user-service/blob/main/docs/runbooks/UserServiceConsumerBacklogStale.md
+
+  - interval: 1m
+    name: a consumer worker that reads the broker, beside processes that export the zero of the gauge
+    input_series:
+      - series: 'user_service_consumer_backlog_last_success_timestamp_seconds{namespace="users",pod="rel-user-service-worker-events-a"}'
+        values: '0+60x30'
+      - series: 'user_service_consumer_backlog_last_success_timestamp_seconds{namespace="users",pod="rel-user-service-web-a"}'
+        values: '0x30'
+      - series: 'user_service_consumer_backlog_last_success_timestamp_seconds{namespace="users",pod="rel-user-service-worker-outbox-a"}'
+        values: '0x30'
+    alert_rule_test:
+      - eval_time: 25m
+        alertname: UserServiceConsumerBacklogStale
+        exp_alerts: []

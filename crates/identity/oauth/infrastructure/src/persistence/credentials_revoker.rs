@@ -3,8 +3,10 @@
 //! Each revocation is one transaction of three statements, so a reader never sees the access tokens
 //! revoked and the refresh tokens still valid. A refresh token is found by the user or the client
 //! that it names itself, and by its access token for a record that predates those columns, so it is
-//! revoked even after its access token was reaped or never stored. A transaction stays on one server connection behind
-//! a pooler in transaction mode.
+//! revoked even after its access token was reaped or never stored. A transaction stays on one
+//! server connection behind a pooler in transaction mode.
+//! The access tokens are locked in the order of their identifiers before they are updated, so two
+//! revocations of one user cannot wait for each other.
 
 use async_trait::async_trait;
 use oauth_domain::client::ClientId;
@@ -111,7 +113,7 @@ impl PgCredentialsRevoker {
 ///
 /// The access tokens, the authorization codes and the refresh tokens go in three statements, so
 /// the caller runs them in a transaction: the account deletion calls it in its own, and the
-/// credentials of a deleted user never outlive the account.
+/// credentials that exist when it runs do not outlive the account.
 ///
 /// # Errors
 ///
@@ -120,6 +122,13 @@ pub async fn revoke_user_credentials(
     connection: &mut PgConnection,
     user_identifier: &str,
 ) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "SELECT 1 FROM oauth2_access_tokens WHERE user_identifier = $1 \
+         ORDER BY identifier FOR NO KEY UPDATE",
+    )
+    .bind(user_identifier)
+    .execute(&mut *connection)
+    .await?;
     sqlx::query("UPDATE oauth2_access_tokens SET revoked = TRUE WHERE user_identifier = $1")
         .bind(user_identifier)
         .execute(&mut *connection)
@@ -141,11 +150,42 @@ pub async fn revoke_user_credentials(
     Ok(())
 }
 
+/// Forgets the family generations of the user `user_identifier` (the e-mail), on `connection`.
+///
+/// Only for the removal of an account, in its transaction and after [`revoke_user_credentials`]: a
+/// missing row reads as generation 0, so the row of a live account is never deleted, by age or
+/// otherwise. A refresh or a code exchange that runs at the same time checks its owner again after
+/// it stored its tokens, with a read that waits for this transaction. The reuse of a token of an
+/// account whose removal has committed writes no row again; one that runs before the commit may
+/// still write one.
+///
+/// # Errors
+///
+/// Returns the error of the database.
+pub async fn forget_family_generations(
+    connection: &mut PgConnection,
+    user_identifier: &str,
+) -> Result<(), sqlx::Error> {
+    sqlx::query("DELETE FROM oauth2_family_generations WHERE user_identifier = $1")
+        .bind(user_identifier)
+        .execute(&mut *connection)
+        .await?;
+    Ok(())
+}
+
 async fn revoke_of_user_at_client(
     transaction: &mut sqlx::PgTransaction<'_>,
     user_identifier: &str,
     client: &ClientId,
 ) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "SELECT 1 FROM oauth2_access_tokens WHERE user_identifier = $1 AND client = $2 \
+         ORDER BY identifier FOR NO KEY UPDATE",
+    )
+    .bind(user_identifier)
+    .bind(client.as_str())
+    .execute(&mut **transaction)
+    .await?;
     sqlx::query(
         "UPDATE oauth2_access_tokens SET revoked = TRUE WHERE user_identifier = $1 AND client = $2",
     )
@@ -179,6 +219,14 @@ async fn revoke_of_authorization_code(
     transaction: &mut sqlx::PgTransaction<'_>,
     code: &TokenId,
 ) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "SELECT 1 FROM oauth2_access_tokens WHERE identifier IN \
+         (SELECT access_token FROM oauth2_refresh_tokens WHERE authorization_code = $1) \
+         ORDER BY identifier FOR NO KEY UPDATE",
+    )
+    .bind(code.as_str())
+    .execute(&mut **transaction)
+    .await?;
     sqlx::query(
         "UPDATE oauth2_access_tokens SET revoked = TRUE WHERE identifier IN \
          (SELECT access_token FROM oauth2_refresh_tokens WHERE authorization_code = $1)",

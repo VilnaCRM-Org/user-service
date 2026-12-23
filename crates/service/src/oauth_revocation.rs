@@ -5,7 +5,9 @@
 //! address each end every OAuth credential of the account, in the transaction of the change, so
 //! that a stolen refresh token stops working with the password or the address it was issued
 //! under. The user context cannot name the OAuth tables; this module is the seam that the
-//! composition root wires into it.
+//! composition root wires into it. The same transaction first raises the credentials epoch of the
+//! account: a token request that stored its tokens afterwards reads the account again, sees the
+//! new epoch and revokes them.
 
 use std::sync::Arc;
 
@@ -15,7 +17,7 @@ use sqlx::PgConnection;
 use user_domain::password_reset::{CredentialResetHook, ResetTransaction};
 use user_domain::user::User;
 use user_infrastructure::persistence::{
-    AccountCredentialsRevoker, CredentialsRevocation, PgResetTransaction,
+    AccountCredentialsRevoker, CredentialsRevocation, PgResetTransaction, bump_credentials_epoch,
 };
 
 /// Revokes the OAuth credentials of a user whose password was reset, in the transaction of the
@@ -39,6 +41,7 @@ impl CredentialResetHook for OAuthCredentialsReset {
             .fetch_optional(transaction.connection())
             .await?;
         if let Some(address) = address {
+            bump_credentials_epoch(transaction.connection(), &address).await?;
             revoke_user_credentials(transaction.connection(), &address).await?;
         }
         Ok(())
@@ -57,6 +60,7 @@ impl AccountCredentialsRevoker for OAuthAccountRevoker {
         connection: &mut PgConnection,
         user_identifier: &str,
     ) -> Result<(), BoxError> {
+        bump_credentials_epoch(connection, user_identifier).await?;
         revoke_user_credentials(connection, user_identifier).await?;
         Ok(())
     }

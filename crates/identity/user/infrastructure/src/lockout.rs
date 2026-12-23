@@ -17,6 +17,7 @@
 pub mod second_factor;
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use shared_domain::port::kv::{FailureLimits, KeyValueError, KeyValueStore};
 use user_domain::credential::TokenHash as _;
@@ -57,6 +58,16 @@ impl KeyValueLockoutStore {
             || self
                 .live(&network_lock_key(email, network, &generation))
                 .await?)
+    }
+
+    async fn remaining(&self, email: &str, network: &str) -> Result<Duration, KeyValueError> {
+        let generation = self.generation(email).await?;
+        let account = self.store.expires_in(&lock_key(email)).await?;
+        let network = self
+            .store
+            .expires_in(&network_lock_key(email, network, &generation))
+            .await?;
+        Ok(account.max(network).unwrap_or_default())
     }
 
     async fn counted(
@@ -141,6 +152,16 @@ impl LockoutStore for KeyValueLockoutStore {
         client_address: &str,
     ) -> Result<bool, LockoutStoreError> {
         self.locked(email, &client_network(client_address))
+            .await
+            .map_err(unavailable)
+    }
+
+    async fn lock_remaining(
+        &self,
+        email: &str,
+        client_address: &str,
+    ) -> Result<Duration, LockoutStoreError> {
+        self.remaining(email, &client_network(client_address))
             .await
             .map_err(unavailable)
     }

@@ -12,6 +12,8 @@ use std::time::Duration;
 
 use shared_application::metrics::sampler::{SAMPLE_INTERVAL, Sampler};
 use shared_domain::BoxError;
+use shared_domain::port::sampling::ConsumerBacklogProbe;
+use shared_infrastructure::clock::SystemClock;
 use shared_infrastructure::persistence::pool::PgPoolProbe;
 use shared_infrastructure::telemetry::PrometheusMetrics;
 use sqlx::PgPool;
@@ -70,11 +72,31 @@ where
     outcome
 }
 
+/// The sampler of the gauges of `pool`, writing to `metrics`.
+fn pool_sampler(metrics: &Arc<PrometheusMetrics>, pool: &PgPool) -> Sampler {
+    Sampler::new(Arc::<PrometheusMetrics>::clone(metrics), SAMPLE_INTERVAL)
+        .with_pool(Arc::new(PgPoolProbe::new(pool.clone())))
+}
+
+/// Runs `sampler` until the returned task is aborted.
+fn spawn_sampler(sampler: Sampler) -> JoinHandle<()> {
+    tokio::spawn(async move { sampler.run(std::future::pending::<()>()).await })
+}
+
 /// Samples the gauges of `pool` into `metrics` until the returned task is aborted.
 pub(crate) fn sample_pool(metrics: &Arc<PrometheusMetrics>, pool: &PgPool) -> JoinHandle<()> {
-    let sampler = Sampler::new(Arc::<PrometheusMetrics>::clone(metrics), SAMPLE_INTERVAL)
-        .with_pool(Arc::new(PgPoolProbe::new(pool.clone())));
-    tokio::spawn(async move { sampler.run(std::future::pending::<()>()).await })
+    spawn_sampler(pool_sampler(metrics, pool))
+}
+
+/// Samples the gauges of `pool` and the backlogs that `probe` reads until the returned task is
+/// aborted.
+pub(crate) fn sample_consumer(
+    metrics: &Arc<PrometheusMetrics>,
+    pool: &PgPool,
+    probe: Arc<dyn ConsumerBacklogProbe>,
+) -> JoinHandle<()> {
+    let clock = Arc::new(SystemClock);
+    spawn_sampler(pool_sampler(metrics, pool).with_consumer_backlog(probe, clock))
 }
 
 fn log_failed(name: &str, error: &BoxError) {

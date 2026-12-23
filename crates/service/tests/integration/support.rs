@@ -301,25 +301,41 @@ pub(crate) fn serve(scratch: &Scratch, variables: &[(&str, &str)]) -> Server {
         ("APP_HOST", "127.0.0.1"),
     ];
     all.extend_from_slice(variables);
+    let mut server = spawned(scratch, "serve", &all);
+    let listening = server.read_until("listening").pop().unwrap();
+    server.port = port_of(&listening["addr"]);
+    server.management_port = port_of(&listening["management_addr"]);
+    server
+}
+
+/// The running `command` with its output read, and no port known yet.
+fn spawned(scratch: &Scratch, command: &str, variables: &[(&str, &str)]) -> Server {
     let mut child = scratch
-        .service(&["serve"], &all)
+        .service(&[command], variables)
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
         .unwrap();
     let stdout = lines_of(BufReader::new(child.stdout.take().unwrap()));
     let stderr = child.stderr.take().unwrap();
-    let mut server = Server {
+    Server {
         child,
         stdout,
         stderr,
         port: 0,
         management_port: 0,
         lines: Vec::new(),
-    };
-    let listening = server.read_until("listening").pop().unwrap();
-    server.port = port_of(&listening["addr"]);
-    server.management_port = port_of(&listening["management_addr"]);
+    }
+}
+
+/// Starts a worker command with its management listener on an ephemeral port and waits for the
+/// entry that names it. The returned server has no API port.
+pub(crate) fn worker(scratch: &Scratch, command: &str, variables: &[(&str, &str)]) -> Server {
+    let mut all = vec![("APP_MANAGEMENT_PORT", "0"), ("APP_HOST", "127.0.0.1")];
+    all.extend_from_slice(variables);
+    let mut server = spawned(scratch, command, &all);
+    let listening = server.read_until("metrics listening").pop().unwrap();
+    server.management_port = port_of(&listening["addr"]);
     server
 }
 

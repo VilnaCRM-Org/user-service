@@ -19,7 +19,16 @@ One runbook for each alert of the `PrometheusRule` of the chart (`deploy/helm/us
 | [UserServiceMailBacklog](UserServiceMailBacklog.md)                                         | warning  | mails wait to be sent                                                                   |
 | [UserServiceMailDeliveriesFailed](UserServiceMailDeliveriesFailed.md)                       | warning  | failed mail deliveries (dead letters) wait for an operator                              |
 | [UserServiceEventSubscriberFailures](UserServiceEventSubscriberFailures.md)                 | warning  | a subscriber of the event consumer keeps failing                                        |
+| [UserServiceConsumerLag](UserServiceConsumerLag.md)                                         | warning  | the event consumer is behind its topics                                                 |
+| [UserServiceDeadLetters](UserServiceDeadLetters.md)                                         | warning  | dead letters of the events topic wait for a redrive                                     |
+| [UserServiceConsumerBacklogStale](UserServiceConsumerBacklogStale.md)                       | warning  | the event consumer has not read its backlog from the broker                             |
 
 ## What the service does not export
 
-The service exports the metric catalogue of `crates/shared/domain/src/metrics.rs` and nothing else, so these signals have no alert of their own yet: request latency (the p95 budgets are proven by the k6 scenarios, not alerted), sign-in lockouts, database pool saturation, consumer lag and the state of the rate-limiter store. Pool saturation and a down Valkey show up as `UserServiceWebNotReady` (the readiness probe checks both), consumer failures as `UserServiceEventSubscriberFailures`, and the lag is read from Kafka. When the catalogue gains one of these metrics, add the panel, the alert, its test and its runbook together.
+The service exports the metric catalogue of `crates/shared/domain/src/metrics.rs` and nothing else, so these signals have no alert of their own yet: request latency (the p95 budgets are proven by the k6 scenarios, not alerted), sign-in lockouts, database pool saturation and the state of the rate-limiter store. Pool saturation and a down Valkey show up as `UserServiceWebNotReady` (the readiness probe checks both), and consumer failures as `UserServiceEventSubscriberFailures`. When the catalogue gains one of these metrics, add the panel, the alert, its test and its runbook together.
+
+## Routing and dashboard
+
+The platform routes an alert of this chart to Slack and to a GitHub issue by its `severity` label: `critical` pages, `warning` is a ticket. `make observability-lint` fails on an alert that carries neither. The routes themselves belong to the platform and are not in this repository.
+
+The chart ships `deploy/observability/dashboards/` as the ConfigMap `<release>-user-service-dashboards`, labelled with `observability.dashboards.labels` (default `grafana_dashboard: "1"`; set the label that the dashboard loader of the platform selects). Edit the dashboard in `deploy/observability/dashboards/` and copy it to `deploy/helm/user-service/files/dashboards/`.

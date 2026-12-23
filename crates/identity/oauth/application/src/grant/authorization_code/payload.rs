@@ -31,6 +31,13 @@ pub struct CodePayload {
     /// The user that authorised the client (the e-mail).
     #[serde(default)]
     pub user_id: Option<String>,
+    /// The account that held the address when the code was issued; absent from a code that an
+    /// earlier version sealed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub account_id: Option<String>,
+    /// The credentials epoch of that account then; absent as `account_id` is.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub credentials_epoch: Option<i64>,
     /// The second at which the code expires.
     #[serde(default)]
     pub expire_time: u64,

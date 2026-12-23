@@ -327,6 +327,8 @@ jobs:
     env:
       APP_IMAGE: service-under-test:prod
       BUILD_IMAGE: '0'
+    outputs:
+      image-findings: ${{ steps.findings.outputs.findings }}
     steps:
       - name: Check out the full history
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -349,6 +351,7 @@ jobs:
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
       - name: Build the production image
+        id: build
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
@@ -364,11 +367,18 @@ jobs:
           mkdir -p target
           make secrets-scan check-security 2>&1 | tee target/security-policy.log
 
+      # A failed secrets or dependency check does not leave the image unscanned; the job stays failed.
       - name: Scan the production image
         id: image
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: |
           mkdir -p target
           make image-scan 2>&1 | tee target/image-scan.log
+
+      - name: Decide whether the image scan has findings
+        id: findings
+        if: ${{ failure() && steps.image.outcome == 'failure' }}
+        run: python3 scripts/service/image-findings-issue.py detect target/image-scan.log >> "$GITHUB_OUTPUT"
 
       - name: Summarize the failure
         if: ${{ failure() }}
@@ -376,21 +386,44 @@ jobs:
           POLICY_OUTCOME: ${{ steps.policy.outcome }}
           IMAGE_OUTCOME: ${{ steps.image.outcome }}
         run: |
-          target='the steps before make secrets-scan'
-          log=''
-          if [ "$POLICY_OUTCOME" = failure ]; then
-            target='make secrets-scan check-security'
-            log=target/security-policy.log
-          elif [ "$IMAGE_OUTCOME" = failure ]; then
-            target='make image-scan'
-            log=target/image-scan.log
-          fi
-          {
-            echo "### Failed: \`${target}\`"
+          report() {
+            echo "### Failed: \`$1\`"
             echo "\`\`\`text"
-            if [ -n "$log" ] && [ -f "$log" ]; then tail -n 40 "$log"; else echo 'no output captured'; fi
+            if [ -n "$2" ] && [ -f "$2" ]; then tail -n 40 "$2"; else echo 'no output captured'; fi
             echo "\`\`\`"
+          }
+          {
+            if [ "$POLICY_OUTCOME" = failure ]; then
+              report 'make secrets-scan check-security' target/security-policy.log
+            fi
+            if [ "$IMAGE_OUTCOME" = failure ]; then
+              report 'make image-scan' target/image-scan.log
+            fi
+            if [ "$POLICY_OUTCOME" != failure ] && [ "$IMAGE_OUTCOME" != failure ]; then
+              report 'the steps before make secrets-scan' ''
+            fi
           } >> "$GITHUB_STEP_SUMMARY"
+
+  image-findings-issue:
+    name: Image findings issue
+    needs: security-gates
+    if: ${{ failure() && github.ref == 'refs/heads/main' && needs.security-gates.outputs.image-findings == 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Open or update the findings issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: python3 scripts/service/image-findings-issue.py report
 
   code-scanning:
     name: Code scanning (${{ matrix.language }})

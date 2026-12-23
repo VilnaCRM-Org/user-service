@@ -176,11 +176,17 @@ pub enum Gauge {
     ConsumerLastPollTimestampSeconds,
     /// Unix time in seconds of the last message the consumer handled.
     ConsumerLastProcessedTimestampSeconds,
+    /// Records of the events topics that the consumer group has not committed yet.
+    ConsumerLag,
+    /// Records of the dead-letter topic that no redrive has republished yet.
+    DeadLetterMessages,
+    /// Unix time in seconds of the last sample that read both consumer backlogs.
+    ConsumerBacklogLastSuccessTimestampSeconds,
 }
 
 impl Gauge {
     /// Every gauge, in the order of the exposition.
-    pub const ALL: [Self; 10] = [
+    pub const ALL: [Self; 13] = [
         Self::OutboxPending,
         Self::OutboxOldestAgeSeconds,
         Self::MailDeliveryBacklog,
@@ -191,6 +197,9 @@ impl Gauge {
         Self::DbPoolInUseConnections,
         Self::ConsumerLastPollTimestampSeconds,
         Self::ConsumerLastProcessedTimestampSeconds,
+        Self::ConsumerLag,
+        Self::DeadLetterMessages,
+        Self::ConsumerBacklogLastSuccessTimestampSeconds,
     ];
 
     /// The metric name in the exposition format.
@@ -212,6 +221,11 @@ impl Gauge {
             }
             Self::ConsumerLastProcessedTimestampSeconds => {
                 "user_service_consumer_last_processed_timestamp_seconds"
+            }
+            Self::ConsumerLag => "user_service_consumer_lag",
+            Self::DeadLetterMessages => "user_service_dead_letter_messages",
+            Self::ConsumerBacklogLastSuccessTimestampSeconds => {
+                "user_service_consumer_backlog_last_success_timestamp_seconds"
             }
         }
     }
@@ -237,6 +251,15 @@ impl Gauge {
             }
             Self::ConsumerLastProcessedTimestampSeconds => {
                 "Unix time in seconds of the last message the consumer handled."
+            }
+            Self::ConsumerLag => {
+                "Records of the events topics that the consumer group has not committed yet."
+            }
+            Self::DeadLetterMessages => {
+                "Records of the dead-letter topic that no redrive has republished yet."
+            }
+            Self::ConsumerBacklogLastSuccessTimestampSeconds => {
+                "Unix time in seconds of the last sample that read both consumer backlogs."
             }
         }
     }

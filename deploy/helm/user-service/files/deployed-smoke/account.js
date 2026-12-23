@@ -1,0 +1,126 @@
+// The synthetic account of a smoke run (story 15.7): created, confirmed with the token from the mail catcher and, on
+// every path, removed again. The e-mail address is on the reserved domain example.test, so a misrouted mail reaches
+// nobody. A run touches only an account that it created.
+import http from 'k6/http';
+import encoding from 'k6/encoding';
+import exec from 'k6/execution';
+import { sleep } from 'k6';
+
+import { baseUrl, jsonHeaders, mergePatchHeaders } from './common.js';
+
+const mailCatcher = (__ENV.MAIL_CATCHER_URL || '').replace(/\/+$/, '');
+const tokenPattern = /confirm-email\?token=([A-Za-z0-9_-]+)/;
+const confirmationWaitSeconds = 30;
+const attempts = 3;
+
+export function requireMailCatcher() {
+  if (mailCatcher === '') {
+    throw new Error(
+      'MAIL_CATCHER_URL is required: the confirmation token is read from the mail catcher of the environment'
+    );
+  }
+}
+
+// Repeats a request that the service may answer later: a rate limit (429), a server error or no answer at all.
+function patient(request) {
+  let response = request();
+  for (let attempt = 1; attempt < attempts; attempt += 1) {
+    if (response.status !== 0 && response.status !== 429 && response.status < 500) {
+      break;
+    }
+    sleep(Math.min(Number(response.headers['Retry-After']) || 2 * attempt, 60));
+    response = request();
+  }
+  return response;
+}
+
+export function signIn(account) {
+  return http.post(
+    `${baseUrl}/api/signin`,
+    JSON.stringify({ email: account.email, password: account.password }),
+    jsonHeaders
+  );
+}
+
+export function confirmationToken(email) {
+  for (let second = 0; second < confirmationWaitSeconds; second += 1) {
+    const found = http.get(
+      `${mailCatcher}/api/v1/search?query=${encodeURIComponent(`to:${email}`)}`
+    );
+    const messages = found.status === 200 ? found.json('messages') : [];
+    if (messages && messages.length > 0) {
+      const message = http.get(`${mailCatcher}/api/v1/message/${messages[0].ID}`);
+      const match = tokenPattern.exec(message.body);
+      if (match) {
+        return match[1];
+      }
+    }
+    sleep(1);
+  }
+  return null;
+}
+
+export function confirm(token) {
+  return patient(() =>
+    http.patch(`${baseUrl}/api/users/confirm`, JSON.stringify({ token }), mergePatchHeaders)
+  );
+}
+
+export function newAccount() {
+  const run = `${Date.now()}-${exec.vu.idInTest}-${Math.floor(Math.random() * 1000000)}`;
+  return {
+    email: `deployed-smoke-${run}@example.test`,
+    password: `Smoke${run.replace(/\D/g, '')}Aa1`.slice(0, 40),
+  };
+}
+
+export function register(account) {
+  return http.post(
+    `${baseUrl}/api/users`,
+    JSON.stringify({
+      email: account.email,
+      initials: 'Smoke Test',
+      password: account.password,
+    }),
+    jsonHeaders
+  );
+}
+
+// The account id is the subject of the access token, so it is known even when the registration answer was lost.
+function subject(accessToken) {
+  return JSON.parse(encoding.b64decode(accessToken.split('.')[1], 'rawurl', 's')).sub;
+}
+
+/**
+ * Deletes the account through its own token. An account that cannot sign in yet is confirmed first: a run that failed
+ * between the registration and the confirmation leaves nothing behind. When the deletion fails, the address is printed
+ * and the answer is false; an account that could not be confirmed is removed later by the `reap` CronJob.
+ */
+export function removeAccount(account) {
+  let signedIn = patient(() => signIn(account));
+  if (signedIn.status !== 200) {
+    const token = confirmationToken(account.email);
+    if (token !== null) {
+      confirm(token);
+      signedIn = patient(() => signIn(account));
+    }
+  }
+  if (signedIn.status === 200 && signedIn.json('access_token')) {
+    const accessToken = signedIn.json('access_token');
+    const id = subject(accessToken);
+    const deleted = patient(() =>
+      http.del(`${baseUrl}/api/users/${id}`, null, {
+        headers: { Accept: 'application/json', Authorization: `Bearer ${accessToken}` },
+      })
+    );
+    if (deleted.status === 204) {
+      return true;
+    }
+    console.error(
+      `cleanup failed: account ${id} (${account.email}), DELETE answered ${deleted.status}`
+    );
+    return false;
+  }
+  console.error(`cleanup failed: ${account.email} cannot sign in (status ${signedIn.status})`);
+  return false;
+}

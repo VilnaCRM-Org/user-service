@@ -159,9 +159,26 @@ async fn an_unconfirmed_account_past_the_ttl_goes_with_everything_it_owns(pool: 
         .await
         .unwrap();
 
+    for id in [OLD_UNCONFIRMED, OLD_CONFIRMED] {
+        sqlx::query(
+            "INSERT INTO oauth2_family_generations (user_identifier, client, generation) \
+             VALUES ($1, 'alpha', 2)",
+        )
+        .bind(format!("{id}@example.com"))
+        .execute(&pool)
+        .await
+        .unwrap();
+    }
+
     let removed = reaper(&pool).reap(now(), TTL).await.unwrap();
 
     assert_eq!(removed, 2);
+    let families: Vec<String> =
+        sqlx::query_scalar("SELECT user_identifier FROM oauth2_family_generations")
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+    assert_eq!(families, [format!("{OLD_CONFIRMED}@example.com")]);
     for id in [OLD_UNCONFIRMED, OLD_WITH_PASSKEY] {
         assert!(!exists(&pool, id).await, "{id} is removed");
         assert_eq!(count(&pool, Table::Passkeys, id).await, 0);

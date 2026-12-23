@@ -1,0 +1,73 @@
+name: Soak
+
+# On demand only: the soak runs every long-running flow in rounds. It is not a gate of a pull request.
+on:
+  workflow_dispatch:
+    inputs:
+      scenarios:
+        description: 'Scenarios of tests/Load/soak, space-separated; empty runs all of them'
+        required: false
+        default: ''
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  plan:
+    name: Plan the soak
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      scenarios: ${{ steps.plan.outputs.scenarios }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: plan
+        env:
+          SCENARIOS: ${{ inputs.scenarios }}
+        # Only names of scripts of tests/Load/soak and spaces pass: the value is expanded into a make recipe.
+        # restartUnderLoad has its own target.
+        run: |
+          if [[ ! "$SCENARIOS" =~ ^[A-Za-z\ ]*$ ]]; then
+            echo 'scenarios: scenario names separated by spaces' >&2
+            exit 2
+          fi
+          if [[ -z "${SCENARIOS// /}" ]]; then
+            SCENARIOS="$(find tests/Load/soak -name '*.js' ! -name restartUnderLoad.js -exec basename {} .js \; | sort | tr '\n' ' ')"
+          fi
+          echo "scenarios=$(jq -cn --arg names "$SCENARIOS" '$names | split(" ") | map(select(. != ""))')" >> "$GITHUB_OUTPUT"
+
+  soak:
+    name: Soak ${{ matrix.scenario }}
+    needs: plan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        scenario: ${{ fromJSON(needs.plan.outputs.scenarios) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Run the soak
+        env:
+          SCENARIO: ${{ matrix.scenario }}
+        run: make soak-load-tests scenarios="$SCENARIO"
+      - name: Keep the memory samples
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: soak-results-${{ matrix.scenario }}
+          path: tests/Load/results/soak.csv
+          if-no-files-found: ignore

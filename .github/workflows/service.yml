@@ -63,3 +63,47 @@ jobs:
       # promtool and route drift. PyYAML reads the workflows for the secret-isolation check.
       - run: python3 -c 'import yaml' 2>/dev/null || sudo apt-get install --yes --no-install-recommends python3-yaml
       - run: make service-checks
+
+  # FR-9: the code of the merge base must run on the schema of the pull request (expand, deploy, contract). A push to
+  # main has no older code to compare with, and a pull request that leaves migrations/ alone has nothing to check.
+  schema-compat:
+    name: Schema compatibility
+    needs: changes
+    if: github.event_name == 'pull_request' && needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      BASE_SHA: ${{ github.event.pull_request.base.sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - id: migrations
+        run: |
+          merge_base="$(git merge-base HEAD "$BASE_SHA")"
+          if git diff --quiet "$merge_base" HEAD -- migrations; then
+            echo 'changed=false' >> "$GITHUB_OUTPUT"
+          else
+            echo 'changed=true' >> "$GITHUB_OUTPUT"
+          fi
+      - if: steps.migrations.outputs.changed == 'true'
+        uses: actions-rust-lang/setup-rust-toolchain@a188e68d0fd2bd36ad51dccb2b07ba6e75105f30 # v2.0.1
+        with:
+          cache-shared-key: tests
+          cache-save-if: false
+      - if: steps.migrations.outputs.changed == 'true'
+        uses: taiki-e/install-action@cfdb7ed4ccc7c7dce37759eae89dc5674b469b39 # v2.90.3
+        with:
+          tool: cargo-nextest@0.9.151
+          fallback: none
+      - if: steps.migrations.outputs.changed == 'true'
+        uses: taiki-e/install-action@cfdb7ed4ccc7c7dce37759eae89dc5674b469b39 # v2.90.3
+        with:
+          tool: sqlx-cli@0.9.0
+          fallback: cargo-binstall
+      # Starts PostgreSQL and the other services of the compose stack that the integration tests use.
+      - if: steps.migrations.outputs.changed == 'true'
+        run: make schema-compat base_ref="$BASE_SHA"
+      - if: ${{ failure() }}
+        run: docker compose logs --no-color

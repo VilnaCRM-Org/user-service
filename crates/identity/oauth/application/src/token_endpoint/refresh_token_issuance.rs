@@ -23,6 +23,8 @@ struct RefreshPayload<'a> {
     access_token_id: &'a str,
     scopes: Vec<&'static str>,
     user_id: Option<&'a str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    account_id: Option<&'a str>,
     expire_time: u64,
 }
 
@@ -31,11 +33,22 @@ struct RefreshPayload<'a> {
 pub struct Holder<'a> {
     /// The user the token acts for (the e-mail), if any.
     pub user: Option<&'a str>,
+    /// The account that holds the address of the user.
+    pub account: Option<&'a str>,
     /// The scopes of the token.
     pub scopes: &'a [Scope],
     /// The authorization code the token descends from, when it does: a rotated token passes on
     /// the code of the token it replaces.
     pub code: Option<&'a TokenId>,
+}
+
+/// A refresh token that was stored: its record and the text that the client gets.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct IssuedRefreshToken {
+    /// The identifier of the record.
+    pub id: TokenId,
+    /// The sealed token.
+    pub sealed: String,
 }
 
 /// Creates, stores and seals refresh tokens.
@@ -80,8 +93,13 @@ impl RefreshTokenIssuance {
         client: &Client,
         access: &IssuedAccessToken,
         holder: Holder<'_>,
-    ) -> Result<String, TokenError> {
-        let Holder { user, scopes, code } = holder;
+    ) -> Result<IssuedRefreshToken, TokenError> {
+        let Holder {
+            user,
+            account,
+            scopes,
+            code,
+        } = holder;
         let expiry = self
             .clock
             .now()
@@ -95,6 +113,7 @@ impl RefreshTokenIssuance {
             access_token_id: access.id.as_str(),
             scopes: scopes.iter().map(|scope| scope.as_str()).collect(),
             user_id: user,
+            account_id: account,
             expire_time: expiry
                 .duration_since(UNIX_EPOCH)
                 .ok()
@@ -112,12 +131,12 @@ impl RefreshTokenIssuance {
         let owner = user.map(str::to_owned);
         self.tokens
             .save(
-                &RefreshToken::new(id, expiry, linked)
+                &RefreshToken::new(id.clone(), expiry, linked)
                     .with_owner(client.id.clone(), owner)
                     .with_authorization_code(code.cloned()),
             )
             .await?;
-        Ok(sealed)
+        Ok(IssuedRefreshToken { id, sealed })
     }
 }
 

@@ -20,6 +20,7 @@ fn args(dry_run: bool) -> RedriveArgs {
         topic: "user.events.v1".to_owned(),
         limit: 5,
         dry_run,
+        from_oldest: false,
     }
 }
 
@@ -51,6 +52,7 @@ fn a_dry_run_ends_with_the_number_listed_and_a_redrive_with_the_number_republish
     let report = RedriveReport {
         entries: vec![entry(Some("e1")), entry(Some("e2"))],
         republished: 2,
+        never_committed: false,
     };
 
     assert!(render(&report, true).ends_with("\nlisted 2 message(s)"));
@@ -106,6 +108,7 @@ fn a_report_is_printed_and_a_closed_output_is_status_1() {
     let report = || RedriveReport {
         entries: vec![entry(Some("e1"))],
         republished: 1,
+        never_committed: false,
     };
     let mut stdout = Vec::new();
     let mut stderr = Vec::new();
@@ -121,4 +124,16 @@ fn a_report_is_printed_and_a_closed_output_is_status_1() {
     );
     assert_eq!(closed, ExitCode::from(1));
     assert_eq!(String::from_utf8(stderr).unwrap(), "error: closed\n");
+}
+
+#[test]
+fn a_dry_run_of_a_group_without_a_commit_explains_the_flag() {
+    let report = RedriveReport {
+        entries: vec![entry(Some("e1"))],
+        republished: 0,
+        never_committed: true,
+    };
+
+    assert!(render(&report, true).ends_with("needs --from-oldest"));
+    assert!(!render(&report, false).contains("--from-oldest"));
 }

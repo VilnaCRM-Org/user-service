@@ -211,7 +211,7 @@ async fn serve(config: &Config) -> Result<Shutdown, BoxError> {
     let adapters = Adapters::connect(config)?;
     let registry = Arc::clone(&adapters.metrics);
     let sampler = sampler(&adapters);
-    let router = bootstrap::router(adapters, config)?;
+    let (router, pending_stores) = bootstrap::draining_router(adapters, config)?;
     let listener = bind(config.host, config.port).await?;
     let management = bind(config.host, config.management_port).await?;
     log_listening(
@@ -235,7 +235,14 @@ async fn serve(config: &Config) -> Result<Shutdown, BoxError> {
     );
     log_signal(signals.received().await);
     stop.send_replace(true);
-    match tokio::time::timeout(config.shutdown_grace_period, drained(api, managed)).await {
+    // The stores of the password-reset requests that were answered are drained after the
+    // connections, within the same grace period.
+    let finished = async {
+        drained(api, managed).await?;
+        pending_stores.drain().await;
+        Ok::<_, BoxError>(())
+    };
+    match tokio::time::timeout(config.shutdown_grace_period, finished).await {
         Ok(drained) => {
             drained?;
             log_stopped();

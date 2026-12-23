@@ -18,6 +18,12 @@ if (($# == 0)) || [[ ! "${jobs_limit}" =~ ^[1-9][0-9]{0,3}$ ]]; then
   exit 2
 fi
 
+# The work directory has one set of files for each stage name.
+if [[ -n "$(printf '%s\n' "$@" | sort | uniq -d)" ]]; then
+  echo "run-ci-stages: a stage is named twice" >&2
+  exit 2
+fi
+
 work="$(mktemp -d)"
 
 # Succeeds while a process of one of the given process groups runs (a zombie, state Z, does not).
@@ -38,11 +44,15 @@ groups_end() {
   return 1
 }
 
-# Ends the stages that still run. `jobs -p` has a stage from the moment it is started, and prints the process group.
+# Ends the stages that still run and the output that is being printed. `jobs -p` prints the process group of a job from
+# the moment it is started; the .group files keep the group of a stage whose shell was killed and is no job any more.
 cleanup() {
   local group stages=()
   trap '' HUP INT PIPE TERM
-  while IFS= read -r group; do stages+=("${group}"); done < <(jobs -p)
+  while IFS= read -r group; do stages+=("${group}"); done < <(
+    jobs -p
+    cat -- "${work}"/*.group 2> /dev/null || true
+  )
   if ((${#stages[@]} > 0)); then
     for group in "${stages[@]}"; do kill -- "-${group}" 2> /dev/null || true; done
     if ! groups_end "${stages[@]}"; then
@@ -75,6 +85,20 @@ start_stage() {
     run_stage "$1"
   ) &
   set +m
+  echo "$!" > "${work}/$1.group"
+}
+
+# Prints a file from the background: a signal ends `wait` at once, but not a command in the foreground whose reader is
+# stalled. The background job has a process group of its own, so it ignores SIGTTOU (`stty tostop`).
+print_file() {
+  set -m
+  (
+    trap - EXIT HUP INT PIPE TERM
+    trap '' TTOU
+    exec cat -- "$1"
+  ) &
+  set +m
+  wait "$!"
 }
 
 # Only this loop prints, so the output of two stages never mixes and no stage waits for another.
@@ -93,6 +117,7 @@ while ((${#waiting[@]} + ${#running[@]} > 0)); do
   for stage in "${running[@]}"; do
     if [[ -f "${work}/${stage}.status" ]]; then
       status="$(< "${work}/${stage}.status")"
+      rm -f -- "${work}/${stage}.group"
     elif [[ -z "${alive}" ]]; then
       status=killed
     else
@@ -100,7 +125,7 @@ while ((${#waiting[@]} + ${#running[@]} > 0)); do
       continue
     fi
     echo "=== ${stage} ==="
-    cat -- "${work}/${stage}.log"
+    print_file "${work}/${stage}.log"
     [[ "${status}" == 0 ]] || failed+=("${stage}")
   done
   running=(${still[@]+"${still[@]}"})
