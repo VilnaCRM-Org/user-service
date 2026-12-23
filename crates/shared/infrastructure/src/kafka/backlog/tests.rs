@@ -181,3 +181,51 @@ async fn only_a_group_with_records_and_no_commit_starts_at_the_oldest() {
     ));
     drop(kafka);
 }
+
+#[tokio::test(start_paused = true)]
+async fn the_dead_letters_are_read_although_the_lag_cannot_be() {
+    let broker = Broker::start(&[DEAD]);
+    produce(&broker, DEAD, 2).await;
+
+    let backlog = bounded_test(probe(&broker).backlog()).await;
+
+    assert_eq!(
+        (backlog.lag, backlog.dead_letters),
+        (Err(ConsumerBacklogUnavailable), Ok(2))
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn records_in_one_partition_and_a_commit_for_one_are_enough() {
+    let broker = Broker::start(&[TOPIC, DEAD]);
+    assert!(broker.fake.create_topic("wide", 3));
+    let kafka = broker.connector().connect().await.unwrap();
+    let group = target(GROUP, "wide");
+    produce(&broker, "wide", 1).await;
+
+    // Only one of the three partitions holds a record.
+    let one_holds_records = uncommitted_records(&kafka, &group).await;
+    let source = KrafkaSource::on(
+        broker.connector(),
+        SourceConfig {
+            group: GROUP.to_owned(),
+            topics: vec!["wide".to_owned()],
+            max_records: 10,
+        },
+    );
+    let mut records = Vec::new();
+    while records.is_empty() {
+        records = bounded_test(source.poll(Duration::from_secs(1)))
+            .await
+            .unwrap();
+    }
+    bounded_test(source.commit(&records)).await.unwrap();
+    // One partition has a commit, the two others none.
+    let one_committed = uncommitted_records(&kafka, &group).await;
+
+    assert!(matches!(
+        (one_holds_records, one_committed),
+        (Ok(true), Ok(false))
+    ));
+    drop((source, kafka));
+}

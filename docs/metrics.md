@@ -92,7 +92,7 @@ over them. It reads both from the broker every 15 seconds with `ListOffsets` and
 without a commit counts from the oldest record kept. The two are read one by one: when the broker
 cannot answer for every partition of one, that gauge keeps its last value (0 if it never had one), the
 other stays fresh, the sampler logs `a consumer backlog gauge keeps its last value` and
-`user_service_consumer_backlog_last_success_timestamp_seconds` stops advancing.
+`user_service_consumer_backlog_last_success_timestamp_seconds` stops advancing. The alert `UserServiceConsumerBacklogStale` fires when the event consumer's value is more than 10 minutes old or still 0.
 A stalled consumer also shows as a stale `user_service_consumer_last_poll_timestamp_seconds`.
 
 ## Adding a metric

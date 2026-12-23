@@ -329,3 +329,36 @@ tests:
               summary: Dead letters wait for an operator
               description: The dead-letter topic has held records that no redrive has republished for 15 minutes; they are dropped when their retention ends.
               runbook_url: https://github.com/VilnaCRM-Org/user-service/blob/main/docs/runbooks/UserServiceDeadLetters.md
+
+  - interval: 1m
+    name: a consumer worker that never read the broker
+    input_series:
+      - series: 'user_service_consumer_backlog_last_success_timestamp_seconds{namespace="users",pod="rel-user-service-worker-events-a"}'
+        values: '0x30'
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: UserServiceConsumerBacklogStale
+        exp_alerts: []
+      - eval_time: 20m
+        alertname: UserServiceConsumerBacklogStale
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+            exp_annotations:
+              summary: The consumer backlog is not being measured
+              description: No event consumer has read the backlog from the broker for more than 10 minutes, so the lag and dead-letter gauges are stale or were never set.
+              runbook_url: https://github.com/VilnaCRM-Org/user-service/blob/main/docs/runbooks/UserServiceConsumerBacklogStale.md
+
+  - interval: 1m
+    name: a consumer worker that reads the broker, beside processes that export the zero of the gauge
+    input_series:
+      - series: 'user_service_consumer_backlog_last_success_timestamp_seconds{namespace="users",pod="rel-user-service-worker-events-a"}'
+        values: '0+60x30'
+      - series: 'user_service_consumer_backlog_last_success_timestamp_seconds{namespace="users",pod="rel-user-service-web-a"}'
+        values: '0x30'
+      - series: 'user_service_consumer_backlog_last_success_timestamp_seconds{namespace="users",pod="rel-user-service-worker-outbox-a"}'
+        values: '0x30'
+    alert_rule_test:
+      - eval_time: 25m
+        alertname: UserServiceConsumerBacklogStale
+        exp_alerts: []

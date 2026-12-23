@@ -123,6 +123,48 @@ tests:
       - failedTemplate:
           errorPattern: config.CORS_ALLOW_ORIGIN is inconsistent with frontendBaseUrl
 
+  - it: refuses a class for the top-level domain
+    set:
+      config.CORS_ALLOW_ORIGIN: ^https://app\.vilnacrm\.[a-z]+$
+    asserts:
+      - failedTemplate:
+          errorPattern: config.CORS_ALLOW_ORIGIN is inconsistent with frontendBaseUrl
+
+  - it: refuses a class for a label of the host
+    set:
+      config.CORS_ALLOW_ORIGIN: ^https://app\.[a-z]+\.com$
+    asserts:
+      - failedTemplate:
+          errorPattern: config.CORS_ALLOW_ORIGIN is inconsistent with frontendBaseUrl
+
+  - it: refuses a repeated group
+    set:
+      config.CORS_ALLOW_ORIGIN: ^https://(app\.)+vilnacrm\.com$
+    asserts:
+      - failedTemplate:
+          errorPattern: config.CORS_ALLOW_ORIGIN is inconsistent with frontendBaseUrl
+
+  - it: refuses a second pattern beside the first
+    set:
+      config.CORS_ALLOW_ORIGIN: ^https://app\.vilnacrm\.com$|^https://[a-z]+\.org$
+    asserts:
+      - failedTemplate:
+          errorPattern: config.CORS_ALLOW_ORIGIN is inconsistent with frontendBaseUrl
+
+  - it: refuses an escaped class in place of a character
+    set:
+      config.CORS_ALLOW_ORIGIN: ^https://app\.vilnacrm\.\w\w\w$
+    asserts:
+      - failedTemplate:
+          errorPattern: config.CORS_ALLOW_ORIGIN is inconsistent with frontendBaseUrl
+
+  - it: accepts a list of whole origins
+    set:
+      config.CORS_ALLOW_ORIGIN: ^(https://app\.vilnacrm\.com|https://admin\.vilnacrm\.com:8443)$
+    asserts:
+      - isKind:
+          of: ConfigMap
+
   - it: refuses a pattern that is not anchored
     set:
       config.CORS_ALLOW_ORIGIN: https://app\.vilnacrm\.com

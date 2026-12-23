@@ -773,7 +773,7 @@
       "gridPos": {
         "x": 0,
         "y": 39,
-        "w": 24,
+        "w": 16,
         "h": 8
       },
       "fieldConfig": {
@@ -813,6 +813,52 @@
           },
           "expr": "max(user_service_dead_letter_messages{namespace=\"$namespace\"})",
           "legendFormat": "dead letters"
+        }
+      ]
+    },
+    {
+      "id": 23,
+      "type": "timeseries",
+      "title": "Consumer backlog: seconds since the last read",
+      "description": "",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "x": 16,
+        "y": 39,
+        "w": 8,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "custom": {
+            "fillOpacity": 10,
+            "lineWidth": 1
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "time() - max(user_service_consumer_backlog_last_success_timestamp_seconds{namespace=\"$namespace\", pod=~\".*-worker-events-.*\"})",
+          "legendFormat": "age"
         }
       ]
     },
