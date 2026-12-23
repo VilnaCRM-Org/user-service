@@ -56,7 +56,24 @@ The image was built from this tree before the run (`docker build --target prod`,
 
 The highest app sample at 5 s, which is not judged, was 79,923 KiB.
 
-Not measured by either run: no soak flow exercises token refresh, so the changed refresh path is not covered; the redrive command runs in no soak flow; the later refusal of a code exchange that overlaps an account deletion (`d38a983`) is in the `authorization_code` grant, which neither flow of the rerun reaches. The other six flows were not run again on the later code. **Both soak runs predate the credentials epoch.** The later change that compares the account before and after a token request (a new `users.credentials_epoch` column, one more read in each refresh and code exchange, ordered row locks in the OAuth revocations) has not been soaked.
+Not measured by either run: no soak flow exercises token refresh, so the changed refresh path is not covered; the redrive command runs in no soak flow; the later refusal of a code exchange that overlaps an account deletion (`d38a983`) is in the `authorization_code` grant, which neither flow of the rerun reaches. The other six flows were not run again on the later code. Both of these runs predate the credentials epoch; the second rerun below came after it.
+
+**The second rerun, on `7bfdf0a2`.** Later code raises a counter (`users.credentials_epoch`, migration `20271222000000`) on the password path and changes how OAuth tokens are issued, refreshed and revoked, and how the redrive commits. `setPassword`, which signs in with a password on every iteration (no flow of the eight is a sign-in flow alone), and `emailChange`, which also verifies a password and signs in, were run on `7bfdf0a285ddb043eafecdc7a02688c7d653f39c` (2026-12-23T04:01Z, image built from that commit in the same way, `make soak-load-tests scenarios="setPassword emailChange" BUILD_IMAGE=0`, 1,620 s). Both **passed** (exit status 0), 6 rounds each, with the same tolerances:
+
+| Flow | Target | Memory in KiB after 60 s, rounds 1 to 6 |
+| --- | --- | --- |
+| setPassword | `app` | 39,997; 40,386; 41,052; 40,529; 40,509; 41,390 |
+| setPassword | `outbox-relay` | 16,414; 16,414; 16,599; 16,783; 16,547; 17,039 |
+| setPassword | `mail-relay` | 9,851; 9,851; 10,116; 9,860; 10,124; 9,868 |
+| setPassword | `consumer` | 18,616; 20,715; 20,715; 20,725; 20,971; 20,459 |
+| emailChange | `app` | 44,851; 46,397; 44,656; 44,871; 44,830; 44,349 |
+| emailChange | `outbox-relay` | 16,496; 16,496; 16,506; 16,578; 16,558; 16,547 |
+| emailChange | `mail-relay` | 12,359; 12,677; 12,718; 12,738; 12,359; 12,359 |
+| emailChange | `consumer` | 20,480; 20,520; 20,469; 20,736; 21,002; 20,756 |
+
+The highest app sample at 5 s, which is not judged, was 126,976 KiB.
+
+`notificationPublish` was not run again: since `b8779393` the consumer backlog sampling has not changed, and the redrive runs in no soak flow. Not measured on `7bfdf0a2`: the other six flows; token refresh, which no soak flow exercises; the authorization code grant and the redrive, which no soak flow runs.
 
 **Why the sample moved.** The growth that failed earlier runs is not a leak. Each password hash takes a 19 MiB Argon2 buffer and up to one hash per CPU runs at once; the allocator (mimalloc) returns the buffers while the service is idle, not at once. With `setPassword` alone, 14 rounds each: with 1 hashing permit the app held about 49 to 51 MiB at 5 s after a round (sometimes 29 to 31) and 26 to 31 MiB after 60 s; with 4 permits 58 to 59 or 78 to 81 MiB, then 37 to 40 MiB. `MIMALLOC_PURGE_DELAY=0` also kept the series flat but raised sign-in p95 at 40 requests per second by about 3 ms (33.7 to 37.7 ms without, 38.0 to 40.8 ms with, three runs each), so the service is unchanged.
 
