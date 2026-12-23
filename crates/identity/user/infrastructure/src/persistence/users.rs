@@ -196,26 +196,17 @@ impl PgUserRepository {
         statement: &'static str,
         email: &str,
     ) -> Result<Option<AccountState>, UserRepositoryError> {
-        let rows = sqlx::query(statement)
+        let rows = sqlx::query_as::<_, (uuid::Uuid, String, i64)>(statement)
             .bind(email)
             .fetch_all(&self.pool)
             .await
             .map_err(|error| read_failed(&error))?;
-        for row in &rows {
-            if row
-                .try_get::<String, _>("email")
-                .map_err(|error| read_failed(&error))?
-                == email
-            {
-                return Ok(Some(AccountState {
-                    id: Uuid::from_uuid(row.try_get("id").map_err(|error| read_failed(&error))?),
-                    credentials_epoch: row
-                        .try_get("credentials_epoch")
-                        .map_err(|error| read_failed(&error))?,
-                }));
-            }
-        }
-        Ok(None)
+        Ok(rows.into_iter().find(|(_, stored, _)| stored == email).map(
+            |(id, _, credentials_epoch)| AccountState {
+                id: Uuid::from_uuid(id),
+                credentials_epoch,
+            },
+        ))
     }
 
     /// The users whose normalised address is one of `emails` after normalisation. An address that

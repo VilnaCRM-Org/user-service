@@ -1453,3 +1453,23 @@ async fn a_token_of_an_account_that_no_longer_holds_the_address_revokes_only_its
     );
     assert_eq!(families(&rig), Vec::<String>::new());
 }
+
+#[tokio::test]
+async fn a_gone_owner_whose_token_cannot_be_revoked_is_unavailable() {
+    let rig = rig(
+        vec![confidential()],
+        Setup {
+            broken: Break::RefreshRevoke,
+            directory: Some(Directory::default()),
+            ..Setup::default()
+        },
+    )
+    .await;
+
+    let result = rig
+        .grant
+        .respond(&request(&rig.refresh_token, Some(AUTH), &json!({})))
+        .await;
+
+    assert_eq!(result.err(), Some(TokenError::Unavailable));
+}
