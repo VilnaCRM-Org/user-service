@@ -44,6 +44,14 @@ class PlatformChartCheck(unittest.TestCase):
         self.assertEqual(run(workload(limit="512Mi")).returncode, 0)
         self.assert_refused(run(workload(limit="513Mi")), "memory limit")
 
+    def test_a_surge_in_percent_counts_the_pods_rounded_up(self):
+        def web(limit):
+            item = workload(limit=limit, replicas=2)
+            item["spec"]["strategy"]["canary"]["maxSurge"] = "25%"
+            return item
+        self.assertEqual(run(web("341Mi")).returncode, 0)
+        self.assert_refused(run(web("342Mi")), "memory limit")
+
     def test_a_hook_job_and_the_canary_pod_never_run_together(self):
         self.assertEqual(run(workload(limit="512Mi"), workload("Job", "gate", "512Mi")).returncode, 0)
         self.assert_refused(run(workload(limit="512Mi"), workload("Job", "gate", "600Mi")), "memory limit")

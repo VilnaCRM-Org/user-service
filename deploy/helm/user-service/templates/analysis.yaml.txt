@@ -9,8 +9,8 @@
 # With analysis.smoke.provider `job`: a read-only GET smoke (tests/deployed-smoke/read-only.js) against the canary Service.
 # The Job is created by the controller; its failure, or a deadline overrun, fails the analysis and aborts the Rollout.
 # With `prometheus`: the admission policies of the platform refuse a Job of the Rollouts controller, so the step reads what
-# the canary pods report about themselves: they are scraped, hold a connection to the database, and Valkey answers them. That
-# proves less than the requests of the Job: no endpoint is called. The gate Jobs after the sync call them.
+# the canary pods report about themselves: they are scraped, hold or are opening a connection to the database (the gauge
+# counts both), and Valkey answers them. That proves less than the requests of the Job: no endpoint is called. The gate Jobs after the sync call them.
 apiVersion: argoproj.io/v1alpha1
 kind: AnalysisTemplate
 metadata:

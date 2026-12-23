@@ -97,22 +97,22 @@ The sealing key is owned by Platform and kept in escrow outside the cluster. The
 
 1. Create the new value at its source (database role, provider console, `openssl`).
 2. Seal it for each environment as above and replace the blob in the values file of that environment.
-3. Merge the change; Argo CD applies the `SealedSecret`, the controller updates the `Secret`. The pods read the environment at start, so the rolling update that the chart's checksum or a restart triggers picks the value up.
-4. Watch the sign-in and registration outcomes of the dashboard for one hour, then revoke the old value at its source.
+3. Merge the change; Argo CD applies the `SealedSecret`, the controller updates the `Secret`. The pods read the environment at start, so the rolling update that the chart's checksum or a restart triggers picks the value up. A pod can start before the controller has updated the `Secret`: check that the `Secret` is newer than the merge and that the pods are newer than the `Secret`, and restart the Rollout and the workers if not.
+4. Only after that check: watch the sign-in and registration outcomes of the dashboard for one hour, then revoke the old value at its source.
 
 ## Key change detection
 
 A key that is lost and generated again breaks what was made with the old one: the access tokens, the OAuth grants and the second factor of every account. Two checks stop the service before that happens.
 
 - **At the start** the private and the public file of the JWT keys must be one pair. If they are not, the service exits with status 2 and names `JWT_PUBLIC_KEY_FILE`. So the two halves always change together: the service reads one public key only and cannot accept the tokens of two pairs.
-- **After the start** `service serve` compares a fingerprint of each key with the one in the table `key_fingerprints`. The first process that uses a database records them. On another key it logs `a key changed, shutting down`, finishes the open requests and exits with status 1. A value that is sealed again rolls the pods (the pod template has a checksum of the sealed values), so the canary finds it: it restarts, never becomes ready for good, and the old version keeps serving until the Rollout gives up. A Secret that was changed in the cluster by hand has no such canary; the next pod that restarts stops. If the database cannot be reached, the check waits and tries again. When the database answers with an error, such as a missing table, it logs `the fingerprints of the keys could not be compared` once as a warning.
+- **After the start** `service serve` compares a fingerprint of each key with the one in the table `key_fingerprints`. The first process that uses a database records them. On another key it logs `a key changed, shutting down`, finishes the open requests and exits with status 1. A value that is sealed again rolls the pods (the pod template has a checksum of the sealed values), so the canary normally finds it (it can miss it when the controller unseals after the new pods have started): it restarts, never becomes ready for good, and the old version keeps serving until the Rollout gives up. A Secret that was changed in the cluster by hand has no such canary; the next pod that restarts stops. If the database cannot be reached, the check waits and tries again. When the database answers with an error, such as a missing table, it logs `the fingerprints of the keys could not be compared` once as a warning.
 
 The names of the keys are `jwt`, `oauth`, `oauth-encryption` and `two-factor-encryption`. The table holds a SHA-256 of each key, never a key.
 
 To rotate a key on purpose:
 
 1. Seal the new value (both halves of a pair) and set `ACCEPTED_KEY_CHANGES` in `config` to the name of the key, in the same change. The sealed values are synced before the pods, but the controller unseals them on its own time.
-2. Deploy. The new pods log `accepted the change of a key` and record the new fingerprint. If a new pod does not log it, it started with the old key: restart the Rollout. While the canary runs, an old pod that restarts stops, because its key is now the changed one; so do it in a quiet hour.
+2. Deploy. The new pods log `accepted the change of a key` and record the new fingerprint. If a new pod does not log it, it started with the old key: restart the Rollout. While the canary runs, an old pod that restarts takes the new key too, and the other old pods still use the old one; so do it in a quiet hour.
 3. Remove `ACCEPTED_KEY_CHANGES` with the next change. While it is set, the key is not protected.
 
 A rollback to the old key is a change too: keep or set the name in `ACCEPTED_KEY_CHANGES` for it. Never accept `two-factor-encryption` without a migration that encrypts the stored secrets again.

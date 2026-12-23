@@ -59,12 +59,36 @@ fn only_the_named_keys_may_change() {
 }
 
 #[test]
-fn a_fingerprint_depends_on_the_name_and_the_bytes_and_not_on_the_white_space_around_them() {
+fn a_fingerprint_depends_on_the_name_and_the_bytes() {
     let one = separated("jwt", b"key");
 
-    assert_eq!(one, separated("jwt", b"\nkey\n"));
     assert_ne!(one, separated("oauth", b"key"));
     assert_ne!(one, separated("jwt", b"other"));
+}
+
+#[test]
+fn white_space_around_a_secret_changes_it_and_around_a_key_file_does_not() {
+    let padded_file = std::env::temp_dir().join(format!("padded-key-{}.pem", std::process::id()));
+    let text = std::fs::read_to_string(jwt_public_key_file()).unwrap();
+    std::fs::write(&padded_file, format!("\n{text}\n\n")).unwrap();
+    let before = keys(&config(|_| {}).auth);
+
+    let after = keys(
+        &config(|args| {
+            args.auth.jwt_public_key_file = Some(padded_file.display().to_string());
+            args.auth.oauth_encryption_key = Some("oauth-key\n".to_owned());
+        })
+        .auth,
+    );
+    std::fs::remove_file(&padded_file).unwrap();
+
+    let changed: Vec<_> = before
+        .iter()
+        .zip(&after)
+        .filter(|(old, new)| old.fingerprint != new.fingerprint)
+        .map(|(old, _)| old.name)
+        .collect();
+    assert_eq!(changed, ["oauth-encryption"]);
 }
 
 #[test]

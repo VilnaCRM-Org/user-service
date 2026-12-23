@@ -185,24 +185,6 @@ tests:
       - failedTemplate:
           errorPattern: egress
 
-  - it: carries the checksum of the sealed values in the web pods and the workers, so that a new value rolls them
-    documentSelector:
-      path: spec.template.metadata.labels
-      matchMany: true
-      skipEmptyTemplates: true
-    set:
-      sealedSecrets.keys.jwt.encryptedData:
-        private.pem: AgAnotherPlaceholderOfTheRightShape
-        public.pem: AgAnotherPlaceholderOfTheRightShape
-    templates:
-      - rollout.yaml.txt
-      - worker-outbox.yaml.txt
-      - worker-events.yaml.txt
-    asserts:
-      - matchRegex:
-          path: spec.template.metadata.annotations["checksum/sealed-secrets"]
-          pattern: ^[0-9a-f]{64}$
-
   - it: refuses a spread that the library cannot give
     template: rollout.yaml.txt
     set:

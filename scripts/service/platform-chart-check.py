@@ -17,6 +17,7 @@ that one finding is expected; every other one fails. The rest is what that check
 Exit status: 0 clean, 1 findings, 2 usage error.
 """
 import argparse
+import math
 import re
 import sys
 
@@ -62,6 +63,12 @@ def size(template):
     return total
 
 
+def surge_of(value, replicas):
+    """The pods of a maxSurge, which is a number or a percentage of the replicas, rounded up."""
+    text = str(value)
+    return math.ceil(int(text[:-1]) * replicas / 100) if text.endswith("%") else int(text)
+
+
 def peak(items):
     """CPU, memory request, memory limit and pods at the peak of a deploy."""
     maximum = {hpa["spec"]["scaleTargetRef"]["name"]: hpa["spec"]["maxReplicas"]
@@ -78,7 +85,7 @@ def peak(items):
         if item["kind"] != "CronJob":
             count = maximum.get(item["metadata"]["name"], item["spec"].get("replicas", 1))
         if item["kind"] == "Rollout":
-            surge = int(item["spec"]["strategy"]["canary"]["maxSurge"])
+            surge = surge_of(item["spec"]["strategy"]["canary"]["maxSurge"], count)
             extra.append([surge * value for value in size(template)])
         total = [have + count * more for have, more in zip(total, [*size(template), 1])]
     largest = [max(values) for values in zip(*extra)]

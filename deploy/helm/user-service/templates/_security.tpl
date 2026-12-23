@@ -113,7 +113,8 @@ metadata:
   labels:
     {{- include "user-service.labels" .root | nindent 4 }}
   annotations:
-    # Unsealed before the pods that read it are replaced.
+    # Applied before the pods that read it are replaced. The controller unseals on its own time, so a pod can still start
+    # with the old value: docs/secrets.md says how to check.
     argocd.argoproj.io/sync-wave: "-1"
     {{- with .root.Values.sealedSecrets.annotations }}
     {{- toYaml . | nindent 4 }}

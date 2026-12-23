@@ -45,7 +45,7 @@ What the k3s platform of `VilnaCRM-Org/bootstrap-infrastructure` accepts, how th
 | Image | only `ghcr.io/vilnacrm-org/<service>` by digest | `vilna-service.image.digest`, set by Argo CD from `deploy/chart/release.yaml`; the zero digest of the values files only renders |
 | Release record | `deploy/chart/release.yaml`, written by the release App only | the placeholder of a new service is committed |
 | Names | release `user-service`, namespaces `user-service-test` and `user-service` | the same |
-| Canary | Argo Rollouts; a Job that the Rollouts controller creates is refused | the canary is judged by Prometheus queries, not by a k6 Job. **This is weaker**: in test it proves that the new pods are ready, hold a database connection and reach Valkey, and calls no endpoint. The gate Jobs after the sync call them |
+| Canary | Argo Rollouts; a Job that the Rollouts controller creates is refused | the canary is judged by Prometheus queries, not by a k6 Job. **This is weaker**: in test it proves that the new pods are ready, hold or are opening a database connection and reach Valkey, and calls no endpoint. The gate Jobs after the sync call them |
 | Network policies | owned by the tenancy, chosen by the labels `vilna.io/egress-<class>` and `vilna.io/egress: external` | each role carries only the labels that it needs; the policies of the chart are off (`networkPolicy.enabled: false`) |
 | Quota, size `small` | test: 500m CPU, 512Mi requested, 1Gi limit, 10 pods; prod: 1 CPU, 1Gi, 2Gi, 20 pods | the peak during a canary with one Job, in test 300m, 352Mi, 960Mi and 5 pods; in prod 525m, 768Mi, 1920Mi and 8 pods (`scripts/service/platform-chart-check.py`). The surge pod of a worker is not in these numbers: when it does not fit beside a canary, it waits for the canary to end |
 | Priority | `vilna-test`; in prod `vilna-prod` and `vilna-batch` | the same |
@@ -76,12 +76,14 @@ Everything below is for the test cluster. Nothing of it exists today. The chart 
 
 | Item | Value |
 | --- | --- |
-| Cluster | CloudNativePG `pg` in `databases-test`, PostgreSQL 19 |
+| Cluster | CloudNativePG `pg` in the namespace `databases`, which has this name in both environments, PostgreSQL 19 |
 | Database and login | `users`, owned by the login `users` |
-| Pooler | PgBouncer 1.21 or later in transaction mode, `max_prepared_statements` at least 100; the host goes into the sealed `DATABASE_URL` |
-| Direct service | `pg-rw.databases-test.svc:5432` for the migrate Job only |
-| Secret | `pg-role-users` with `username` and `password`, in `user-service-test` before the first sync. No mechanism for it exists: the replicator of the platform copies no Secret by design. A `SealedSecret` that the platform puts into the namespace is the safest way; the chart cannot, because the migrate Job runs before its objects |
-| Connections | at most 52 clients at the pooler, when every role is replaced at once: web 2 x 8, relays 2 x (3 + 10), consumer 2 x 4, reaper 2; one more on the direct service for the migrate Job |
+| Pooler | `pg-pooler.databases.svc:5432` with `sslmode=require`: this address goes into the sealed `DATABASE_URL`. PgBouncer 1.21 or later in transaction mode, `max_prepared_statements` at least 100, and `track_extra_parameters` with `statement_timeout`, `lock_timeout` and `idle_in_transaction_session_timeout`: without it the service runs **without these limits and gets no error**, because CloudNativePG lets the pooler ignore unknown `options` ([operations.md](operations.md#pooler-parameters)) |
+| Direct service | `pg-rw.databases.svc:5432` with `sslmode=require`, for the migrate Job only |
+| Secret | `pg-role-users` with `username` and `password`, in `user-service-test` before the first sync, because the migrate Job runs before the objects of this chart. The owner seals one password three times: for the login, for this Secret and inside `DATABASE_URL`. The databases add-on writes the Secret; it needs the namespace, and Sealed Secrets in it, first |
+| Connections | at most 52 clients at the pooler, when every role is replaced at once: web 2 x 8, relays 2 x (3 + 10), consumer 2 x 4, reaper 2; one more on the direct service for the migrate Job. In test the pooler accepts 400 clients and opens at most 25 server connections for the login `users`; the login may have 30 |
+
+The names and sizes are those of the databases add-on, [bootstrap-infrastructure pull request 905](https://github.com/VilnaCRM-Org/bootstrap-infrastructure/pull/905), which is not merged yet. Its library chart 0.8.1 changes only the network policies that a chart renders itself; this chart renders none on the platform, so it stays on 0.8.0.
 
 ### Kafka
 
@@ -161,7 +163,7 @@ The two callers of the workflows of bootstrap-infrastructure are written, pinned
 4. The owner creates the Environment `publish` (only `main`) with `COSIGN_PRIVATE_KEY` and `COSIGN_PASSWORD`, and sets the variable `USER_SERVICE_PUBLISH_ENABLED` to `true`.
 5. The first merge to `main` publishes a digest. The release App records it in `deploy/chart/release.yaml`, and Argo CD deploys it.
 6. The migrate Job runs, the pods start and the gate Jobs run. The first start records the fingerprints of the keys. The Jobs `smoke` and `schemathesis` pass; `k6-smoke` **fails this once**, because its OAuth client cannot exist before the tables do.
-7. A maintainer creates that client in the database of test and syncs again. The identifier and the secret are the two values sealed under `sealedSecrets.smokeClient`; the table takes the SHA-256 of the secret in lower-case hexadecimal, never the secret:
+7. A maintainer creates that client in the database of test and syncs again. The identifier has at most 32 characters (a UUID with dashes is too long). The identifier and the secret are the two values sealed under `sealedSecrets.smokeClient`; the table takes the SHA-256 of the secret in lower-case hexadecimal, never the secret:
 
    ```sql
    INSERT INTO oauth2_clients (identifier, name, secret, redirect_uris, grants, scopes, active, allow_plain_text_pkce)

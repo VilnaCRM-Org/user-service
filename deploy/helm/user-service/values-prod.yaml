@@ -82,7 +82,7 @@ podDisruptionBudget:
   maxUnavailable: 1
 
 # Story 15.3: the schema migration reaches the database over the read-write service of the CloudNativePG cluster `pg`. The
-# platform copies the Secret of the login `users` (username and password) into this namespace.
+# platform has to put the Secret of the login `users` (username and password) into this namespace (docs/platform.md).
 migrate:
   database:
     host: pg-rw.databases.svc

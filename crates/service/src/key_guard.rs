@@ -121,7 +121,11 @@ impl KeyGuard {
 
 /// The keys that are there; a missing one is left to readiness and to the rules of production.
 fn keys(auth: &AuthSettings) -> Vec<Key> {
-    let file = |path: &str| std::fs::read(path).unwrap_or_default();
+    // The white space around a PEM text means nothing; a secret is used byte for byte, so it is compared like that.
+    let file = |path: &str| {
+        let text = std::fs::read(path).unwrap_or_default();
+        text.trim_ascii().to_vec()
+    };
     let secret = |value: &str| value.as_bytes().to_vec();
     [
         (KEY_JWT, file(&auth.jwt_public_key_file)),
@@ -136,7 +140,7 @@ fn keys(auth: &AuthSettings) -> Vec<Key> {
         ),
     ]
     .into_iter()
-    .filter(|(_, material)| !material.trim_ascii().is_empty())
+    .filter(|(_, material)| !material.is_empty())
     .map(|(name, material)| Key {
         name,
         fingerprint: separated(name, &material),
@@ -152,7 +156,7 @@ fn separated(name: &str, material: &[u8]) -> String {
     hasher.update(b"user-service/key-fingerprint/v1\0");
     hasher.update(name.as_bytes());
     hasher.update(b"\0");
-    hasher.update(material.trim_ascii());
+    hasher.update(material);
     hexadecimal(&hasher.finalize())
 }
 

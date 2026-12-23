@@ -27,9 +27,9 @@ The alerts need kube-state-metrics. `UserServiceWebNotReady`, `UserServicePodRes
 | [UserServiceDeadLetters](UserServiceDeadLetters.md)                                         | warning  | dead letters of the events topic wait for a redrive                                     |
 | [UserServiceConsumerBacklogStale](UserServiceConsumerBacklogStale.md)                       | warning  | the event consumer has not read its backlog from the broker                             |
 
-## What the service does not export
+## Signals without an alert
 
-The service exports the metric catalogue of `crates/shared/domain/src/metrics.rs` and nothing else, and these signals have no alert of their own yet: request latency (exported as a histogram, but `make observability-lint` cannot check a histogram yet; the p95 budgets are proven by the k6 scenarios), database pool saturation and the state of the rate-limiter store. Pool saturation and a down Valkey show up as `UserServiceWebNotReady` (the readiness probe checks both), and consumer failures as `UserServiceEventSubscriberFailures`. When the catalogue gains one of these metrics, add the panel, the alert, its test and its runbook together.
+The service exports the metric catalogue of `crates/shared/domain/src/metrics.rs` and nothing else, and these signals are exported but have no alert of their own yet: request latency (a histogram, and `make observability-lint` cannot check a histogram yet; the p95 budgets are proven by the k6 scenarios), database pool saturation (`user_service_db_pool_*`) and failures of the rate-limiter store (`user_service_rate_limit_store_failures_total`). Pool saturation and a down Valkey show up as `UserServiceWebNotReady` (the readiness probe checks both), and consumer failures as `UserServiceEventSubscriberFailures`. An alert comes with its test and its runbook.
 
 ## Routing and dashboard
 

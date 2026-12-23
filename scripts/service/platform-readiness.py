@@ -17,7 +17,7 @@ CHART = Path(__file__).resolve().parents[2] / "deploy/helm/user-service"
 PLACEHOLDER_BLOB = re.compile(r"placeholder", re.IGNORECASE)
 PLACEHOLDER_SETTING = re.compile(r"<[a-z][a-z0-9-]*>")
 # A blob of kubeseal is base64 and holds at least a 4096-bit wrapped key.
-BLOB = re.compile(r"[A-Za-z0-9+/]{600,}={0,2}")
+BLOB = re.compile(r"Ag[A-Za-z0-9+/]{598,}={0,2}")
 
 
 def leaves(node, path=()):

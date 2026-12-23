@@ -9,7 +9,7 @@ appVersion: 0.1.0
 # The preStop sleep action of the web Deployment needs Kubernetes 1.30 (the image has no shell for an exec hook).
 kubeVersion: '>=1.30.0-0'
 # The library chart of the platform. The publish workflow accepts this one dependency only, checks its signature and
-# compares its digest with vilna-service.digest. `make chart-library` downloads it to charts/, which git ignores.
+# compares its digest with vilna-service.digest. `make helm-test` downloads it to charts/, which git ignores.
 dependencies:
   - name: vilna-service
     version: 0.8.0

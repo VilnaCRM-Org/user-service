@@ -409,8 +409,9 @@ analysis:
     # `job` runs k6 against the canary Service. `prometheus` reads the metrics of the canary pods instead: the admission
     # policy of the platform refuses a Job that the Rollouts controller creates.
     provider: job
-    # How long a `prometheus` smoke waits for the first scrapes of the new pods.
-    initialDelay: 90s
+    # How long a `prometheus` smoke waits for the first scrapes of the new pods: discovery of the pods, the scrape
+    # interval of 30 seconds and the delay after which a query sees a sample add up to about 90 seconds at worst.
+    initialDelay: 150s
     image: grafana/k6:2.3.0@sha256:2dd4756ec6e14e62778916e1eb850108e4b499304c02df56760fa0bdb0fba0b8
     # The Job fails (and so does the step) after this many seconds, whatever k6 is doing.
     deadlineSeconds: 120

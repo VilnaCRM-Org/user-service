@@ -35,6 +35,7 @@ class Readiness(unittest.TestCase):
         self.assertIn("sealedSecrets.secret.encryptedData.APP_SECRET", result.stderr)
 
     def test_a_plaintext_value_is_refused_and_never_printed(self):
+        self.assertEqual(self.check(blob="LS0t" + "A" * 700).returncode, 1)
         result = self.check(blob="a-plaintext-password")
         self.assertEqual(result.returncode, 1)
         self.assertNotIn("a-plaintext-password", result.stdout + result.stderr)
