@@ -69,6 +69,10 @@ spec:
   namespaceSelector:
     matchNames:
       - {{ .Release.Namespace }}
+  # The alerts and the dashboard pick the event consumer by these, whatever Kubernetes cuts its pod names to.
+  podTargetLabels:
+    - app.kubernetes.io/instance
+    - app.kubernetes.io/component
   podMetricsEndpoints:
     {{- range $port := list "outbox-metrics" "mail-metrics" "events-metrics" }}
     - port: {{ $port }}
