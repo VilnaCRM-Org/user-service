@@ -28,7 +28,7 @@
 {{- if not $cors -}}
 {{- fail (printf "config.CORS_ALLOW_ORIGIN is required when appEnv is %s: the anchored pattern of the frontend origin, ^%s$" .Values.appEnv (regexQuoteMeta .Values.frontendBaseUrl)) -}}
 {{- end -}}
-{{- /* Origins next to the frontend that the pattern must not allow: a longer host, a longer name behind it, a dot read as any character, plain http, the origin `null` and another site of the same top-level domain. */ -}}
+{{- /* Origins next to the frontend that the pattern must not allow: a longer host, a longer name behind it, plain http, the origin `null` and another site of the same top-level domain. */ -}}
 {{- $url := .Values.frontendBaseUrl -}}
 {{- $host := regexReplaceAll "^https?://" $url "" -}}
 {{- $scheme := trimSuffix $host $url -}}
@@ -36,19 +36,18 @@
 {{- if hasPrefix "https://" $url -}}
 {{- $probes = append $probes (printf "http://%s" $host) -}}
 {{- end -}}
-{{- $parts := splitList "." $url -}}
-{{- range $dot := untilStep 1 (len $parts) 1 -}}
-{{- $probes = append $probes (printf "%sx%s" (join "." (slice $parts 0 $dot)) (join "." (slice $parts $dot))) -}}
-{{- end -}}
 {{- $whole := printf "^(?:%s)$" $cors -}}
+{{- /* Literal origins only: letters, digits, `-`, `:`, `/` and escaped dots, with groups of alternatives. No class, wildcard or repetition can then widen it, and a dot is never read as any character. */ -}}
+{{- $literal := `(?:[a-z0-9:/-]|\\\.)` -}}
+{{- $form := printf `^\^(?:%s|\((?:\?:)?%s+(?:\|%s+)*\))+\$$` $literal $literal $literal -}}
 {{- $open := false -}}
 {{- range $probe := $probes -}}
 {{- if regexMatch $whole $probe -}}
 {{- $open = true -}}
 {{- end -}}
 {{- end -}}
-{{- if or (not (and (hasPrefix "^" $cors) (hasSuffix "$" $cors))) (not (regexMatch $whole .Values.frontendBaseUrl)) $open -}}
-{{- fail (printf "config.CORS_ALLOW_ORIGIN is inconsistent with frontendBaseUrl %s: it must be anchored with ^ and $, match that origin with every dot escaped and not match any other site, such as ^%s$" .Values.frontendBaseUrl (regexQuoteMeta .Values.frontendBaseUrl)) -}}
+{{- if or (not (regexMatch $form $cors)) (not (regexMatch $whole .Values.frontendBaseUrl)) $open -}}
+{{- fail (printf "config.CORS_ALLOW_ORIGIN is inconsistent with frontendBaseUrl %s: it must be ^ literal origins $ (alternatives in parentheses, every dot escaped, no class or wildcard), match that origin and no other site, such as ^%s$" .Values.frontendBaseUrl (regexQuoteMeta .Values.frontendBaseUrl)) -}}
 {{- end -}}
 {{- end -}}
 apiVersion: v1
