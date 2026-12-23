@@ -20,6 +20,8 @@ This is the evidence of FR-3 and NFR-22 (matrix).
 
 ## `make soak-load-tests`, the passing run
 
+The guards of the account writes (commits `2e6167e` and `a366e83`, 2026-12-23) came after the soak runs and reruns of this file and after the mutation runs of `security-guards.md`; none of them measured or mutated that code.
+
 | Date (UTC) | HEAD | Command | Duration | Flows | Result |
 | --- | --- | --- | --- | --- | --- |
 | 2026-12-22 | `ddc1943b` | `make soak-load-tests BUILD_IMAGE=0` | 6,228 s | 8: avatar, emailChange, graphqlErrors, mailFlow, notificationPublish, outboxRelay, setPassword, socialLink | **passed** (exit status 0): every flow held its thresholds and every target stayed within both tolerances |

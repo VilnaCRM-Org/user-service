@@ -19,13 +19,14 @@ NS=users                # the namespace of the release
 REL=user-service        # the release name
 case $REL in *user-service*) FULL=$REL ;; *) FULL=$REL-user-service ;; esac   # the chart does not repeat its name; with fullnameOverride, set FULL to it
 kubectl -n $NS get configmap "$FULL" >/dev/null || { echo "no ConfigMap $FULL: correct NS, REL or FULL" >&2; unset FULL; }
+WEB_POD=$(kubectl -n $NS get pods -l app.kubernetes.io/instance=$REL,app.kubernetes.io/component=web --field-selector=status.phase=Running -o name | head -n 1)   # the web workload of prod is an Argo Rollout: name a pod
 ```
 
 ```sh
 kubectl -n $NS get cm ${FULL:?} -o yaml | grep -E 'GATEWAY_TRUSTED_CIDRS'
 kubectl -n $NS logs -l app.kubernetes.io/component=web --since=15m | grep -i 'client address' | tail
 kubectl -n $NS get pods -n <gateway-namespace> -o wide     # the source addresses of the gateway pods
-kubectl -n $NS exec deploy/${FULL:?}-web -- /app/service healthcheck
+kubectl -n $NS exec "${WEB_POD:?}" -- /app/service healthcheck
 ```
 
 ## Mitigation
