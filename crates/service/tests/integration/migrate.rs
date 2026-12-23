@@ -1,10 +1,11 @@
 //! `service migrate` and `service migrate revert` against a database of its own.
 
 use std::fs::File;
-use std::process::{Output, Stdio};
+use std::process::{Command, Output, Stdio};
 use std::time::Duration;
 
 use shared_infrastructure::persistence::migrator::MIGRATOR;
+use sqlx::migrate::Migrate as _;
 use sqlx::{PgPool, Postgres, Transaction};
 use tokio::task::JoinHandle;
 use tokio::time::Instant;
@@ -629,4 +630,115 @@ async fn a_build_in_another_database_does_not_hide_an_invalid_index(pool: PgPool
         .unwrap();
 
     assert_eq!(output.status.code(), Some(3), "{}", stderr(&output));
+}
+
+/// A migrate run against `url` whose build may take as long as the test holds it open.
+fn patient_migrate(url: &str) -> (Scratch, Command) {
+    let scratch = Scratch::new();
+    let command = scratch.service(
+        &["migrate"],
+        &[
+            ("APP_ENV", "test"),
+            ("DATABASE_URL", url),
+            ("DATABASE_STATEMENT_TIMEOUT", "60s"),
+        ],
+    );
+    (scratch, command)
+}
+
+/// Starts a second run while a build is held open, waits well past the deadlock timeout of
+/// PostgreSQL, releases the build and expects the run to succeed and the index to be valid.
+async fn second_run_leaves_the_build_alone(
+    pool: &PgPool,
+    url: &str,
+    writer: Transaction<'static, Postgres>,
+) {
+    let (_scratch, mut second) = patient_migrate(url);
+    let second = tokio::task::spawn_blocking(move || second.output().unwrap());
+    tokio::time::sleep(Duration::from_secs(4)).await;
+    writer.rollback().await.unwrap();
+    let second = second.await.unwrap();
+
+    assert!(second.status.success(), "{}", stderr(&second));
+    assert!(index_is_valid(pool).await);
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_second_run_does_not_cancel_the_build_of_the_first(pool: PgPool) {
+    MIGRATOR
+        .run_to(BEFORE_CONCURRENT_INDEX, &pool)
+        .await
+        .unwrap();
+    let url = direct_database_url(&pool).await;
+    let writer = open_writer(&pool).await;
+    let (_scratch, mut first) = patient_migrate(&url);
+    let first = tokio::task::spawn_blocking(move || first.output().unwrap());
+    until_building(&pool).await;
+
+    second_run_leaves_the_build_alone(&pool, &url, writer).await;
+
+    let first = first.await.unwrap();
+    assert!(first.status.success(), "{}", stderr(&first));
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_retry_after_a_killed_run_does_not_cancel_the_build_it_left_running(pool: PgPool) {
+    MIGRATOR
+        .run_to(BEFORE_CONCURRENT_INDEX, &pool)
+        .await
+        .unwrap();
+    let url = direct_database_url(&pool).await;
+    let writer = open_writer(&pool).await;
+    let (_scratch, mut command) = patient_migrate(&url);
+    let mut first = command.stdout(Stdio::null()).spawn().unwrap();
+    until_building(&pool).await;
+    first.kill().unwrap();
+    first.wait().unwrap();
+
+    second_run_leaves_the_build_alone(&pool, &url, writer).await;
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_run_gives_up_on_the_lock_of_another_after_the_statement_timeout(pool: PgPool) {
+    let url = direct_database_url(&pool).await;
+    let mut holder = pool.acquire().await.unwrap();
+    holder.lock().await.unwrap();
+
+    let output = Scratch::new().run(
+        &["migrate"],
+        &[
+            ("APP_ENV", "test"),
+            ("DATABASE_URL", &url),
+            ("DATABASE_STATEMENT_TIMEOUT", "2s"),
+        ],
+    );
+    holder.unlock().await.unwrap();
+
+    assert_eq!(output.status.code(), Some(1));
+    assert!(
+        stderr(&output).contains("lock timeout"),
+        "{}",
+        stderr(&output)
+    );
+}
+
+/// A rebuild of the whole table names its TOAST table while it waits.
+#[sqlx::test(migrations = false)]
+async fn a_table_that_is_being_rebuilt_is_reported_as_in_progress(pool: PgPool) {
+    MIGRATOR.run(&pool).await.unwrap();
+    let url = direct_database_url(&pool).await;
+    let writer = open_writer(&pool).await;
+    let build = start_build(&pool, "REINDEX TABLE CONCURRENTLY oauth2_refresh_tokens");
+    until_building(&pool).await;
+
+    let output = migrate(&url);
+    writer.rollback().await.unwrap();
+    build.await.unwrap();
+
+    assert!(output.status.success(), "{}", stderr(&output));
+    assert!(
+        stderr(&output).contains("is still being built by another session"),
+        "{}",
+        stderr(&output)
+    );
 }

@@ -2,8 +2,9 @@
 
 .PHONY: pooler-safety migration-lint integration-tests-pooler no-emf no-legacy no-legacy-selftest secret-isolation service-checks flags-lint image-runtime-test helm-test observability-lint check-gate-lanes routes-drift dlq-retention dlq-retention-selftest release-ci-check-selftest image-findings-issue-selftest test-modules ensure-secured-valkey schema-compat schema-compat-selftest
 
-pooler-safety: ## Fail when SQL in the sources or migrations needs session state behind a transaction pooler
+pooler-safety: ## Fail when SQL in the sources or migrations needs session state behind a transaction pooler, then self-test the exception
 	python3 scripts/service/pooler-safety.py
+	python3 scripts/service/test_pooler_safety.py
 
 migration-lint: ## Fail when a migration drops, renames, narrows a type, adds NOT NULL without a default or builds a plain index on an existing table, then self-test the linter
 	python3 scripts/service/migration-lint.py

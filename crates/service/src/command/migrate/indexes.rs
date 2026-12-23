@@ -1,5 +1,5 @@
 //! The indexes of the service's schema that PostgreSQL does not use. A concurrent build that fails,
-//! on a lock timeout for one, leaves such an index; a retried migration skips it by its name
+//! on a statement timeout for one, leaves such an index; a retried migration skips it by its name
 //! (`IF NOT EXISTS`) and succeeds. `migrate` reports it and never changes it.
 
 use sqlx::PgPool;
@@ -11,7 +11,8 @@ pub(super) struct InvalidIndex {
     /// The new or old copy that a failed `REINDEX CONCURRENTLY` leaves beside the index.
     pub(super) leftover: bool,
     /// Another session may still be building it. A build is matched by its table, because a
-    /// `REINDEX CONCURRENTLY` does not name the invalid copy it builds. A role that may not see
+    /// `REINDEX CONCURRENTLY` does not name the invalid copy it builds, and one of a whole table
+    /// may name its TOAST table. A role that may not see
     /// that session's progress cannot tell the table, so any such build in this database counts.
     pub(super) building: bool,
 }
@@ -25,7 +26,7 @@ pub(super) async fn invalid(pool: &PgPool) -> Result<Vec<InvalidIndex>, sqlx::Er
          c.relname ~ '_cc(new|old)[0-9]*$' AS leftover, \
          EXISTS (SELECT 1 FROM pg_stat_progress_create_index p \
                  WHERE p.datname = current_database() \
-                   AND (p.relid = i.indrelid OR p.relid IS NULL)) AS building \
+                   AND (p.relid IN (i.indrelid, (SELECT reltoastrelid FROM pg_class WHERE oid = i.indrelid)) OR p.relid IS NULL)) AS building \
          FROM pg_index i \
          JOIN pg_class c ON c.oid = i.indexrelid \
          JOIN pg_namespace n ON n.oid = c.relnamespace \

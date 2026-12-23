@@ -10,7 +10,7 @@ use std::time::Duration;
 use shared_infrastructure::persistence::{MIGRATOR, connect_lazy_as};
 use sqlx::migrate::{Migrate as _, Migration, Migrator};
 use sqlx::pool::PoolConnection;
-use sqlx::{ConnectOptions as _, PgPool, Postgres};
+use sqlx::{ConnectOptions as _, PgConnection, PgPool, Postgres};
 use tokio::runtime::Runtime;
 use tokio::time::Instant;
 
@@ -19,6 +19,7 @@ use crate::command::{self, REJECTED};
 use crate::config::{ConfigErrors, MigrateSettings};
 
 mod indexes;
+mod lock;
 
 /// Pause between two attempts to reach the database.
 const ATTEMPT_INTERVAL: Duration = Duration::from_secs(1);
@@ -212,7 +213,7 @@ fn attempt(
 ///
 /// Returns the error of the database or of a migration.
 pub async fn apply(pool: &PgPool, migrator: &Migrator) -> Result<usize, Box<dyn Error>> {
-    let mut connection = pool.acquire().await?;
+    let mut connection = migrator_connection(pool).await?;
     connection
         .ensure_migrations_table(&migrator.table_name)
         .await?;
@@ -223,7 +224,7 @@ pub async fn apply(pool: &PgPool, migrator: &Migrator) -> Result<usize, Box<dyn 
         !migration.migration_type.is_down_migration()
             && applied.iter().all(|done| done.version != migration.version)
     }) {
-        run_up_to(pool, &mut connection, migrator, migration).await?;
+        run_up_to(&mut connection, migrator, migration).await?;
     }
     // Checks every applied migration against the sources.
     migrator.run(&mut *connection).await?;
@@ -234,27 +235,30 @@ pub async fn apply(pool: &PgPool, migrator: &Migrator) -> Result<usize, Box<dyn 
     Ok(after.saturating_sub(applied.len()))
 }
 
+/// The one connection that migrates, holding the lock of the migrator. It is closed when it is
+/// dropped, which releases the lock.
+async fn migrator_connection(pool: &PgPool) -> Result<PoolConnection<Postgres>, Box<dyn Error>> {
+    let mut connection = pool.acquire().await?;
+    connection.close_on_drop();
+    lock::acquire(&mut connection).await?;
+    Ok(connection)
+}
+
 /// Applies `migration` and every pending one before it.
 ///
 /// A migration outside a transaction builds an index concurrently or backfills in batches: it
 /// blocks no reader or writer while it waits for a lock, and a wait that is cut short leaves an
-/// invalid index. It runs on a connection without a lock timeout, so that only the statement
-/// timeout bounds it.
+/// invalid index. It runs without a lock timeout, so that only the statement timeout bounds it.
 async fn run_up_to(
-    pool: &PgPool,
-    connection: &mut PoolConnection<Postgres>,
+    connection: &mut PgConnection,
     migrator: &Migrator,
     migration: &Migration,
 ) -> Result<(), Box<dyn Error>> {
     if migration.no_tx {
-        let options = pool.connect_options().as_ref().clone();
-        let mut patient = options.options([("lock_timeout", "0")]).connect().await?;
-        migrator.run_to(migration.version, &mut patient).await?;
-    } else {
-        migrator
-            .run_to(migration.version, &mut **connection)
-            .await?;
+        lock::wait_without_limit(connection).await?;
     }
+    migrator.run_to(migration.version, &mut *connection).await?;
+    lock::reset_wait(connection).await?;
     Ok(())
 }
 
@@ -265,7 +269,7 @@ async fn run_up_to(
 ///
 /// Returns the error of the database or of the down migration.
 pub async fn revert(pool: &PgPool, migrator: &Migrator) -> Result<Option<i64>, Box<dyn Error>> {
-    let mut connection = pool.acquire().await?;
+    let mut connection = migrator_connection(pool).await?;
     connection
         .ensure_migrations_table(&migrator.table_name)
         .await?;
