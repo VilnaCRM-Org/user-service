@@ -1,4 +1,4 @@
-//! `service redrive --topic --limit [--dry-run]`: lists the dead letters of a topic, or puts them
+//! `service redrive --topic --limit [--dry-run] [--from-oldest]`: lists the dead letters of a topic, or puts them
 //! back on it.
 
 use std::io::Write;

@@ -16,14 +16,16 @@ Every client looks like the gateway: per-address rate limits and the sign-in loc
 
 ```sh
 NS=users                # the namespace of the release
-REL=user-service        # the release name; the objects are <REL>-user-service-web and so on
+REL=user-service        # the release name
+case $REL in *user-service*) FULL=$REL ;; *) FULL=$REL-user-service ;; esac   # the chart does not repeat its name; with fullnameOverride, set FULL to it
+kubectl -n $NS get configmap "$FULL" >/dev/null || { echo "no ConfigMap $FULL: correct NS, REL or FULL" >&2; unset FULL; }
 ```
 
 ```sh
-kubectl -n $NS get cm $REL-user-service -o yaml | grep -E 'GATEWAY_TRUSTED_CIDRS'
+kubectl -n $NS get cm ${FULL:?} -o yaml | grep -E 'GATEWAY_TRUSTED_CIDRS'
 kubectl -n $NS logs -l app.kubernetes.io/component=web --since=15m | grep -i 'client address' | tail
 kubectl -n $NS get pods -n <gateway-namespace> -o wide     # the source addresses of the gateway pods
-kubectl -n $NS exec deploy/$REL-user-service-web -- /app/service healthcheck
+kubectl -n $NS exec deploy/${FULL:?}-web -- /app/service healthcheck
 ```
 
 ## Mitigation

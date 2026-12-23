@@ -1,6 +1,6 @@
 # Recorded gate runs
 
-The runs of the gates that the other files of this folder name and that a test name alone does not prove. Each row says what ran, on which commit, and what came out. All runs are local runs in the development sandbox on 2026-12-20 (UTC); CI does not record them. A gate that was not run in this pass is listed as such and has no number.
+The runs of the gates that the other files of this folder name and that a test name alone does not prove. Each row says what ran, on which commit, and what came out. All runs are local runs in the development sandbox, on 2026-12-20 (UTC) unless a section or a row names a later date; CI does not record them. A gate that was not run in this pass is listed as such and has no number.
 
 Source of the numbers: the run logs of the gate worker (`make` output, kept outside the repository), copied here without rounding.
 
