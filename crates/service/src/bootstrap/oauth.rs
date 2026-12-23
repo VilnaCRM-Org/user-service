@@ -8,6 +8,7 @@ use jsonwebtoken::{Algorithm, EncodingKey, Header};
 use oauth_application::authorize_endpoint::consent::{
     AuthorizationConsent, DeniedConsent, ImplicitConsent,
 };
+use oauth_application::authorize_endpoint::owner::OwnerDirectory;
 use oauth_application::authorize_endpoint::{AuthorizeEndpoint, AuthorizePorts};
 use oauth_application::grant::GrantHandler;
 use oauth_application::grant::authorization_code::{
@@ -293,11 +294,16 @@ fn token_endpoint(
 ) -> Arc<TokenEndpoint> {
     let clock = dependencies.clock;
     let presence = Arc::new(PgUserRepository::new(pool.clone()));
+    let owners: Arc<dyn OwnerDirectory> = Arc::new(UserOwnerDirectory::new(
+        Arc::clone(dependencies.users),
+        presence,
+    ));
     let issuers = issuers(pool, dependencies, registry, &sealer);
     let authorization_code = AuthorizationCodeGrant::new(AuthorizationCodePorts {
         clients: Arc::clone(&issuers.clients),
         codes,
         credentials: Arc::clone(&issuers.credentials),
+        owners: Arc::clone(&owners),
         sealer: Arc::clone(&sealer),
         access_tokens: Arc::clone(&issuers.access_tokens),
         refresh_tokens: Arc::clone(&issuers.refresh_tokens),
@@ -309,10 +315,7 @@ fn token_endpoint(
         sealer,
         refresh_tokens: issuers.refresh_store,
         access_token_store: issuers.access_store,
-        owners: Arc::new(UserOwnerDirectory::new(
-            Arc::clone(dependencies.users),
-            presence,
-        )),
+        owners,
         credentials: issuers.credentials,
         access_tokens: Arc::clone(&issuers.access_tokens),
         issuance: issuers.refresh_tokens,

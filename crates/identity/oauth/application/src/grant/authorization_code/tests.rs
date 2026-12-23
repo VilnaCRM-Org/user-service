@@ -355,6 +355,46 @@ async fn a_replay_that_cannot_be_read_back_is_unavailable() {
 }
 
 #[tokio::test]
+async fn an_account_removed_while_the_code_is_redeemed_gets_the_tokens_revoked() {
+    let server = server(
+        vec![confidential()],
+        Arc::new(ImplicitConsent),
+        Faults {
+            removed_owners: true,
+            ..Faults::default()
+        },
+    );
+    let code = code(&server, "ClientCredId", "").await;
+
+    let error = error_of(server.grant.respond(&redeem(&code, &json!({}))).await);
+
+    assert_eq!(
+        error,
+        OAuthError::invalid_grant("Authorization code has been revoked")
+    );
+    assert!(everything_revoked(&server));
+}
+
+#[tokio::test]
+async fn a_code_of_no_user_asks_for_no_account() {
+    let server = server(
+        vec![confidential()],
+        Arc::new(ImplicitConsent),
+        Faults {
+            owners: true,
+            ..Faults::default()
+        },
+    );
+    let mut anonymous = payload("a");
+    anonymous["user_id"] = Value::Null;
+    let code = crafted(&server, &anonymous, Some(stored_code("a")));
+
+    let result = server.grant.respond(&redeem(&code, &json!({}))).await;
+
+    assert!(result.is_ok());
+}
+
+#[tokio::test]
 async fn a_code_that_another_request_claims_first_revokes_what_was_issued() {
     let server = server(
         vec![confidential()],
@@ -738,6 +778,10 @@ async fn a_client_scope_restriction_applies_at_the_redemption() {
 #[tokio::test]
 async fn a_failing_port_is_unavailable() {
     let faults = [
+        Faults {
+            owners: true,
+            ..Faults::default()
+        },
         Faults {
             registry: true,
             ..Faults::default()

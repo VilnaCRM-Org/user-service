@@ -1,21 +1,25 @@
 //! A second redemption of an authorization code, over PostgreSQL: whatever the order of concurrent
 //! redemptions, at most one is served and no token issued from the code stays usable (RFC 6749
-//! section 4.1.2, RFC 9700 section 4.5).
+//! section 4.1.2, RFC 9700 section 4.5). An exchange that overlaps the deletion of the account of
+//! the code leaves no usable token either.
 
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use oauth_application::authorize_endpoint::consent::ImplicitConsent;
+use oauth_application::authorize_endpoint::owner::ResourceOwner;
+use oauth_application::authorize_endpoint::{AuthorizeEndpoint, AuthorizePorts};
 use oauth_application::grant::GrantHandler as _;
 use oauth_application::grant::authorization_code::{
     AuthorizationCodeGrant, AuthorizationCodePorts,
 };
-use oauth_application::token_endpoint::TokenRequest;
 use oauth_application::token_endpoint::access_token::{
     AccessTokenIssuance, AccessTokenSettings, AccessTokenSigner, SigningFailed,
 };
 use oauth_application::token_endpoint::client::ClientAuthenticator;
 use oauth_application::token_endpoint::refresh_token_issuance::RefreshTokenIssuance;
 use oauth_application::token_endpoint::sealer::{OpenFailed, PayloadSealer, Purpose, SealFailed};
+use oauth_application::token_endpoint::{OAuthError, TokenError, TokenRequest};
 use oauth_domain::client::{Client, ClientId, RedirectUri};
 use oauth_domain::code::AuthorizationCode;
 use oauth_domain::grant::Grant;
@@ -31,11 +35,17 @@ use oauth_infrastructure::persistence::credentials_revoker::PgCredentialsRevoker
 use oauth_infrastructure::persistence::refresh_token::PgRefreshTokenRepository;
 use oauth_infrastructure::secret::Sha256ClientSecrets;
 use serde_json::json;
+use service::oauth_resource_owner::UserOwnerDirectory;
 use shared_domain::Clock;
 use shared_infrastructure::persistence::MIGRATOR;
 use sqlx::PgPool;
 use test_support::clock::FakeClock;
 use test_support::id::SequenceUuidGenerator;
+use test_support::users::record;
+use user_domain::user::{User, UserRepository as _};
+use user_infrastructure::persistence::PgUserRepository;
+
+use crate::oauth_overlap::{Gate, HeldDeletion, HeldIssuance, answered_or_blocked};
 
 const USER: &str = "ann@example.com";
 /// `ClientCredId:ClientCredSecret`.
@@ -88,7 +98,14 @@ struct Rig {
     now: SystemTime,
 }
 
+/// The rig over a saved account of `USER`.
 async fn rig(pool: &PgPool) -> Rig {
+    saved_owner(pool).await;
+    held_rig(pool, &Arc::default()).await
+}
+
+/// The rig whose first issuance waits at `issuing` once it is armed.
+async fn held_rig(pool: &PgPool, issuing: &Arc<Gate>) -> Rig {
     let now = UNIX_EPOCH
         .checked_add(Duration::from_hours(500_000))
         .unwrap();
@@ -116,12 +133,19 @@ async fn rig(pool: &PgPool) -> Rig {
         )),
         codes: Arc::new(codes.clone()),
         credentials: Arc::new(PgCredentialsRevoker::new(pool.clone())),
+        owners: Arc::new(UserOwnerDirectory::new(
+            Arc::new(PgUserRepository::new(pool.clone())),
+            Arc::new(PgUserRepository::new(pool.clone())),
+        )),
         sealer: Arc::clone(&sealer),
         access_tokens: Arc::new(AccessTokenIssuance::new(
-            Arc::new(PgAccessTokenRepository::new(
-                pool.clone(),
-                Arc::clone(&clock),
-            )),
+            Arc::new(HeldIssuance {
+                inner: Arc::new(PgAccessTokenRepository::new(
+                    pool.clone(),
+                    Arc::clone(&clock),
+                )),
+                held: Arc::clone(issuing),
+            }),
             Arc::new(Signer),
             Arc::clone(&clock),
             Arc::<SequenceUuidGenerator>::clone(&ids),
@@ -229,4 +253,107 @@ async fn concurrent_redemptions_serve_one_and_leave_no_active_token(pool: PgPool
         assert_eq!(active(&pool, true).await, 0);
         assert_eq!(active(&pool, false).await, 0);
     }
+}
+
+async fn saved_owner(pool: &PgPool) -> User {
+    let owner = User::restore(record("00000000-0000-4000-8000-000000000001", USER));
+    PgUserRepository::new(pool.clone())
+        .save(&owner)
+        .await
+        .unwrap();
+    owner
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn an_exchange_that_overlaps_an_account_deletion_leaves_no_active_token(pool: PgPool) {
+    let owner = saved_owner(&pool).await;
+    let issuing = Arc::new(Gate::default());
+    let rig = held_rig(&pool, &issuing).await;
+    let body = issue_code(&rig, "code-1").await;
+
+    // The exchange claims its code and stops before it stores the tokens.
+    issuing.arm();
+    let grant = Arc::clone(&rig.grant);
+    let exchanging = tokio::spawn(async move { redeem(&grant, &body).await });
+    issuing.reached.notified().await;
+    let deletion = HeldDeletion::start(&pool, owner).await;
+
+    issuing.released.notify_one();
+    answered_or_blocked(&pool, &exchanging).await;
+    deletion.commit().await;
+
+    let served = exchanging.await.unwrap();
+    assert_eq!(
+        (
+            active(&pool, true).await,
+            active(&pool, false).await,
+            served
+        ),
+        (0, 0, false),
+        "live access tokens, live refresh tokens, served"
+    );
+}
+
+/// Asks the authorization endpoint, as `USER`, for `response_type`.
+async fn authorize(pool: &PgPool, rig: &Rig, response_type: &str) -> Result<String, TokenError> {
+    let clock: Arc<dyn Clock> = Arc::new(FakeClock::at(rig.now));
+    let endpoint = AuthorizeEndpoint::new(
+        AuthorizePorts {
+            clients: Arc::new(PgClientRepository::new(pool.clone())),
+            codes: Arc::new(rig.codes.clone()),
+            sealer: Arc::new(Sealer),
+            consent: Arc::new(ImplicitConsent),
+            clock,
+            ids: Arc::new(SequenceUuidGenerator::starting_at(1000)),
+        },
+        Duration::from_mins(10),
+    );
+    let query = format!(
+        "response_type={response_type}&client_id=ClientCredId&redirect_uri={REDIRECT}&scope=email"
+    );
+    endpoint
+        .authorize(
+            &TokenRequest::parse(None, query.as_bytes(), None),
+            &ResourceOwner::new(USER.to_owned()),
+        )
+        .await
+}
+
+/// A deletion does not stop the authorization endpoint: a code that it stores meanwhile survives
+/// the commit, and the exchange is what refuses it. The implicit grant, which would hand out a
+/// token here, is not served.
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn a_code_authorized_during_an_account_deletion_is_refused_at_the_exchange(pool: PgPool) {
+    let owner = saved_owner(&pool).await;
+    let rig = held_rig(&pool, &Arc::default()).await;
+    let deletion = HeldDeletion::start(&pool, owner).await;
+
+    let implicit = authorize(&pool, &rig, "token").await;
+    let location = authorize(&pool, &rig, "code").await.unwrap();
+    deletion.commit().await;
+
+    assert_eq!(implicit, Err(OAuthError::unsupported_grant_type().into()));
+    let (_, code) = location.split_once("code=").unwrap();
+    let code = code.split('&').next().unwrap();
+    let survived: bool = sqlx::query_scalar("SELECT NOT revoked FROM oauth2_authorization_codes")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert!(survived, "the code was stored after the revocation ran");
+    let body =
+        format!("grant_type=authorization_code&code={code}&redirect_uri=https%3A%2F%2Fexample.com");
+    let served = rig
+        .grant
+        .respond(&TokenRequest::parse(None, body.as_bytes(), Some(BASIC)))
+        .await
+        .is_ok();
+    assert_eq!(
+        (
+            active(&pool, true).await,
+            active(&pool, false).await,
+            served
+        ),
+        (0, 0, false),
+        "live access tokens, live refresh tokens, served"
+    );
 }

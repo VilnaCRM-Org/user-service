@@ -19,6 +19,7 @@ use oauth_domain::token::TokenId;
 use shared_domain::Clock;
 
 use super::GrantHandler;
+use crate::authorize_endpoint::owner::OwnerDirectory;
 use crate::token_endpoint::access_token::AccessTokenIssuance;
 use crate::token_endpoint::client::ClientAuthenticator;
 use crate::token_endpoint::refresh_token_issuance::{Holder, RefreshTokenIssuance};
@@ -41,6 +42,8 @@ pub struct AuthorizationCodePorts {
     pub codes: Arc<dyn AuthorizationCodeRepository>,
     /// Revokes the tokens issued from a code that is redeemed a second time.
     pub credentials: Arc<dyn CredentialsRevoker>,
+    /// Says whether the user of the code still has an account.
+    pub owners: Arc<dyn OwnerDirectory>,
     /// Opens the sealed code.
     pub sealer: Arc<dyn PayloadSealer>,
     /// Issues the access token.
@@ -147,6 +150,26 @@ impl AuthorizationCodeGrant {
             .revoke_for_authorization_code(code)
             .await?;
         Ok(())
+    }
+
+    /// The tokens are stored: an account removal that has not committed yet revoked what existed
+    /// then and does not see them, so the account is asked for with a read that waits for the
+    /// removal. When the account is gone, they are revoked and the request is refused.
+    async fn confirm_owner(&self, user: Option<&str>, code: &TokenId) -> Result<(), TokenError> {
+        let Some(user) = user else {
+            return Ok(());
+        };
+        let present = self
+            .ports
+            .owners
+            .has_settled_account(user)
+            .await
+            .map_err(|_unavailable| TokenError::Unavailable)?;
+        if present {
+            return Ok(());
+        }
+        self.replayed(code).await?;
+        Err(OAuthError::invalid_grant(REVOKED).into())
     }
 
     /// The tokens are stored: when a second redemption ran since the code was claimed, it revoked
@@ -265,6 +288,7 @@ impl GrantHandler for AuthorizationCodeGrant {
                 },
             )
             .await?;
+        self.confirm_owner(user.as_deref(), &code.id).await?;
         self.confirm_unreplayed(&code.id).await?;
         Ok(TokenResponse {
             access_token: access.token,

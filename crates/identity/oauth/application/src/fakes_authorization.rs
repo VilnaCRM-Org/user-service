@@ -16,6 +16,7 @@ use test_support::clock::FakeClock;
 use test_support::id::SequenceUuidGenerator;
 
 use crate::authorize_endpoint::consent::{AuthorizationConsent, ImplicitConsent};
+use crate::authorize_endpoint::owner::{OwnerDirectory, OwnerDirectoryUnavailable};
 use crate::authorize_endpoint::{AuthorizeEndpoint, AuthorizePorts};
 use crate::fakes::{FakeClients, FakeTokens, Fault, Fixture, SETTINGS, fixture, now};
 use crate::grant::authorization_code::{AuthorizationCodeGrant, AuthorizationCodePorts};
@@ -233,6 +234,10 @@ pub(crate) struct Faults {
     pub(crate) code_revocations: bool,
     /// A second redemption of every code raced the first.
     pub(crate) racing_replays: bool,
+    /// The account of every user was removed.
+    pub(crate) removed_owners: bool,
+    /// The accounts cannot be asked for.
+    pub(crate) owners: bool,
 }
 
 /// An authorization server over in-memory ports.
@@ -311,6 +316,10 @@ pub(crate) fn server(
         credentials: Arc::<FakeCredentials>::clone(&credentials),
         sealer: Arc::clone(&sealer),
         access_tokens: Arc::clone(&fixture.issuance),
+        owners: Arc::new(FakeOwners {
+            removed: faults.removed_owners,
+            failing: faults.owners,
+        }),
         challenges: Arc::new(FakeDigest),
         refresh_tokens: Arc::new(RefreshTokenIssuance::new(
             Arc::<FakeRefreshTokens>::clone(&refresh_tokens),
@@ -348,6 +357,30 @@ pub(crate) fn parameter(location: &str, name: &str) -> Option<String> {
         .into_iter()
         .find(|(key, _)| key == name)
         .map(|(_, value)| value)
+}
+
+/// The accounts of the users: all present, all removed or unavailable.
+#[derive(Debug)]
+struct FakeOwners {
+    removed: bool,
+    failing: bool,
+}
+
+#[async_trait::async_trait]
+impl OwnerDirectory for FakeOwners {
+    async fn has_account(&self, _identifier: &str) -> Result<bool, OwnerDirectoryUnavailable> {
+        Ok(true)
+    }
+
+    async fn has_settled_account(
+        &self,
+        _identifier: &str,
+    ) -> Result<bool, OwnerDirectoryUnavailable> {
+        if self.failing {
+            return Err(OwnerDirectoryUnavailable);
+        }
+        Ok(!self.removed)
+    }
 }
 
 /// A digest that knows the example of RFC 7636 appendix B and treats any other verifier as its own
