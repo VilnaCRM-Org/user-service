@@ -369,17 +369,17 @@ struct FakeOwners {
 #[async_trait::async_trait]
 impl OwnerDirectory for FakeOwners {
     async fn has_account(&self, _identifier: &str) -> Result<bool, OwnerDirectoryUnavailable> {
-        Ok(true)
-    }
-
-    async fn has_settled_account(
-        &self,
-        _identifier: &str,
-    ) -> Result<bool, OwnerDirectoryUnavailable> {
         if self.failing {
             return Err(OwnerDirectoryUnavailable);
         }
         Ok(!self.removed)
+    }
+
+    async fn has_settled_account(
+        &self,
+        identifier: &str,
+    ) -> Result<bool, OwnerDirectoryUnavailable> {
+        self.has_account(identifier).await
     }
 }
 
