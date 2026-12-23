@@ -19,6 +19,8 @@ mod export;
 #[cfg(test)]
 mod healthcheck;
 #[cfg(test)]
+mod held_bodies;
+#[cfg(test)]
 mod http_password_reset_limit;
 #[cfg(test)]
 mod http_registration_race;

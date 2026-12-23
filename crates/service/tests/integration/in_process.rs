@@ -4,12 +4,14 @@
 //! A new router is built for every request, as the end-to-end suite does; the database, the clock
 //! and the lockout store live as long as the [`Stack`].
 
+use std::convert::Infallible;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::sync::{Arc, Mutex, Once, PoisonError};
 use std::time::{Duration, SystemTime};
 
 use axum::body::Body;
 use axum::extract::ConnectInfo;
+use axum::http::request::Builder;
 use axum::http::{HeaderMap, Request, header};
 use clap::Parser as _;
 use health_check_domain::Dependency;
@@ -28,6 +30,7 @@ use test_support::keys::{jwt_private_key_file, jwt_public_key_file};
 use test_support::kv::FakeKeyValueStore;
 use test_support::object_store::FakeObjectStore;
 use test_support::probe::StubProbe;
+use tokio::sync::oneshot;
 use tower::ServiceExt as _;
 use tracing_subscriber::EnvFilter;
 use tracing_subscriber::fmt::MakeWriter;
@@ -153,6 +156,15 @@ pub(crate) struct Call<'a> {
     pub(crate) body: Option<Value>,
 }
 
+/// The method, path and token of `call`.
+fn head_of(call: &Call<'_>) -> Builder {
+    let mut builder = Request::builder().method(call.method).uri(call.path);
+    if let Some(bearer) = call.bearer {
+        builder = builder.header(header::AUTHORIZATION, format!("Bearer {bearer}"));
+    }
+    builder
+}
+
 /// The service over the database of one test.
 #[derive(Debug)]
 pub(crate) struct Stack {
@@ -267,11 +279,34 @@ impl Stack {
         self.deliver(call, Some(cookie)).await
     }
 
+    /// Sends `call` with `content`, of which the service gets the head at once and the body only
+    /// after `meanwhile` has run: what a slow client can do to the time between the check of the
+    /// session and the work of the handler.
+    pub(crate) async fn send_held(
+        &self,
+        call: Call<'_>,
+        (content_type, content): (&str, Vec<u8>),
+        meanwhile: impl Future<Output = ()>,
+    ) -> Reply {
+        let (read, reading) = oneshot::channel();
+        let (release, released) = oneshot::channel::<()>();
+        let body = Body::from_stream(futures_util::stream::once(async move {
+            read.send(()).expect("the sender of the body waits");
+            released.await.expect("the body is released");
+            Ok::<_, Infallible>(content)
+        }));
+        let builder = head_of(&call).header(header::CONTENT_TYPE, content_type);
+        let request = builder.body(body).expect("a valid request");
+        let (reply, ()) = tokio::join!(self.respond(request), async {
+            reading.await.expect("the handler reads the body");
+            meanwhile.await;
+            release.send(()).expect("the body is still read");
+        });
+        reply
+    }
+
     async fn deliver(&self, call: Call<'_>, cookie: Option<&str>) -> Reply {
-        let mut builder = Request::builder().method(call.method).uri(call.path);
-        if let Some(bearer) = call.bearer {
-            builder = builder.header(header::AUTHORIZATION, format!("Bearer {bearer}"));
-        }
+        let mut builder = head_of(&call);
         if let Some(cookie) = cookie {
             builder = builder.header(header::COOKIE, cookie);
         }
@@ -280,7 +315,11 @@ impl Stack {
             builder = builder.header(header::CONTENT_TYPE, "application/json");
         }
         let body = json.map_or_else(Body::empty, Body::from);
-        let mut request = builder.body(body).expect("a valid request");
+        let request = builder.body(body).expect("a valid request");
+        self.respond(request).await
+    }
+
+    async fn respond(&self, mut request: Request<Body>) -> Reply {
         request
             .extensions_mut()
             .insert(ConnectInfo(SocketAddr::new(self.peer, 54_321)));

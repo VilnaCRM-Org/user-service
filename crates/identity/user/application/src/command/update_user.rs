@@ -218,6 +218,7 @@ impl UpdateUserHandler {
         if !owns(Some(&command.caller), &user) {
             return Err(UpdateUserError::Forbidden);
         }
+        self.ports.step_up.assert_signed_in(&command.caller).await?;
         self.authorize(&command, &user).await?;
         let hash = self.hash_new_password(&command).await?;
         let now = self.ports.clock.now();
@@ -411,7 +412,6 @@ impl UpdateUserHandler {
     }
 }
 
-/// The refusal that the unreachable lockout store earns: the sign-in fails closed in the same way.
 /// A change of the account that overtook the update asks for a new sign-in, which a password
 /// reset, having revoked the sessions, asks for anyway.
 const fn not_stored(error: ProfileError) -> UpdateUserError {
@@ -425,6 +425,7 @@ const fn not_stored(error: ProfileError) -> UpdateUserError {
     }
 }
 
+/// The refusal that the unreachable lockout store earns: the sign-in fails closed in the same way.
 const fn unavailable(error: LockoutStoreError) -> UpdateUserError {
     UpdateUserError::Unavailable {
         retry_after: error.retry_after,

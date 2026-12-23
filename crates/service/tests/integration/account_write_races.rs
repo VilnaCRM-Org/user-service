@@ -35,16 +35,16 @@ use crate::authenticator::Authenticator;
 use crate::in_process::{Call, Reply, Stack};
 use crate::support::database_url;
 
-const PASSWORD: &str = "Granite-Lantern-3318";
+pub(crate) const PASSWORD: &str = "Granite-Lantern-3318";
 const RESET_HASH: &str = "$argon2id$v=19$m=8,t=1,p=1$c29tZXNhbHQ$cmVzZXQtcGFzc3dvcmQ";
 
 /// A signed-in, confirmed account.
-struct Owner {
-    email: String,
-    token: String,
+pub(crate) struct Owner {
+    pub(crate) email: String,
+    pub(crate) token: String,
 }
 
-async fn owner(stack: &Stack, pool: &PgPool, email: &str) -> Owner {
+pub(crate) async fn owner(stack: &Stack, pool: &PgPool, email: &str) -> Owner {
     let body = json!({"email": email, "initials": "AR", "password": PASSWORD});
     let created = stack.post("/api/users", body).await;
     assert_eq!(created.status, 201, "{}", created.body);
@@ -65,7 +65,7 @@ async fn owner(stack: &Stack, pool: &PgPool, email: &str) -> Owner {
     }
 }
 
-async fn authorized(stack: &Stack, owner: &Owner, path: &str, body: Value) -> Reply {
+pub(crate) async fn authorized(stack: &Stack, owner: &Owner, path: &str, body: Value) -> Reply {
     stack
         .send(Call {
             method: "POST",
@@ -142,6 +142,11 @@ enum Change {
 
 /// Returns once a statement of this database waits for a lock, or after ten seconds.
 async fn lock_waited_for(pool: &PgPool) {
+    lock_waiters(pool, 1).await;
+}
+
+/// Waits until `count` requests or changes wait for a lock.
+async fn lock_waiters(pool: &PgPool, count: i64) {
     for _ in 0..400 {
         let waiting: i64 = sqlx::query_scalar(
             "SELECT count(*) FROM pg_stat_activity \
@@ -150,7 +155,7 @@ async fn lock_waited_for(pool: &PgPool) {
         .fetch_one(pool)
         .await
         .unwrap();
-        if waiting > 0 {
+        if waiting >= count {
             break;
         }
         tokio::time::sleep(Duration::from_millis(25)).await;
@@ -165,12 +170,12 @@ async fn account(pool: &PgPool) -> (String, String, bool) {
         .unwrap()
 }
 
-async fn count(pool: &PgPool, statement: &'static str) -> i64 {
+pub(crate) async fn count(pool: &PgPool, statement: &'static str) -> i64 {
     sqlx::query_scalar(statement).fetch_one(pool).await.unwrap()
 }
 
 /// Starts the setup of the second factor and answers a code of its secret.
-async fn set_up_second_factor(stack: &Stack, owner: &Owner) -> String {
+pub(crate) async fn set_up_second_factor(stack: &Stack, owner: &Owner) -> String {
     let setup = authorized(stack, owner, "/api/2fa/setup", json!({})).await;
     assert_eq!(setup.status, 200, "{}", setup.body);
     let secret = setup.json()["secret"].as_str().unwrap().to_owned();
@@ -351,14 +356,14 @@ async fn a_social_link_does_not_survive_a_reset(pool: PgPool) {
 }
 
 /// Makes the account one whose owner knows no password, as a social sign-up leaves it.
-async fn forget_the_password(pool: &PgPool) {
+pub(crate) async fn forget_the_password(pool: &PgPool) {
     sqlx::query("UPDATE users SET has_password = FALSE")
         .execute(pool)
         .await
         .unwrap();
 }
 
-async fn id_of(pool: &PgPool, owner: &Owner) -> String {
+pub(crate) async fn id_of(pool: &PgPool, owner: &Owner) -> String {
     sqlx::query_scalar("SELECT id::text FROM users WHERE email = $1")
         .bind(&owner.email)
         .fetch_one(pool)
@@ -465,14 +470,14 @@ async fn an_automatic_link_beside(pool: &PgPool, change: Change) -> (u16, i64, i
 async fn an_automatic_link_is_not_made_to_a_deleted_account(pool: PgPool) {
     let outcome = an_automatic_link_beside(&pool, Change::Deletion).await;
 
-    assert_eq!(outcome, (404, 0, 0));
+    assert_eq!(outcome, (409, 0, 0));
 }
 
 #[sqlx::test(migrator = "MIGRATOR")]
 async fn an_automatic_link_is_not_made_once_the_address_has_changed(pool: PgPool) {
     let outcome = an_automatic_link_beside(&pool, Change::Address).await;
 
-    assert_eq!(outcome, (404, 0, 0));
+    assert_eq!(outcome, (409, 0, 0));
 }
 
 /// A reset alone proves control of the address that the link rests on, so the link stands; no
@@ -576,6 +581,35 @@ async fn a_removed_passkey_is_not_put_back_after_a_reset(pool: PgPool) {
     assert_eq!(left, 0);
 }
 
+/// Once the removal is held: a reset that asks for the links first, so that it runs after the
+/// removal has committed and before the links are counted again.
+async fn reset_before_the_recount(pool: &PgPool, mut holder: sqlx::pool::PoolConnection<Postgres>) {
+    lock_waited_for(pool).await;
+    let resetting = async {
+        let mut reset = pool.begin().await.unwrap();
+        for statement in [
+            "LOCK TABLE social_identities IN ACCESS EXCLUSIVE MODE",
+            "DELETE FROM social_identities WHERE id = 'link-2'",
+        ] {
+            sqlx::query(statement).execute(&mut *reset).await.unwrap();
+        }
+        sqlx::query("UPDATE users SET password = $1, has_password = TRUE")
+            .bind(RESET_HASH)
+            .execute(&mut *reset)
+            .await
+            .unwrap();
+        reset.commit().await.unwrap();
+    };
+    let releasing = async {
+        lock_waiters(pool, 2).await;
+        sqlx::query("SELECT pg_advisory_unlock(621)")
+            .execute(&mut *holder)
+            .await
+            .unwrap();
+    };
+    tokio::join!(resetting, releasing);
+}
+
 #[sqlx::test(migrator = "MIGRATOR")]
 async fn a_removed_link_is_not_put_back_after_a_reset(pool: PgPool) {
     let stack = Stack::new(&database_url(&pool).await).with_social(providers());
@@ -603,16 +637,77 @@ async fn a_removed_link_is_not_put_back_after_a_reset(pool: PgPool) {
 
     let (reply, ()) = tokio::join!(
         stack.graphql(mutation, Some(&owner.token)),
-        reset_while_paused(
-            &pool,
-            holder,
-            "DELETE FROM social_identities WHERE id = 'link-2'"
-        ),
+        reset_before_the_recount(&pool, holder),
     );
 
     assert!(!reply.body.contains("errors"), "{}", reply.body);
     let left = count(&pool, "SELECT count(*) FROM social_identities").await;
     assert_eq!(left, 0);
+}
+
+const SESSIONS: &str = "SELECT count(*) FROM auth_sessions";
+
+/// The reset removes the link while a sign-in through it runs: the sign-in read the account
+/// before, or finds no link to record its use on.
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn a_social_sign_in_does_not_survive_a_reset(pool: PgPool) {
+    let stack = Stack::new(&database_url(&pool).await).with_social(providers());
+    let owner = owner(&stack, &pool, "linked@example.com").await;
+    let link = SocialIdentity::new(
+        "link-1".to_owned(),
+        SocialProvider::Github,
+        "account-1".to_owned(),
+        id_of(&pool, &owner).await,
+        SystemTime::UNIX_EPOCH,
+    );
+    PgSocialIdentities::new(pool.clone())
+        .insert(&link)
+        .await
+        .unwrap();
+    let started = stack.get_with_cookie("/api/auth/social/github", "").await;
+    let location = started.headers["location"].to_str().unwrap();
+    let (_, state) = location.split_once("state=").unwrap();
+    let cookie = started.headers["set-cookie"].to_str().unwrap();
+    let cookie = cookie.split(';').next().unwrap().to_owned();
+    let path = format!("/api/auth/social/github/callback?code=account-1&state={state}");
+    let before = count(&pool, SESSIONS).await;
+    let mut reset = Reset::begin(&pool, &owner, None).await;
+    sqlx::query("DELETE FROM social_identities")
+        .execute(&mut *reset.0)
+        .await
+        .unwrap();
+
+    let (reply, ()) = tokio::join!(
+        stack.get_with_cookie(&path, &cookie),
+        reset.commit_change(&pool, &owner, Change::Password),
+    );
+
+    assert_eq!(reply.status, 400, "{}", reply.body);
+    assert_eq!(reply.json()["error_code"], "account_changed");
+    assert_eq!(count(&pool, SESSIONS).await, before);
+}
+
+/// The second factor is turned on while a password sign-in runs: the sign-in that did not ask for
+/// it opens no session.
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn a_sign_in_does_not_skip_a_second_factor_that_is_turned_on(pool: PgPool) {
+    let stack = Stack::new(&database_url(&pool).await);
+    let owner = owner(&stack, &pool, "factor@example.com").await;
+    let before = count(&pool, SESSIONS).await;
+    let mut enabling = Reset::begin(&pool, &owner, None).await;
+    sqlx::query("UPDATE users SET two_factor_enabled = TRUE")
+        .execute(&mut *enabling.0)
+        .await
+        .unwrap();
+    let body = json!({"email": owner.email, "password": PASSWORD});
+
+    let (reply, ()) = tokio::join!(stack.post("/api/signin", body), async {
+        lock_waited_for(&pool).await;
+        enabling.0.commit().await.unwrap();
+    });
+
+    assert_eq!(reply.status, 401, "{}", reply.body);
+    assert_eq!(count(&pool, SESSIONS).await, before);
 }
 
 const ROUNDS: usize = 30;
@@ -781,7 +876,7 @@ async fn password_changes_during_resets_never_deadlock(pool: PgPool) {
     }
 }
 
-fn passkey_record(round: usize) -> PasskeyRecord {
+pub(crate) fn passkey_record(round: usize) -> PasskeyRecord {
     PasskeyRecord {
         credential_id: format!("credential-{round}"),
         public_key: b"key".to_vec(),

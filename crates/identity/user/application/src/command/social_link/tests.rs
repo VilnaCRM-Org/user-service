@@ -11,6 +11,7 @@ use user_domain::user::UserRecord;
 use super::doubles::{PROVIDER_ID, Parts};
 use super::{RESULT_LINKED, SocialLinkError};
 use crate::command::social_sign_in::doubles::FlowFault;
+use crate::command::social_sign_in::doubles::Overtaken;
 use crate::command::two_factor::doubles::{
     FoundSession, MemoryStore, SESSION_ID, USER_ID, caller, now, session_aged, user_record,
 };
@@ -368,7 +369,7 @@ async fn complete_ends_when_the_user_is_gone() {
 #[tokio::test]
 async fn complete_ends_when_the_password_changed_before_the_link_was_stored() {
     let mut parts = Parts::github();
-    parts.identities.password_changed = true;
+    parts.identities.overtaken = Some(Overtaken::Account);
     let rig = parts.rig();
 
     let result = rig

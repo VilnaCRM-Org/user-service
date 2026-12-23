@@ -65,6 +65,7 @@ use user_application::query::get_user::{AvatarUrls, GetUser, GetUserHandler, Use
 use user_application::query::list_users::{ListUsers, ListUsersHandler};
 use user_application::query::me_user::{MeUser, MeUserHandler};
 use user_application::query::serve_avatar::{ServeAvatar, ServeAvatarHandler};
+use user_application::session_guard::SessionGuard;
 use user_domain::access_token::{AccessTokenIssuer, AccessTokenVerifier};
 use user_domain::confirmation::{ConfirmationStore, RegistrationStore};
 use user_domain::credential::{CipherError, PasswordHasher};
@@ -431,6 +432,10 @@ fn register_avatar_commands(
 ) -> Result<InMemoryCommandBus, BootstrapError> {
     let upload = UploadAvatarHandler::new(UploadAvatarPorts {
         users: Arc::clone(&adapters.users),
+        session: SessionGuard::new(
+            Arc::clone(&adapters.sign_in.sessions),
+            Arc::clone(&adapters.clock),
+        ),
         processor: Arc::clone(&adapters.avatars.processor),
         store: Arc::clone(&adapters.avatars.store),
         ids: Arc::clone(&adapters.uuid_generator),
@@ -438,6 +443,10 @@ fn register_avatar_commands(
     });
     let remove = RemoveAvatarHandler::new(RemoveAvatarPorts {
         users: Arc::clone(&adapters.users),
+        session: SessionGuard::new(
+            Arc::clone(&adapters.sign_in.sessions),
+            Arc::clone(&adapters.clock),
+        ),
         store: Arc::clone(&adapters.avatars.store),
     });
     Ok(bus

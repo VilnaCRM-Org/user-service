@@ -43,6 +43,26 @@ const READ_PASSWORD_FOR_SHARE: &str = "SELECT password FROM users WHERE id = CAS
     '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' THEN $1::varchar::uuid END \
     FOR SHARE";
 
+/// [`READ_PASSWORD_FOR_SHARE`] with the state of the second factor, for the opening of a session.
+const READ_SIGN_IN_FOR_SHARE: &str = "SELECT password, two_factor_enabled FROM users \
+    WHERE id = CASE WHEN $1::varchar ~ \
+    '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' THEN $1::varchar::uuid END \
+    FOR SHARE";
+
+/// Locks the row of the user `FOR SHARE` and answers whether the password and the state of the
+/// second factor are still `expected`. A user that is gone is a change.
+async fn sign_in_is_unchanged(
+    connection: &mut PgConnection,
+    user_id: &str,
+    (password_hash, second_factor): (&str, bool),
+) -> Result<bool, sqlx::Error> {
+    let stored: Option<(String, bool)> = sqlx::query_as(READ_SIGN_IN_FOR_SHARE)
+        .bind(user_id)
+        .fetch_optional(connection)
+        .await?;
+    Ok(stored.is_some_and(|(hash, enabled)| hash == password_hash && enabled == second_factor))
+}
+
 /// Locks, ordered by id, the sessions of a user that a revocation can touch: the sessions that are
 /// not revoked yet and the revoked ones that still hold an active token (a session revoked alone
 /// leaves its tokens), but not the spared session.
@@ -109,18 +129,17 @@ impl PgSessionStore {
         .transpose()
     }
 
-    /// Stores the first token and the session of a sign-in, when the password is still the one that
-    /// was verified; the row of the user is read `FOR SHARE` for the whole transaction.
+    /// Stores the first token and the session of a sign-in, when the password and the state of the
+    /// second factor are still the ones of the sign-in; the row of the user is read `FOR SHARE` for
+    /// the whole transaction.
     async fn open_guarded(
         &self,
         session: &Session,
         token: &RefreshToken,
-        expected_password_hash: &str,
+        expected: (&str, bool),
     ) -> Result<bool, sqlx::Error> {
         let mut work = UnitOfWork::begin(&self.pool).await?;
-        if !password_is_unchanged(work.connection(), &session.user_id, expected_password_hash)
-            .await?
-        {
+        if !sign_in_is_unchanged(work.connection(), &session.user_id, expected).await? {
             return Ok(false);
         }
         refresh_tokens::insert(work.connection(), token).await?;
@@ -472,10 +491,15 @@ impl SessionStore for PgSessionStore {
         session: &Session,
         refresh_token: &RefreshToken,
         expected_password_hash: &str,
+        second_factor: bool,
     ) -> Result<bool, SessionStoreError> {
-        self.open_guarded(session, refresh_token, expected_password_hash)
-            .await
-            .map_err(|error| store_failed(&error))
+        self.open_guarded(
+            session,
+            refresh_token,
+            (expected_password_hash, second_factor),
+        )
+        .await
+        .map_err(|error| store_failed(&error))
     }
 
     async fn save_pending_two_factor_if_password(
