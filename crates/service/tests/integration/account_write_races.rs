@@ -35,16 +35,16 @@ use crate::authenticator::Authenticator;
 use crate::in_process::{Call, Reply, Stack};
 use crate::support::database_url;
 
-const PASSWORD: &str = "Granite-Lantern-3318";
+pub(crate) const PASSWORD: &str = "Granite-Lantern-3318";
 const RESET_HASH: &str = "$argon2id$v=19$m=8,t=1,p=1$c29tZXNhbHQ$cmVzZXQtcGFzc3dvcmQ";
 
 /// A signed-in, confirmed account.
-struct Owner {
-    email: String,
-    token: String,
+pub(crate) struct Owner {
+    pub(crate) email: String,
+    pub(crate) token: String,
 }
 
-async fn owner(stack: &Stack, pool: &PgPool, email: &str) -> Owner {
+pub(crate) async fn owner(stack: &Stack, pool: &PgPool, email: &str) -> Owner {
     let body = json!({"email": email, "initials": "AR", "password": PASSWORD});
     let created = stack.post("/api/users", body).await;
     assert_eq!(created.status, 201, "{}", created.body);
@@ -65,7 +65,7 @@ async fn owner(stack: &Stack, pool: &PgPool, email: &str) -> Owner {
     }
 }
 
-async fn authorized(stack: &Stack, owner: &Owner, path: &str, body: Value) -> Reply {
+pub(crate) async fn authorized(stack: &Stack, owner: &Owner, path: &str, body: Value) -> Reply {
     stack
         .send(Call {
             method: "POST",
@@ -165,12 +165,12 @@ async fn account(pool: &PgPool) -> (String, String, bool) {
         .unwrap()
 }
 
-async fn count(pool: &PgPool, statement: &'static str) -> i64 {
+pub(crate) async fn count(pool: &PgPool, statement: &'static str) -> i64 {
     sqlx::query_scalar(statement).fetch_one(pool).await.unwrap()
 }
 
 /// Starts the setup of the second factor and answers a code of its secret.
-async fn set_up_second_factor(stack: &Stack, owner: &Owner) -> String {
+pub(crate) async fn set_up_second_factor(stack: &Stack, owner: &Owner) -> String {
     let setup = authorized(stack, owner, "/api/2fa/setup", json!({})).await;
     assert_eq!(setup.status, 200, "{}", setup.body);
     let secret = setup.json()["secret"].as_str().unwrap().to_owned();
@@ -351,14 +351,14 @@ async fn a_social_link_does_not_survive_a_reset(pool: PgPool) {
 }
 
 /// Makes the account one whose owner knows no password, as a social sign-up leaves it.
-async fn forget_the_password(pool: &PgPool) {
+pub(crate) async fn forget_the_password(pool: &PgPool) {
     sqlx::query("UPDATE users SET has_password = FALSE")
         .execute(pool)
         .await
         .unwrap();
 }
 
-async fn id_of(pool: &PgPool, owner: &Owner) -> String {
+pub(crate) async fn id_of(pool: &PgPool, owner: &Owner) -> String {
     sqlx::query_scalar("SELECT id::text FROM users WHERE email = $1")
         .bind(&owner.email)
         .fetch_one(pool)
@@ -781,7 +781,7 @@ async fn password_changes_during_resets_never_deadlock(pool: PgPool) {
     }
 }
 
-fn passkey_record(round: usize) -> PasskeyRecord {
+pub(crate) fn passkey_record(round: usize) -> PasskeyRecord {
     PasskeyRecord {
         credential_id: format!("credential-{round}"),
         public_key: b"key".to_vec(),

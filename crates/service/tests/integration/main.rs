@@ -18,6 +18,7 @@ mod event_subscribers;
 mod export;
 #[cfg(test)]
 mod healthcheck;
+mod held_bodies;
 #[cfg(test)]
 mod http_password_reset_limit;
 #[cfg(test)]

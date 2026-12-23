@@ -218,6 +218,7 @@ impl UpdateUserHandler {
         if !owns(Some(&command.caller), &user) {
             return Err(UpdateUserError::Forbidden);
         }
+        self.ports.step_up.assert_signed_in(&command.caller).await?;
         self.authorize(&command, &user).await?;
         let hash = self.hash_new_password(&command).await?;
         let now = self.ports.clock.now();
