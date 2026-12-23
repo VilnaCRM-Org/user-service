@@ -12,7 +12,7 @@ Status words: READY when the evidence exists and nothing is known to be missing;
 | [`gate-runs.md`](gate-runs.md) | The recorded runs: `make e2e-tests` three times, `make soak-load-tests`, the QA run of 965 cases, coverage and the other gates | | | | |
 | [`php-test-map.md`](php-test-map.md) | Every PHPUnit class under `tests/Unit` and `tests/Integration` of `main` (842: 782 unit, 60 integration) mapped to the Rust tests | 810 mapped (606 MAPPED, 204 REPLACED) | 0 | 0 | 32 NONE, each with its reason |
 | [`security-guards.md`](security-guards.md) | The 21 UR-SEC rows with their tests, and the mutation evidence of the FR-6 guards, the expiry predicate and the owner-only rule | 33 (21 rows, 12 guards) | 0 | 0 | |
-| [`disposition.md`](disposition.md) | Every open issue and pull request of `VilnaCRM-Org/user-service` except #620 (58 rows) with its disposition and the list to close after merge | 58 rows | 0 | 0 | 41 fixed by the rewrite, 10 obsolete, 4 still apply, 3 out of scope |
+| [`disposition.md`](disposition.md) | Every open issue and pull request of `VilnaCRM-Org/user-service` except #620 (58 rows) with its disposition and the list to close after merge | 58 rows | 0 | 0 | 39 fixed by the rewrite, 10 obsolete, 6 still apply, 3 out of scope |
 
 ## The rows that are not READY
 
