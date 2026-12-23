@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Self-test of check-test-modules.py, run by `make test-modules-selftest`."""
+"""Self-test of check-test-modules.py, run by `make test-modules`."""
 import importlib.util
 import pathlib
 import tempfile
@@ -46,6 +46,29 @@ class Undeclared(unittest.TestCase):
         for case, files in cases.items():
             with self.subTest(case=case):
                 self.assertEqual(self.found({**files, "c/src/a/tests.rs": ""}), ["c/src/a/tests.rs"])
+
+    def test_a_path_attribute_declares_the_file_it_names(self):
+        self.assertEqual(
+            self.found(
+                {
+                    "c/src/lib.rs": '#[cfg(test)]\n#[path = "a/tests.rs"]\nmod checks;\n',
+                    "c/src/a/tests.rs": "",
+                }
+            ),
+            [],
+        )
+
+    def test_a_declaration_redirected_by_a_path_does_not_declare_the_default_file(self):
+        files = {"c/src/a.rs": '#[path = "other.rs"]\n#[cfg(test)]\nmod tests;\n', "c/src/a/tests.rs": ""}
+        self.assertEqual(self.found(files), ["c/src/a/tests.rs"])
+
+    def test_a_declaration_inside_a_block_comment_does_not_count(self):
+        files = {"c/src/a.rs": "/*\n#[cfg(test)]\nmod tests;\n*/\n", "c/src/a/tests.rs": ""}
+        self.assertEqual(self.found(files), ["c/src/a/tests.rs"])
+
+    def test_a_comment_opener_inside_a_string_hides_nothing(self):
+        files = {"c/src/a.rs": 'const ANY: &str = "*/*";\nconst T: &str = "text/*";\nmod tests;\n/* end */\n'}
+        self.assertEqual(self.found({**files, "c/src/a/tests.rs": ""}), [])
 
     def test_files_outside_a_source_tree_are_left_alone(self):
         self.assertEqual(self.found({"c/tests/a/tests.rs": "", "target/src/tests.rs": ""}), [])
