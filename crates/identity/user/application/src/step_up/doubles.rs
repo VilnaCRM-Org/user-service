@@ -12,6 +12,7 @@ use crate::command::two_factor::doubles::{
     session_aged,
 };
 use crate::command::two_factor::{CheckerPorts, CodeChecker};
+use crate::session_guard::SessionGuard;
 
 /// The checks over a session that was opened `session_age` ago (`None`: no such session) and the
 /// recovery-code `store`; `session_fails` makes the session store fail.
@@ -66,4 +67,14 @@ pub(crate) fn busy_hasher() -> StepUp {
 /// The checks of a caller who signed in 10 s ago.
 pub(crate) fn recent() -> StepUp {
     step_up(Some(Duration::from_secs(10)), MemoryStore::default(), false)
+}
+
+/// The guard of a caller whose session is active.
+pub(crate) fn signed_in() -> SessionGuard {
+    recent().session()
+}
+
+/// The guard of a caller whose session is gone, or whose session store fails.
+pub(crate) fn signed_out(session_fails: bool) -> SessionGuard {
+    step_up(None, MemoryStore::default(), session_fails).session()
 }

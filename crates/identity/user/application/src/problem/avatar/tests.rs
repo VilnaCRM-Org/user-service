@@ -1,6 +1,7 @@
 use shared_domain::BusError;
 use shared_domain::port::storage::StorageError;
 use user_domain::avatar::AvatarError;
+use user_domain::session::SessionStoreError;
 use user_domain::user::UserRepositoryError;
 
 use super::{
@@ -103,4 +104,18 @@ fn a_read_answers_the_404_and_503_documents_of_the_php_service() {
         .status,
         500
     );
+}
+
+#[test]
+fn an_ended_session_is_401_and_a_session_store_that_fails_is_500() {
+    let upload = of_upload(BusError::Handler(UploadAvatarError::Unauthenticated));
+    let removal = of_remove(BusError::Handler(RemoveAvatarError::Unauthenticated));
+    assert_eq!((upload.status, removal.status), (401, 401));
+    let upload = of_upload(BusError::Handler(UploadAvatarError::Sessions(
+        SessionStoreError,
+    )));
+    let removal = of_remove(BusError::Handler(RemoveAvatarError::Sessions(
+        SessionStoreError,
+    )));
+    assert_eq!((upload.status, removal.status), (500, 500));
 }

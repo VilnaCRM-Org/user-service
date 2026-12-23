@@ -147,6 +147,15 @@ impl SocialProviderClient for ScriptedProvider {
     }
 }
 
+/// A change that reaches the store before the request writes to it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Overtaken {
+    /// The account changes before a guarded link.
+    Account,
+    /// The link is removed before its use is recorded.
+    LinkRemoved,
+}
+
 /// The links and the records of unlinks in memory.
 #[derive(Debug, Default)]
 pub(crate) struct MemoryIdentities {
@@ -154,8 +163,8 @@ pub(crate) struct MemoryIdentities {
     pub(crate) unlinks: Mutex<Vec<UnlinkedSocialIdentity>>,
     pub(crate) failing: bool,
     pub(crate) insert_refused: Option<SocialIdentityError>,
-    /// The account changes before a guarded link.
-    pub(crate) password_changed: bool,
+    /// What happens to the account or the link while a request runs.
+    pub(crate) overtaken: Option<Overtaken>,
 }
 
 impl MemoryIdentities {
@@ -165,6 +174,16 @@ impl MemoryIdentities {
         } else {
             Ok(())
         }
+    }
+
+    /// Stores `identity`, unless the store is set to refuse it.
+    pub(crate) fn insert(&self, identity: &SocialIdentity) -> Result<(), SocialIdentityError> {
+        self.check()?;
+        if let Some(error) = self.insert_refused {
+            return Err(error);
+        }
+        locked(&self.identities).push(identity.clone());
+        Ok(())
     }
 }
 
@@ -176,31 +195,27 @@ impl SocialIdentityRepository for MemoryIdentities {
         forgotten: Option<&UnlinkedSocialIdentity>,
         _guard: LinkGuard<'_>,
     ) -> Result<bool, SocialIdentityError> {
-        if self.password_changed {
+        if self.overtaken == Some(Overtaken::Account) {
             return Ok(false);
         }
-        match forgotten {
-            Some(record) => self.save_and_forget_unlink(identity, record).await?,
-            None => self.insert(identity).await?,
+        self.insert(identity)?;
+        if let Some(record) = forgotten {
+            locked(&self.unlinks).retain(|r| r.id != record.id);
         }
         Ok(true)
     }
 
-    async fn insert(&self, identity: &SocialIdentity) -> Result<(), SocialIdentityError> {
+    async fn touch_last_used(&self, id: &str, at: SystemTime) -> Result<bool, SocialIdentityError> {
         self.check()?;
-        if let Some(error) = self.insert_refused {
-            return Err(error);
+        if self.overtaken == Some(Overtaken::LinkRemoved) {
+            return Ok(false);
         }
-        locked(&self.identities).push(identity.clone());
-        Ok(())
-    }
-
-    async fn touch_last_used(&self, id: &str, at: SystemTime) -> Result<(), SocialIdentityError> {
-        self.check()?;
+        let mut touched = false;
         for identity in locked(&self.identities).iter_mut().filter(|i| i.id == id) {
             identity.touch_last_used(at);
+            touched = true;
         }
-        Ok(())
+        Ok(touched)
     }
 
     async fn find_by_account(
@@ -252,16 +267,6 @@ impl SocialIdentityRepository for MemoryIdentities {
     ) -> Result<(), SocialIdentityError> {
         SocialIdentityRepository::delete(self, identity).await?;
         locked(&self.unlinks).push(record.clone());
-        Ok(())
-    }
-
-    async fn save_and_forget_unlink(
-        &self,
-        identity: &SocialIdentity,
-        record: &UnlinkedSocialIdentity,
-    ) -> Result<(), SocialIdentityError> {
-        self.insert(identity).await?;
-        locked(&self.unlinks).retain(|r| r.id != record.id);
         Ok(())
     }
 }

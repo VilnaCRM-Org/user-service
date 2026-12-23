@@ -17,6 +17,7 @@ use user_application::command::two_factor::{
     CheckerPorts, CodeChecker, RecoveryCodeIssuer, SecondFactorLockout,
 };
 use user_application::http::two_factor::TwoFactorState;
+use user_application::session_guard::SessionGuard;
 use user_application::subscriber::account_notifications::AccountNotificationSettings;
 use user_domain::credential::{CipherError, RecoveryCodeHasher, SecretCipher};
 use user_domain::email_change::EmailChangeStore;
@@ -233,6 +234,10 @@ pub(super) fn state(adapters: &Adapters, config: &Config) -> TwoFactorState {
         confirm: Arc::new(ConfirmTwoFactorHandler::new(
             ConfirmPorts {
                 users: Arc::clone(&adapters.users),
+                session: SessionGuard::new(
+                    Arc::clone(&adapters.sign_in.sessions),
+                    Arc::clone(&adapters.clock),
+                ),
                 checker: checker.clone(),
                 issuer: issuer.clone(),
                 enrollment: Arc::clone(&ports.enrollment),
@@ -245,6 +250,10 @@ pub(super) fn state(adapters: &Adapters, config: &Config) -> TwoFactorState {
         disable: Arc::new(DisableTwoFactorHandler::new(
             DisablePorts {
                 users: Arc::clone(&adapters.users),
+                session: SessionGuard::new(
+                    Arc::clone(&adapters.sign_in.sessions),
+                    Arc::clone(&adapters.clock),
+                ),
                 checker,
                 enrollment: Arc::clone(&ports.enrollment),
                 clock: Arc::clone(&adapters.clock),

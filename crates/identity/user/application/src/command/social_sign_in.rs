@@ -119,6 +119,12 @@ pub enum SocialSignInError {
     /// The password hasher failed.
     #[error("the password hasher failed")]
     Hashing(#[source] HashingFailed),
+    /// The credentials or the link changed while the sign-in ran; no session is opened.
+    #[error("the account changed during the sign-in")]
+    AccountChanged,
+    /// The account of the address changed or is gone, so the provider account is not linked to it.
+    #[error("automatic linking is blocked")]
+    LinkRefused,
     /// The session could not be opened.
     #[error("the session could not be opened")]
     Session(#[source] SignInFailure),
@@ -161,7 +167,13 @@ impl From<HashingFailed> for SocialSignInError {
 
 impl From<SignInFailure> for SocialSignInError {
     fn from(error: SignInFailure) -> Self {
-        Self::Session(error)
+        match error {
+            SignInFailure::CredentialsChanged => Self::AccountChanged,
+            other @ (SignInFailure::Users(_)
+            | SignInFailure::Sessions(_)
+            | SignInFailure::Hashing(_)
+            | SignInFailure::Signing(_)) => Self::Session(other),
+        }
     }
 }
 

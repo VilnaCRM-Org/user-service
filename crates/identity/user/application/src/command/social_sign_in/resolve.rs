@@ -87,16 +87,25 @@ impl<'a> Resolver<'a> {
         else {
             return Ok(None);
         };
-        self.ports
-            .identities
-            .touch_last_used(&identity.id, self.ports.clock.now())
-            .await?;
-        self.ports
+        // The account is read before the link is written. A reset removes the link and changes the
+        // password, so one that committed before the read leaves no link to write, and one that
+        // commits after it leaves a password that opening the session refuses.
+        let user = self
+            .ports
             .users
             .find_by_id(&identity.user_id)
             .await?
-            .map(Some)
-            .ok_or(SocialSignInError::UserNotFound)
+            .ok_or(SocialSignInError::UserNotFound)?;
+        let still_linked = self
+            .ports
+            .identities
+            .touch_last_used(&identity.id, self.ports.clock.now())
+            .await?;
+        if still_linked {
+            Ok(Some(user))
+        } else {
+            Err(SocialSignInError::AccountChanged)
+        }
     }
 
     /// The only local account with `email`; several accounts that differ in case only refuse.
@@ -147,7 +156,7 @@ impl<'a> Resolver<'a> {
         if linked {
             Ok(())
         } else {
-            Err(SocialSignInError::UserNotFound)
+            Err(SocialSignInError::LinkRefused)
         }
     }
 

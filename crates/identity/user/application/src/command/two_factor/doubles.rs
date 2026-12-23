@@ -4,6 +4,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, SystemTime};
 
+use crate::session_guard::SessionGuard;
 use async_trait::async_trait;
 use shared_domain::port::outbox::OutboxMessage;
 use test_support::clock::FakeClock;
@@ -799,6 +800,10 @@ impl Parts {
             confirm: ConfirmTwoFactorHandler::new(
                 ConfirmPorts {
                     users: Arc::<GatedUsers>::clone(&users),
+                    session: SessionGuard::new(
+                        Arc::<FoundSession>::clone(&sessions),
+                        Arc::<FakeClock>::clone(&clock),
+                    ),
                     checker: checker.clone(),
                     issuer: issuer.clone(),
                     enrollment: Arc::<FakeEnrollment>::clone(&enrollment),
@@ -811,6 +816,10 @@ impl Parts {
             disable: DisableTwoFactorHandler::new(
                 DisablePorts {
                     users: Arc::<GatedUsers>::clone(&users),
+                    session: SessionGuard::new(
+                        Arc::<FoundSession>::clone(&sessions),
+                        Arc::<FakeClock>::clone(&clock),
+                    ),
                     checker,
                     enrollment: Arc::<FakeEnrollment>::clone(&enrollment),
                     clock: Arc::<FakeClock>::clone(&clock),

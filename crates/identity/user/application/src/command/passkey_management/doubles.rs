@@ -65,10 +65,6 @@ impl PasskeyCredentialStore for Racing {
             .await
     }
 
-    async fn save(&self, credential: &PasskeyCredential) -> Result<bool, PasskeyStoreError> {
-        self.inner.save(credential).await
-    }
-
     async fn record_usage(
         &self,
         credential: &PasskeyCredential,

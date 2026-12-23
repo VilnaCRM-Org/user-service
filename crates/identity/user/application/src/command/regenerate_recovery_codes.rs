@@ -10,6 +10,8 @@ use user_domain::session::{SessionStore, SessionStoreError};
 use user_domain::two_factor::TwoFactorStore;
 use user_domain::user::UserRepository;
 
+use crate::session_guard::active_session;
+
 use super::two_factor::{RecoveryCodeIssuer, TwoFactorError, resolve};
 
 /// How long after the sign-in a sensitive change is allowed (`SUDO_MODE_TTL_SECONDS`).
@@ -67,7 +69,7 @@ impl RegenerateRecoveryCodesHandler {
     }
 
     /// The session of the access token must exist and be no older than the sudo-mode window; a
-    /// revoked session still counts, as it did in PHP.
+    /// revoked session does not count, unlike in PHP (see [`crate::session_guard`]).
     async fn assert_recent_sign_in(&self, caller: &Principal) -> Result<(), TwoFactorError> {
         if has_recent_session(
             self.ports.sessions.as_ref(),
@@ -94,11 +96,8 @@ pub(crate) async fn has_recent_session(
     clock: &dyn Clock,
     caller: &Principal,
 ) -> Result<bool, SessionStoreError> {
+    let session = active_session(sessions, clock, caller).await?;
     let now = clock.now();
-    let session = match caller.session_id() {
-        Some(id) => sessions.find_session(id, now).await?,
-        None => None,
-    };
     Ok(session.is_some_and(|session| {
         session
             .created_at

@@ -196,6 +196,21 @@ impl MemoryCredentials {
     pub(crate) fn all(&self) -> Vec<PasskeyCredential> {
         locked(&self.rows).clone()
     }
+
+    /// Stores `credential` unless its credential id is stored; answers whether it did.
+    pub(crate) fn save(&self, credential: &PasskeyCredential) -> Result<bool, PasskeyStoreError> {
+        self.check()?;
+        let mut rows = locked(&self.rows);
+        if rows
+            .iter()
+            .any(|row| row.record.credential_id == credential.record.credential_id)
+        {
+            return Ok(false);
+        }
+        rows.push(credential.clone());
+        drop(rows);
+        Ok(true)
+    }
 }
 
 #[async_trait]
@@ -208,25 +223,11 @@ impl PasskeyCredentialStore for MemoryCredentials {
         if self.password_changed {
             return Ok(GuardedSave::PasswordChanged);
         }
-        Ok(if self.save(credential).await? {
+        Ok(if self.save(credential)? {
             GuardedSave::Stored
         } else {
             GuardedSave::Taken
         })
-    }
-
-    async fn save(&self, credential: &PasskeyCredential) -> Result<bool, PasskeyStoreError> {
-        self.check()?;
-        let mut rows = locked(&self.rows);
-        if rows
-            .iter()
-            .any(|row| row.record.credential_id == credential.record.credential_id)
-        {
-            return Ok(false);
-        }
-        rows.push(credential.clone());
-        drop(rows);
-        Ok(true)
     }
 
     async fn record_usage(

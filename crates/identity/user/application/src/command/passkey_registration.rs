@@ -29,7 +29,7 @@ use user_domain::passkey::{
 use user_domain::user::{User, UserRepository, normalize_email};
 
 use crate::query::get_user::access::user_role;
-use crate::step_up::StepUp;
+use crate::step_up::{StepUp, StepUpError};
 pub use error::{PasskeyRegistrationError, PasskeyRegistrationFailure};
 use event::PasskeyRegistered;
 use shared_domain::{AuditEvent, AuditKind, AuditLog, AuditSubject, Clock, Uuid, UuidGenerator};
@@ -191,6 +191,7 @@ impl PasskeyRegistrationHandler {
         if !account.is_confirmed() {
             return Err(PasskeyRegistrationError::AccountUnconfirmed);
         }
+        self.still_signed_in(caller).await?;
         let now = self.ports.clock.now();
         let challenge = self
             .ports
@@ -218,6 +219,19 @@ impl PasskeyRegistrationHandler {
         self.forget(&challenge).await;
         self.announce(account.id(), now).await?;
         Ok(credential.record.credential_id)
+    }
+
+    /// Refuses a caller whose session ended since the head of the request was checked. Call it
+    /// after the account was read (see [`crate::session_guard`]).
+    async fn still_signed_in(
+        &self,
+        caller: Option<&Principal>,
+    ) -> Result<(), PasskeyRegistrationError> {
+        let guard = self.ports.step_up.session();
+        match caller {
+            Some(caller) if guard.holds(caller).await.map_err(StepUpError::from)? => Ok(()),
+            _ => Err(PasskeyRegistrationError::Unauthenticated),
+        }
     }
 
     /// Audits the registration and appends its event; the credential is stored already, so a

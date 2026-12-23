@@ -80,6 +80,18 @@ impl PgPasskeyCredentials {
         Self { pool }
     }
 
+    /// Stores `credential` whatever the account holds by now; answers `false` when its credential
+    /// id is stored already. The service registers with `save_if_password`: this is for fixtures.
+    ///
+    /// # Errors
+    ///
+    /// [`PasskeyStoreError`] when the store fails.
+    pub async fn save(&self, credential: &PasskeyCredential) -> Result<bool, PasskeyStoreError> {
+        self.insert(credential)
+            .await
+            .map_err(|error| unavailable(&error))
+    }
+
     async fn insert(&self, credential: &PasskeyCredential) -> Result<bool, sqlx::Error> {
         insert_on(&self.pool, credential).await
     }
@@ -218,12 +230,6 @@ fn unavailable(error: &sqlx::Error) -> PasskeyStoreError {
 
 #[async_trait]
 impl PasskeyCredentialStore for PgPasskeyCredentials {
-    async fn save(&self, credential: &PasskeyCredential) -> Result<bool, PasskeyStoreError> {
-        self.insert(credential)
-            .await
-            .map_err(|error| unavailable(&error))
-    }
-
     async fn save_if_password(
         &self,
         credential: &PasskeyCredential,

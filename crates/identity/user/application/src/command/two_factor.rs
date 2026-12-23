@@ -9,6 +9,7 @@ pub mod error;
 pub mod issuer;
 pub mod lockout;
 
+use crate::session_guard::SessionGuard;
 use serde_json::json;
 use shared_application::outbox::{EnvelopeError, user_event_message};
 use shared_domain::port::outbox::OutboxMessage;
@@ -20,6 +21,21 @@ pub use checker::{Accepted, CheckerPorts, CodeChecker, Consumed};
 pub use error::{TwoFactorError, TwoFactorFailure};
 pub use issuer::{IssuedCodes, RecoveryCodeIssuer};
 pub use lockout::SecondFactorLockout;
+
+/// [`resolve`], and then the session of `caller`, which has to be active (see
+/// [`crate::session_guard`]).
+pub(crate) async fn resolve_signed_in(
+    users: &dyn UserRepository,
+    session: &SessionGuard,
+    caller: &Principal,
+) -> Result<User, TwoFactorError> {
+    let user = resolve(users, caller).await?;
+    if session.holds(caller).await? {
+        Ok(user)
+    } else {
+        Err(TwoFactorError::AuthenticationRequired)
+    }
+}
 
 /// The account that the access token names, or [`TwoFactorError::AuthenticationRequired`] when
 /// it is gone (`AuthenticatedUserResolver`).

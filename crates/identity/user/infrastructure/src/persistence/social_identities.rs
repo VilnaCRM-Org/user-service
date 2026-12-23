@@ -39,6 +39,11 @@ const BY_USER_AND_PROVIDER: &str = "SELECT id, provider, provider_id, user_id, c
 const BY_USER: &str = "SELECT id, provider, provider_id, user_id, created_at, last_used_at \
      FROM social_identities WHERE user_id = $1 ORDER BY created_at, id";
 
+/// Keeps a change of the account waiting until the transaction ends.
+const SHARE_USER: &str = "SELECT 1 FROM users WHERE id = CASE WHEN $1::varchar ~ \
+    '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' THEN $1::varchar::uuid END \
+    FOR SHARE";
+
 /// The links of provider accounts over PostgreSQL.
 #[derive(Debug, Clone)]
 pub struct PgSocialIdentities {
@@ -46,6 +51,19 @@ pub struct PgSocialIdentities {
 }
 
 impl PgSocialIdentities {
+    /// Stores `identity` whatever its account holds by now. The service links with
+    /// `link_if_unchanged`: this is for fixtures.
+    ///
+    /// # Errors
+    ///
+    /// The errors of `link_if_unchanged`.
+    pub async fn insert(&self, identity: &SocialIdentity) -> Result<(), SocialIdentityError> {
+        let mut connection = self.pool.acquire().await.map_err(failed_sql)?;
+        insert_identity(&mut connection, identity)
+            .await
+            .map_err(|error| link_failed(&error))
+    }
+
     /// The repository over `pool`.
     #[must_use]
     pub const fn new(pool: PgPool) -> Self {
@@ -75,6 +93,13 @@ impl PgSocialIdentities {
         record: &UnlinkedSocialIdentity,
     ) -> Result<(), SocialIdentityError> {
         let mut transaction = self.pool.begin().await.map_err(failed_sql)?;
+        // The row of the user comes first, as in every change of the account: a password reset
+        // that removes the same link holds it.
+        sqlx::query(SHARE_USER)
+            .bind(&identity.user_id)
+            .execute(&mut *transaction)
+            .await
+            .map_err(failed_sql)?;
         insert_tombstone(&mut transaction, record)
             .await
             .map_err(failed_sql)?;
@@ -87,21 +112,6 @@ impl PgSocialIdentities {
         if removed == 0 {
             return Err(SocialIdentityError::NotFound);
         }
-        transaction.commit().await.map_err(failed_sql)
-    }
-
-    async fn save_and_forget(
-        &self,
-        identity: &SocialIdentity,
-        record: &UnlinkedSocialIdentity,
-    ) -> Result<(), SocialIdentityError> {
-        let mut transaction = self.pool.begin().await.map_err(failed_sql)?;
-        insert_identity(&mut transaction, identity)
-            .await
-            .map_err(|error| link_failed(&error))?;
-        delete_tombstone(&mut transaction, record)
-            .await
-            .map_err(failed_sql)?;
         transaction.commit().await.map_err(failed_sql)
     }
 
@@ -234,13 +244,6 @@ pub(super) fn link_failed(error: &sqlx::Error) -> SocialIdentityError {
 
 #[async_trait]
 impl SocialIdentityRepository for PgSocialIdentities {
-    async fn insert(&self, identity: &SocialIdentity) -> Result<(), SocialIdentityError> {
-        let mut connection = self.pool.acquire().await.map_err(failed_sql)?;
-        insert_identity(&mut connection, identity)
-            .await
-            .map_err(|error| link_failed(&error))
-    }
-
     async fn link_if_unchanged(
         &self,
         identity: &SocialIdentity,
@@ -250,13 +253,13 @@ impl SocialIdentityRepository for PgSocialIdentities {
         self.save_guarded(identity, forgotten, guard).await
     }
 
-    async fn touch_last_used(&self, id: &str, at: SystemTime) -> Result<(), SocialIdentityError> {
+    async fn touch_last_used(&self, id: &str, at: SystemTime) -> Result<bool, SocialIdentityError> {
         sqlx::query("UPDATE social_identities SET last_used_at = $2 WHERE id = $1")
             .bind(id)
             .bind(OffsetDateTime::from(at))
             .execute(&self.pool)
             .await
-            .map(|_| ())
+            .map(|done| done.rows_affected() > 0)
             .map_err(failed_sql)
     }
 
@@ -307,14 +310,6 @@ impl SocialIdentityRepository for PgSocialIdentities {
         record: &UnlinkedSocialIdentity,
     ) -> Result<(), SocialIdentityError> {
         self.remove_and_record(identity, record).await
-    }
-
-    async fn save_and_forget_unlink(
-        &self,
-        identity: &SocialIdentity,
-        record: &UnlinkedSocialIdentity,
-    ) -> Result<(), SocialIdentityError> {
-        self.save_and_forget(identity, record).await
     }
 }
 
