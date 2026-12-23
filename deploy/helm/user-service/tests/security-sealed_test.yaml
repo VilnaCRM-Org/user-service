@@ -40,3 +40,20 @@ tests:
     asserts:
       - failedTemplate:
           errorPattern: lacks public.pem
+
+  - it: refuses the OAuth client of the gate without its secret
+    set:
+      sealedSecrets.enabled: true
+      gate.lanes.k6-smoke.oauthClientSecret: rel-smoke-oauth-client
+      sealedSecrets.secret.encryptedData:
+        DATABASE_URL: AgPlaceholderReplaceWithKubesealOutput
+        APP_SECRET: AgPlaceholderReplaceWithKubesealOutput
+        OAUTH_ENCRYPTION_KEY: AgPlaceholderReplaceWithKubesealOutput
+        TWO_FACTOR_ENCRYPTION_KEY: AgPlaceholderReplaceWithKubesealOutput
+        MAIL_PAYLOAD_ENCRYPTION_KEY: AgPlaceholderReplaceWithKubesealOutput
+        VALKEY_URL: AgPlaceholderReplaceWithKubesealOutput
+      sealedSecrets.smokeClient.encryptedData:
+        client-id: AgPlaceholderReplaceWithKubesealOutput
+    asserts:
+      - failedTemplate:
+          errorPattern: sealedSecrets.smokeClient.encryptedData lacks client-secret

@@ -87,15 +87,6 @@ tests:
           path: spec.encryptedData.client-id
       - exists:
           path: spec.encryptedData.client-secret
-
-  - it: refuses the OAuth client of the gate without its secret
-    template: secrets.yaml.txt
-    set:
-      sealedSecrets.smokeClient.encryptedData: null
-      sealedSecrets.smokeClient.encryptedData.client-id: AgPlaceholderReplaceWithKubesealOutput
-    asserts:
-      - failedTemplate:
-          errorPattern: sealedSecrets.smokeClient.encryptedData lacks client-secret
 ---
 suite: platform settings of prod
 templates:

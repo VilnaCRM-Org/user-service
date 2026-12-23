@@ -1,14 +1,11 @@
 #!/usr/bin/env python3
 """Self-test of platform-readiness.py and memory-budgets.py, run by `make helm-test`."""
-import subprocess
-import sys
 import tempfile
 import unittest
-from pathlib import Path
 
 import yaml
+from script_runner import run_script
 
-HERE = Path(__file__).parent
 BLOB = "Ag" + "A" * 700
 
 
@@ -17,8 +14,7 @@ def run(script, values, *arguments, option="--values"):
         yaml.safe_dump(values, file)
         file.flush()
         where = [option, file.name] if option else [file.name]
-        return subprocess.run([sys.executable, str(HERE / script), *arguments, *where],
-                              capture_output=True, text=True, check=False)
+        return run_script(script, *arguments, *where)
 
 
 def values(blob=BLOB, endpoint="https://abc.r2.example"):

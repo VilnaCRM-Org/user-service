@@ -1,14 +1,11 @@
 #!/usr/bin/env python3
 """Self-test of platform-chart-check.py, run by `make helm-test`."""
-import subprocess
-import sys
 import tempfile
 import unittest
-from pathlib import Path
 
 import yaml
+from script_runner import run_script
 
-SCRIPT = Path(__file__).with_name("platform-chart-check.py")
 SEALED = "AD005 SealedSecret/user-service: bitnami.com/v1alpha1 SealedSecret is not an admitted kind\n"
 
 
@@ -25,8 +22,8 @@ def run(*items, env="test", findings=""):
     with tempfile.NamedTemporaryFile("w", suffix=".txt") as file:
         file.write(findings)
         file.flush()
-        return subprocess.run([sys.executable, str(SCRIPT), "--env", env, "--findings", file.name],
-                              input=yaml.safe_dump_all(items), capture_output=True, text=True, check=False)
+        return run_script("platform-chart-check.py", "--env", env, "--findings", file.name,
+                          stdin=yaml.safe_dump_all(items))
 
 
 class PlatformChartCheck(unittest.TestCase):

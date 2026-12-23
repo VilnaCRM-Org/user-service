@@ -55,9 +55,9 @@ def size(template):
     total = [0.0, 0.0, 0.0]
     for container in template["spec"]["containers"]:
         resources = container.get("resources") or {}
-        requests, limits = resources.get("requests") or {}, resources.get("limits") or {}
-        total[0] += cpu(requests.get("cpu"))
-        total[1] += memory(requests.get("memory"))
+        requested, limits = resources.get("requests") or {}, resources.get("limits") or {}
+        total[0] += cpu(requested.get("cpu"))
+        total[1] += memory(requested.get("memory"))
         total[2] += memory(limits.get("memory"))
     return total
 
