@@ -707,3 +707,43 @@ async fn a_guarded_relink_whose_tombstone_table_fails_stores_no_link(pool: PgPoo
     );
     assert_eq!(count(&pool, "social_identities").await, 0);
 }
+
+/// A password reset locks the row of the account and then removes the links. An unlink takes the
+/// same row first, so the two cannot wait for each other.
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn an_unlink_waits_for_the_change_that_holds_the_account(pool: PgPool) {
+    let owner = stored_owner(&pool).await;
+    let links = PgSocialIdentities::new(pool.clone());
+    let link = identity(1, SocialProvider::Github, "gh-1", &owner);
+    links.insert(&link).await.unwrap();
+    let mut change = pool.begin().await.unwrap();
+    sqlx::query("SELECT 1 FROM users FOR UPDATE")
+        .execute(&mut *change)
+        .await
+        .unwrap();
+    let record = tombstone(1, &link, 100);
+
+    let (unlinked, ()) = tokio::join!(links.remove_and_record_unlink(&link, &record), async {
+        for _ in 0..80 {
+            let waiting: i64 = sqlx::query_scalar(
+                "SELECT count(*) FROM pg_stat_activity \
+                 WHERE datname = current_database() AND wait_event_type = 'Lock'",
+            )
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+            if waiting > 0 {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+        }
+        sqlx::query("DELETE FROM social_identities")
+            .execute(&mut *change)
+            .await
+            .unwrap();
+        change.commit().await.unwrap();
+    });
+
+    assert_eq!(unlinked, Err(SocialIdentityError::NotFound));
+    assert_eq!(count(&pool, "social_identity_unlinks").await, 0);
+}
