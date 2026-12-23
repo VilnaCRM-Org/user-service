@@ -2,6 +2,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
+use crate::step_up::doubles::signed_in;
 use shared_domain::port::storage::{ObjectStore, StorageError, StoredObject};
 use shared_domain::{Command as _, CommandHandler as _};
 use test_support::id::SequenceUuidGenerator;
@@ -114,13 +115,18 @@ fn handler(
         users,
         processor: Arc::new(Processor(behaviour)),
         store: Arc::<FakeObjectStore>::clone(store),
+        session: signed_in(),
         ids: Arc::new(SequenceUuidGenerator::starting_at(1)),
         decodes: Arc::new(Semaphore::new(1)),
     })
 }
 
 fn owner() -> Principal {
-    Principal::new(OWNER.to_owned(), None, vec![ROLE_USER.to_owned()])
+    Principal::new(
+        OWNER.to_owned(),
+        Some("session".to_owned()),
+        vec![ROLE_USER.to_owned()],
+    )
 }
 
 fn command(
@@ -225,6 +231,7 @@ async fn the_old_object_stays_when_it_cannot_be_deleted_after_the_save() {
         users: Arc::<InMemoryUsers>::clone(&users),
         processor: Arc::new(Processor(Behaviour::Encode)),
         store,
+        session: signed_in(),
         ids: Arc::new(SequenceUuidGenerator::starting_at(1)),
         decodes: Arc::new(Semaphore::new(1)),
     });
@@ -359,6 +366,7 @@ async fn most_decoded_at_once(permits: usize) -> usize {
         users: users(),
         processor: Arc::<Overlap>::clone(&processor),
         store: store_with_old(),
+        session: signed_in(),
         ids: Arc::new(SequenceUuidGenerator::starting_at(1)),
         decodes: Arc::new(Semaphore::new(permits)),
     });
@@ -390,6 +398,7 @@ async fn a_closed_semaphore_is_an_encoding_failure() {
         users: users(),
         processor: Arc::new(Processor(Behaviour::Encode)),
         store: Arc::<FakeObjectStore>::clone(&store),
+        session: signed_in(),
         ids: Arc::new(SequenceUuidGenerator::starting_at(1)),
         decodes,
     });

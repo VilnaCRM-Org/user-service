@@ -13,6 +13,8 @@ use user_domain::user::{UserColumn, UserRepository, UserRepositoryError};
 
 use crate::command::upload_avatar::forget;
 use crate::query::get_user::access::{owns, user_role};
+use crate::session_guard::SessionGuard;
+use user_domain::session::SessionStoreError;
 
 /// Removes the avatar of the user `id`, on behalf of `caller`.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -34,6 +36,12 @@ pub enum RemoveAvatarError {
     /// No user has the identifier.
     #[error("user not found")]
     NotFound,
+    /// The session of the caller ended while the request was on its way.
+    #[error("authentication required")]
+    Unauthenticated,
+    /// The session store could not answer.
+    #[error("the session store is unavailable")]
+    Sessions(#[source] SessionStoreError),
     /// The caller is anonymous, lacks the role or is not the owner.
     #[error("access denied")]
     Forbidden,
@@ -49,6 +57,8 @@ pub struct RemoveAvatarPorts {
     pub users: Arc<dyn UserRepository>,
     /// Keeps the images.
     pub store: Arc<dyn ObjectStore>,
+    /// The session of the caller.
+    pub session: SessionGuard,
 }
 
 /// Handles [`RemoveAvatar`].
@@ -76,6 +86,18 @@ impl RemoveAvatarHandler {
             .ok_or(RemoveAvatarError::NotFound)?;
         if !owns(caller, &user) {
             return Err(RemoveAvatarError::Forbidden);
+        }
+        let signed_in = match caller {
+            Some(caller) => self
+                .ports
+                .session
+                .holds(caller)
+                .await
+                .map_err(RemoveAvatarError::Sessions)?,
+            None => false,
+        };
+        if !signed_in {
+            return Err(RemoveAvatarError::Unauthenticated);
         }
         let Some(previous) = user.set_avatar(None) else {
             return Ok(());

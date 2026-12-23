@@ -14,6 +14,7 @@ pub mod graphql;
 pub mod http;
 pub mod problem;
 pub mod query;
+pub mod session_guard;
 pub mod step_up;
 pub mod subscriber;
 

@@ -1,5 +1,6 @@
 use std::sync::Arc;
 
+use crate::step_up::doubles::signed_in;
 use shared_domain::{Command as _, CommandHandler as _};
 use test_support::log::LogRecorder;
 use test_support::object_store::FakeObjectStore;
@@ -36,11 +37,16 @@ fn handler(users: Arc<InMemoryUsers>, store: &Arc<FakeObjectStore>) -> RemoveAva
     RemoveAvatarHandler::new(RemoveAvatarPorts {
         users,
         store: Arc::<FakeObjectStore>::clone(store),
+        session: signed_in(),
     })
 }
 
 fn caller(subject: &str) -> Principal {
-    Principal::new(subject.to_owned(), None, vec![ROLE_USER.to_owned()])
+    Principal::new(
+        subject.to_owned(),
+        Some("session".to_owned()),
+        vec![ROLE_USER.to_owned()],
+    )
 }
 
 fn command(id: &str, caller: Option<Principal>) -> RemoveAvatar {

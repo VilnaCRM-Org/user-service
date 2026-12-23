@@ -615,7 +615,9 @@ async fn an_address_change_of_an_account_with_two_factor_needs_a_code() {
 #[tokio::test]
 async fn the_own_address_in_another_case_needs_no_step_up_and_withdraws_a_pending_change() {
     let mut setup = setup();
-    setup.step_up = step_up(None, MemoryStore::default(), false);
+    // Active, and too old to count as a recent sign-in.
+    let age = Duration::from_secs(600);
+    setup.step_up = step_up(Some(age), MemoryStore::default(), false);
     setup.users = InMemoryUsers::new().with(UserRecord {
         pending_email: Some("pending@example.com".to_owned()),
         ..owner_record()

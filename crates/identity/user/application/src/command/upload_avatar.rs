@@ -16,6 +16,8 @@ use user_domain::avatar::{AvatarError, AvatarProcessingError, AvatarProcessor, g
 use user_domain::user::{AvatarKey, UserColumn, UserRepository, UserRepositoryError};
 
 use crate::query::get_user::access::{owns, user_role};
+use crate::session_guard::SessionGuard;
+use user_domain::session::SessionStoreError;
 
 /// The content type every stored avatar has.
 pub const CONTENT_TYPE: &str = "image/webp";
@@ -43,6 +45,12 @@ pub enum UploadAvatarError {
     /// No user has the identifier.
     #[error("user not found")]
     NotFound,
+    /// The session of the caller ended while the request was on its way.
+    #[error("authentication required")]
+    Unauthenticated,
+    /// The session store could not answer.
+    #[error("the session store is unavailable")]
+    Sessions(#[source] SessionStoreError),
     /// The caller is anonymous, lacks the role or is not the owner.
     #[error("access denied")]
     Forbidden,
@@ -69,6 +77,8 @@ pub struct UploadAvatarPorts {
     pub processor: Arc<dyn AvatarProcessor>,
     /// Keeps the images.
     pub store: Arc<dyn ObjectStore>,
+    /// The session of the caller.
+    pub session: SessionGuard,
     /// Generates the keys.
     pub ids: Arc<dyn UuidGenerator>,
     /// Bounds the uploads that decode at once, each of which holds a decoded image (up to 16
@@ -125,6 +135,18 @@ impl UploadAvatarHandler {
             .ok_or(UploadAvatarError::NotFound)?;
         if !owns(caller, &user) {
             return Err(UploadAvatarError::Forbidden);
+        }
+        let signed_in = match caller {
+            Some(caller) => self
+                .ports
+                .session
+                .holds(caller)
+                .await
+                .map_err(UploadAvatarError::Sessions)?,
+            None => false,
+        };
+        if !signed_in {
+            return Err(UploadAvatarError::Unauthenticated);
         }
         let contents = command.upload.map_err(UploadAvatarError::Invalid)?;
         let image = self.normalise(contents).await?;

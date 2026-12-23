@@ -10,6 +10,7 @@
 use std::sync::Arc;
 use std::time::SystemTime;
 
+use crate::session_guard::SessionGuard;
 use serde_json::json;
 use shared_application::outbox::EnvelopeError;
 use shared_application::outbox::user_event_message;
@@ -30,6 +31,8 @@ use super::two_factor::{CodeChecker, RecoveryCodeIssuer, TwoFactorError, message
 pub struct ConfirmPorts {
     /// The users.
     pub users: Arc<dyn UserRepository>,
+    /// The session of the caller.
+    pub session: SessionGuard,
     /// Checks the code.
     pub checker: CodeChecker,
     /// Issues the recovery codes.
@@ -77,6 +80,9 @@ impl ConfirmTwoFactorHandler {
         code: &str,
     ) -> Result<Vec<String>, TwoFactorError> {
         let mut user = resolve(self.ports.users.as_ref(), caller).await?;
+        if !self.ports.session.holds(caller).await? {
+            return Err(TwoFactorError::AuthenticationRequired);
+        }
         if user.is_two_factor_enabled() {
             return Err(TwoFactorError::AlreadyEnabled);
         }
