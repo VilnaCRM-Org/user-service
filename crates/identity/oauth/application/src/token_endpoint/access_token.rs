@@ -50,6 +50,19 @@ pub struct IssuedAccessToken {
     pub expires_in: u64,
 }
 
+/// Revokes the access token `id` in `store`; one that was not stored, or is gone, needs no
+/// revocation.
+pub(crate) async fn revoke_access(
+    store: &dyn AccessTokenRepository,
+    id: &TokenId,
+) -> Result<(), TokenError> {
+    if let Some(mut access) = store.find(id).await? {
+        access.revoked = true;
+        store.save(&access).await?;
+    }
+    Ok(())
+}
+
 /// Creates, stores and signs access tokens.
 #[derive(Debug)]
 pub struct AccessTokenIssuance {
@@ -77,6 +90,12 @@ impl AccessTokenIssuance {
             ids,
             settings,
         }
+    }
+
+    /// Revokes the token `id` that this service stored; one that was not stored, or is gone, needs
+    /// no revocation.
+    pub(crate) async fn withdraw(&self, id: &TokenId) -> Result<(), TokenError> {
+        revoke_access(self.tokens.as_ref(), id).await
     }
 
     /// A token of `client` for `scopes`, acting for `user` (the e-mail of the user) when there

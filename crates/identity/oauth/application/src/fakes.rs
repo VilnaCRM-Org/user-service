@@ -88,8 +88,9 @@ pub(crate) struct FakeTokens {
 
 #[async_trait::async_trait]
 impl AccessTokenRepository for FakeTokens {
-    async fn find(&self, _id: &TokenId) -> Result<Option<AccessToken>, OAuthStoreError> {
-        Ok(None)
+    async fn find(&self, id: &TokenId) -> Result<Option<AccessToken>, OAuthStoreError> {
+        let saved = self.saved.lock().unwrap();
+        Ok(saved.iter().rev().find(|token| &token.id == id).cloned())
     }
 
     async fn save(&self, token: &AccessToken) -> Result<(), OAuthStoreError> {

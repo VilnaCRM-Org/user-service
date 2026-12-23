@@ -1,12 +1,12 @@
 //! Revokes the credentials of a user or of a client.
 //!
-//! Each revocation is one transaction of three statements, so a reader never sees the access tokens
+//! Each revocation is one transaction, so a reader never sees the access tokens
 //! revoked and the refresh tokens still valid. A refresh token is found by the user or the client
 //! that it names itself, and by its access token for a record that predates those columns, so it is
 //! revoked even after its access token was reaped or never stored. A transaction stays on one
 //! server connection behind a pooler in transaction mode.
 //! The access tokens are locked in the order of their identifiers before they are updated, so two
-//! revocations of one user cannot wait for each other.
+//! revocations that share rows cannot wait for each other.
 
 use async_trait::async_trait;
 use oauth_domain::client::ClientId;
@@ -245,6 +245,13 @@ async fn revoke_of_client(
     transaction: &mut sqlx::PgTransaction<'_>,
     client: &ClientId,
 ) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "SELECT 1 FROM oauth2_access_tokens WHERE client = $1 \
+         ORDER BY identifier FOR NO KEY UPDATE",
+    )
+    .bind(client.as_str())
+    .execute(&mut **transaction)
+    .await?;
     sqlx::query("UPDATE oauth2_access_tokens SET revoked = TRUE WHERE client = $1")
         .bind(client.as_str())
         .execute(&mut **transaction)

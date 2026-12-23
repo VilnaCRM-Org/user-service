@@ -414,6 +414,11 @@ async fn an_exchange_that_overlaps_a_password_change_leaves_no_token(pool: PgPoo
 }
 
 #[sqlx::test(migrator = "MIGRATOR")]
+async fn an_exchange_that_overlaps_an_email_change_leaves_no_token(pool: PgPool) {
+    an_exchange_overlapping(pool, Ending::EmailChange).await;
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
 async fn an_exchange_that_overlaps_a_password_reset_leaves_no_token(pool: PgPool) {
     an_exchange_overlapping(pool, Ending::PasswordReset).await;
 }

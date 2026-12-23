@@ -21,7 +21,7 @@ use shared_domain::Clock;
 
 use super::GrantHandler;
 use crate::authorize_endpoint::owner::{Account, OwnerDirectory};
-use crate::token_endpoint::access_token::{AccessTokenIssuance, IssuedAccessToken};
+use crate::token_endpoint::access_token::{AccessTokenIssuance, IssuedAccessToken, revoke_access};
 use crate::token_endpoint::client::ClientAuthenticator;
 use crate::token_endpoint::refresh_token_issuance::{Holder, RefreshTokenIssuance};
 use crate::token_endpoint::scopes;
@@ -303,16 +303,7 @@ impl RefreshTokenGrant {
         (access, refresh): (&IssuedAccessToken, &TokenId),
     ) -> Result<(), TokenError> {
         self.ports.refresh_tokens.revoke(refresh).await?;
-        self.revoke_access(&access.id).await
-    }
-
-    /// Revokes the access token `id`; one that was not stored, or is gone, needs no revocation.
-    async fn revoke_access(&self, id: &TokenId) -> Result<(), TokenError> {
-        if let Some(mut access) = self.ports.access_token_store.find(id).await? {
-            access.revoked = true;
-            self.ports.access_token_store.save(&access).await?;
-        }
-        Ok(())
+        revoke_access(self.ports.access_token_store.as_ref(), &access.id).await
     }
 
     /// The generation of the family of the user of `token` at `client`, before the rotation.
@@ -378,7 +369,9 @@ impl RefreshTokenGrant {
             return Err(OAuthError::invalid_refresh_token(REVOKED).into());
         }
         match token.access.as_ref() {
-            Some(access_id) => self.revoke_access(access_id).await,
+            Some(access_id) => {
+                revoke_access(self.ports.access_token_store.as_ref(), access_id).await
+            }
             None => Ok(()),
         }
     }
