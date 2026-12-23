@@ -1,6 +1,6 @@
 # Settings of the pinned pnpm, which no longer reads the "pnpm" key of package.json.
 overrides:
-  # GHSA-g3hv-75wg-m249, CVE-2026-140008 and CVE-2026-140006 (minimatch >=7.0.0 <11.0.8): eslint 10.14.0 asks for
+  # GHSA-g3hv-75wg-m249, GHSA-3924-r96c-gp9w and two more (minimatch >=7.0.0 <11.0.10): eslint 10.14.0 asks for
   # ^10.2.6 and @eslint/config-array 0.23.5 for ^10.2.4, so no release of the 10 line is fixed. Remove the entry once
   # ESLint asks for a fixed minimatch.
-  minimatch: 11.0.9
+  minimatch: 11.0.10
