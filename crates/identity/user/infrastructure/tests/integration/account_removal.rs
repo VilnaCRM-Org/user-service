@@ -471,6 +471,60 @@ async fn rows_that_a_writer_commits_while_the_removal_waits_for_the_user_row_are
     assert_eq!(count(&pool, "recovery_codes").await, 0);
 }
 
+/// The last cleanup of a removal that the test holds open: every session and token is revoked and
+/// nothing is committed yet.
+#[derive(Debug, Default)]
+struct HeldCommit {
+    reached: tokio::sync::Notify,
+    released: tokio::sync::Notify,
+}
+
+#[async_trait]
+impl UserDeletionCleanup for HeldCommit {
+    async fn cleanup(
+        &self,
+        _transaction: &mut dyn DeletionTransaction,
+        _user: &User,
+    ) -> Result<(), BoxError> {
+        self.reached.notify_one();
+        self.released.notified().await;
+        Ok(())
+    }
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn a_session_refresh_that_overlaps_a_removal_stores_no_token(pool: PgPool) {
+    let stack = stack(pool.clone());
+    let owner = populated(&pool, 1, EMAIL).await;
+    let owner_id = owner.id().to_string();
+    let held = Arc::new(HeldCommit::default());
+    let cleanup: Arc<HeldCommit> = Arc::clone(&held);
+    let cleanups: Vec<Arc<dyn UserDeletionCleanup>> = vec![cleanup];
+    let remover = stack.remover.clone();
+    let removing = tokio::spawn(async move { remover.remove(&removal(owner), &cleanups).await });
+    held.reached.notified().await;
+
+    let sessions = PgSessionStore::new(pool.clone());
+    let successor = token("t2", "s1", &owner_id, 'c');
+    let original = token("t1", "s1", &owner_id, 'a');
+    let rotating = tokio::spawn(async move {
+        sessions
+            .rotate_refresh_token(&original.token_hash, &successor, at(10))
+            .await
+    });
+    wait_until_a_backend_waits_for_a_lock(&pool).await;
+    held.released.notify_one();
+
+    removing.await.unwrap().unwrap();
+    assert!(!rotating.await.unwrap().unwrap(), "the token was rotated");
+    let live: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM auth_refresh_tokens WHERE revoked_at IS NULL")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(live, 0);
+}
+
 #[test]
 fn a_transaction_of_another_adapter_is_not_a_postgres_transaction() {
     struct Foreign;
