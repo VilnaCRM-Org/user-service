@@ -403,3 +403,16 @@ fn the_network_keys_differ_by_address_and_by_network() {
     assert!(network_lock_key("a", NETWORK, "").starts_with("signin_net_lock_"));
     assert_ne!(network_lock_key("a", NETWORK, ""), lock_key("a"));
 }
+
+#[tokio::test]
+async fn the_lock_of_the_whole_account_has_a_time_left_for_a_network_that_is_not_locked() {
+    let fixture = fixture();
+    for host in 0..5_u8 {
+        fail_from(&fixture.store, &format!("198.51.{host}.9"), 20).await;
+    }
+    fixture.clock.advance(Duration::from_mins(5));
+
+    let left = fixture.store.lock_remaining(EMAIL, CLIENT).await.unwrap();
+
+    assert_eq!(left, Duration::from_mins(10));
+}
