@@ -107,7 +107,8 @@ def commit_to_verify(tag, run=output_of):
     subject = run("git", "log", "-1", "--format=%s", tagged).strip()
     if subject != f"chore(release): {tag} [skip ci]" or len(parents) != 1:
         return tagged, tagged
-    changed = set(run("git", "diff", "--name-only", "--no-renames", parents[0], tagged).split())
+    names = run("git", "diff", "--name-only", "-z", "--no-renames", parents[0], tagged)
+    changed = {name for name in names.split("\0") if name}
     if not changed <= RELEASE_FILES:
         return tagged, tagged
     for path in sorted(changed - {"CHANGELOG.md"}):

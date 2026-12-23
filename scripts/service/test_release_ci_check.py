@@ -147,7 +147,7 @@ class CommitToVerify(unittest.TestCase):
                 "rev-parse": "tagged\n",
                 "rev-list": f"tagged {parents}\n",
                 "log": f"{subject}\n",
-                "diff": "".join(f"{path}\n" for path in changed),
+                "diff": "".join(f"{path}\0" for path in changed) if "-z" in command else " ".join(changed),
             }
             return answers[command[1]]
 
@@ -165,6 +165,8 @@ class CommitToVerify(unittest.TestCase):
             ("chore(release): v9.9.9 [skip ci]", ["CHANGELOG.md"], "parent"),
             ("chore(release): v1.2.3 [skip ci]", ["CHANGELOG.md", "crates/service/src/main.rs"], "parent"),
             ("chore(release): v1.2.3 [skip ci]", ["CHANGELOG.md"], "parent other"),
+            # One file whose name reads as two release files when names are split on spaces.
+            ("chore(release): v1.2.3 [skip ci]", ["CHANGELOG.md Cargo.lock"], "parent"),
         ]
         for subject, changed, parents in cases:
             with self.subTest(subject=subject, changed=changed, parents=parents):
