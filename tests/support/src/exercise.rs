@@ -15,7 +15,7 @@ use user_domain::session::{
     PendingTwoFactor, RefreshToken, RevocationReason, Session, SessionStore,
 };
 use user_domain::social::{
-    SocialIdentity, SocialIdentityRepository, SocialProvider, SocialProviderClient,
+    LinkGuard, SocialIdentity, SocialIdentityRepository, SocialProvider, SocialProviderClient,
     SocialUnlinkRepository, UnlinkedSocialIdentity,
 };
 use user_domain::user::{User, UserColumn, UserRepository};
@@ -228,7 +228,9 @@ async fn finders(store: &dyn SocialIdentityRepository) {
 async fn unlinking(store: &dyn SocialIdentityRepository, link: &SocialIdentity) {
     let _answer = store.remove_and_record_unlink(link, &social_unlink()).await;
     let _answer = store.save_and_forget_unlink(link, &social_unlink()).await;
-    let _answer = store.link_if_password(link, None, "hash").await;
+    let _answer = store
+        .link_if_unchanged(link, None, LinkGuard::Password("hash"))
+        .await;
 }
 
 /// Calls every operation of `store` once and drops the answers.

@@ -15,7 +15,7 @@ use sqlx::{PgConnection, PgPool, Row as _};
 use time::OffsetDateTime;
 use user_domain::deletion::{DeletionTransaction, UserDeletionCleanup};
 use user_domain::social::{
-    SocialIdentity, SocialIdentityError, SocialIdentityRepository, SocialProvider,
+    LinkGuard, SocialIdentity, SocialIdentityError, SocialIdentityRepository, SocialProvider,
     UnlinkedSocialIdentity,
 };
 use user_domain::user::User;
@@ -109,11 +109,11 @@ impl PgSocialIdentities {
         &self,
         identity: &SocialIdentity,
         forgotten: Option<&UnlinkedSocialIdentity>,
-        expected_password_hash: &str,
+        guard: LinkGuard<'_>,
     ) -> Result<bool, SocialIdentityError> {
         let mut transaction = self.pool.begin().await.map_err(failed_sql)?;
         let user_id = &identity.user_id;
-        if !password_is_unchanged(&mut transaction, user_id, expected_password_hash)
+        if !is_unchanged(&mut transaction, user_id, guard)
             .await
             .map_err(failed_sql)?
         {
@@ -129,6 +129,26 @@ impl PgSocialIdentities {
         }
         transaction.commit().await.map_err(failed_sql)?;
         Ok(true)
+    }
+}
+
+/// Locks the row of the user `FOR SHARE` on the connection of a transaction and answers whether
+/// it still has what `guard` names. A user that is gone is a change.
+async fn is_unchanged(
+    connection: &mut PgConnection,
+    user_id: &str,
+    guard: LinkGuard<'_>,
+) -> Result<bool, sqlx::Error> {
+    match guard {
+        LinkGuard::Password(hash) => password_is_unchanged(connection, user_id, hash).await,
+        LinkGuard::Address(address) => {
+            let stored: Option<String> =
+                sqlx::query_scalar("SELECT email FROM users WHERE id = $1::uuid FOR SHARE")
+                    .bind(user_id)
+                    .fetch_optional(connection)
+                    .await?;
+            Ok(stored.as_deref() == Some(address))
+        }
     }
 }
 
@@ -221,14 +241,13 @@ impl SocialIdentityRepository for PgSocialIdentities {
             .map_err(|error| link_failed(&error))
     }
 
-    async fn link_if_password(
+    async fn link_if_unchanged(
         &self,
         identity: &SocialIdentity,
         forgotten: Option<&UnlinkedSocialIdentity>,
-        expected_password_hash: &str,
+        guard: LinkGuard<'_>,
     ) -> Result<bool, SocialIdentityError> {
-        self.save_guarded(identity, forgotten, expected_password_hash)
-            .await
+        self.save_guarded(identity, forgotten, guard).await
     }
 
     async fn touch_last_used(&self, id: &str, at: SystemTime) -> Result<(), SocialIdentityError> {

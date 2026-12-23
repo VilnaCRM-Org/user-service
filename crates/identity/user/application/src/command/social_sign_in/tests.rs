@@ -144,6 +144,22 @@ async fn a_confirmed_account_with_the_address_is_linked_and_signed_in() {
 }
 
 #[tokio::test]
+async fn an_account_that_changed_before_the_link_was_stored_gets_no_link_and_no_session() {
+    let mut parts = with_known_user(github(EMAIL, true));
+    parts.identities.password_changed = true;
+    let rig = parts.rig();
+
+    let error = rig.handler.callback(&callback("github")).await.unwrap_err();
+
+    assert!(
+        matches!(error, SocialSignInError::UserNotFound),
+        "{error:?}"
+    );
+    assert!(rig.identities.identities.lock().unwrap().is_empty());
+    assert!(rig.sessions.sessions.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
 async fn an_unconfirmed_account_is_never_linked_or_confirmed() {
     let mut parts = github(EMAIL, true);
     parts.users = parts.users.with(user_domain::user::UserRecord {

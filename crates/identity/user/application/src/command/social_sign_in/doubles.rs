@@ -9,9 +9,10 @@ use test_support::id::SequenceUuidGenerator;
 use test_support::users::{InMemoryUsers, record};
 use user_domain::session::ClientContext;
 use user_domain::social::{
-    FlowRequest, FlowState, SocialFlowError, SocialFlows, SocialIdentity, SocialIdentityError,
-    SocialIdentityRepository, SocialProfile, SocialProvider, SocialProviderClient, SocialProviders,
-    SocialUnlinkRepository, StartedFlow, UnlinkedSocialIdentity,
+    FlowRequest, FlowState, LinkGuard, SocialFlowError, SocialFlows, SocialIdentity,
+    SocialIdentityError, SocialIdentityRepository, SocialProfile, SocialProvider,
+    SocialProviderClient, SocialProviders, SocialUnlinkRepository, StartedFlow,
+    UnlinkedSocialIdentity,
 };
 use user_domain::user::UserRecord;
 
@@ -153,7 +154,7 @@ pub(crate) struct MemoryIdentities {
     pub(crate) unlinks: Mutex<Vec<UnlinkedSocialIdentity>>,
     pub(crate) failing: bool,
     pub(crate) insert_refused: Option<SocialIdentityError>,
-    /// The password of the account changes before a guarded link.
+    /// The account changes before a guarded link.
     pub(crate) password_changed: bool,
 }
 
@@ -169,11 +170,11 @@ impl MemoryIdentities {
 
 #[async_trait]
 impl SocialIdentityRepository for MemoryIdentities {
-    async fn link_if_password(
+    async fn link_if_unchanged(
         &self,
         identity: &SocialIdentity,
         forgotten: Option<&UnlinkedSocialIdentity>,
-        _expected_password_hash: &str,
+        _guard: LinkGuard<'_>,
     ) -> Result<bool, SocialIdentityError> {
         if self.password_changed {
             return Ok(false);

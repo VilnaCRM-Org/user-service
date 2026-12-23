@@ -25,7 +25,7 @@ use std::time::SystemTime;
 use shared_domain::{AuditEvent, AuditKind, AuditLog, AuditSubject, Clock, UuidGenerator};
 use user_domain::access_token::Principal;
 use user_domain::passkey::{
-    PasskeyCredential, PasskeyCredentialStore, PasskeyEventSink, PasskeyEventsFailed,
+    GuardedSave, PasskeyCredential, PasskeyCredentialStore, PasskeyEventSink, PasskeyEventsFailed,
 };
 use user_domain::social::SocialIdentityRepository;
 use user_domain::user::{User, UserRepository};
@@ -206,8 +206,18 @@ impl PasskeyManagementHandler {
         if user.is_password_known() || self.ways_to_sign_in(user).await? > 0 {
             return Ok(());
         }
-        self.ports.credentials.save(removed).await?;
-        Err(PasskeyManagementError::LastSignInMethod)
+        match self
+            .ports
+            .credentials
+            .save_if_password(removed, user.password_hash())
+            .await?
+        {
+            // A reset removes every passkey and gives the account a password: the removal stands.
+            GuardedSave::PasswordChanged => Ok(()),
+            GuardedSave::Stored | GuardedSave::Taken => {
+                Err(PasskeyManagementError::LastSignInMethod)
+            }
+        }
     }
 
     /// Audits the removal and appends its event.

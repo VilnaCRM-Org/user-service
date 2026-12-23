@@ -9,7 +9,7 @@ use test_support::id::SequenceUuidGenerator;
 use test_support::users::InMemoryUsers;
 use user_domain::access_token::Principal;
 use user_domain::social::{
-    SocialIdentity, SocialIdentityError, SocialIdentityRepository, SocialProvider,
+    LinkGuard, SocialIdentity, SocialIdentityError, SocialIdentityRepository, SocialProvider,
     UnlinkedSocialIdentity,
 };
 use user_domain::user::UserRecord;
@@ -48,14 +48,14 @@ struct Racy {
 
 #[async_trait]
 impl SocialIdentityRepository for Racy {
-    async fn link_if_password(
+    async fn link_if_unchanged(
         &self,
         identity: &SocialIdentity,
         forgotten: Option<&UnlinkedSocialIdentity>,
-        expected_password_hash: &str,
+        guard: LinkGuard<'_>,
     ) -> Result<bool, SocialIdentityError> {
         self.inner
-            .link_if_password(identity, forgotten, expected_password_hash)
+            .link_if_unchanged(identity, forgotten, guard)
             .await
     }
 
@@ -555,4 +555,17 @@ async fn a_failing_passkey_store_fails_the_unlink_and_keeps_the_link() {
 
     assert!(matches!(error, SocialUnlinkError::Passkeys(_)));
     assert_eq!(rig.identities.identities.lock().unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn the_link_is_not_put_back_once_the_password_has_changed() {
+    let mut parts = Parts::new().without_password();
+    parts.race = Some(Race::NoneLeft);
+    parts.identities.password_changed = true;
+    let rig = parts.rig();
+
+    rig.handler.handle(command("github")).await.unwrap();
+
+    assert_eq!(rig.identities.unlinks.lock().unwrap().len(), 1);
+    assert_eq!(rig.events.types().len(), 1);
 }

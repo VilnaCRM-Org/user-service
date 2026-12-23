@@ -1047,3 +1047,11 @@ async fn a_password_change_needs_a_recent_sign_in_and_the_second_factor() {
     rig.handler.handle(change(Some(CODE))).await.unwrap();
     assert!(rig.store.only().revoked);
 }
+
+#[test]
+fn a_change_of_the_account_that_overtook_the_update_asks_for_a_new_sign_in() {
+    assert!(matches!(
+        super::not_stored(ProfileError::CredentialsChanged),
+        UpdateUserError::StepUp(StepUpError::ReauthenticationRequired)
+    ));
+}

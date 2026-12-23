@@ -362,6 +362,31 @@ fn nothing_left(credentials: Arc<MemoryCredentials>) -> Racing {
     }
 }
 
+#[tokio::test]
+async fn a_passkey_is_not_put_back_once_the_password_has_changed() {
+    let rig = Parts {
+        user: without_password(),
+        credentials: MemoryCredentials {
+            password_changed: true,
+            ..Default::default()
+        },
+        race: Some(nothing_left),
+        ..Parts::default()
+    }
+    .rig()
+    .with([
+        passkey("row-1", USER_ID, "cred-1"),
+        passkey("row-2", USER_ID, "cred-2"),
+    ]);
+
+    rig.handler
+        .remove(Some(&signed_in(USER_ID)), &remove("row-1"))
+        .await
+        .unwrap();
+
+    assert_eq!(ids(&rig), ["row-2"]);
+}
+
 fn gone(credentials: Arc<MemoryCredentials>) -> Racing {
     Racing {
         inner: credentials,

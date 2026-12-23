@@ -405,3 +405,11 @@ fn the_debug_output_names_the_user_and_hides_the_password() {
     assert!(printed.contains(OWNER));
     assert!(!printed.contains("NewPassw0rd2"));
 }
+
+#[test]
+fn a_change_of_the_account_that_overtook_the_update_asks_for_a_new_sign_in() {
+    assert!(matches!(
+        super::not_stored(ProfileError::CredentialsChanged),
+        SetPasswordError::StepUp(StepUpError::ReauthenticationRequired)
+    ));
+}

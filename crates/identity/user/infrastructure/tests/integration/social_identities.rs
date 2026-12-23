@@ -8,7 +8,7 @@ use sqlx::Row as _;
 use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
 use user_domain::deletion::{AccountRemoval, AccountRemover as _, UserDeletionCleanup};
 use user_domain::social::{
-    EventsFailed, SocialEventSink as _, SocialIdentity, SocialIdentityError,
+    EventsFailed, LinkGuard, SocialEventSink as _, SocialIdentity, SocialIdentityError,
     SocialIdentityRepository as _, SocialProvider, SocialUnlinkRepository as _,
     UnlinkedSocialIdentity,
 };
@@ -432,7 +432,9 @@ async fn a_closed_pool_is_an_unavailable_store(pool: PgPool) {
 
     assert_eq!(links.insert(&link).await, unavailable);
     assert_eq!(
-        links.link_if_password(&link, None, "hash").await,
+        links
+            .link_if_unchanged(&link, None, LinkGuard::Password("hash"))
+            .await,
         Err(SocialIdentityError::Unavailable)
     );
     assert_eq!(
@@ -638,22 +640,26 @@ async fn a_guarded_link_stores_only_for_the_password_that_was_read(pool: PgPool)
 
     assert_eq!(
         links
-            .link_if_password(&first, Some(&record), "another")
+            .link_if_unchanged(&first, Some(&record), LinkGuard::Password("another"))
             .await,
         Ok(false)
     );
     assert_eq!(
         links
-            .link_if_password(&first, Some(&record), owner.password_hash())
+            .link_if_unchanged(
+                &first,
+                Some(&record),
+                LinkGuard::Password(owner.password_hash())
+            )
             .await,
         Ok(true)
     );
     assert_eq!(
         links
-            .link_if_password(
+            .link_if_unchanged(
                 &identity(2, SocialProvider::Github, "gh-1", &user_id),
                 None,
-                owner.password_hash()
+                LinkGuard::Password(owner.password_hash())
             )
             .await,
         Err(SocialIdentityError::ProviderAccountAlreadyLinked)
@@ -672,7 +678,11 @@ async fn a_guarded_relink_whose_tombstone_table_fails_stores_no_link(pool: PgPoo
 
     assert_eq!(
         links
-            .link_if_password(&link, Some(&tombstone(1, &link, 1)), owner.password_hash())
+            .link_if_unchanged(
+                &link,
+                Some(&tombstone(1, &link, 1)),
+                LinkGuard::Password(owner.password_hash())
+            )
             .await,
         Err(SocialIdentityError::Unavailable)
     );
