@@ -4,7 +4,7 @@ The jobs that this service adds to the workflows of the template. [`repository-s
 
 | Job | Workflow | Required check | What it does |
 | --- | --- | --- | --- |
-| `schema-compat` | `service.yml` | yes, to be set by a maintainer | On a pull request that changes `migrations/`, runs `make schema-compat`: the integration tests of the merge base against the new schema (FR-9) |
+| `schema-compat` | `service.yml` | yes, to be set by a maintainer | On a pull request that changes `migrations/`, runs `make schema-compat`: the integration tests of the merge base (all but those of `xtask`) against the new schema (FR-9) |
 
 ## Why `schema-compat` should be required
 

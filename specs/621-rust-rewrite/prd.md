@@ -276,10 +276,10 @@ Requirements of this PRD that come from the issue and the inventory rather than 
 | 534 | Superseded: PHP guidance removed; docs describe the Rust stack | 16.7 |
 | 535 | Superseded: Deptrac is PHP; every crate is in the architecture gate | 1.3, 16.7 |
 | 536 | Met: Kafka with a transactional outbox | 2.2, 2.3, 13.1 |
-| 554 | Met: soak and memory scenarios | 16.3 |
+| 554 | Met in the follow-up #624: a soak flow per listed feature, passed on 2026-12-22 (`evidence/gate-runs.md`); run on demand, not a PR gate | 16.3 |
 | 571 | Met: `FRONTEND_BASE_URL` and CORS through the chart | 1.5, 2.10, 15.2 |
 | 572 | Met in part: schema, indexes, guards, pooler rules on sqlx; ODM mechanics superseded | 2.1, 3.3, 3.5 |
-| 573 | Met: umbrella of the Kubernetes work | Epics 13, 15, 16 |
+| 573 | Met in part: umbrella of the Kubernetes work; the cluster rehearsals of #611, #613 and #614 are open | Epics 13, 15, 16 |
 | 574 | Met: side effects idempotent after a lease takeover | 2.6, 13.1 |
 | 582 | Superseded: PHP config-lockdown scripts; intent in NFR-9 | 1.3, 16.4 |
 | 587 | Met: PostgreSQL 19 compose and CI, legacy guard | 1.6, 16.4 |

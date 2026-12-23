@@ -37,7 +37,7 @@ tests/support  tests/e2e  xtask  migrations  features  deploy  tests/Load  legac
 
 `[contexts]` of `architecture.toml` keeps the template's entry `health-check = ["shared"]` and gets no entry for `user` or `oauth`: the protected architecture check accepts only `shared` as a dependency target, and a context may always use itself and `shared`. OAuth reaches users through a `ResourceOwner` port declared in `oauth-application` and implemented in `crates/service` over `user-application`.
 
-Binary subcommands of `service`: `serve`, `migrate [--revert]`, `outbox-relay`, `mail-relay`, `consume`, `reap [--before]`, `redrive --topic --limit [--dry-run]`, `replay-outbox --from --to`, `healthcheck`, `openapi-export`, `graphql-export`, `check-config`; with the `test-fixtures` feature only: `seed-oauth-client`, `seed-schemathesis`.
+Binary subcommands of `service`: `serve`, `migrate [--revert]`, `outbox-relay`, `mail-relay`, `consume`, `reap [--before]`, `redrive --topic --limit [--dry-run] [--from-oldest]`, `replay-outbox --from --to`, `healthcheck`, `openapi-export`, `graphql-export`, `routes-export`, `check-config`; with the `test-fixtures` feature only: `seed-oauth-client`, `seed-schemathesis`.
 
 ## 2. Component placement
 
