@@ -98,6 +98,6 @@ Make sure that no other redrive runs. If the group lost its offsets, do the sect
      --topic user.events.v1.dlq:<P> --reset-offsets --to-offset <O + 1> --execute
    ```
 
-5. Run the dry run again: the record is no longer listed. Redrive what is left as usual.
+5. Run the dry run again: the record is no longer listed. If another forbidden record is still listed, go back to step 1. Only when none is left, redrive the rest as usual.
 
 The record stays in the topic for the investigation until its retention ends. Where you have no broker access, do steps 1 to 3, then silence the alert, record the reason in the incident and run no further redrive.
