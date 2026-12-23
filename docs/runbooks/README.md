@@ -21,6 +21,7 @@ One runbook for each alert of the `PrometheusRule` of the chart (`deploy/helm/us
 | [UserServiceEventSubscriberFailures](UserServiceEventSubscriberFailures.md)                 | warning  | a subscriber of the event consumer keeps failing                                        |
 | [UserServiceConsumerLag](UserServiceConsumerLag.md)                                         | warning  | the event consumer is behind its topics                                                 |
 | [UserServiceDeadLetters](UserServiceDeadLetters.md)                                         | warning  | dead letters of the events topic wait for a redrive                                     |
+| [UserServiceConsumerBacklogStale](UserServiceConsumerBacklogStale.md)                       | warning  | the event consumer has not read its backlog from the broker                             |
 
 ## What the service does not export
 

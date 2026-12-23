@@ -192,4 +192,15 @@ spec:
             summary: "Dead letters wait for an operator"
             description: "The dead-letter topic has held records that no redrive has republished for 15 minutes; they are dropped when their retention ends."
             runbook_url: {{ $base }}/UserServiceDeadLetters.md
+        - alert: UserServiceConsumerBacklogStale
+          # Every process exports the gauge as 0; only the event consumer sets it.
+          expr: >-
+            time() - max(user_service_consumer_backlog_last_success_timestamp_seconds{ {{ $bgSel }}, pod=~"{{ include "user-service.fullname" . }}-worker-events-.*" }) > 600
+          for: 5m
+          labels:
+            severity: warning
+          annotations:
+            summary: "The consumer backlog is not being measured"
+            description: "No event consumer has read the backlog from the broker for more than 10 minutes, so the lag and dead-letter gauges are stale or were never set."
+            runbook_url: {{ $base }}/UserServiceConsumerBacklogStale.md
 {{- end }}

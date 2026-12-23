@@ -142,6 +142,9 @@ tests:
       - equal:
           path: spec.groups[3].rules[7].expr
           value: max(user_service_dead_letter_messages{ namespace="users" }) > 0
+      - equal:
+          path: spec.groups[3].rules[8].expr
+          value: time() - max(user_service_consumer_backlog_last_success_timestamp_seconds{ namespace="users", pod=~"rel-user-service-worker-events-.*" }) > 600
 
   - it: links the runbook of every alert under the base URL
     template: prometheusrule.yaml.txt
