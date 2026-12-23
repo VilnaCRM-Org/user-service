@@ -4662,6 +4662,7 @@ dependencies = [
  "clap",
  "crypto-glue",
  "dotenvy",
+ "futures-util",
  "health-check-application",
  "health-check-domain",
  "health-check-infrastructure",

@@ -6,7 +6,8 @@
 //! revoked even after its access token was reaped or never stored. A transaction stays on one
 //! server connection behind a pooler in transaction mode.
 //! The access tokens are locked in the order of their identifiers before they are updated, so two
-//! revocations that share rows cannot wait for each other.
+//! revocations cannot wait for each other over them. The refresh tokens are updated in no set
+//! order.
 
 use async_trait::async_trait;
 use oauth_domain::client::ClientId;
