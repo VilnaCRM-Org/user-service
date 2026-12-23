@@ -41,7 +41,22 @@ Across all flows and rounds the workers held `outbox-relay` 14,346 to 17,213 KiB
 
 The image was built from this tree before the run (`docker build --target prod`, 2026-12-22T22:18Z), with a sandbox copy of the `Dockerfile` that only adds the CA certificate of the sandbox proxy to the build stage. The service code of `ddc1943b` differs from `d7def993` (the head of the pull request then) only in tests, documentation, CI and make files, and in two `Dockerfile` build arguments whose defaults equal the release profile of `Cargo.toml` (`lto = "fat"`, `codegen-units = 1`). The machine had 4 CPUs.
 
-**Service changes this run did not measure.** Commit `c6bad508`, which came after `ddc1943b`, changes code under `crates/`: the consumer backlog sampler and its Kafka probe, a new gauge for the last full sample, and the redrive command with the close of its dead-letter source. The sampler and the probe run in the `consumer` process every 15 s under any flow; the redrive runs in no soak flow. A locking read in the OAuth token refresh also came later, and no soak flow refreshes a token. The numbers above therefore do not cover these changes.
+**Service changes the full run did not measure, and the rerun.** After `ddc1943b`, the code under `crates/` and its dependencies changed: the consumer backlog sampler and its Kafka probe, a new gauge and the redrive command (`c6bad508`), the account settled before a token refresh answers (`f44523d`), and `zeroize` switched on for `argon2`, which wipes the hash memory (`b877939`). `notificationPublish`, which drives the `consumer`, and `setPassword`, which hashes under memory pressure, were run again on `b8779393` (2026-12-23T02:01Z, image built from that commit in the same way, `make soak-load-tests scenarios="notificationPublish setPassword" BUILD_IMAGE=0`, 1,579 s). Both **passed** (exit status 0), 6 rounds each, with the same tolerances:
+
+| Flow | Target | Memory in KiB after 60 s, rounds 1 to 6 |
+| --- | --- | --- |
+| notificationPublish | `app` | 37,570; 37,724; 37,888; 35,993; 35,993; 35,860 |
+| notificationPublish | `outbox-relay` | 16,476; 16,476; 16,476; 16,793; 16,527; 16,404 |
+| notificationPublish | `mail-relay` | 12,636; 12,134; 12,165; 12,195; 12,226; 12,236 |
+| notificationPublish | `consumer` | 20,490; 20,756; 20,756; 20,746; 21,053; 21,043 |
+| setPassword | `app` | 36,321; 38,553; 38,666; 38,584; 38,533; 38,584 |
+| setPassword | `outbox-relay` | 16,691; 16,168; 16,168; 16,455; 16,762; 16,250 |
+| setPassword | `mail-relay` | 12,236; 12,492; 12,236; 12,697; 12,052; 12,308 |
+| setPassword | `consumer` | 20,787; 21,340; 20,787; 20,520; 21,063; 21,032 |
+
+The highest app sample at 5 s, which is not judged, was 79,923 KiB.
+
+Not measured by either run: no soak flow exercises token refresh, so the changed refresh path is not covered; the redrive command runs in no soak flow; the later refusal of a code exchange that overlaps an account deletion (`d38a983`) is in the `authorization_code` grant, which neither flow of the rerun reaches. The other six flows were not run again on the later code.
 
 **Why the sample moved.** The growth that failed earlier runs is not a leak. Each password hash takes a 19 MiB Argon2 buffer and up to one hash per CPU runs at once; the allocator (mimalloc) returns the buffers while the service is idle, not at once. With `setPassword` alone, 14 rounds each: with 1 hashing permit the app held about 49 to 51 MiB at 5 s after a round (sometimes 29 to 31) and 26 to 31 MiB after 60 s; with 4 permits 58 to 59 or 78 to 81 MiB, then 37 to 40 MiB. `MIMALLOC_PURGE_DELAY=0` also kept the series flat but raised sign-in p95 at 40 requests per second by about 3 ms (33.7 to 37.7 ms without, 38.0 to 40.8 ms with, three runs each), so the service is unchanged.
 
