@@ -237,7 +237,7 @@ One discrepancy between the sources: the connection review recommended `idle_in_
 
 ## 6. Migration safety
 
-- **17 of the 18 migrations run inside a transaction** (sqlx wraps each one); the exception is `20271221000000_add_mail_deliveries_failed_idx`, which carries `-- no-transaction`. the migrator takes an advisory lock and requires a direct connection. Most of them create new tables and indexes on empty tables and take no lock on existing objects.
+- **21 of the 31 migrations run inside a transaction** (sqlx wraps each one); the other ten carry `-- no-transaction` (the concurrent index builds and the batched backfill). the migrator takes an advisory lock and requires a direct connection. Most of them create new tables and indexes on empty tables and take no lock on existing objects.
 - **Lock levels of the risky ones:**
 
 | Migration | Statements and locks | Verdict |
@@ -247,6 +247,14 @@ One discrepancy between the sources: the connection review recommended `idle_in_
 | `20271220000100_add_created_at_to_users` | `ADD COLUMN created_at TIMESTAMPTZ NOT NULL DEFAULT now()` (`now()` is stable, so metadata-only since PostgreSQL 11), then a plain partial `CREATE INDEX` (`SHARE`, blocks writes for one table scan, about 1 s at 1M rows) | Acceptable at current size |
 | `20271221000000_add_mail_deliveries_failed_idx` | `CREATE INDEX CONCURRENTLY`, `SHARE UPDATE EXCLUSIVE`, blocks neither reads nor writes | Safe |
 | `20271221000100_tune_churn_table_storage` | `ALTER TABLE … SET (…)`, `SHARE UPDATE EXCLUSIVE`, no rewrite | Safe |
+| `20271221005000_add_outbox_claim_columns` | `ADD COLUMN` ×2, nullable (`ACCESS EXCLUSIVE`, catalogue only) | Safe |
+| `20271221005100_add_outbox_unsent_key_idx` | `CREATE INDEX CONCURRENTLY`, partial | Safe |
+| `20271221010000_mail_deliveries_record_key` | `ADD COLUMN`, nullable | Safe |
+| `20271221010100_backfill_mail_deliveries_record_key` | `-- no-transaction` `DO` block that updates in batches of 5,000 rows and commits each | Safe: row locks of one batch at a time |
+| `20271221010200_add_mail_deliveries_record_key_idx` | `CREATE INDEX CONCURRENTLY`, partial | Safe |
+| `20271221010300_add_mail_deliveries_unkeyed_event_idx` | `CREATE INDEX CONCURRENTLY`, partial | Safe |
+| `20271221020000_add_outbox_attempts` | `ADD COLUMN … NOT NULL DEFAULT 0` (constant default, no rewrite) | Safe |
+| `20271222000000_add_users_credentials_epoch` | `ADD COLUMN credentials_epoch BIGINT NOT NULL DEFAULT 0` (`ACCESS EXCLUSIVE`, catalogue only, no rewrite); an instance without the column keeps working | Safe |
 
 - **The lesson of `20271201000000`.** Never combine `ALTER TABLE`, a backfill and `CREATE INDEX` in one transaction. For a new column and an index on a large table:
   1. Migration 1 (transactional): `ADD COLUMN`, nullable (instant).
@@ -442,5 +450,5 @@ The **After** column of the token-hash rows used `::char(64)` in the experiment;
 
 - Single runs on a 128MB `shared_buffers` PostgreSQL 19.0 container; cold numbers are higher.
 - The HOT experiments update contiguous ranges, which understates HOT for sparse real traffic.
-- H3 and the lock-order notes are static analyses. Lock order: email change, password reset and 2FA enrolment lock `users … FOR UPDATE` first, then token tables; account removal runs users, sessions, refresh tokens, then the cleanups; two concurrent revoke-by-user calls for one user could lock the same session rows in different orders, a theoretical deadlock that a retry fixes. The same pattern on `oauth2_access_tokens` was not theoretical: a reuse of a refresh token and an account deletion deadlocked in a stress run, so every revocation of OAuth tokens now locks the access-token rows in identifier order first (`oauth_stress.rs::refreshes_presented_twice_during_changes_never_deadlock`). All transactions run at `READ COMMITTED`; correctness rests on single conditional statements.
+- H3 and the lock-order notes are static analyses. Lock order: email change, password reset and 2FA enrolment lock `users … FOR UPDATE` first, then token tables; account removal runs users, sessions, refresh tokens, then the cleanups; two concurrent revoke-by-user calls for one user could lock the same session rows in different orders, a theoretical deadlock that a retry fixes. The same pattern on `oauth2_access_tokens` was not theoretical: a reuse of a refresh token and an account deletion deadlocked in a stress run, so every revocation of OAuth tokens by user, client or authorization code now locks the access-token rows in identifier order first (`oauth_stress.rs`). All transactions run at `READ COMMITTED`; correctness rests on single conditional statements.
 - `outbox_replay_page` is 133 ms custom against 10.9 ms generic on an admin-only path; run `ANALYZE` after bulk backfills. The reaper statements choose a seq scan plus a TID scan when more than about 60% of a table is expired (the backlog state): 1.8 to 3.8 ms per 1000 rows, still fine.
