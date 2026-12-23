@@ -64,6 +64,25 @@ fn wait(status: u16, detail: &str, error_code: &str, retry_after: Duration) -> R
     response
 }
 
+/// The answer to a link that the store refused.
+fn of_identity(error: SocialIdentityError) -> Response {
+    match error {
+        SocialIdentityError::ProviderAlreadyLinked => document(
+            409,
+            "This provider is already linked to your account.",
+            "provider_already_linked",
+        ),
+        SocialIdentityError::ProviderAccountAlreadyLinked => document(
+            409,
+            "This provider account is already linked to another user.",
+            "provider_account_already_linked",
+        ),
+        failure @ (SocialIdentityError::NotFound | SocialIdentityError::Unavailable) => {
+            Problem::internal(&SocialSignInError::Identity(failure)).into_response()
+        }
+    }
+}
+
 /// The answer to a failed social sign-in.
 #[must_use]
 pub fn of_social(error: SocialSignInError) -> Response {
@@ -95,16 +114,7 @@ pub fn of_social(error: SocialSignInError) -> Response {
             "This provider account was unlinked. Sign in another way to link it again.",
             "social_identity_unlinked",
         ),
-        SocialSignInError::Identity(SocialIdentityError::ProviderAlreadyLinked) => document(
-            409,
-            "This provider is already linked to your account.",
-            "provider_already_linked",
-        ),
-        SocialSignInError::Identity(SocialIdentityError::ProviderAccountAlreadyLinked) => document(
-            409,
-            "This provider account is already linked to another user.",
-            "provider_account_already_linked",
-        ),
+        SocialSignInError::Identity(error) => of_identity(error),
         SocialSignInError::Locked { retry_after } => {
             wait(423, ACCOUNT_LOCKED, "account_locked", retry_after)
         }
@@ -116,10 +126,7 @@ pub fn of_social(error: SocialSignInError) -> Response {
         ),
         SocialSignInError::Link(link) => of_link(link),
         SocialSignInError::UserNotFound => Problem::not_found().into_response(),
-        failure @ (SocialSignInError::Identity(
-            SocialIdentityError::NotFound | SocialIdentityError::Unavailable,
-        )
-        | SocialSignInError::Users(_)
+        failure @ (SocialSignInError::Users(_)
         | SocialSignInError::Hashing(_)
         | SocialSignInError::Session(_)) => Problem::internal(&failure).into_response(),
     }

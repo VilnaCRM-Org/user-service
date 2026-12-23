@@ -2,7 +2,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
-use crate::step_up::doubles::signed_in;
+use crate::step_up::doubles::{signed_in, signed_out};
 use shared_domain::port::storage::{ObjectStore, StorageError, StoredObject};
 use shared_domain::{Command as _, CommandHandler as _};
 use test_support::id::SequenceUuidGenerator;
@@ -408,4 +408,33 @@ async fn a_closed_semaphore_is_an_encoding_failure() {
         .await;
 
     assert!(matches!(outcome, Err(UploadAvatarError::EncodingFailed)));
+}
+
+#[tokio::test]
+async fn a_session_that_ended_or_cannot_be_read_stores_nothing() {
+    for session_fails in [false, true] {
+        let store = store_with_old();
+        let handler = UploadAvatarHandler::new(UploadAvatarPorts {
+            users: users(),
+            processor: Arc::new(Processor(Behaviour::Encode)),
+            store: Arc::<FakeObjectStore>::clone(&store),
+            session: signed_out(session_fails),
+            ids: Arc::new(SequenceUuidGenerator::starting_at(1)),
+            decodes: Arc::new(Semaphore::new(1)),
+        });
+
+        let refused = handler
+            .handle(command(OWNER, Some(owner()), Ok(image())))
+            .await;
+
+        assert_eq!(
+            matches!(refused, Err(UploadAvatarError::Sessions(_))),
+            session_fails
+        );
+        assert_eq!(
+            matches!(refused, Err(UploadAvatarError::Unauthenticated)),
+            !session_fails
+        );
+        assert_eq!(store.keys().unwrap(), vec![OLD_KEY.to_owned()]);
+    }
 }

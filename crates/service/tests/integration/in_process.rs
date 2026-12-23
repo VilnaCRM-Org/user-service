@@ -11,6 +11,7 @@ use std::time::{Duration, SystemTime};
 
 use axum::body::Body;
 use axum::extract::ConnectInfo;
+use axum::http::request::Builder;
 use axum::http::{HeaderMap, Request, header};
 use clap::Parser as _;
 use health_check_domain::Dependency;
@@ -156,7 +157,7 @@ pub(crate) struct Call<'a> {
 }
 
 /// The method, path and token of `call`.
-fn head_of(call: &Call<'_>) -> axum::http::request::Builder {
+fn head_of(call: &Call<'_>) -> Builder {
     let mut builder = Request::builder().method(call.method).uri(call.path);
     if let Some(bearer) = call.bearer {
         builder = builder.header(header::AUTHORIZATION, format!("Bearer {bearer}"));
@@ -290,8 +291,8 @@ impl Stack {
         let (read, reading) = oneshot::channel();
         let (release, released) = oneshot::channel::<()>();
         let body = Body::from_stream(futures_util::stream::once(async move {
-            let _ = read.send(());
-            released.await.ok();
+            read.send(()).expect("the sender of the body waits");
+            released.await.expect("the body is released");
             Ok::<_, Infallible>(content)
         }));
         let builder = head_of(&call).header(header::CONTENT_TYPE, content_type);

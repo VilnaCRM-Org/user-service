@@ -113,6 +113,28 @@ async fn the_refusals_of_the_link_have_the_php_documents() {
     }
 }
 
+#[rstest::rstest]
+#[case(
+    SocialSignInError::LinkRefused,
+    StatusCode::CONFLICT,
+    "duplicate_email"
+)]
+#[case(
+    SocialSignInError::AccountChanged,
+    StatusCode::BAD_REQUEST,
+    "account_changed"
+)]
+#[tokio::test]
+async fn a_change_of_the_account_that_overtakes_the_sign_in_is_a_refusal(
+    #[case] error: SocialSignInError,
+    #[case] expected: StatusCode,
+    #[case] code: &str,
+) {
+    let (status, _, body) = read(of_social(error)).await;
+
+    assert_eq!((status, &body["error_code"]), (expected, &code.into()));
+}
+
 #[tokio::test]
 async fn a_flow_error_keeps_its_own_document() {
     let (status, _, body) = read(of_social(SocialSignInError::Flow(

@@ -147,6 +147,15 @@ impl SocialProviderClient for ScriptedProvider {
     }
 }
 
+/// A change that reaches the store before the request writes to it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Overtaken {
+    /// The account changes before a guarded link.
+    Account,
+    /// The link is removed before its use is recorded.
+    LinkRemoved,
+}
+
 /// The links and the records of unlinks in memory.
 #[derive(Debug, Default)]
 pub(crate) struct MemoryIdentities {
@@ -154,8 +163,8 @@ pub(crate) struct MemoryIdentities {
     pub(crate) unlinks: Mutex<Vec<UnlinkedSocialIdentity>>,
     pub(crate) failing: bool,
     pub(crate) insert_refused: Option<SocialIdentityError>,
-    /// The account changes before a guarded link.
-    pub(crate) password_changed: bool,
+    /// What happens to the account or the link while a request runs.
+    pub(crate) overtaken: Option<Overtaken>,
 }
 
 impl MemoryIdentities {
@@ -166,14 +175,9 @@ impl MemoryIdentities {
             Ok(())
         }
     }
-}
 
-impl MemoryIdentities {
     /// Stores `identity`, unless the store is set to refuse it.
-    pub(crate) async fn insert(
-        &self,
-        identity: &SocialIdentity,
-    ) -> Result<(), SocialIdentityError> {
+    pub(crate) fn insert(&self, identity: &SocialIdentity) -> Result<(), SocialIdentityError> {
         self.check()?;
         if let Some(error) = self.insert_refused {
             return Err(error);
@@ -191,10 +195,10 @@ impl SocialIdentityRepository for MemoryIdentities {
         forgotten: Option<&UnlinkedSocialIdentity>,
         _guard: LinkGuard<'_>,
     ) -> Result<bool, SocialIdentityError> {
-        if self.password_changed {
+        if self.overtaken == Some(Overtaken::Account) {
             return Ok(false);
         }
-        self.insert(identity).await?;
+        self.insert(identity)?;
         if let Some(record) = forgotten {
             locked(&self.unlinks).retain(|r| r.id != record.id);
         }
@@ -203,6 +207,9 @@ impl SocialIdentityRepository for MemoryIdentities {
 
     async fn touch_last_used(&self, id: &str, at: SystemTime) -> Result<bool, SocialIdentityError> {
         self.check()?;
+        if self.overtaken == Some(Overtaken::LinkRemoved) {
+            return Ok(false);
+        }
         let mut touched = false;
         for identity in locked(&self.identities).iter_mut().filter(|i| i.id == id) {
             identity.touch_last_used(at);

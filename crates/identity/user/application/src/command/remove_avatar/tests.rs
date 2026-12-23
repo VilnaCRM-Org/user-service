@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use crate::step_up::doubles::signed_in;
+use crate::step_up::doubles::{signed_in, signed_out};
 use shared_domain::{Command as _, CommandHandler as _};
 use test_support::log::LogRecorder;
 use test_support::object_store::FakeObjectStore;
@@ -133,4 +133,28 @@ async fn a_user_store_that_fails_is_unavailable() {
         handler.handle(command(OWNER, Some(caller(OWNER)))).await,
         Err(RemoveAvatarError::Users(_))
     ));
+}
+
+#[tokio::test]
+async fn a_session_that_ended_or_cannot_be_read_removes_nothing() {
+    for session_fails in [false, true] {
+        let store = store();
+        let handler = RemoveAvatarHandler::new(RemoveAvatarPorts {
+            users: users(),
+            store: Arc::<FakeObjectStore>::clone(&store),
+            session: signed_out(session_fails),
+        });
+
+        let refused = handler.handle(command(OWNER, Some(caller(OWNER)))).await;
+
+        assert_eq!(
+            matches!(refused, Err(RemoveAvatarError::Sessions(_))),
+            session_fails
+        );
+        assert_eq!(
+            matches!(refused, Err(RemoveAvatarError::Unauthenticated)),
+            !session_fails
+        );
+        assert_eq!(store.keys().unwrap(), vec![KEY.to_owned()]);
+    }
 }
