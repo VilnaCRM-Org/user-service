@@ -87,16 +87,15 @@ impl RemoveAvatarHandler {
         if !owns(caller, &user) {
             return Err(RemoveAvatarError::Forbidden);
         }
-        let signed_in = match caller {
-            Some(caller) => self
+        // An anonymous caller was refused above, by the role.
+        if let Some(caller) = caller
+            && !self
                 .ports
                 .session
                 .holds(caller)
                 .await
-                .map_err(RemoveAvatarError::Sessions)?,
-            None => false,
-        };
-        if !signed_in {
+                .map_err(RemoveAvatarError::Sessions)?
+        {
             return Err(RemoveAvatarError::Unauthenticated);
         }
         let Some(previous) = user.set_avatar(None) else {

@@ -19,6 +19,7 @@ use crate::command::passkey_registration::doubles::MemoryCredentials;
 use crate::command::passkey_sign_in::doubles::credential;
 use crate::command::social_link::doubles::{RecordedEvents, events};
 use crate::command::social_sign_in::doubles::MemoryIdentities;
+use crate::command::social_sign_in::doubles::Overtaken;
 use crate::command::two_factor::doubles::{
     ENCRYPTED, MemoryStore, USER_ID, caller, now, user_record,
 };
@@ -549,7 +550,7 @@ async fn a_failing_passkey_store_fails_the_unlink_and_keeps_the_link() {
 async fn the_link_is_not_put_back_once_the_password_has_changed() {
     let mut parts = Parts::new().without_password();
     parts.race = Some(Race::NoneLeft);
-    parts.identities.password_changed = true;
+    parts.identities.overtaken = Some(Overtaken::Account);
     let rig = parts.rig();
 
     rig.handler.handle(command("github")).await.unwrap();

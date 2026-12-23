@@ -39,12 +39,12 @@ const BY_USER_AND_PROVIDER: &str = "SELECT id, provider, provider_id, user_id, c
 const BY_USER: &str = "SELECT id, provider, provider_id, user_id, created_at, last_used_at \
      FROM social_identities WHERE user_id = $1 ORDER BY created_at, id";
 
-/// The links of provider accounts over PostgreSQL.
 /// Keeps a change of the account waiting until the transaction ends.
 const SHARE_USER: &str = "SELECT 1 FROM users WHERE id = CASE WHEN $1::varchar ~ \
     '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' THEN $1::varchar::uuid END \
     FOR SHARE";
 
+/// The links of provider accounts over PostgreSQL.
 #[derive(Debug, Clone)]
 pub struct PgSocialIdentities {
     pool: PgPool,

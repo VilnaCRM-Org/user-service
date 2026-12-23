@@ -73,3 +73,8 @@ pub(crate) fn recent() -> StepUp {
 pub(crate) fn signed_in() -> SessionGuard {
     recent().session()
 }
+
+/// The guard of a caller whose session is gone, or whose session store fails.
+pub(crate) fn signed_out(session_fails: bool) -> SessionGuard {
+    step_up(None, MemoryStore::default(), session_fails).session()
+}

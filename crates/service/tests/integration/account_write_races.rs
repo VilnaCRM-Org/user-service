@@ -142,6 +142,11 @@ enum Change {
 
 /// Returns once a statement of this database waits for a lock, or after ten seconds.
 async fn lock_waited_for(pool: &PgPool) {
+    lock_waiters(pool, 1).await;
+}
+
+/// Waits until `count` requests or changes wait for a lock.
+async fn lock_waiters(pool: &PgPool, count: i64) {
     for _ in 0..400 {
         let waiting: i64 = sqlx::query_scalar(
             "SELECT count(*) FROM pg_stat_activity \
@@ -150,7 +155,7 @@ async fn lock_waited_for(pool: &PgPool) {
         .fetch_one(pool)
         .await
         .unwrap();
-        if waiting > 0 {
+        if waiting >= count {
             break;
         }
         tokio::time::sleep(Duration::from_millis(25)).await;
@@ -576,6 +581,35 @@ async fn a_removed_passkey_is_not_put_back_after_a_reset(pool: PgPool) {
     assert_eq!(left, 0);
 }
 
+/// Once the removal is held: a reset that asks for the links first, so that it runs after the
+/// removal has committed and before the links are counted again.
+async fn reset_before_the_recount(pool: &PgPool, mut holder: sqlx::pool::PoolConnection<Postgres>) {
+    lock_waited_for(pool).await;
+    let resetting = async {
+        let mut reset = pool.begin().await.unwrap();
+        for statement in [
+            "LOCK TABLE social_identities IN ACCESS EXCLUSIVE MODE",
+            "DELETE FROM social_identities WHERE id = 'link-2'",
+        ] {
+            sqlx::query(statement).execute(&mut *reset).await.unwrap();
+        }
+        sqlx::query("UPDATE users SET password = $1, has_password = TRUE")
+            .bind(RESET_HASH)
+            .execute(&mut *reset)
+            .await
+            .unwrap();
+        reset.commit().await.unwrap();
+    };
+    let releasing = async {
+        lock_waiters(pool, 2).await;
+        sqlx::query("SELECT pg_advisory_unlock(621)")
+            .execute(&mut *holder)
+            .await
+            .unwrap();
+    };
+    tokio::join!(resetting, releasing);
+}
+
 #[sqlx::test(migrator = "MIGRATOR")]
 async fn a_removed_link_is_not_put_back_after_a_reset(pool: PgPool) {
     let stack = Stack::new(&database_url(&pool).await).with_social(providers());
@@ -603,11 +637,7 @@ async fn a_removed_link_is_not_put_back_after_a_reset(pool: PgPool) {
 
     let (reply, ()) = tokio::join!(
         stack.graphql(mutation, Some(&owner.token)),
-        reset_while_paused(
-            &pool,
-            holder,
-            "DELETE FROM social_identities WHERE id = 'link-2'"
-        ),
+        reset_before_the_recount(&pool, holder),
     );
 
     assert!(!reply.body.contains("errors"), "{}", reply.body);

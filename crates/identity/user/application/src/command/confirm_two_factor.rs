@@ -22,9 +22,11 @@ use shared_domain::{
 use user_domain::access_token::Principal;
 use user_domain::session::{RevocationReason, RevokedCount};
 use user_domain::two_factor::{Enabling, EventsFailed, TwoFactorEnrollment};
-use user_domain::user::{AllSessionsRevoked, EventContext, UserRepository};
+use user_domain::user::{AllSessionsRevoked, EventContext, User, UserRepository};
 
-use super::two_factor::{CodeChecker, RecoveryCodeIssuer, TwoFactorError, messages_of, resolve};
+use super::two_factor::{
+    CodeChecker, RecoveryCodeIssuer, TwoFactorError, messages_of, resolve_signed_in,
+};
 
 /// What the confirmation reads and writes.
 #[derive(Debug, Clone)]
@@ -79,26 +81,15 @@ impl ConfirmTwoFactorHandler {
         caller: &Principal,
         code: &str,
     ) -> Result<Vec<String>, TwoFactorError> {
-        let mut user = resolve(self.ports.users.as_ref(), caller).await?;
-        if !self.ports.session.holds(caller).await? {
-            return Err(TwoFactorError::AuthenticationRequired);
-        }
+        let mut user =
+            resolve_signed_in(self.ports.users.as_ref(), &self.ports.session, caller).await?;
         if user.is_two_factor_enabled() {
             return Err(TwoFactorError::AlreadyEnabled);
         }
         if user.two_factor_secret().is_none() {
             return Err(TwoFactorError::SetupNotInitiated);
         }
-        let subject = AuditSubject::User(user.id());
-        let timestep = match self.ports.checker.verify_for_setup(&user, code) {
-            Ok(timestep) => timestep,
-            Err(error) => {
-                self.ports.audit.record(
-                    &AuditEvent::new(AuditKind::TwoFactorFailure, subject).with_reason("setup"),
-                );
-                return Err(error);
-            }
-        };
+        let timestep = self.checked_step(&user, code)?;
         user.restart_totp_watermark(timestep);
         let now = self.ports.clock.now();
         user.enable_two_factor(EventContext {
@@ -112,9 +103,9 @@ impl ConfirmTwoFactorHandler {
             occurred_at: now,
             user_id: user.id(),
         };
-        let topic = self.events_topic.as_str();
         let events = |revoked: RevokedCount| {
-            enabling_messages(&recorded, topic, &revocation, revoked).map_err(unwritable)
+            enabling_messages(&recorded, &self.events_topic, &revocation, revoked)
+                .map_err(unwritable)
         };
         self.ports
             .enrollment
@@ -130,6 +121,19 @@ impl ConfirmTwoFactorHandler {
             .await?;
         self.audit_enabled(revocation.user_id);
         Ok(issued.plain)
+    }
+
+    /// The time step of `code`; a refusal is audited.
+    fn checked_step(&self, user: &User, code: &str) -> Result<i64, TwoFactorError> {
+        self.ports
+            .checker
+            .verify_for_setup(user, code)
+            .inspect_err(|_refused| {
+                let subject = AuditSubject::User(user.id());
+                self.ports.audit.record(
+                    &AuditEvent::new(AuditKind::TwoFactorFailure, subject).with_reason("setup"),
+                );
+            })
     }
 
     /// The two lines of a confirmation that succeeded.
