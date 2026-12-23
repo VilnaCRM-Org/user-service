@@ -15,7 +15,7 @@ use user_domain::session::{
     ClientContext, PendingTwoFactor, RefreshToken, RevocationReason, RevokedCount, Session,
     SessionStore, SessionStoreError,
 };
-use user_domain::user::{AccountPresence, AccountState, UserRepositoryError};
+use user_domain::user::{AccountState, AccountStates, UserRepositoryError};
 
 use super::PrincipalResourceOwners;
 
@@ -359,7 +359,7 @@ struct Presence {
 }
 
 #[async_trait::async_trait]
-impl AccountPresence for Presence {
+impl AccountStates for Presence {
     async fn account(&self, _email: &str) -> Result<Option<AccountState>, UserRepositoryError> {
         self.plain.clone()
     }

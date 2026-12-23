@@ -6,7 +6,8 @@ use sqlx::PgPool;
 use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
 use user_domain::deletion::{AccountRemoval, AccountRemover as _, UserDeletionCleanup};
 use user_domain::passkey::{
-    Backup, PasskeyCredential, PasskeyCredentialStore as _, PasskeyRecord, PasskeyStoreError,
+    Backup, GuardedSave, PasskeyCredential, PasskeyCredentialStore as _, PasskeyRecord,
+    PasskeyStoreError,
 };
 use user_domain::user::UserRepository as _;
 use user_infrastructure::persistence::{
@@ -308,6 +309,10 @@ async fn a_closed_pool_is_an_unavailable_store(pool: PgPool) {
 
     assert_eq!(store.save(&saved).await, Err(PasskeyStoreError));
     assert_eq!(
+        store.save_if_password(&saved, "hash").await,
+        Err(PasskeyStoreError)
+    );
+    assert_eq!(
         store.record_usage(&saved, expected).await,
         Err(PasskeyStoreError)
     );
@@ -321,5 +326,29 @@ async fn a_closed_pool_is_an_unavailable_store(pool: PgPool) {
     assert_eq!(
         store.exists_by_credential_id("cred-1").await,
         Err(PasskeyStoreError)
+    );
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn a_guarded_save_stores_only_for_the_password_that_was_read(pool: PgPool) {
+    let users = PgUserRepository::new(pool.clone());
+    let owner = user(1, "ann@example.com");
+    users.save(&owner).await.unwrap();
+    let store = PgPasskeyCredentials::new(pool);
+    let first = credential("1", &owner.id().to_string(), 0);
+    let mut twin = credential("2", &owner.id().to_string(), 1);
+    twin.record.credential_id = "cred-1".to_owned();
+
+    assert_eq!(
+        store.save_if_password(&first, "another").await,
+        Ok(GuardedSave::PasswordChanged)
+    );
+    assert_eq!(
+        store.save_if_password(&first, owner.password_hash()).await,
+        Ok(GuardedSave::Stored)
+    );
+    assert_eq!(
+        store.save_if_password(&twin, owner.password_hash()).await,
+        Ok(GuardedSave::Taken)
     );
 }

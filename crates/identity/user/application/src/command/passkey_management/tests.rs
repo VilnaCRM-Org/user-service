@@ -597,6 +597,10 @@ async fn the_racing_store_delegates_what_the_race_does_not_touch() {
     let racing = nothing_left(Arc::clone(&credentials));
 
     assert!(racing.save(&stored).await.unwrap());
+    assert_eq!(
+        racing.save_if_password(&stored, "hash").await.unwrap(),
+        user_domain::passkey::GuardedSave::Taken
+    );
     assert!(
         !racing
             .record_usage(&stored, stored.record.usage())

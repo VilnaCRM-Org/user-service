@@ -34,3 +34,14 @@ fn the_errors_say_what_failed_without_a_cause() {
         "the two-factor enrollment store is unavailable"
     );
 }
+
+#[test]
+fn a_changed_password_is_a_conflict_that_names_no_account() {
+    let error = EnrollmentError::CredentialsChanged;
+
+    assert_eq!(error.class(), ErrorClass::Conflict);
+    assert_eq!(
+        error.to_string(),
+        "the password of the account changed during the two-factor change"
+    );
+}

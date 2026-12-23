@@ -74,7 +74,7 @@ pub struct AccountState {
 
 /// The account behind an address, read from the store and never from a cache.
 #[async_trait::async_trait]
-pub trait AccountPresence: std::fmt::Debug + Send + Sync {
+pub trait AccountStates: std::fmt::Debug + Send + Sync {
     /// The account with exactly the address `email`, as last committed.
     ///
     /// # Errors
@@ -82,7 +82,7 @@ pub trait AccountPresence: std::fmt::Debug + Send + Sync {
     /// [`UserRepositoryError::Unavailable`] when the store fails.
     async fn account(&self, email: &str) -> Result<Option<AccountState>, UserRepositoryError>;
 
-    /// Like [`AccountPresence::account`], but waits for a change of the account that has not
+    /// Like [`AccountStates::account`], but waits for a change of the account that has not
     /// committed yet and answers what it left behind: nothing after a removal.
     ///
     /// # Errors

@@ -48,6 +48,17 @@ struct Racy {
 
 #[async_trait]
 impl SocialIdentityRepository for Racy {
+    async fn link_if_password(
+        &self,
+        identity: &SocialIdentity,
+        forgotten: Option<&UnlinkedSocialIdentity>,
+        expected_password_hash: &str,
+    ) -> Result<bool, SocialIdentityError> {
+        self.inner
+            .link_if_password(identity, forgotten, expected_password_hash)
+            .await
+    }
+
     async fn insert(&self, identity: &SocialIdentity) -> Result<(), SocialIdentityError> {
         self.inner.insert(identity).await
     }

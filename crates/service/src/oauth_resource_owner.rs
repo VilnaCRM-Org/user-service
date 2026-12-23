@@ -11,7 +11,7 @@ use oauth_application::http::authorize::ResourceOwners;
 use shared_domain::Clock;
 use user_domain::access_token::Principal;
 use user_domain::session::SessionStore;
-use user_domain::user::{AccountPresence, AccountState, UserRepository, UserRepositoryError};
+use user_domain::user::{AccountState, AccountStates, UserRepository, UserRepositoryError};
 
 const SESSION_REJECTED: &str = "Invalid access token claims.";
 const USER_REJECTED: &str = "Authentication required.";
@@ -96,13 +96,13 @@ impl ResourceOwners for PrincipalResourceOwners {
 /// The accounts that tokens and codes are checked against: the user context, asked by address.
 #[derive(Debug)]
 pub struct UserOwnerDirectory {
-    presence: Arc<dyn AccountPresence>,
+    presence: Arc<dyn AccountStates>,
 }
 
 impl UserOwnerDirectory {
     /// The directory over the reads of the accounts.
     #[must_use]
-    pub fn new(presence: Arc<dyn AccountPresence>) -> Self {
+    pub fn new(presence: Arc<dyn AccountStates>) -> Self {
         Self { presence }
     }
 }

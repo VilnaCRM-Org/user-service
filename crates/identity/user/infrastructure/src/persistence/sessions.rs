@@ -190,7 +190,7 @@ impl PgSessionStore {
 
 /// Reads the password of the user `FOR SHARE` on `connection`, which is the connection of a
 /// transaction, and answers whether it still equals `expected`. A user that is gone is a change.
-async fn password_is_unchanged(
+pub(super) async fn password_is_unchanged(
     connection: &mut PgConnection,
     user_id: &str,
     expected: &str,

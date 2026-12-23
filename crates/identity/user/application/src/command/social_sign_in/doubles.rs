@@ -153,6 +153,8 @@ pub(crate) struct MemoryIdentities {
     pub(crate) unlinks: Mutex<Vec<UnlinkedSocialIdentity>>,
     pub(crate) failing: bool,
     pub(crate) insert_refused: Option<SocialIdentityError>,
+    /// The password of the account changes before a guarded link.
+    pub(crate) password_changed: bool,
 }
 
 impl MemoryIdentities {
@@ -167,6 +169,22 @@ impl MemoryIdentities {
 
 #[async_trait]
 impl SocialIdentityRepository for MemoryIdentities {
+    async fn link_if_password(
+        &self,
+        identity: &SocialIdentity,
+        forgotten: Option<&UnlinkedSocialIdentity>,
+        _expected_password_hash: &str,
+    ) -> Result<bool, SocialIdentityError> {
+        if self.password_changed {
+            return Ok(false);
+        }
+        match forgotten {
+            Some(record) => self.save_and_forget_unlink(identity, record).await?,
+            None => self.insert(identity).await?,
+        }
+        Ok(true)
+    }
+
     async fn insert(&self, identity: &SocialIdentity) -> Result<(), SocialIdentityError> {
         self.check()?;
         if let Some(error) = self.insert_refused {

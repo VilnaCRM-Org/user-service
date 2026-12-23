@@ -1,7 +1,11 @@
 //! Integration tests of the service binary: it is spawned as a process, with a cleared environment.
 
 #[cfg(test)]
+mod account_write_races;
+#[cfg(test)]
 mod audit_redaction;
+#[cfg(test)]
+mod authenticator;
 #[cfg(test)]
 mod bootstrap;
 #[cfg(test)]

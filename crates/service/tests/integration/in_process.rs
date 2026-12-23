@@ -32,6 +32,7 @@ use tower::ServiceExt as _;
 use tracing_subscriber::EnvFilter;
 use tracing_subscriber::fmt::MakeWriter;
 use tracing_subscriber::fmt::format::JsonFields;
+use user_domain::social::SocialProviders;
 use user_infrastructure::persistence::users::PgUserRepository;
 
 /// The key that seals the TOTP secrets of the tests.
@@ -160,6 +161,7 @@ pub(crate) struct Stack {
     lockout: Arc<dyn KeyValueStore>,
     rate_limits: Option<Arc<dyn TokenBucketStore>>,
     peer: IpAddr,
+    social: Option<SocialProviders>,
 }
 
 impl Stack {
@@ -187,6 +189,7 @@ impl Stack {
             lockout,
             rate_limits: None,
             peer: IpAddr::V4(Ipv4Addr::new(203, 0, 113, 7)),
+            social: None,
         }
     }
 
@@ -200,6 +203,13 @@ impl Stack {
     /// The same stack seen from the client address `peer`.
     pub(crate) fn with_peer(mut self, peer: IpAddr) -> Self {
         self.peer = peer;
+        self
+    }
+
+    /// The same stack whose social providers are `providers`, which need no network; the states of
+    /// their flows live with the lockout counters.
+    pub(crate) fn with_social(mut self, providers: SocialProviders) -> Self {
+        self.social = Some(providers);
         self
     }
 
@@ -225,6 +235,9 @@ impl Stack {
             .with_lockout_store(&self.config, Arc::clone(&self.lockout));
         adapters.rate_limits.clone_from(&self.rate_limits);
         adapters.users = Arc::new(PgUserRepository::new(adapters.pool.clone()));
+        if let Some(providers) = &self.social {
+            adapters = adapters.with_social(Arc::clone(&self.lockout), providers.clone());
+        }
         let mut avatars = self.config.clone();
         avatars.avatars.storage_driver = "local".to_owned();
         adapters.avatars = AvatarPorts::unconnected(&avatars, Arc::new(FakeObjectStore::new()));
@@ -240,9 +253,27 @@ impl Stack {
 
     /// Sends one request to a new router.
     pub(crate) async fn send(&self, call: Call<'_>) -> Reply {
+        self.deliver(call, None).await
+    }
+
+    /// `GET path` with the cookie `cookie`, as the browser that comes back from a provider does.
+    pub(crate) async fn get_with_cookie(&self, path: &str, cookie: &str) -> Reply {
+        let call = Call {
+            method: "GET",
+            path,
+            bearer: None,
+            body: None,
+        };
+        self.deliver(call, Some(cookie)).await
+    }
+
+    async fn deliver(&self, call: Call<'_>, cookie: Option<&str>) -> Reply {
         let mut builder = Request::builder().method(call.method).uri(call.path);
         if let Some(bearer) = call.bearer {
             builder = builder.header(header::AUTHORIZATION, format!("Bearer {bearer}"));
+        }
+        if let Some(cookie) = cookie {
+            builder = builder.header(header::COOKIE, cookie);
         }
         let json = call.body.as_ref().map(ToString::to_string);
         if json.is_some() {

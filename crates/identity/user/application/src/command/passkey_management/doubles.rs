@@ -8,7 +8,7 @@ use test_support::clock::FakeClock;
 use test_support::id::SequenceUuidGenerator;
 use test_support::users::{InMemoryUsers, record as user_record};
 use user_domain::passkey::{
-    PasskeyCredential, PasskeyCredentialStore, PasskeyStoreError, PasskeyUsage,
+    GuardedSave, PasskeyCredential, PasskeyCredentialStore, PasskeyStoreError, PasskeyUsage,
 };
 use user_domain::user::UserRecord;
 
@@ -55,6 +55,16 @@ pub(crate) struct Racing {
 
 #[async_trait]
 impl PasskeyCredentialStore for Racing {
+    async fn save_if_password(
+        &self,
+        credential: &PasskeyCredential,
+        expected_password_hash: &str,
+    ) -> Result<GuardedSave, PasskeyStoreError> {
+        self.inner
+            .save_if_password(credential, expected_password_hash)
+            .await
+    }
+
     async fn save(&self, credential: &PasskeyCredential) -> Result<bool, PasskeyStoreError> {
         self.inner.save(credential).await
     }

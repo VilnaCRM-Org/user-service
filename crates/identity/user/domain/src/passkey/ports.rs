@@ -95,6 +95,17 @@ pub trait PasskeyChallengeStore: std::fmt::Debug + Send + Sync {
     async fn purge_expired(&self, now: SystemTime) -> Result<u64, PasskeyStoreError>;
 }
 
+/// What a guarded save did.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GuardedSave {
+    /// The credential is stored.
+    Stored,
+    /// A credential with the same credential id is stored already; nothing was written.
+    Taken,
+    /// The password of the account changed, or the account is gone; nothing was written.
+    PasswordChanged,
+}
+
 /// Stores the credentials of the users.
 #[async_trait::async_trait]
 pub trait PasskeyCredentialStore: std::fmt::Debug + Send + Sync {
@@ -106,6 +117,19 @@ pub trait PasskeyCredentialStore: std::fmt::Debug + Send + Sync {
     ///
     /// [`PasskeyStoreError`] when the store fails.
     async fn save(&self, credential: &PasskeyCredential) -> Result<bool, PasskeyStoreError>;
+
+    /// Stores a new credential only while the password of its account is still
+    /// `expected_password_hash`, in one transaction that keeps a change of the password waiting,
+    /// so that a registration cannot outlive a reset that ran beside it.
+    ///
+    /// # Errors
+    ///
+    /// [`PasskeyStoreError`] when the store fails.
+    async fn save_if_password(
+        &self,
+        credential: &PasskeyCredential,
+        expected_password_hash: &str,
+    ) -> Result<GuardedSave, PasskeyStoreError>;
 
     /// Writes `credential` (its record and its time of use) only when the stored credential
     /// still has the usage `expected`; answers whether it did, so that two sign-ins that started

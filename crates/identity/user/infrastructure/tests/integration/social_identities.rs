@@ -432,6 +432,10 @@ async fn a_closed_pool_is_an_unavailable_store(pool: PgPool) {
 
     assert_eq!(links.insert(&link).await, unavailable);
     assert_eq!(
+        links.link_if_password(&link, None, "hash").await,
+        Err(SocialIdentityError::Unavailable)
+    );
+    assert_eq!(
         links.touch_last_used("identity-1", at(2)).await,
         unavailable
     );
@@ -616,4 +620,61 @@ async fn a_link_of_a_provider_the_service_does_not_know_fails_the_unlinking_of_a
     );
     transaction.rollback().await.unwrap();
     assert_eq!(count(&pool, "social_identity_unlinks").await, 0);
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn a_guarded_link_stores_only_for_the_password_that_was_read(pool: PgPool) {
+    let users = PgUserRepository::new(pool.clone());
+    let owner = user(1, "ann@example.com");
+    users.save(&owner).await.unwrap();
+    let user_id = owner.id().to_string();
+    let links = PgSocialIdentities::new(pool.clone());
+    let first = identity(1, SocialProvider::Github, "gh-1", &user_id);
+    let record = tombstone(1, &first, 1);
+    PgSocialUnlinks::new(pool.clone())
+        .save(&record)
+        .await
+        .unwrap();
+
+    assert_eq!(
+        links
+            .link_if_password(&first, Some(&record), "another")
+            .await,
+        Ok(false)
+    );
+    assert_eq!(
+        links
+            .link_if_password(&first, Some(&record), owner.password_hash())
+            .await,
+        Ok(true)
+    );
+    assert_eq!(
+        links
+            .link_if_password(
+                &identity(2, SocialProvider::Github, "gh-1", &user_id),
+                None,
+                owner.password_hash()
+            )
+            .await,
+        Err(SocialIdentityError::ProviderAccountAlreadyLinked)
+    );
+    assert_eq!(count(&pool, "social_identity_unlinks").await, 0);
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn a_guarded_relink_whose_tombstone_table_fails_stores_no_link(pool: PgPool) {
+    let users = PgUserRepository::new(pool.clone());
+    let owner = user(1, "ann@example.com");
+    users.save(&owner).await.unwrap();
+    let links = PgSocialIdentities::new(pool.clone());
+    let link = identity(1, SocialProvider::Github, "gh-1", &owner.id().to_string());
+    crate::support::drop_table(&pool, "social_identity_unlinks").await;
+
+    assert_eq!(
+        links
+            .link_if_password(&link, Some(&tombstone(1, &link, 1)), owner.password_hash())
+            .await,
+        Err(SocialIdentityError::Unavailable)
+    );
+    assert_eq!(count(&pool, "social_identities").await, 0);
 }
