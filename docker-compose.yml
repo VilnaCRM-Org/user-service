@@ -333,7 +333,7 @@ services:
       start_interval: 2s
     restart: unless-stopped
 
-  # Creates the topics of deploy/kafka/topics.yaml (the list the chart Job applies in the cluster), then idles.
+  # Creates the topics of deploy/kafka/topics.yaml (in the cluster the platform creates them), then idles.
   kafka-init:
     image: apache/kafka:4.3.1@sha256:77e3df9054047a88b520d0cc46e16696d3b22022e1d580aeccd2632df6532837
     entrypoint: ['bash', '-c', '/setup/kafka-init.sh && touch /tmp/ready && exec sleep infinity']
