@@ -119,7 +119,7 @@ Verified live on the compose pooler: `-c statement_timeout=1500` is accepted and
 
 ### Migrations bypass the pooler
 
-Migrations never run at `serve` start. The compose `migrate` service uses `database:5432` directly; the Helm Job builds `DATABASE_MIGRATION_URL` from the `<cluster>-app` Secret to the `-rw` service, and its template refuses a host that names a pooler. The Rust guard (`ensure_direct_url`) is weaker than the template: it rejects only a host whose first DNS label equals `pooler` or `pgbouncer`, so a CloudNativePG pooler Service named like `user-service-pooler` passes it (M9). The reason for a direct URL is the advisory lock the migrator holds for the whole run, which transaction mode cannot keep.
+Migrations never run at `serve` start. The compose `migrate` service uses `database:5432` directly; the Helm Job builds `DATABASE_MIGRATION_URL` from the `<cluster>-app` Secret to the `-rw` service, and its template refuses a host that names a pooler. The Rust guard (`ensure_direct_url`) refuses a host with a DNS label that contains `pooler` or `pgbouncer`, and port 6432 (M9, fixed); `DATABASE_POOLED`, where it is set, overrides that guess. The reason for a direct URL is the advisory lock the migrator holds for the whole run, which transaction mode cannot keep.
 
 ### Connection budget arithmetic
 
@@ -154,7 +154,7 @@ Two consequences. The wait for a server slot happens inside PgBouncer, where sql
 | `mail_deliveries` | Partial `due_idx` (144 kB) serves claims well. `settled_at` partial (17 MB). Claim and renew update only unindexed columns, so they are HOT-eligible when the page has room (hence fillfactor 85). |
 | `password_reset_tokens` | Five indexes on a 5M-row table; 1.2 GB of its 1.9 GB is indexes. |
 | `auth_refresh_tokens` | `token_hash CHAR(64)` with a unique index; six indexes. The only table whose queries already cast the parameter correctly. |
-| `oauth2_family_generations` | Composite primary key only; rows never deleted (section 4). |
+| `oauth2_family_generations` | Composite primary key only; rows deleted only with their account (section 4). |
 
 ## 3. Queries
 
@@ -179,9 +179,9 @@ Rewrites shipped: `$1::bpchar` for every `CHAR(64)` hash comparison (password re
 
 Cleanup runs in the `reap` subcommand (a CronJob every 5 minutes, `concurrencyPolicy: Forbid`, 1000 rows per `DELETE`, each batch its own short transaction with `FOR UPDATE SKIP LOCKED`). The table-by-table list, with the job and the variable that sets each window, is in [`docs/operations.md`](../../docs/operations.md#table-maintenance-and-retention). Measured: 300 batches (300k rows) of `password_reset_tokens` with five indexes in 2.0 s, an average 6.6 ms per 1000 rows (the first batch 1.2 s while hint bits were set); about 35 s for the whole 5M-row backlog.
 
-Never cleaned:
+Never cleaned by age:
 
-- **`oauth2_family_generations`**: one row per user and OAuth client pair, written by the revoker's upsert, never deleted by the reaper or by the removal of an account. 200k rows are 30 MB, so it is not urgent, but it grows forever. **Recommendation:** delete the user's rows when an account is removed (the `deleteUser` and unconfirmed-account paths), because the user's tokens are revoked there. Do **not** add a plain age-based rule for live users: `generation()` reads a missing row as 0 (`unwrap_or_default`), so deleting a bumped row would make a refresh token issued before the bump, stamped with the old generation, current again. An age-based rule is safe only for rows older than the longest refresh-token lifetime, and an owner must confirm that bound.
+- **`oauth2_family_generations`**: one row per user and OAuth client pair, written by the revoker's upsert. The reaper does not delete it; the removal of an account (`deleteUser` and the unconfirmed-account reaper) deletes the rows of the user (L4, fixed). 200k rows are 30 MB, so the growth with live accounts is not urgent. Do **not** add a plain age-based rule for live users: `generation()` reads a missing row as 0 (`unwrap_or_default`), so deleting a bumped row would make a refresh token issued before the bump, stamped with the old generation, current again. An age-based rule is safe only for rows older than the longest refresh-token lifetime, and an owner must confirm that bound.
 - **`social_identity_unlinks`** goes with the user; bounded.
 - **`passkey_challenges::purge_expired`** is an unbounded `DELETE` with no non-test caller; the reaper already covers the table in batches.
 

@@ -32,7 +32,7 @@ Totals: UR-SEC rows **21, 21 READY, 0 PARTIAL**. Mutation evidence rows **12, 12
 
 ## Mutation evidence of the guards
 
-Two records exist. The rows that are READY without a date in their result keep the record of commit `735e0673` (`cargo mutants` in 8 shards of 747 mutants; shards 0, 1 and 7 have no recorded result). The rows that name `da5cdfd`, `9d94a08d` or `cdd5bbc` were run again on 2026-12-22 on those commits (they differ only in tests and these records), restricted to their files, with the flags of `make mutation-tests` and the repository's `.cargo/mutants.toml`:
+Two records exist. The rows that are READY and name no commit in their result keep the record of commit `735e0673` (`cargo mutants` in 8 shards of 747 mutants; shards 0, 1 and 7 have no recorded result). The rows that name `da5cdfd`, `9d94a08d` or `cdd5bbc` were run again on 2026-12-22 on those commits (they differ only in tests and these records), restricted to their files, with the flags of `make mutation-tests` and the repository's `.cargo/mutants.toml`:
 
 ```text
 env -u DATABASE_URL scripts/with-env.sh .env .env.test -- env -u CARGO_TARGET_DIR -u CARGO_BUILD_WARNINGS \
