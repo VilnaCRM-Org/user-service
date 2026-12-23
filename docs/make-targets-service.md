@@ -18,7 +18,7 @@ The targets of `make/service.mk`: what this service adds to the template. Class,
 | `no-legacy` | HOST | none | no | Fail on a PHP file or on a reference to the stack of the PHP service (the patterns are in `make/service.mk`); there is no exception list |
 | `no-legacy-selftest` | HOST | none | no | Prove in a scratch git repository that `no-legacy` passes a clean tree and fails on each planted legacy word and on a PHP file; part of `service-checks` |
 | `observability-lint` | HOST | Docker and network access (the first run pulls the promtool image) | no | Check the alerts (promtool check and test), routing labels, runbooks, metric names and dashboards of the observability pack |
-| `pooler-safety` | HOST | none | no | Fail when SQL in the sources or migrations needs session state behind a transaction pooler |
+| `pooler-safety` | HOST | none | no | Fail when SQL in the sources or migrations needs session state behind a transaction pooler; the three `lock_timeout` statements of `migrate/lock.rs`, on the direct migration connection, are excepted; then self-test that exception |
 | `release-ci-check-selftest` | HOST | none | no | Prove that the publish precondition of `release-image.yml` (`scripts/service/release-ci-check.py`) fails on a missing, pending or failed check, verifies a release commit on its parent and requires the checks of `docs/repository-settings.md`; part of `service-checks` |
 | `test-modules` | HOST | none | no | Fail when a `src/**/tests.rs` is declared by no `mod tests;`, so cargo never compiles its tests (`scripts/service/check-test-modules.py`), then self-test the check; part of `service-checks` |
 | `routes-drift` | TOOL | none | no | Fail when `deploy/routes/user-service.json` differs from the routes that the router serves |

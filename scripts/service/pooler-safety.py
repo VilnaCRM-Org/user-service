@@ -5,6 +5,9 @@ The service runs behind PgBouncer in transaction mode, where two statements of o
 different server connections. Session state therefore must not be used: SET, RESET, advisory locks,
 LISTEN, NOTIFY, PREPARE, DEALLOCATE, DECLARE ... CURSOR, temporary tables and a search_path change.
 
+One exception, listed in DIRECT_SESSION: the migrate command takes its lock and lifts its lock wait with a SET on the
+connection that it has checked to be direct, never through the pooler.
+
 Usage: pooler-safety.py [path ...]   (default: crates/ and migrations/ under the current directory)
 Exit status: 0 clean, 1 violations (one line `file:line: reason` each), 2 usage error.
 
@@ -34,6 +37,12 @@ ANYWHERE = [
     (re.compile(r"\bsearch_path\b", re.I), "search_path is session state"),
     (re.compile(r"\bset_config\s*\(", re.I), "set_config changes session state"),
 ]
+# The statements, file by file, that run only on a connection that is checked to be direct.
+DIRECT_SESSION = {
+    "crates/service/src/command/migrate/lock.rs": frozenset(
+        {"SET lock_timeout = 500", "SET lock_timeout = 0", "RESET lock_timeout"}
+    ),
+}
 LITERAL = re.compile(r'r(#*)"(.*?)"\1|"((?:[^"\\]|\\.)*)"', re.S)
 SQL_COMMENT = re.compile(r"--[^\n]*|/\*.*?\*/", re.S)
 RUST_COMMENT = re.compile(r"//[^\n]*|/\*.*?\*/", re.S)
@@ -71,13 +80,13 @@ def scan_sql(path):
         yield from violations_of(statement, line)
 
 
-def scan_rust(path):
+def scan_rust(path, allowed=frozenset()):
     source = RUST_COMMENT.sub(blank, path.read_text(encoding="utf-8"))
     for match in LITERAL.finditer(source):
         literal = match.group(2) if match.group(2) is not None else match.group(3)
         # A literal that starts with a blank continues a statement that concat! joins (`" SET revoked = TRUE"` after
         # `"UPDATE "`); a statement of its own starts with its keyword.
-        if literal[:1].isspace():
+        if literal[:1].isspace() or literal in allowed:
             continue
         line = source.count("\n", 0, match.start()) + 1
         for offset, statement in sql_statements(literal):
@@ -109,7 +118,8 @@ def main(argv):
     found = 0
     for path in files([r for r in roots if r.exists()]):
         scan = scan_sql if path.suffix == ".sql" else scan_rust
-        for line, reason in scan(path):
+        allowed = DIRECT_SESSION.get(path.as_posix(), frozenset())
+        for line, reason in scan(path, allowed) if scan is scan_rust else scan(path):
             print(f"{path}:{line}: {reason} (not allowed behind a pooler in transaction mode)")
             found += 1
     if found:
