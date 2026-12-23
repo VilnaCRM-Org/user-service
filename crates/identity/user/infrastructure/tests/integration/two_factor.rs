@@ -157,19 +157,6 @@ async fn of_eight_parallel_uses_of_one_recovery_code_exactly_one_succeeds(
 }
 
 #[sqlx::test(migrator = "MIGRATOR")]
-async fn deleting_the_codes_of_a_user_answers_how_many_went(pool: PgPool) {
-    enrolled(&pool, &[1, 2]).await;
-    let store = PgTwoFactorStore::new(pool);
-    store.replace_recovery_codes(U1, &batch(U1)).await.unwrap();
-    store.replace_recovery_codes(U2, &batch(U2)).await.unwrap();
-
-    assert_eq!(store.delete_recovery_codes(U1).await.unwrap(), 8);
-    assert_eq!(store.delete_recovery_codes(U1).await.unwrap(), 0);
-    assert_eq!(store.find_recovery_codes(U1).await.unwrap(), Vec::new());
-    assert_eq!(store.find_recovery_codes(U2).await.unwrap().len(), 8);
-}
-
-#[sqlx::test(migrator = "MIGRATOR")]
 async fn the_time_step_only_moves_forward(pool: PgPool) {
     let users = PgUserRepository::new(pool.clone());
     let store = PgTwoFactorStore::new(pool);
@@ -240,7 +227,6 @@ async fn a_closed_pool_is_an_unavailable_store(pool: PgPool) {
     assert!(store.find_recovery_codes("u1").await.is_err());
     assert!(store.count_unused_recovery_codes("u1").await.is_err());
     assert!(store.mark_recovery_code_used("c", at(1)).await.is_err());
-    assert!(store.delete_recovery_codes("u1").await.is_err());
     assert!(
         store
             .advance_totp_timestep(&id(1).to_string(), 1)

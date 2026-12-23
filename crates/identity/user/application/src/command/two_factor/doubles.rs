@@ -320,17 +320,6 @@ impl TwoFactorStore for MemoryStore {
         Ok(marked)
     }
 
-    async fn delete_recovery_codes(&self, _user_id: &str) -> Result<u64, TwoFactorStoreError> {
-        self.check()?;
-        let deleted = {
-            let mut codes = locked(&self.codes);
-            let deleted = codes.len().try_into().unwrap_or(u64::MAX);
-            codes.clear();
-            deleted
-        };
-        Ok(deleted)
-    }
-
     async fn advance_totp_timestep(
         &self,
         _user_id: &str,
