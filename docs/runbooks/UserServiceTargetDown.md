@@ -16,7 +16,9 @@ The pod's metrics are missing, so the SLO and the other alerts under-report. The
 
 ```sh
 NS=users                # the namespace of the release
-REL=user-service        # the release name; the objects are <REL>-user-service-web and so on
+REL=user-service        # the release name
+case $REL in *user-service*) FULL=$REL ;; *) FULL=$REL-user-service ;; esac   # the chart does not repeat its name; with fullnameOverride, set FULL to it
+kubectl -n $NS get configmap "$FULL" >/dev/null || { echo "no ConfigMap $FULL: correct NS, REL or FULL" >&2; unset FULL; }
 ```
 
 ```sh
@@ -25,7 +27,7 @@ kubectl -n $NS describe pod <pod> | sed -n '/Events/,$p'
 kubectl -n $NS port-forward <pod> 9090:9090 &
 curl -si localhost:9090/metrics | head
 kubectl -n $NS get networkpolicy
-kubectl -n $NS get servicemonitor,svc $REL-user-service-metrics
+kubectl -n $NS get servicemonitor,svc ${FULL:?}-metrics
 ```
 
 ## Mitigation

@@ -1,0 +1,62 @@
+# The alerts of a release with a long name (35 characters), whose pod names Kubernetes cuts inside the role name.
+# observability-lint.sh renders long-release.rules.yaml with that release name.
+rule_files:
+  - long-release.rules.yaml
+evaluation_interval: 1m
+tests:
+  - interval: 1m
+    name: a restarting consumer whose pod name lost the end of its role
+    input_series:
+      - series: 'kube_pod_container_status_restarts_total{namespace="users",pod="users-production-eu-central-acct-a1-user-service-worker-evx7k2p",container="consume"}'
+        values: '0+1x40'
+      - series: 'kube_pod_owner{namespace="users",pod="users-production-eu-central-acct-a1-user-service-worker-evx7k2p",owner_kind="ReplicaSet",owner_name="users-production-eu-central-acct-a1-user-service-worker-events-7c9b8d6f5b"}'
+        values: '1x40'
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: UserServicePodRestarting
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              namespace: users
+              pod: users-production-eu-central-acct-a1-user-service-worker-evx7k2p
+              container: consume
+            exp_annotations:
+              summary: users-production-eu-central-acct-a1-user-service-worker-evx7k2p restarts again and again
+              description: The container consume restarted more than twice in 30 minutes.
+              runbook_url: https://github.com/VilnaCRM-Org/user-service/blob/main/docs/runbooks/UserServicePodRestarting.md
+
+  - interval: 1m
+    name: a consumer of a long release that never read the broker
+    input_series:
+      - series: 'user_service_consumer_backlog_last_success_timestamp_seconds{namespace="users",pod="users-production-eu-central-acct-a1-user-service-worker-evx7k2p",app_kubernetes_io_instance="users-production-eu-central-acct-a1",app_kubernetes_io_component="worker-events"}'
+        values: '0x30'
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: UserServiceConsumerBacklogStale
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+            exp_annotations:
+              summary: The consumer backlog is not being measured
+              description: No event consumer has read the backlog from the broker for more than 10 minutes, so the lag and dead-letter gauges are stale or were never set.
+              runbook_url: https://github.com/VilnaCRM-Org/user-service/blob/main/docs/runbooks/UserServiceConsumerBacklogStale.md
+
+  - interval: 1m
+    name: web pods of a long release that are not ready
+    input_series:
+      - series: 'kube_pod_status_ready{namespace="users",pod="users-production-eu-central-acct-a1-user-service-web-5d4f7x7k2p",condition="true"}'
+        values: '0x20'
+      - series: 'kube_pod_status_ready{namespace="users",pod="users-production-eu-central-acct-a1-user-service-web-5d4f7x7k2p",condition="false"}'
+        values: '1x20'
+      - series: 'kube_pod_owner{namespace="users",pod="users-production-eu-central-acct-a1-user-service-web-5d4f7x7k2p",owner_kind="ReplicaSet",owner_name="users-production-eu-central-acct-a1-user-service-web-5d4f7b9c8d"}'
+        values: '1x40'
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: UserServiceWebNotReady
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+            exp_annotations:
+              summary: More than half of the web pods are not ready
+              description: 'The readiness probe fails on most web pods: the database, its pool, Valkey (rate limiter and lockout store) or a rollout.'
+              runbook_url: https://github.com/VilnaCRM-Org/user-service/blob/main/docs/runbooks/UserServiceWebNotReady.md

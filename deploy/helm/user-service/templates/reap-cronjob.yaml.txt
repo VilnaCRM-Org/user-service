@@ -4,7 +4,8 @@
 apiVersion: batch/v1
 kind: CronJob
 metadata:
-  name: {{ include "user-service.roleName" $ctx }}
+  # Kubernetes refuses a CronJob name above 52 characters; a shorter name stays as every other role has it.
+  name: {{ include "user-service.roleName" $ctx | trunc 52 | trimSuffix "-" }}
   labels:
     {{- include "user-service.roleLabels" $ctx | nindent 4 }}
 spec:

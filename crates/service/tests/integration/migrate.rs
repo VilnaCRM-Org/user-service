@@ -5,7 +5,7 @@ use std::process::Stdio;
 use std::time::Duration;
 
 use shared_infrastructure::persistence::migrator::MIGRATOR;
-use sqlx::PgPool;
+use sqlx::{PgPool, Postgres, Transaction};
 use tokio::time::Instant;
 
 use crate::support::{
@@ -275,4 +275,107 @@ fn production_refuses_an_unencrypted_migration_connection() {
     assert_eq!(output.status.code(), Some(2));
     assert_eq!(stdout(&output), "");
     assert!(stderr(&output).starts_with("DATABASE_URL: must set sslmode="));
+}
+
+/// The migration that creates `oauth2_refresh_tokens_client_idx` concurrently, and the one before it.
+const BEFORE_CONCURRENT_INDEX: i64 = 20_271_201_000_100;
+const INDEX: &str = "public.oauth2_refresh_tokens_client_idx";
+
+/// A transaction that wrote the table of [`INDEX`] and stays open: a concurrent build waits for it.
+async fn open_writer(pool: &PgPool) -> Transaction<'static, Postgres> {
+    let mut writer = pool.begin().await.unwrap();
+    sqlx::query("LOCK TABLE oauth2_refresh_tokens IN ROW EXCLUSIVE MODE")
+        .execute(&mut *writer)
+        .await
+        .unwrap();
+    writer
+}
+
+async fn index_is_valid(pool: &PgPool) -> bool {
+    sqlx::query_scalar("SELECT indisvalid FROM pg_index WHERE indexrelid = $1::regclass")
+        .bind(INDEX)
+        .fetch_one(pool)
+        .await
+        .unwrap()
+}
+
+#[sqlx::test(migrations = false)]
+async fn an_index_that_a_lock_timeout_left_invalid_fails_every_later_run_until_it_is_repaired(
+    pool: PgPool,
+) {
+    MIGRATOR
+        .run_to(BEFORE_CONCURRENT_INDEX, &pool)
+        .await
+        .unwrap();
+    let url = direct_database_url(&pool).await;
+    let scratch = Scratch::new();
+    let variables = [
+        ("APP_ENV", "test"),
+        ("DATABASE_URL", url.as_str()),
+        ("DATABASE_LOCK_TIMEOUT", "1s"),
+    ];
+    let writer = open_writer(&pool).await;
+    let timed_out = scratch.run(&["migrate"], &variables);
+    writer.rollback().await.unwrap();
+    assert_eq!(timed_out.status.code(), Some(1));
+    assert!(stderr(&timed_out).contains("lock timeout"));
+
+    // The retry skips the index by its name and records the migration; the next run has nothing
+    // pending. Both must say that the index is broken.
+    for _ in 0..2 {
+        let retry = scratch.run(&["migrate"], &variables);
+        assert_eq!(retry.status.code(), Some(1), "{}", stdout(&retry));
+        assert_eq!(
+            stderr(&retry),
+            format!(
+                "error: invalid index {INDEX}, PostgreSQL does not use it: repair it over the \
+                 migration connection with `REINDEX INDEX CONCURRENTLY {INDEX};`\n"
+            )
+        );
+    }
+    assert!(!index_is_valid(&pool).await);
+
+    sqlx::query("REINDEX INDEX CONCURRENTLY public.oauth2_refresh_tokens_client_idx")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let repaired = scratch.run(&["migrate"], &variables);
+
+    assert!(repaired.status.success(), "{}", stderr(&repaired));
+    assert_eq!(stdout(&repaired), "applied 0 migration(s)\n");
+    assert!(index_is_valid(&pool).await);
+}
+
+#[sqlx::test(migrations = false)]
+async fn an_index_that_another_session_is_still_building_is_reported_as_in_progress(pool: PgPool) {
+    MIGRATOR.run(&pool).await.unwrap();
+    let url = direct_database_url(&pool).await;
+    let writer = open_writer(&pool).await;
+    let builder = pool.clone();
+    let build = tokio::spawn(async move {
+        sqlx::query("CREATE INDEX CONCURRENTLY probe_idx ON oauth2_refresh_tokens (client)")
+            .execute(&builder)
+            .await
+    });
+    while !sqlx::query_scalar::<_, bool>(
+        "SELECT EXISTS (SELECT 1 FROM pg_stat_progress_create_index \
+         WHERE datname = current_database() AND index_relid <> 0)",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap()
+    {
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+
+    let output = Scratch::new().run(&["migrate"], &[("APP_ENV", "test"), ("DATABASE_URL", &url)]);
+    writer.rollback().await.unwrap();
+    build.await.unwrap().unwrap();
+
+    assert!(output.status.success(), "{}", stderr(&output));
+    assert_eq!(
+        stderr(&output),
+        "index public.probe_idx is still being built by another session: run migrate again once it \
+         has finished\n"
+    );
 }
