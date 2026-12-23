@@ -20,7 +20,7 @@ members = [
 ]
 
 [workspace.package]
-version = "2.10.1"
+version = "2.10.2"
 edition = "2024"
 # The same full version as `rust-toolchain.toml` and the builder image tag (NFR13, G31 rule (c)).
 rust-version = "1.100.1"

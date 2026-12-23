@@ -2,6 +2,15 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## v2.10.2 (2026-12-23)
+
+### Bug Fixes
+
+- **#621:** keep a stopped worker visible on the dashboard (#628) (62726c0)
+
+
+- - -
+
 ## v2.10.1 (2026-12-23)
 
 ### Bug Fixes
