@@ -10,7 +10,6 @@
 //! to the store in one transaction; the read cache of the account is forgotten with it. A pending
 //! e-mail change is withdrawn with it, as a password change through the profile update does.
 
-use crate::audit;
 use std::sync::Arc;
 
 use shared_domain::{
@@ -28,6 +27,7 @@ use user_domain::user::{
     EventContext, PasswordAlreadySet, User, UserRepository, UserRepositoryError,
 };
 
+use crate::audit;
 use crate::command::update_user::{Raised, Revocation, update_messages};
 use crate::query::get_user::access::{owns, user_role};
 use crate::step_up::{StepUp, StepUpError};

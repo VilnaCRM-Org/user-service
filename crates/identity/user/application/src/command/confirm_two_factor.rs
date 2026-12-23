@@ -7,10 +7,10 @@
 //! 30 s window (RFC 6238 section 5.2). The account with its watermark, the codes, the revocation
 //! and the events are stored in one transaction.
 
-use crate::audit;
 use std::sync::Arc;
 use std::time::SystemTime;
 
+use crate::audit;
 use crate::session_guard::SessionGuard;
 use serde_json::json;
 use shared_application::outbox::EnvelopeError;

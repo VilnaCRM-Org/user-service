@@ -1,3 +1,4 @@
+use crate::audit::doubles::assert_refused;
 use shared_domain::{AuditKind, AuditSubject, Clock as _, Uuid};
 use std::time::Duration;
 
@@ -73,6 +74,7 @@ async fn the_first_step_needs_a_recent_sign_in_and_stores_nothing_without_it() {
         );
         assert_eq!(rig.challenges.len(), 0);
         assert!(rig.verifier.started.lock().unwrap().is_empty());
+        assert_refused(&rig.audit, "reauthentication_required");
     }
 }
 
@@ -735,4 +737,17 @@ fn the_debug_form_of_a_registration_request_names_the_challenge_only() {
 
     assert!(text.contains("c1"));
     assert!(!text.contains("secret label"));
+}
+
+#[tokio::test]
+async fn a_completion_by_an_anonymous_caller_is_audited() {
+    let rig = ready();
+
+    let refused = rig.handler.complete(None, &complete("Laptop")).await;
+
+    assert!(refused.is_err());
+    let lines = rig.audit.events();
+    assert_eq!(lines.len(), 1);
+    assert_eq!(lines[0].kind, AuditKind::AccountChangeRefused);
+    assert_eq!(lines[0].subject, AuditSubject::Anonymous);
 }

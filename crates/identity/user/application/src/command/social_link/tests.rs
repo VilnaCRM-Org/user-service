@@ -349,6 +349,7 @@ async fn complete_ends_when_the_session_that_started_the_link_has_ended() {
         assert!(rig.provider.exchanged.lock().unwrap().is_empty());
         assert!(rig.identities.identities.lock().unwrap().is_empty());
         assert_eq!(rig.events.types().len(), 0);
+        assert_refused(&rig.audit, "unauthenticated");
     }
 }
 

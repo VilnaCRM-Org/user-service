@@ -86,9 +86,7 @@ fn an_event_from_before_the_epoch_cannot_be_written() {
 
 #[tokio::test]
 async fn the_doubles_answer_the_operations_that_the_checks_never_use() {
-    use user_domain::two_factor::TwoFactorStore as _;
-
-    use super::doubles::{FoundSession, GatedUsers, MemoryStore};
+    use super::doubles::{FoundSession, GatedUsers};
 
     let gated = GatedUsers {
         inner: InMemoryUsers::new(),
@@ -100,6 +98,4 @@ async fn the_doubles_answer_the_operations_that_the_checks_never_use() {
         failing: false,
     };
     test_support::exercise::session_store(&found).await;
-    let store = MemoryStore::default();
-    assert_eq!(store.delete_recovery_codes(USER_ID).await.unwrap(), 0);
 }

@@ -1,3 +1,4 @@
+use crate::audit::doubles::assert_refused;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -200,6 +201,7 @@ async fn the_removal_needs_a_recent_sign_in_and_removes_nothing_without_it() {
             "{error:?}"
         );
         assert_eq!(ids(&rig), ["row-1"]);
+        assert_refused(&rig.audit, "reauthentication_required");
     }
 }
 

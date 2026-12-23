@@ -1,7 +1,9 @@
+use crate::audit::doubles::assert_refused;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
+use crate::command::sign_in::doubles::RecordedAudit;
 use crate::step_up::doubles::{signed_in, signed_out};
 use shared_domain::port::storage::{ObjectStore, StorageError, StoredObject};
 use shared_domain::{Command as _, CommandHandler as _};
@@ -112,6 +114,7 @@ fn handler(
     behaviour: Behaviour,
 ) -> UploadAvatarHandler {
     UploadAvatarHandler::new(UploadAvatarPorts {
+        audit: Arc::new(RecordedAudit::default()),
         users,
         processor: Arc::new(Processor(behaviour)),
         store: Arc::<FakeObjectStore>::clone(store),
@@ -228,6 +231,7 @@ async fn the_old_object_stays_when_it_cannot_be_deleted_after_the_save() {
     let users = users();
     let store = Arc::new(DeleteFails(FakeObjectStore::new()));
     let handler = UploadAvatarHandler::new(UploadAvatarPorts {
+        audit: Arc::new(RecordedAudit::default()),
         users: Arc::<InMemoryUsers>::clone(&users),
         processor: Arc::new(Processor(Behaviour::Encode)),
         store,
@@ -363,6 +367,7 @@ impl AvatarProcessor for Overlap {
 async fn most_decoded_at_once(permits: usize) -> usize {
     let processor = Arc::new(Overlap::default());
     let handler = UploadAvatarHandler::new(UploadAvatarPorts {
+        audit: Arc::new(RecordedAudit::default()),
         users: users(),
         processor: Arc::<Overlap>::clone(&processor),
         store: store_with_old(),
@@ -395,6 +400,7 @@ async fn a_closed_semaphore_is_an_encoding_failure() {
     let decodes = Arc::new(Semaphore::new(1));
     decodes.close();
     let handler = UploadAvatarHandler::new(UploadAvatarPorts {
+        audit: Arc::new(RecordedAudit::default()),
         users: users(),
         processor: Arc::new(Processor(Behaviour::Encode)),
         store: Arc::<FakeObjectStore>::clone(&store),
@@ -415,6 +421,7 @@ async fn a_session_that_ended_or_cannot_be_read_stores_nothing() {
     for session_fails in [false, true] {
         let store = store_with_old();
         let handler = UploadAvatarHandler::new(UploadAvatarPorts {
+            audit: Arc::new(RecordedAudit::default()),
             users: users(),
             processor: Arc::new(Processor(Behaviour::Encode)),
             store: Arc::<FakeObjectStore>::clone(&store),
@@ -437,4 +444,26 @@ async fn a_session_that_ended_or_cannot_be_read_stores_nothing() {
         );
         assert_eq!(store.keys().unwrap(), vec![OLD_KEY.to_owned()]);
     }
+}
+
+#[tokio::test]
+async fn a_refused_upload_is_audited() {
+    let audit = Arc::new(RecordedAudit::default());
+    let store = store_with_old();
+    let handler = UploadAvatarHandler::new(UploadAvatarPorts {
+        audit: Arc::<RecordedAudit>::clone(&audit),
+        users: users(),
+        processor: Arc::new(Processor(Behaviour::Encode)),
+        store: Arc::<FakeObjectStore>::clone(&store),
+        session: signed_in(),
+        ids: Arc::new(SequenceUuidGenerator::starting_at(1)),
+        decodes: Arc::new(Semaphore::new(1)),
+    });
+
+    let refused = handler
+        .handle(command(OTHER, Some(owner()), Ok(b"image".to_vec())))
+        .await;
+
+    assert!(refused.is_err());
+    assert_refused(&audit, "forbidden");
 }

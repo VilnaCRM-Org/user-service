@@ -19,7 +19,6 @@
 pub mod error;
 pub mod event;
 
-use crate::audit;
 use std::sync::Arc;
 use std::time::SystemTime;
 
@@ -31,6 +30,7 @@ use user_domain::passkey::{
 use user_domain::social::SocialIdentityRepository;
 use user_domain::user::{User, UserRepository};
 
+use crate::audit;
 use crate::query::get_user::access::user_role;
 use crate::step_up::StepUp;
 pub use error::{PasskeyManagementError, PasskeyManagementFailure};

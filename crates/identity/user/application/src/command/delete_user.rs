@@ -8,7 +8,6 @@
 //! The avatar object is removed right after the commit, as the PHP handler does, and the subscribers
 //! of the event remove it again (a repeated delete is harmless) and clear the caches.
 
-use crate::audit;
 use shared_domain::AuditLog;
 use std::sync::Arc;
 
@@ -21,6 +20,7 @@ use user_domain::access_token::Principal;
 use user_domain::deletion::{AccountRemoval, AccountRemovalError, AccountRemover};
 use user_domain::user::{EventContext, User, UserRepository, UserRepositoryError};
 
+use crate::audit;
 use crate::command::upload_avatar::forget;
 use crate::deletion::UserDeletionCleanups;
 use crate::query::get_user::access::{owns, user_role};

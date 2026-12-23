@@ -79,11 +79,11 @@ impl TwoFactorError {
             Self::AccessDenied => Some("forbidden"),
             Self::ReauthenticationRequired => Some("reauthentication_required"),
             Self::AccountUnconfirmed => Some("account_unconfirmed"),
+            Self::TooManyAttempts { .. } => Some("second_factor_locked"),
             Self::AlreadyEnabled
             | Self::NotEnabled
             | Self::SetupNotInitiated
             | Self::CodeInvalid
-            | Self::TooManyAttempts { .. }
             | Self::Unavailable { .. }
             | Self::Failed(..) => None,
         }

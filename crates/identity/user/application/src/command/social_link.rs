@@ -11,7 +11,6 @@
 
 pub mod events;
 
-use crate::audit;
 use shared_domain::AuditLog;
 use std::sync::Arc;
 
@@ -25,6 +24,7 @@ use user_domain::social::{
 };
 use user_domain::user::{User, UserRepository, UserRepositoryError};
 
+use crate::audit;
 use crate::step_up::{StepUp, StepUpError};
 use events::{Change, SocialEvents};
 

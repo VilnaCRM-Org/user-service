@@ -6,6 +6,7 @@
 //! object is removed after the save, and a failure of that removal is only logged: the database
 //! change is committed and the object is unreachable, as in the PHP `FailSafeAvatarStorage`.
 
+use shared_domain::AuditLog;
 use std::sync::Arc;
 
 use shared_domain::port::storage::{ObjectStore, StorageError};
@@ -15,6 +16,7 @@ use user_domain::access_token::Principal;
 use user_domain::avatar::{AvatarError, AvatarProcessingError, AvatarProcessor, generate_key};
 use user_domain::user::{AvatarKey, User, UserColumn, UserRepository, UserRepositoryError};
 
+use crate::audit;
 use crate::query::get_user::access::{owns, user_role};
 use crate::session_guard::SessionGuard;
 use user_domain::session::SessionStoreError;
@@ -71,6 +73,8 @@ pub enum UploadAvatarError {
 /// What the handler needs.
 #[derive(Debug, Clone)]
 pub struct UploadAvatarPorts {
+    /// The `auth_audit` channel.
+    pub audit: Arc<dyn AuditLog>,
     /// Finds and saves the user.
     pub users: Arc<dyn UserRepository>,
     /// Re-encodes the upload.
@@ -194,7 +198,31 @@ fn orphaned(key: &AvatarKey, error: &StorageError) {
 #[async_trait::async_trait]
 impl CommandHandler<UploadAvatar> for UploadAvatarHandler {
     async fn handle(&self, command: UploadAvatar) -> Result<(), UploadAvatarError> {
-        self.upload(command).await
+        let caller = command.caller.clone();
+        self.upload(command).await.inspect_err(|error| {
+            audit::refused_change(
+                self.ports.audit.as_ref(),
+                caller.as_ref().map(Principal::subject),
+                caller.as_ref().and_then(Principal::session_id),
+                error.refusal(),
+            );
+        })
+    }
+}
+
+impl UploadAvatarError {
+    /// The reason of the audit line, when the caller may not make the change.
+    pub(crate) const fn refusal(&self) -> Option<&'static str> {
+        match self {
+            Self::Forbidden => Some("forbidden"),
+            Self::Unauthenticated => Some("unauthenticated"),
+            Self::NotFound
+            | Self::Sessions(..)
+            | Self::Invalid(..)
+            | Self::EncodingFailed
+            | Self::Storage(..)
+            | Self::Users(..) => None,
+        }
     }
 }
 

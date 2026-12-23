@@ -1,9 +1,9 @@
 //! Turns two-factor authentication off (`DisableTwoFactorCommandHandler`): a TOTP code or a
 //! recovery code proves the owner, the secret and the recovery codes are removed.
 
-use crate::audit;
 use std::sync::Arc;
 
+use crate::audit;
 use crate::session_guard::SessionGuard;
 use shared_domain::{AuditEvent, AuditKind, AuditLog, AuditSubject, Clock, UuidGenerator};
 use user_domain::access_token::Principal;

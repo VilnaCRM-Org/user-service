@@ -1,7 +1,6 @@
 //! Replaces the recovery codes (`RegenerateRecoveryCodesCommandHandler`): every old code stops
 //! working and eight new ones are shown once. It needs a recent sign-in (sudo mode).
 
-use crate::audit;
 use shared_domain::AuditLog;
 use std::sync::Arc;
 use std::time::Duration;
@@ -12,6 +11,7 @@ use user_domain::session::{SessionStore, SessionStoreError};
 use user_domain::two_factor::TwoFactorEnrollment;
 use user_domain::user::UserRepository;
 
+use crate::audit;
 use crate::session_guard::active_session;
 
 use super::two_factor::{RecoveryCodeIssuer, TwoFactorError, resolve};

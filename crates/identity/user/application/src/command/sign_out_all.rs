@@ -5,7 +5,6 @@
 //! sessions this call revoked is written to the outbox in the same transaction, also when that
 //! number is zero.
 
-use crate::audit;
 use serde_json::json;
 use shared_application::outbox::user_event_message;
 use shared_domain::BoxError;
@@ -13,6 +12,7 @@ use user_domain::access_token::Principal;
 use user_domain::session::AllSessionsRevoked;
 use user_domain::session::sign_out::{SIGN_OUT_ALL_REASON, SignOutError};
 
+use crate::audit;
 use crate::session_guard::SessionGuard;
 
 use super::sign_out::{SignOutFailure, SignOutPorts, audit_event, user_of};
