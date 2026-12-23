@@ -1,6 +1,6 @@
 use std::process::ExitCode;
 
-use shared_domain::port::sampling::{ConsumerBacklog, ConsumerBacklogUnavailable};
+use shared_domain::port::sampling::ConsumerBacklog;
 use shared_domain::{Counter, Label, Metrics as _};
 
 use super::*;
@@ -203,11 +203,11 @@ struct Waiting;
 
 #[async_trait::async_trait]
 impl ConsumerBacklogProbe for Waiting {
-    async fn backlog(&self) -> Result<ConsumerBacklog, ConsumerBacklogUnavailable> {
-        Ok(ConsumerBacklog {
-            lag: 5,
-            dead_letters: 1,
-        })
+    async fn backlog(&self) -> ConsumerBacklog {
+        ConsumerBacklog {
+            lag: Ok(5),
+            dead_letters: Ok(1),
+        }
     }
 }
 

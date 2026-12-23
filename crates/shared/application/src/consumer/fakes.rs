@@ -6,7 +6,8 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
 use shared_domain::port::consumption::{
-    Claim, IncomingRecord, MessageKey, MessageSource, ProcessedMessages, ProcessedStoreError,
+    Claim, DeadLetterSource, IncomingRecord, MessageKey, MessageSource, ProcessedMessages,
+    ProcessedStoreError,
 };
 use shared_domain::port::messaging::{Heartbeat, MessagePublisher, MessagingError, OutgoingRecord};
 use shared_domain::{Counter, Gauge, Histogram, Label, Metrics};
@@ -46,6 +47,13 @@ pub(super) struct ScriptedSource {
     pub(super) commits: Mutex<Vec<Vec<IncomingRecord>>>,
     pub(super) fail_commit: Mutex<bool>,
     pub(super) poll_calls: AtomicUsize,
+    /// The group of the source committed nothing although the topic holds records.
+    pub(super) never_committed: Mutex<bool>,
+    /// The offsets of the group cannot be read.
+    pub(super) fail_offsets: Mutex<bool>,
+    /// The member got no partition.
+    pub(super) unassigned: Mutex<bool>,
+    pub(super) closed: AtomicUsize,
 }
 
 impl ScriptedSource {
@@ -76,6 +84,24 @@ impl MessageSource for ScriptedSource {
         }
         self.commits.lock().unwrap().push(records.to_vec());
         Ok(())
+    }
+}
+
+#[async_trait::async_trait]
+impl DeadLetterSource for ScriptedSource {
+    async fn never_committed(&self) -> Result<bool, MessagingError> {
+        if *self.fail_offsets.lock().unwrap() {
+            return Err(MessagingError::Unavailable);
+        }
+        Ok(*self.never_committed.lock().unwrap())
+    }
+
+    async fn assigned(&self) -> bool {
+        !*self.unassigned.lock().unwrap()
+    }
+
+    async fn close(&self) {
+        self.closed.fetch_add(1, Ordering::SeqCst);
     }
 }
 

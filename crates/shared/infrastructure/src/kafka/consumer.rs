@@ -14,10 +14,11 @@ use krafka::ConsumerRecord;
 use krafka::consumer::{
     AutoOffsetReset, Consumer, IsolationLevel, OffsetAndMetadata, TopicPartition,
 };
-use shared_domain::port::consumption::{IncomingRecord, MessageSource};
+use shared_domain::port::consumption::{DeadLetterSource, IncomingRecord, MessageSource};
 use shared_domain::port::messaging::MessagingError;
 use tokio::sync::Mutex;
 
+use super::backlog::{BacklogTarget, uncommitted_records};
 use super::{Connector, Failure, KafkaSettings, timed_out};
 
 /// The group, the topics and the size of a poll of a source.
@@ -95,6 +96,31 @@ impl KrafkaSource {
         if slot.as_ref().is_some_and(|kept| Arc::ptr_eq(kept, used)) {
             *slot = None;
         }
+    }
+
+    async fn history_without_a_commit(&self) -> Result<bool, Failure> {
+        let kafka = self.connector.connect().await?;
+        let target = BacklogTarget {
+            group: self.config.group.clone(),
+            topics: self.config.topics.clone(),
+        };
+        let timeout = self.connector.settings.request_timeout;
+        tokio::time::timeout(timeout, uncommitted_records(&kafka, &target))
+            .await
+            .map_err(timed_out)?
+    }
+
+    /// Leaves the group with the kept consumer, within the request time-out.
+    async fn leave(&self) -> Result<(), Failure> {
+        let Some(consumer) = self.consumer.lock().await.take() else {
+            return Ok(());
+        };
+        let timeout = self.connector.settings.request_timeout;
+        let closed = tokio::time::timeout(timeout, consumer.close())
+            .await
+            .map_err(timed_out)?;
+        drop(consumer);
+        Ok(closed?)
     }
 
     /// One poll: connects when needed and waits for records at most `wait`. A failure forgets the
@@ -182,6 +208,29 @@ impl MessageSource for KrafkaSource {
         self.commit_after(records)
             .await
             .map_err(|failure| failure.log("commit"))
+    }
+}
+
+#[async_trait]
+impl DeadLetterSource for KrafkaSource {
+    async fn never_committed(&self) -> Result<bool, MessagingError> {
+        self.history_without_a_commit()
+            .await
+            .map_err(|failure| failure.log("offsets"))
+    }
+
+    async fn assigned(&self) -> bool {
+        let kept = self.consumer.lock().await.clone();
+        match kept {
+            Some(consumer) => !consumer.assignment().await.is_empty(),
+            None => false,
+        }
+    }
+
+    async fn close(&self) {
+        if let Err(failure) = self.leave().await {
+            failure.log("close");
+        }
     }
 }
 

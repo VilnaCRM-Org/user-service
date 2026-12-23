@@ -263,6 +263,10 @@ fn the_exposed_metric_names_are_this_literal_catalogue() {
     let expected = [
         ("user_service_account_lockouts_total", "counter"),
         ("user_service_client_address_fallbacks_total", "counter"),
+        (
+            "user_service_consumer_backlog_last_success_timestamp_seconds",
+            "gauge",
+        ),
         ("user_service_consumer_lag", "gauge"),
         ("user_service_consumer_last_poll_timestamp_seconds", "gauge"),
         (

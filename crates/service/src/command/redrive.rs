@@ -37,6 +37,13 @@ fn render(report: &RedriveReport, dry_run: bool) -> String {
     } else {
         format!("redriven {} message(s)", report.republished)
     });
+    if dry_run && report.never_committed {
+        lines.push(
+            "the redrive group holds no committed offset: a redrive starts at the oldest record, \
+             may publish records that were redriven before, and needs --from-oldest"
+                .to_owned(),
+        );
+    }
     lines.join("\n")
 }
 
@@ -57,6 +64,7 @@ async fn execute(settings: &WorkerSettings, args: &RedriveArgs) -> Result<Redriv
     let request = RedriveRequest {
         limit: usize::try_from(args.limit).unwrap_or(usize::MAX),
         dry_run: args.dry_run,
+        from_oldest: args.from_oldest,
     };
     Ok(redrive(&source, &publisher, request).await?)
 }

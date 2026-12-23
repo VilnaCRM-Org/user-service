@@ -8,15 +8,18 @@
 
 use std::future::Future;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, UNIX_EPOCH};
 
 use shared_domain::port::sampling::{
     BacklogProbe, BacklogUnavailable, ConsumerBacklogProbe, ConsumerBacklogUnavailable, PoolProbe,
 };
-use shared_domain::{Gauge, Metrics};
+use shared_domain::{Clock, Gauge, Metrics};
 
 /// How often the gauges are sampled.
 pub const SAMPLE_INTERVAL: Duration = Duration::from_secs(15);
+
+/// The probe of the consumer backlogs and the clock that dates its last full answer.
+type Consumer = (Arc<dyn ConsumerBacklogProbe>, Arc<dyn Clock>);
 
 /// Reads the probes and sets the gauges.
 #[derive(Debug)]
@@ -24,7 +27,7 @@ pub struct Sampler {
     metrics: Arc<dyn Metrics>,
     pool: Option<Arc<dyn PoolProbe>>,
     backlog: Option<Arc<dyn BacklogProbe>>,
-    consumer: Option<Arc<dyn ConsumerBacklogProbe>>,
+    consumer: Option<Consumer>,
     interval: Duration,
 }
 
@@ -33,7 +36,7 @@ fn log_unreadable(error: BacklogUnavailable) {
 }
 
 fn log_broker_unreadable(error: ConsumerBacklogUnavailable) {
-    tracing::warn!(error = %error, "the consumer backlog gauges keep their last values");
+    tracing::warn!(error = %error, "a consumer backlog gauge keeps its last value");
 }
 
 /// A count as a gauge value; a count above `u32::MAX` reads as `u32::MAX`.
@@ -68,10 +71,15 @@ impl Sampler {
         self
     }
 
-    /// The same sampler, also reading the consumer lag and the dead letters from `probe`.
+    /// The same sampler, also reading the consumer lag and the dead letters from `probe`, and
+    /// noting by `clock` when it last read both.
     #[must_use]
-    pub fn with_consumer_backlog(mut self, probe: Arc<dyn ConsumerBacklogProbe>) -> Self {
-        self.consumer = Some(probe);
+    pub fn with_consumer_backlog(
+        mut self,
+        probe: Arc<dyn ConsumerBacklogProbe>,
+        clock: Arc<dyn Clock>,
+    ) -> Self {
+        self.consumer = Some((probe, clock));
         self
     }
 
@@ -108,15 +116,30 @@ impl Sampler {
                 Err(error) => log_unreadable(error),
             }
         }
-        if let Some(probe) = &self.consumer {
-            match probe.backlog().await {
-                Ok(backlog) => {
-                    self.metrics.set(Gauge::ConsumerLag, gauge_of(backlog.lag));
-                    self.metrics
-                        .set(Gauge::DeadLetterMessages, gauge_of(backlog.dead_letters));
-                }
+        if let Some((probe, clock)) = &self.consumer {
+            self.sample_consumer(probe.as_ref(), clock.as_ref()).await;
+        }
+    }
+
+    /// Sets each consumer gauge that could be read; the other keeps its last value.
+    async fn sample_consumer(&self, probe: &dyn ConsumerBacklogProbe, clock: &dyn Clock) {
+        let backlog = probe.backlog().await;
+        let read = [
+            (Gauge::ConsumerLag, backlog.lag),
+            (Gauge::DeadLetterMessages, backlog.dead_letters),
+        ];
+        for (gauge, count) in read {
+            match count {
+                Ok(count) => self.metrics.set(gauge, gauge_of(count)),
                 Err(error) => log_broker_unreadable(error),
             }
+        }
+        if backlog.lag.is_ok() && backlog.dead_letters.is_ok() {
+            let since_epoch = clock.now().duration_since(UNIX_EPOCH).unwrap_or_default();
+            self.metrics.set(
+                Gauge::ConsumerBacklogLastSuccessTimestampSeconds,
+                since_epoch.as_secs_f64(),
+            );
         }
     }
 

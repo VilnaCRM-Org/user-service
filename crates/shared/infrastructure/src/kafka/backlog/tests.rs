@@ -76,9 +76,9 @@ async fn without_a_commit_every_record_kept_counts() {
     produce(&broker, TOPIC, 3).await;
     produce(&broker, DEAD, 2).await;
 
-    let backlog = bounded_test(probe(&broker).backlog()).await.unwrap();
+    let backlog = bounded_test(probe(&broker).backlog()).await;
 
-    assert_eq!((backlog.lag, backlog.dead_letters), (3, 2));
+    assert_eq!((backlog.lag, backlog.dead_letters), (Ok(3), Ok(2)));
 }
 
 #[tokio::test(start_paused = true)]
@@ -88,22 +88,25 @@ async fn committed_records_no_longer_count_and_the_next_read_sees_new_ones() {
     consume(&broker, 2).await;
     let probe = probe(&broker);
 
-    let caught_up = bounded_test(probe.backlog()).await.unwrap();
+    let caught_up = bounded_test(probe.backlog()).await;
     produce(&broker, TOPIC, 1).await;
-    let behind_again = bounded_test(probe.backlog()).await.unwrap();
+    let behind_again = bounded_test(probe.backlog()).await;
 
-    assert_eq!((caught_up.lag, caught_up.dead_letters), (0, 0));
-    assert_eq!(behind_again.lag, 1);
+    assert_eq!((caught_up.lag, caught_up.dead_letters), (Ok(0), Ok(0)));
+    assert_eq!(behind_again.lag, Ok(1));
     drop(probe);
 }
 
 #[tokio::test(start_paused = true)]
-async fn a_topic_that_does_not_exist_is_no_empty_backlog() {
+async fn a_topic_that_does_not_exist_is_no_empty_backlog_and_leaves_the_other_fresh() {
     let broker = Broker::start(&[TOPIC]);
 
     let backlog = bounded_test(probe(&broker).backlog()).await;
 
-    assert_eq!(backlog, Err(ConsumerBacklogUnavailable));
+    assert_eq!(
+        (backlog.lag, backlog.dead_letters),
+        (Ok(0), Err(ConsumerBacklogUnavailable))
+    );
 }
 
 #[tokio::test(start_paused = true)]
@@ -119,10 +122,10 @@ async fn a_broker_that_does_not_answer_fails_the_read_and_the_next_one_reconnect
     broker
         .fake
         .set_throttle(ApiKey::ListOffsets, Duration::ZERO);
-    let answered = bounded_test(probe.backlog()).await.unwrap();
+    let answered = bounded_test(probe.backlog()).await;
 
-    assert_eq!(failed, Err(ConsumerBacklogUnavailable));
-    assert_eq!(answered.lag, 1);
+    assert_eq!(failed.lag, Err(ConsumerBacklogUnavailable));
+    assert_eq!(answered.lag, Ok(1));
     drop(probe);
 }
 
@@ -143,4 +146,38 @@ fn a_partition_without_an_answer_fails_the_read() {
         assert!(matches!(answered(answer), Err(Failure::Broker)));
     }
     assert!(matches!(answered(Some(&Ok::<u8, u8>(3))), Ok(&3)));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_commit_that_retention_passed_counts_from_the_oldest_record_kept() {
+    let broker = Broker::start(&[TOPIC, DEAD]);
+    produce(&broker, TOPIC, 1).await;
+    consume(&broker, 1).await;
+    produce(&broker, TOPIC, 4).await;
+    // Retention dropped the first three records, two of them beyond the commit.
+    broker
+        .fake
+        .with_state(|state| state.partition_mut(TOPIC, 0).unwrap().log_start_offset = 3);
+
+    let backlog = bounded_test(probe(&broker).backlog()).await;
+
+    assert_eq!(backlog.lag, Ok(2));
+}
+
+#[tokio::test(start_paused = true)]
+async fn only_a_group_with_records_and_no_commit_starts_at_the_oldest() {
+    let broker = Broker::start(&[TOPIC]);
+    let kafka = broker.connector().connect().await.unwrap();
+    let group = target(GROUP, TOPIC);
+    let empty = uncommitted_records(&kafka, &group).await;
+    produce(&broker, TOPIC, 1).await;
+    let unread = uncommitted_records(&kafka, &group).await;
+    consume(&broker, 1).await;
+    let committed = uncommitted_records(&kafka, &group).await;
+
+    assert!(matches!(
+        (empty, unread, committed),
+        (Ok(false), Ok(true), Ok(false))
+    ));
+    drop(kafka);
 }

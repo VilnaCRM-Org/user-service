@@ -31,6 +31,7 @@ async fn a_dry_run_lists_the_messages_and_changes_nothing() {
         RedriveRequest {
             limit: 10,
             dry_run: true,
+            from_oldest: false,
         },
     )
     .await
@@ -69,6 +70,7 @@ async fn a_redrive_republishes_with_the_same_identity_and_commits_what_it_took()
         RedriveRequest {
             limit: 10,
             dry_run: false,
+            from_oldest: false,
         },
     )
     .await
@@ -106,6 +108,7 @@ async fn the_limit_caps_what_is_taken_and_committed() {
         RedriveRequest {
             limit: 2,
             dry_run: false,
+            from_oldest: false,
         },
     )
     .await
@@ -133,6 +136,7 @@ async fn polling_goes_on_until_the_limit_and_stops_after_three_empty_polls() {
         RedriveRequest {
             limit: 5,
             dry_run: false,
+            from_oldest: false,
         },
     )
     .await
@@ -153,6 +157,7 @@ async fn an_empty_topic_gives_an_empty_report_and_no_commit() {
         RedriveRequest {
             limit: 5,
             dry_run: false,
+            from_oldest: false,
         },
     )
     .await
@@ -175,6 +180,7 @@ async fn a_failed_publication_stops_and_commits_what_went_back() {
         RedriveRequest {
             limit: 5,
             dry_run: false,
+            from_oldest: false,
         },
     )
     .await
@@ -182,7 +188,7 @@ async fn a_failed_publication_stops_and_commits_what_went_back() {
 
     assert_eq!(
         error,
-        RedriveError {
+        RedriveError::Broker {
             republished: 0,
             cause: MessagingError::Unavailable
         }
@@ -208,12 +214,13 @@ async fn a_failed_poll_after_a_republication_still_commits_it() {
         RedriveRequest {
             limit: 5,
             dry_run: false,
+            from_oldest: false,
         },
     )
     .await
     .unwrap_err();
 
-    assert_eq!(error.republished, 1);
+    assert!(matches!(error, RedriveError::Broker { republished: 1, .. }));
     assert_eq!(source.commits.lock().unwrap().len(), 1);
 }
 
@@ -229,6 +236,7 @@ async fn a_failed_commit_is_reported() {
         RedriveRequest {
             limit: 5,
             dry_run: false,
+            from_oldest: false,
         },
     )
     .await
@@ -236,9 +244,96 @@ async fn a_failed_commit_is_reported() {
 
     assert_eq!(
         error,
-        RedriveError {
+        RedriveError::Broker {
             republished: 1,
             cause: MessagingError::Unavailable
         }
     );
+}
+
+/// A request for up to ten messages that does not allow a read from the oldest record.
+fn request(dry_run: bool) -> RedriveRequest {
+    RedriveRequest {
+        limit: 10,
+        dry_run,
+        from_oldest: false,
+    }
+}
+
+fn uncommitted() -> ScriptedSource {
+    let source = ScriptedSource::with(vec![Ok(vec![dead_letter(4)])]);
+    *source.never_committed.lock().unwrap() = true;
+    source
+}
+
+#[tokio::test]
+async fn a_group_without_a_commit_publishes_nothing() {
+    let source = uncommitted();
+    let publisher = RecordingPublisher::default();
+
+    let outcome = redrive(&source, &publisher, request(false)).await;
+
+    assert_eq!(outcome, Err(RedriveError::NoCommit));
+    assert!(publisher.published.lock().unwrap().is_empty());
+    assert_eq!(source.closed.load(Ordering::SeqCst), 1);
+}
+
+#[tokio::test]
+async fn a_dry_run_and_the_flag_read_from_the_oldest_record() {
+    for (dry_run, republished) in [(true, 0), (false, 1)] {
+        let source = uncommitted();
+        let publisher = RecordingPublisher::default();
+        let asked = RedriveRequest {
+            from_oldest: !dry_run,
+            ..request(dry_run)
+        };
+
+        let report = redrive(&source, &publisher, asked).await.unwrap();
+
+        assert_eq!(
+            (report.republished, report.never_committed),
+            (republished, true)
+        );
+        assert_eq!(source.closed.load(Ordering::SeqCst), 1);
+    }
+}
+
+#[tokio::test]
+async fn a_run_without_a_partition_is_no_empty_topic() {
+    let source = ScriptedSource::default();
+    *source.unassigned.lock().unwrap() = true;
+
+    let outcome = redrive(&source, &RecordingPublisher::default(), request(true)).await;
+
+    assert_eq!(outcome, Err(RedriveError::NotAssigned));
+    assert_eq!(source.closed.load(Ordering::SeqCst), 1);
+}
+
+#[tokio::test]
+async fn a_failed_poll_leaves_the_group_too() {
+    let source = ScriptedSource::with(vec![Err(MessagingError::Unavailable)]);
+
+    let outcome = redrive(&source, &RecordingPublisher::default(), request(false)).await;
+
+    assert!(outcome.is_err());
+    assert_eq!(source.closed.load(Ordering::SeqCst), 1);
+}
+
+#[tokio::test]
+async fn offsets_that_cannot_be_read_publish_nothing() {
+    let source = ScriptedSource::with(vec![Ok(vec![dead_letter(4)])]);
+    *source.fail_offsets.lock().unwrap() = true;
+    let publisher = RecordingPublisher::default();
+
+    let outcome = redrive(&source, &publisher, request(false)).await;
+
+    assert_eq!(
+        outcome,
+        Err(RedriveError::Broker {
+            republished: 0,
+            cause: MessagingError::Unavailable
+        })
+    );
+    assert!(publisher.published.lock().unwrap().is_empty());
+    assert_eq!(source.closed.load(Ordering::SeqCst), 1);
 }

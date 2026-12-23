@@ -6,7 +6,7 @@ Severity: warning. Alert defined in `deploy/helm/user-service/templates/promethe
 
 ## Meaning
 
-`user_service_consumer_lag` has been above `observability.thresholds.consumerLag` for 10 minutes: that many records of the events topic and of its retry topic are not committed by the consumer group. `consume` reads the offsets from the broker every 15 seconds; when the broker cannot answer, the gauge keeps its last value and the log says `the consumer backlog gauges keep their last values`.
+`user_service_consumer_lag` has been above `observability.thresholds.consumerLag` for 10 minutes: that many records of the events topic and of its retry topic are not committed by the consumer group. `consume` reads the offsets from the broker every 15 seconds; when the broker cannot answer, the gauge keeps its last value and the log says `a consumer backlog gauge keeps its last value`.
 
 ## Impact
 
