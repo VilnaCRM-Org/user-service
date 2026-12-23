@@ -40,7 +40,14 @@ A migration that touches a large table is split so that no step holds a lock for
 
 In a deployed environment the production image runs the same step with its first argument: `migrate` applies and `migrate revert` reverts. The compose files run it as the one-shot service `migrate`, which the service `app` waits for.
 
-The migrate Job of the chart sets `DATABASE_LOCK_TIMEOUT` to `migrate.lockTimeout` (2 seconds): every query on a table queues behind a migration that waits to change it, so the step gives up early and the Job retries it (`migrate.backoffLimit`, 5, within `migrate.activeDeadlineSeconds`). A retry is enough for a migration that runs in a transaction, which is rolled back whole. It is not enough for `CREATE INDEX CONCURRENTLY`: a lock timeout there leaves an INVALID index, the retry skips it because of `IF NOT EXISTS` and reports success. After a release that adds such a migration and logged a failed attempt, look for `SELECT indexrelid::regclass FROM pg_index WHERE NOT indisvalid`, drop each one with `DROP INDEX CONCURRENTLY` and create it again from its migration file.
+The migrate Job of the chart sets `DATABASE_LOCK_TIMEOUT` to `migrate.lockTimeout` (2 seconds): every query on a table queues behind a migration that waits to change it, so the step gives up early and the Job retries it (`migrate.backoffLimit`, 5, within `migrate.activeDeadlineSeconds`). A retry is enough for a migration that runs in a transaction, which is rolled back whole. It is not enough for `CREATE INDEX CONCURRENTLY`: a lock timeout there leaves an INVALID index, which the retry skips because of `IF NOT EXISTS` while it records the migration as applied. So `migrate` ends every run, also one with nothing pending, by looking for invalid indexes in the schema, and fails on one until it is repaired; it never changes an index itself. To repair:
+
+1. Read the failure: `kubectl -n <namespace> logs job/<migrate job>` shows `error: invalid index <schema>.<name>` and the command for each.
+2. Connect with `psql` as the migration role to the primary, not the pooler (the values of `DATABASE_MIGRATION_URL`), when no long transaction holds the table.
+3. Run the command of the message: `REINDEX INDEX CONCURRENTLY <name>;`. For a name that ends in `_ccnew` or `_ccold`, the leftover of a `REINDEX` that failed, the message says `DROP INDEX CONCURRENTLY <name>;`. A unique index that fails on duplicate rows needs those rows corrected first.
+4. Run the release again (or `migrate`): it succeeds when no invalid index is left.
+
+An index that another session is still building is invalid too; `migrate` says so and succeeds.
 
 Rules:
 
