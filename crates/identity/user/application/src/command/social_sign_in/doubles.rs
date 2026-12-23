@@ -168,6 +168,21 @@ impl MemoryIdentities {
     }
 }
 
+impl MemoryIdentities {
+    /// Stores `identity`, unless the store is set to refuse it.
+    pub(crate) async fn insert(
+        &self,
+        identity: &SocialIdentity,
+    ) -> Result<(), SocialIdentityError> {
+        self.check()?;
+        if let Some(error) = self.insert_refused {
+            return Err(error);
+        }
+        locked(&self.identities).push(identity.clone());
+        Ok(())
+    }
+}
+
 #[async_trait]
 impl SocialIdentityRepository for MemoryIdentities {
     async fn link_if_unchanged(
@@ -179,20 +194,11 @@ impl SocialIdentityRepository for MemoryIdentities {
         if self.password_changed {
             return Ok(false);
         }
-        match forgotten {
-            Some(record) => self.save_and_forget_unlink(identity, record).await?,
-            None => self.insert(identity).await?,
+        self.insert(identity).await?;
+        if let Some(record) = forgotten {
+            locked(&self.unlinks).retain(|r| r.id != record.id);
         }
         Ok(true)
-    }
-
-    async fn insert(&self, identity: &SocialIdentity) -> Result<(), SocialIdentityError> {
-        self.check()?;
-        if let Some(error) = self.insert_refused {
-            return Err(error);
-        }
-        locked(&self.identities).push(identity.clone());
-        Ok(())
     }
 
     async fn touch_last_used(&self, id: &str, at: SystemTime) -> Result<bool, SocialIdentityError> {
@@ -254,16 +260,6 @@ impl SocialIdentityRepository for MemoryIdentities {
     ) -> Result<(), SocialIdentityError> {
         SocialIdentityRepository::delete(self, identity).await?;
         locked(&self.unlinks).push(record.clone());
-        Ok(())
-    }
-
-    async fn save_and_forget_unlink(
-        &self,
-        identity: &SocialIdentity,
-        record: &UnlinkedSocialIdentity,
-    ) -> Result<(), SocialIdentityError> {
-        self.insert(identity).await?;
-        locked(&self.unlinks).retain(|r| r.id != record.id);
         Ok(())
     }
 }

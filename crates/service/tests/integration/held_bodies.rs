@@ -8,7 +8,7 @@ use std::time::SystemTime;
 use serde_json::{Value, json};
 use shared_infrastructure::persistence::MIGRATOR;
 use sqlx::PgPool;
-use user_domain::passkey::{PasskeyCredential, PasskeyCredentialStore as _};
+use user_domain::passkey::PasskeyCredential;
 use user_domain::user::UserRepository as _;
 use user_infrastructure::persistence::{PgPasskeyCredentials, PgUserRepository};
 
