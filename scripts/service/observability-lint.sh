@@ -71,6 +71,10 @@ if ! "${helm[@]}" template rel "${chart}" --namespace users --values "${chart}/v
 fi
 # The rule file is the spec of the object, moved two spaces to the left.
 sed -n '/^spec:/,$p' "${work_dir}/rendered.yaml" | sed '1d; s/^  //' > "${work_dir}/user-service.rules.yaml"
+# The same rules for a release with a long name, for tests/long-release.test.yaml.
+"${helm[@]}" template users-production-eu-central-acct-a1 "${chart}" --namespace users --values "${chart}/values-prod.yaml" \
+  --show-only templates/prometheusrule.yaml.txt | sed -n '/^spec:/,$p' | sed '1d; s/^  //' > "${work_dir}/long-release.rules.yaml" \
+  || fail "helm could not render the rules of a long release name"
 cp "${obs}"/tests/*.test.yaml "${work_dir}/"
 
 echo "observability-lint: promtool check rules"

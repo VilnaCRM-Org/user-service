@@ -5,8 +5,14 @@
 {{- $sel := printf "namespace=%q, service=%q" $ns $svc }}
 {{- /* The background gauges and counters are exported by the workers (PodMonitor), which carry no `service` label. */}}
 {{- $bgSel := printf "namespace=%q" $ns }}
-{{- $web := printf "%s-.*" (include "user-service.webName" .) }}
-{{- $workers := printf "%s-worker-(outbox|events)" (include "user-service.fullname" .) }}
+{{- /* The object names, cut as the objects are. Pod names are cut further by Kubernetes, so pods are found by the label of their ReplicaSet, which carries the whole object name. */}}
+{{- $webName := include "user-service.webName" . }}
+{{- $outboxName := include "user-service.roleName" (dict "root" . "component" "worker-outbox") }}
+{{- $eventsName := include "user-service.roleName" (dict "root" . "component" "worker-events") }}
+{{- $owner := printf "max by (namespace, pod) (kube_pod_owner{namespace=%q, owner_kind=\"ReplicaSet\", owner_name=~" $ns }}
+{{- $webPods := printf "%s\"%s-[a-z0-9]+\"})" $owner $webName }}
+{{- $allPods := printf "%s\"(%s|%s|%s)-[a-z0-9]+\"})" $owner $webName $outboxName $eventsName }}
+{{- $workers := printf "%s|%s" $outboxName $eventsName }}
 {{- $budget := $o.slo.errorBudget }}
 {{- $base := $o.prometheusRule.runbookBaseUrl | trimSuffix "/" }}
 # Story 15.5: the alerts of the service. Every metric below is exported by the service (the catalogue of
@@ -78,8 +84,8 @@ spec:
           # The readiness probe (/api/health) checks the database and Valkey, so a pod that is not ready points at the
           # pool, the pooler, Valkey (the rate limiter and lockout store) or a rollout.
           expr: >-
-            sum(kube_pod_status_ready{namespace="{{ $ns }}", pod=~"{{ $web }}", condition="false"})
-            / count(kube_pod_status_ready{namespace="{{ $ns }}", pod=~"{{ $web }}", condition="true"}) > 0.5
+            sum(kube_pod_status_ready{namespace="{{ $ns }}", condition="false"} * on (namespace, pod) group_left () {{ $webPods }})
+            / count(kube_pod_status_ready{namespace="{{ $ns }}", condition="true"} * on (namespace, pod) group_left () {{ $webPods }}) > 0.5
           for: 5m
           labels:
             severity: critical
@@ -99,7 +105,7 @@ spec:
             runbook_url: {{ $base }}/UserServiceWorkerUnavailable.md
         - alert: UserServicePodRestarting
           expr: >-
-            increase(kube_pod_container_status_restarts_total{namespace="{{ $ns }}", pod=~"{{ include "user-service.fullname" . }}-(web|worker-outbox|worker-events)-.*"}[30m]) > 2
+            increase(kube_pod_container_status_restarts_total{namespace="{{ $ns }}"}[30m]) * on (namespace, pod) group_left () {{ $allPods }} > 2
           for: 5m
           labels:
             severity: warning
@@ -195,7 +201,7 @@ spec:
         - alert: UserServiceConsumerBacklogStale
           # Every process exports the gauge as 0; only the event consumer sets it.
           expr: >-
-            time() - max(user_service_consumer_backlog_last_success_timestamp_seconds{ {{ $bgSel }}, pod=~"{{ include "user-service.fullname" . }}-worker-events-.*" }) > 600
+            time() - max(user_service_consumer_backlog_last_success_timestamp_seconds{ {{ $bgSel }}, app_kubernetes_io_instance="{{ .Release.Name }}", app_kubernetes_io_component="worker-events" }) > 600
           for: 5m
           labels:
             severity: warning

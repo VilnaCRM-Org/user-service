@@ -857,7 +857,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "time() - max(user_service_consumer_backlog_last_success_timestamp_seconds{namespace=\"$namespace\", pod=~\".*-worker-events-.*\"})",
+          "expr": "time() - max(user_service_consumer_backlog_last_success_timestamp_seconds{namespace=\"$namespace\", app_kubernetes_io_component=\"worker-events\"})",
           "legendFormat": "age"
         }
       ]
