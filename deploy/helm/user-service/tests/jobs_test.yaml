@@ -237,3 +237,30 @@ tests:
       - matchRegex:
           path: spec.template.spec.containers[0].env[2].value
           pattern: sslmode=disable$
+
+  - it: cuts the reaper's name at the 52 characters that Kubernetes allows a CronJob
+    template: reap-cronjob.yaml.txt
+    release:
+      name: users-production-eu-central-accounts-01
+    asserts:
+      - equal:
+          path: metadata.name
+          value: users-production-eu-central-accounts-01-user-service
+
+  - it: keeps the reaper's name of the longest release that could install before the cut
+    template: reap-cronjob.yaml.txt
+    release:
+      name: users-production-eu-central-acct-a
+    asserts:
+      - equal:
+          path: metadata.name
+          value: users-production-eu-central-acct-a-user-service-reap
+
+  - it: keeps the reaper's name of a release named after the service
+    template: reap-cronjob.yaml.txt
+    release:
+      name: user-service
+    asserts:
+      - equal:
+          path: metadata.name
+          value: user-service-reap
