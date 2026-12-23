@@ -309,3 +309,40 @@ tests:
           content:
             protocol: TCP
             port: 9091
+
+  - it: refuses a release name that cuts both workers to one name
+    template: worker-outbox.yaml.txt
+    release:
+      name: users-production-eu-central-accounts-01-ab
+    asserts:
+      - failedTemplate:
+          errorMessage: 'the release name is too long: two Deployments would both be cut to one name (users-production-eu-central-accounts-01-ab-user-service-web, users-production-eu-central-accounts-01-ab-user-service-worker, users-production-eu-central-accounts-01-ab-user-service-worker). Use a shorter release name or fullnameOverride'
+
+  - it: keeps the names of the longest release name whose workers still differ
+    template: worker-events.yaml.txt
+    release:
+      name: users-production-eu-central-accounts-01-a
+    asserts:
+      - equal:
+          path: metadata.name
+          value: users-production-eu-central-accounts-01-a-user-service-worker-e
+
+  - it: accepts a long release name that leaves one worker
+    template: worker-outbox.yaml.txt
+    release:
+      name: users-production-eu-central-accounts-01-ab
+    set:
+      workers.events.enabled: false
+    asserts:
+      - equal:
+          path: metadata.name
+          value: users-production-eu-central-accounts-01-ab-user-service-worker
+
+  - it: refuses a full name that cuts the worker to the name of the web workload
+    template: worker-outbox.yaml.txt
+    set:
+      fullnameOverride: users-production-eu-central-accounts-user-service-of-acct-a1x
+      workers.events.enabled: false
+    asserts:
+      - failedTemplate:
+          errorMessage: 'the release name is too long: two Deployments would both be cut to one name (users-production-eu-central-accounts-user-service-of-acct-a1x-w, users-production-eu-central-accounts-user-service-of-acct-a1x-w). Use a shorter release name or fullnameOverride'
