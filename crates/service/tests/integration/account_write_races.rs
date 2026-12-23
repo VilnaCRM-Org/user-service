@@ -465,14 +465,14 @@ async fn an_automatic_link_beside(pool: &PgPool, change: Change) -> (u16, i64, i
 async fn an_automatic_link_is_not_made_to_a_deleted_account(pool: PgPool) {
     let outcome = an_automatic_link_beside(&pool, Change::Deletion).await;
 
-    assert_eq!(outcome, (404, 0, 0));
+    assert_eq!(outcome, (409, 0, 0));
 }
 
 #[sqlx::test(migrator = "MIGRATOR")]
 async fn an_automatic_link_is_not_made_once_the_address_has_changed(pool: PgPool) {
     let outcome = an_automatic_link_beside(&pool, Change::Address).await;
 
-    assert_eq!(outcome, (404, 0, 0));
+    assert_eq!(outcome, (409, 0, 0));
 }
 
 /// A reset alone proves control of the address that the link rests on, so the link stands; no
@@ -613,6 +613,71 @@ async fn a_removed_link_is_not_put_back_after_a_reset(pool: PgPool) {
     assert!(!reply.body.contains("errors"), "{}", reply.body);
     let left = count(&pool, "SELECT count(*) FROM social_identities").await;
     assert_eq!(left, 0);
+}
+
+const SESSIONS: &str = "SELECT count(*) FROM auth_sessions";
+
+/// The reset removes the link while a sign-in through it runs: the sign-in read the account
+/// before, or finds no link to record its use on.
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn a_social_sign_in_does_not_survive_a_reset(pool: PgPool) {
+    let stack = Stack::new(&database_url(&pool).await).with_social(providers());
+    let owner = owner(&stack, &pool, "linked@example.com").await;
+    let link = SocialIdentity::new(
+        "link-1".to_owned(),
+        SocialProvider::Github,
+        "account-1".to_owned(),
+        id_of(&pool, &owner).await,
+        SystemTime::UNIX_EPOCH,
+    );
+    PgSocialIdentities::new(pool.clone())
+        .insert(&link)
+        .await
+        .unwrap();
+    let started = stack.get_with_cookie("/api/auth/social/github", "").await;
+    let location = started.headers["location"].to_str().unwrap();
+    let (_, state) = location.split_once("state=").unwrap();
+    let cookie = started.headers["set-cookie"].to_str().unwrap();
+    let cookie = cookie.split(';').next().unwrap().to_owned();
+    let path = format!("/api/auth/social/github/callback?code=account-1&state={state}");
+    let before = count(&pool, SESSIONS).await;
+    let mut reset = Reset::begin(&pool, &owner, None).await;
+    sqlx::query("DELETE FROM social_identities")
+        .execute(&mut *reset.0)
+        .await
+        .unwrap();
+
+    let (reply, ()) = tokio::join!(
+        stack.get_with_cookie(&path, &cookie),
+        reset.commit_change(&pool, &owner, Change::Password),
+    );
+
+    assert_eq!(reply.status, 400, "{}", reply.body);
+    assert_eq!(reply.json()["error_code"], "account_changed");
+    assert_eq!(count(&pool, SESSIONS).await, before);
+}
+
+/// The second factor is turned on while a password sign-in runs: the sign-in that did not ask for
+/// it opens no session.
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn a_sign_in_does_not_skip_a_second_factor_that_is_turned_on(pool: PgPool) {
+    let stack = Stack::new(&database_url(&pool).await);
+    let owner = owner(&stack, &pool, "factor@example.com").await;
+    let before = count(&pool, SESSIONS).await;
+    let mut enabling = Reset::begin(&pool, &owner, None).await;
+    sqlx::query("UPDATE users SET two_factor_enabled = TRUE")
+        .execute(&mut *enabling.0)
+        .await
+        .unwrap();
+    let body = json!({"email": owner.email, "password": PASSWORD});
+
+    let (reply, ()) = tokio::join!(stack.post("/api/signin", body), async {
+        lock_waited_for(&pool).await;
+        enabling.0.commit().await.unwrap();
+    });
+
+    assert_eq!(reply.status, 401, "{}", reply.body);
+    assert_eq!(count(&pool, SESSIONS).await, before);
 }
 
 const ROUNDS: usize = 30;

@@ -145,7 +145,9 @@ async fn a_sign_in_touches_the_link_and_a_delete_removes_it(pool: PgPool) {
     let link = identity(1, SocialProvider::Twitter, "tw-1", "user-1");
     repository.insert(&link).await.unwrap();
 
-    repository.touch_last_used(&link.id, at(500)).await.unwrap();
+    assert!(repository.touch_last_used(&link.id, at(500)).await.unwrap());
+    let missing = repository.touch_last_used("missing", at(500)).await;
+    assert_eq!(missing, Ok(false));
     let touched = repository
         .find_by_account(SocialProvider::Twitter, "tw-1")
         .await
@@ -439,7 +441,7 @@ async fn a_closed_pool_is_an_unavailable_store(pool: PgPool) {
     );
     assert_eq!(
         links.touch_last_used("identity-1", at(2)).await,
-        unavailable
+        Err(SocialIdentityError::Unavailable)
     );
     assert_eq!(
         links.find_by_account(SocialProvider::Github, "gh-1").await,

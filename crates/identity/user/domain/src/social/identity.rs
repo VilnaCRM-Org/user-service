@@ -160,12 +160,12 @@ pub trait SocialIdentityRepository: std::fmt::Debug + Send + Sync {
         guard: LinkGuard<'_>,
     ) -> Result<bool, SocialIdentityError>;
 
-    /// Records a sign-in with the link `id` at `at`.
+    /// Records a sign-in with the link `id` at `at`, and answers whether the link is still there.
     ///
     /// # Errors
     ///
     /// [`SocialIdentityError::Unavailable`] when the store fails.
-    async fn touch_last_used(&self, id: &str, at: SystemTime) -> Result<(), SocialIdentityError>;
+    async fn touch_last_used(&self, id: &str, at: SystemTime) -> Result<bool, SocialIdentityError>;
 
     /// The link of a provider account.
     ///

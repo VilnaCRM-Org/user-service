@@ -238,8 +238,9 @@ pub trait SessionStore: std::fmt::Debug + Send + Sync {
 
     /// Stores a first refresh token and its session, but only while the stored password hash of
     /// the user `session.user_id` still equals `expected_password_hash`, the hash that the caller
-    /// verified; answers whether the rows were stored. A password that changed meanwhile makes the
-    /// answer `false` and stores nothing.
+    /// verified, and the second factor of the user is still on or off as `second_factor` says;
+    /// answers whether the rows were stored. A change of either makes the answer `false` and stores
+    /// nothing.
     ///
     /// A store with transactions must read the hash `FOR SHARE` in the transaction of the two
     /// inserts, so that a change of the credentials and the revocation that follows it are ordered
@@ -254,6 +255,7 @@ pub trait SessionStore: std::fmt::Debug + Send + Sync {
         session: &Session,
         refresh_token: &RefreshToken,
         _expected_password_hash: &str,
+        _second_factor: bool,
     ) -> Result<bool, SessionStoreError> {
         self.insert_refresh_token(refresh_token).await?;
         self.insert_session(session).await?;

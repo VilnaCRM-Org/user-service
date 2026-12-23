@@ -79,6 +79,17 @@ pub fn of_social(error: SocialSignInError) -> Response {
             "Email address matches multiple local users; automatic linking is blocked.",
             "duplicate_email",
         ),
+        // The published 409 codes are a closed list; this one says that linking is blocked.
+        SocialSignInError::LinkRefused => document(
+            409,
+            "The account of this email address changed; automatic linking is blocked.",
+            "duplicate_email",
+        ),
+        SocialSignInError::AccountChanged => document(
+            400,
+            "The account changed during the sign-in. Sign in again.",
+            "account_changed",
+        ),
         SocialSignInError::SocialIdentityUnlinked => document(
             409,
             "This provider account was unlinked. Sign in another way to link it again.",

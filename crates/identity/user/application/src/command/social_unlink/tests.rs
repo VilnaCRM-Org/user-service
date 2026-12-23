@@ -67,7 +67,7 @@ impl SocialIdentityRepository for Racy {
         &self,
         id: &str,
         at: std::time::SystemTime,
-    ) -> Result<(), SocialIdentityError> {
+    ) -> Result<bool, SocialIdentityError> {
         self.inner.touch_last_used(id, at).await
     }
 

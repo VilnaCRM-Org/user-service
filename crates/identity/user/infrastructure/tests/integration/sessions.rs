@@ -331,9 +331,20 @@ async fn a_session_opens_only_while_the_password_is_the_one_that_was_verified(po
             &session("s1", &owner),
             &token("t1", "s1", &owner, 'a'),
             SIGNED_IN_HASH,
+            true,
         )
         .await
         .unwrap();
+    let without_the_second_factor = store
+        .open_session(
+            &session("s4", &owner),
+            &token("t4", "s4", &owner, 'd'),
+            SIGNED_IN_HASH,
+            false,
+        )
+        .await
+        .unwrap();
+    assert!(!without_the_second_factor);
     sqlx::query("UPDATE users SET password = 'changed' WHERE id = $1::uuid")
         .bind(&owner)
         .execute(&pool)
@@ -344,6 +355,7 @@ async fn a_session_opens_only_while_the_password_is_the_one_that_was_verified(po
             &session("s2", &owner),
             &token("t2", "s2", &owner, 'b'),
             SIGNED_IN_HASH,
+            true,
         )
         .await
         .unwrap();
@@ -352,6 +364,7 @@ async fn a_session_opens_only_while_the_password_is_the_one_that_was_verified(po
             &session("s3", "not-a-uuid"),
             &token("t3", "s3", "not-a-uuid", 'c'),
             SIGNED_IN_HASH,
+            true,
         )
         .await
         .unwrap();
@@ -432,6 +445,7 @@ async fn a_password_change_racing_a_sign_in_leaves_no_active_session_of_the_old_
                     &session(&format!("s{number}"), &opened),
                     &token_numbered(&signed_in, &format!("s{number}"), &opened, number),
                     SIGNED_IN_HASH,
+                    true,
                 )
                 .await
                 .unwrap_or_else(|_| panic!("the sign-in of {opened} failed (deadlock?)"))
@@ -493,6 +507,7 @@ async fn a_sign_out_of_all_sessions_racing_a_sign_in_never_splits_a_session_from
                         number,
                     ),
                     SIGNED_IN_HASH,
+                    true,
                 )
                 .await
                 .unwrap_or_else(|_| panic!("the sign-in of {opened} failed (deadlock?)"))
