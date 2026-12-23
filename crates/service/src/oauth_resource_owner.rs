@@ -11,7 +11,7 @@ use oauth_application::http::authorize::ResourceOwners;
 use shared_domain::Clock;
 use user_domain::access_token::Principal;
 use user_domain::session::SessionStore;
-use user_domain::user::UserRepository;
+use user_domain::user::{AccountPresence, UserRepository};
 
 const SESSION_REJECTED: &str = "Invalid access token claims.";
 const USER_REJECTED: &str = "Authentication required.";
@@ -80,13 +80,14 @@ impl ResourceOwners for PrincipalResourceOwners {
 #[derive(Debug)]
 pub struct UserOwnerDirectory {
     users: Arc<dyn UserRepository>,
+    presence: Arc<dyn AccountPresence>,
 }
 
 impl UserOwnerDirectory {
-    /// The directory over the users.
+    /// The directory over the users, and over the read that waits for their removal.
     #[must_use]
-    pub fn new(users: Arc<dyn UserRepository>) -> Self {
-        Self { users }
+    pub fn new(users: Arc<dyn UserRepository>, presence: Arc<dyn AccountPresence>) -> Self {
+        Self { users, presence }
     }
 }
 
@@ -97,6 +98,16 @@ impl OwnerDirectory for UserOwnerDirectory {
             Ok(found) => Ok(found.is_some_and(|user| user.email() == identifier)),
             Err(_failed) => Err(OwnerDirectoryUnavailable),
         }
+    }
+
+    async fn has_settled_account(
+        &self,
+        identifier: &str,
+    ) -> Result<bool, OwnerDirectoryUnavailable> {
+        self.presence
+            .has_settled_account(identifier)
+            .await
+            .map_err(|_failed| OwnerDirectoryUnavailable)
     }
 }
 

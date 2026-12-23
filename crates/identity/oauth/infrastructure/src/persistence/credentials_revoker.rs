@@ -111,7 +111,7 @@ impl PgCredentialsRevoker {
 ///
 /// The access tokens, the authorization codes and the refresh tokens go in three statements, so
 /// the caller runs them in a transaction: the account deletion calls it in its own, and the
-/// credentials of a deleted user never outlive the account.
+/// credentials that exist when it runs do not outlive the account.
 ///
 /// # Errors
 ///
@@ -146,7 +146,8 @@ pub async fn revoke_user_credentials(
 /// Only for the removal of an account, in its transaction and after [`revoke_user_credentials`]: a
 /// missing row reads as generation 0, so the row of a live account is never deleted, by age or
 /// otherwise. A refresh that runs at the same time checks its owner again after it stored its
-/// tokens, and the reuse of a token of a removed account writes no row again.
+/// tokens, with a read that waits for this transaction. The reuse of a token of an account whose
+/// removal has committed writes no row again; one that runs before the commit may still write one.
 ///
 /// # Errors
 ///

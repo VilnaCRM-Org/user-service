@@ -42,6 +42,7 @@ use sqlx::PgPool;
 use user_domain::access_token::AccessTokenIssuer;
 use user_domain::session::SessionStore;
 use user_domain::user::UserRepository;
+use user_infrastructure::persistence::PgUserRepository;
 
 use super::Adapters;
 use crate::config::Config;
@@ -291,6 +292,7 @@ fn token_endpoint(
     sealer: Arc<dyn PayloadSealer>,
 ) -> Arc<TokenEndpoint> {
     let clock = dependencies.clock;
+    let presence = Arc::new(PgUserRepository::new(pool.clone()));
     let issuers = issuers(pool, dependencies, registry, &sealer);
     let authorization_code = AuthorizationCodeGrant::new(AuthorizationCodePorts {
         clients: Arc::clone(&issuers.clients),
@@ -307,7 +309,10 @@ fn token_endpoint(
         sealer,
         refresh_tokens: issuers.refresh_store,
         access_token_store: issuers.access_store,
-        owners: Arc::new(UserOwnerDirectory::new(Arc::clone(dependencies.users))),
+        owners: Arc::new(UserOwnerDirectory::new(
+            Arc::clone(dependencies.users),
+            presence,
+        )),
         credentials: issuers.credentials,
         access_tokens: Arc::clone(&issuers.access_tokens),
         issuance: issuers.refresh_tokens,

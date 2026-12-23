@@ -1,8 +1,9 @@
 //! What a user deletion does to the OAuth credentials of the user.
 //!
 //! The access tokens, the authorization codes and the refresh tokens that were issued to the user
-//! are revoked in the transaction that removes the account, so that a token of a deleted user is
-//! never valid after the deletion commits. The rows stay until they expire, like the tokens of a
+//! are revoked in the transaction that removes the account. That covers the rows that exist when
+//! the statements run; a refresh that stores its tokens afterwards finds the removal when it asks
+//! for its owner again (`oauth_application::grant::refresh_token`). The rows stay until they expire, like the tokens of a
 //! removed client. The generations of the refresh-token families of the user are deleted with the
 //! account: nothing of a removed account is refreshed again.
 

@@ -20,7 +20,7 @@ use serde::Deserialize;
 use shared_domain::Clock;
 
 use super::GrantHandler;
-use crate::authorize_endpoint::owner::OwnerDirectory;
+use crate::authorize_endpoint::owner::{OwnerDirectory, OwnerDirectoryUnavailable};
 use crate::token_endpoint::access_token::AccessTokenIssuance;
 use crate::token_endpoint::client::ClientAuthenticator;
 use crate::token_endpoint::refresh_token_issuance::{Holder, RefreshTokenIssuance};
@@ -204,16 +204,35 @@ impl RefreshTokenGrant {
         let Some(user) = token.user.as_deref() else {
             return Ok(());
         };
-        let present = self
-            .ports
-            .owners
-            .has_account(user)
-            .await
-            .map_err(|_unavailable| TokenError::Unavailable)?;
-        if present {
+        let present = self.ports.owners.has_account(user).await;
+        self.refuse_absent(client, token, present).await
+    }
+
+    /// The same, asked after the new tokens were stored: it waits for a removal of the account
+    /// that is still open, whose revocation did not see them.
+    async fn confirm_owner_settled(
+        &self,
+        client: &Client,
+        token: &Redeemable,
+    ) -> Result<(), TokenError> {
+        let Some(user) = token.user.as_deref() else {
+            return Ok(());
+        };
+        let present = self.ports.owners.has_settled_account(user).await;
+        self.refuse_absent(client, token, present).await
+    }
+
+    /// Passes a token whose owner is present; revokes the family of one whose owner is gone.
+    async fn refuse_absent(
+        &self,
+        client: &Client,
+        token: &Redeemable,
+        present: Result<bool, OwnerDirectoryUnavailable>,
+    ) -> Result<(), TokenError> {
+        if present.map_err(|_unavailable| TokenError::Unavailable)? {
             return Ok(());
         }
-        self.reuse_detected(client, Some(user)).await?;
+        self.reuse_detected(client, token.user.as_deref()).await?;
         self.ports.refresh_tokens.revoke(&token.id).await?;
         Err(OAuthError::invalid_refresh_token(OWNER_CHANGED).into())
     }
@@ -325,9 +344,10 @@ impl GrantHandler for RefreshTokenGrant {
                 },
             )
             .await?;
-        // Asked again now that the tokens are stored: an account removed since the first check
-        // did not see them. Before the generation, whose rows the removal deleted.
-        self.confirm_owner(&client, &token).await?;
+        // Asked again now that the tokens are stored: the revocation of a removal of the account
+        // that ran meanwhile did not see them. The check waits for a removal that has not
+        // committed, and comes before the generation, whose rows the removal deleted.
+        self.confirm_owner_settled(&client, &token).await?;
         self.confirm_family(&client, &token, generation).await?;
         self.confirm_code(&token).await?;
         Ok(TokenResponse {

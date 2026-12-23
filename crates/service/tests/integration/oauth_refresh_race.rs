@@ -2,6 +2,7 @@
 //! rotation, no refresh token and no access token of the user at the client stays usable.
 
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, SystemTime};
 
 use oauth_application::authorize_endpoint::owner::{OwnerDirectory, OwnerDirectoryUnavailable};
@@ -16,21 +17,30 @@ use oauth_application::token_endpoint::refresh_token_issuance::{Holder, RefreshT
 use oauth_application::token_endpoint::sealer::{OpenFailed, PayloadSealer, Purpose, SealFailed};
 use oauth_domain::client::{Client, ClientId};
 use oauth_domain::grant::Grant;
-use oauth_domain::repository::ClientRepository as _;
+use oauth_domain::repository::{AccessTokenRepository, ClientRepository as _, OAuthStoreError};
 use oauth_domain::scope::Scope;
 use oauth_domain::secret::ClientSecretHasher as _;
-use oauth_domain::token::AccessToken;
+use oauth_domain::token::{AccessToken, TokenId};
 use oauth_infrastructure::persistence::access_token::PgAccessTokenRepository;
 use oauth_infrastructure::persistence::client::PgClientRepository;
 use oauth_infrastructure::persistence::credentials_revoker::PgCredentialsRevoker;
 use oauth_infrastructure::persistence::refresh_token::PgRefreshTokenRepository;
 use oauth_infrastructure::secret::Sha256ClientSecrets;
 use serde_json::json;
-use shared_domain::Clock;
+use service::oauth_deletion::OAuthCredentialsCleanup;
+use service::oauth_resource_owner::UserOwnerDirectory;
+use shared_domain::{BoxError, Clock};
 use shared_infrastructure::persistence::MIGRATOR;
 use sqlx::PgPool;
 use test_support::clock::FakeClock;
 use test_support::id::SequenceUuidGenerator;
+use test_support::users::record;
+use tokio::sync::Notify;
+use user_domain::deletion::{
+    AccountRemoval, AccountRemover as _, DeletionTransaction, UserDeletionCleanup,
+};
+use user_domain::user::{User, UserRepository as _};
+use user_infrastructure::persistence::{PgAccountRemover, PgUserRepository};
 
 const USER: &str = "ann@example.com";
 /// `ClientCredId:ClientCredSecret`.
@@ -71,6 +81,75 @@ impl OwnerDirectory for Present {
     async fn has_account(&self, _identifier: &str) -> Result<bool, OwnerDirectoryUnavailable> {
         Ok(true)
     }
+
+    async fn has_settled_account(
+        &self,
+        _identifier: &str,
+    ) -> Result<bool, OwnerDirectoryUnavailable> {
+        Ok(true)
+    }
+}
+
+/// Holds the first access token that the grant issues until the test lets it go, so that the
+/// old refresh token is spent and the new pair is not stored yet.
+#[derive(Debug)]
+struct HeldIssuance {
+    inner: Arc<PgAccessTokenRepository>,
+    held: Arc<Gate>,
+}
+
+#[async_trait::async_trait]
+impl AccessTokenRepository for HeldIssuance {
+    async fn find(&self, id: &TokenId) -> Result<Option<AccessToken>, OAuthStoreError> {
+        self.inner.find(id).await
+    }
+
+    async fn save(&self, token: &AccessToken) -> Result<(), OAuthStoreError> {
+        self.held.pass().await;
+        self.inner.save(token).await
+    }
+
+    async fn clear_expired(&self) -> Result<u64, OAuthStoreError> {
+        self.inner.clear_expired().await
+    }
+}
+
+/// A step that waits for the test once it is armed: it says that it was reached and goes on when
+/// it is released. Unarmed, or a second time, it lets everything pass.
+#[derive(Debug, Default)]
+struct Gate {
+    armed: AtomicBool,
+    reached: Notify,
+    released: Notify,
+}
+
+impl Gate {
+    fn arm(&self) {
+        self.armed.store(true, Ordering::SeqCst);
+    }
+
+    async fn pass(&self) {
+        if self.armed.swap(false, Ordering::SeqCst) {
+            self.reached.notify_one();
+            self.released.notified().await;
+        }
+    }
+}
+
+/// The last cleanup of a deletion: every credential is revoked and nothing is committed yet.
+#[derive(Debug)]
+struct HeldCommit(Arc<Gate>);
+
+#[async_trait::async_trait]
+impl UserDeletionCleanup for HeldCommit {
+    async fn cleanup(
+        &self,
+        _transaction: &mut dyn DeletionTransaction,
+        _user: &User,
+    ) -> Result<(), BoxError> {
+        self.0.pass().await;
+        Ok(())
+    }
 }
 
 struct Rig {
@@ -80,7 +159,11 @@ struct Rig {
     client: Client,
 }
 
-async fn rig(pool: &PgPool) -> Result<Rig, Box<dyn std::error::Error>> {
+async fn rig(
+    pool: &PgPool,
+    owners: Arc<dyn OwnerDirectory>,
+    issuing: &Arc<Gate>,
+) -> Result<Rig, Box<dyn std::error::Error>> {
     let clock: Arc<dyn Clock> = Arc::new(FakeClock::at(
         SystemTime::UNIX_EPOCH
             .checked_add(Duration::from_hours(500_000))
@@ -105,7 +188,10 @@ async fn rig(pool: &PgPool) -> Result<Rig, Box<dyn std::error::Error>> {
     ));
     let sealer: Arc<dyn PayloadSealer> = Arc::new(Sealer);
     let access = Arc::new(AccessTokenIssuance::new(
-        Arc::<PgAccessTokenRepository>::clone(&access_store),
+        Arc::new(HeldIssuance {
+            inner: Arc::clone(&access_store),
+            held: Arc::clone(issuing),
+        }),
         Arc::new(Signer),
         Arc::clone(&clock),
         Arc::<SequenceUuidGenerator>::clone(&ids),
@@ -130,7 +216,7 @@ async fn rig(pool: &PgPool) -> Result<Rig, Box<dyn std::error::Error>> {
         refresh_tokens: refresh_store,
         access_token_store: access_store,
         credentials: Arc::new(PgCredentialsRevoker::new(pool.clone())),
-        owners: Arc::new(Present),
+        owners,
         access_tokens: Arc::clone(&access),
         issuance: Arc::clone(&refresh),
         clock,
@@ -159,7 +245,9 @@ async fn active(pool: &PgPool, refresh: bool) -> Result<i64, sqlx::Error> {
 
 #[sqlx::test(migrator = "MIGRATOR")]
 async fn concurrent_presentations_leave_no_active_token_of_the_family(pool: PgPool) {
-    let rig = rig(&pool).await.unwrap();
+    let rig = rig(&pool, Arc::new(Present), &Arc::default())
+        .await
+        .unwrap();
     for _ in 0..ROUNDS {
         let scopes = vec![Scope::Email];
         let access = rig
@@ -206,4 +294,104 @@ async fn concurrent_presentations_leave_no_active_token_of_the_family(pool: PgPo
         assert_eq!(active(&pool, true).await.unwrap(), 0);
         assert_eq!(active(&pool, false).await.unwrap(), 0);
     }
+}
+
+/// The sealed refresh token of a fresh pair of the user.
+async fn sealed_pair(rig: &Rig) -> String {
+    let scopes = vec![Scope::Email];
+    let access = rig
+        .access
+        .issue(&rig.client, Some(USER.to_owned()), scopes.clone())
+        .await
+        .unwrap();
+    rig.refresh
+        .issue(
+            &rig.client,
+            &access,
+            Holder {
+                user: Some(USER),
+                scopes: &scopes,
+                code: None,
+            },
+        )
+        .await
+        .unwrap()
+}
+
+/// Waits until the refresh has answered or waits for a lock of this database.
+async fn answered_or_blocked<T>(pool: &PgPool, task: &tokio::task::JoinHandle<T>) {
+    for _ in 0..400 {
+        let waiting: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM pg_stat_activity \
+             WHERE datname = current_database() AND wait_event_type = 'Lock'",
+        )
+        .fetch_one(pool)
+        .await
+        .unwrap();
+        if waiting > 0 || task.is_finished() {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+    panic!("the refresh neither answered nor waited within 10 seconds");
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn a_refresh_that_overlaps_an_account_deletion_leaves_no_active_token(pool: PgPool) {
+    let users = PgUserRepository::new(pool.clone());
+    let owner = User::restore(record("00000000-0000-4000-8000-000000000001", USER));
+    users.save(&owner).await.unwrap();
+    let issuing = Arc::new(Gate::default());
+    let rig = rig(
+        &pool,
+        Arc::new(UserOwnerDirectory::new(
+            Arc::new(users.clone()),
+            Arc::new(users),
+        )),
+        &issuing,
+    )
+    .await
+    .unwrap();
+    let sealed = sealed_pair(&rig).await;
+    let body = json!({"grant_type": "refresh_token", "refresh_token": sealed}).to_string();
+
+    // The refresh spends its token and stops before it stores the new pair.
+    issuing.arm();
+    let grant = Arc::clone(&rig.grant);
+    let refreshing = tokio::spawn(async move {
+        grant
+            .respond(&TokenRequest::parse(
+                Some("application/json"),
+                body.as_bytes(),
+                Some(BASIC),
+            ))
+            .await
+            .is_ok()
+    });
+    issuing.reached.notified().await;
+
+    // The deletion revokes what exists and stops before it commits.
+    let committing = Arc::new(Gate::default());
+    committing.arm();
+    let remover = PgAccountRemover::uncached(pool.clone());
+    let cleanups: Vec<Arc<dyn UserDeletionCleanup>> = vec![
+        Arc::new(OAuthCredentialsCleanup),
+        Arc::new(HeldCommit(Arc::clone(&committing))),
+    ];
+    let removal = AccountRemoval {
+        user: owner,
+        revoked_at: SystemTime::now(),
+        outbox: Vec::new(),
+    };
+    let deleting = tokio::spawn(async move { remover.remove(&removal, &cleanups).await });
+    committing.reached.notified().await;
+
+    issuing.released.notify_one();
+    answered_or_blocked(&pool, &refreshing).await;
+    committing.released.notify_one();
+    deleting.await.unwrap().unwrap();
+
+    assert!(!refreshing.await.unwrap(), "the refresh was served");
+    assert_eq!(active(&pool, true).await.unwrap(), 0);
+    assert_eq!(active(&pool, false).await.unwrap(), 0);
 }

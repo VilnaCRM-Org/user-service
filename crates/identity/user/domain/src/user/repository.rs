@@ -61,6 +61,19 @@ pub enum UserColumn<'a> {
     TwoFactorSecret,
 }
 
+/// Whether an account still exists once the writers of its row are done, which a plain read does
+/// not tell: it answers with the last committed row while a removal is still open.
+#[async_trait::async_trait]
+pub trait AccountPresence: std::fmt::Debug + Send + Sync {
+    /// Whether an account with exactly the address `email` exists, after waiting for a change of
+    /// it that has not committed yet. A removal that commits answers `false`.
+    ///
+    /// # Errors
+    ///
+    /// [`UserRepositoryError::Unavailable`] when the store fails.
+    async fn has_settled_account(&self, email: &str) -> Result<bool, UserRepositoryError>;
+}
+
 /// Stores and finds users.
 #[async_trait::async_trait]
 pub trait UserRepository: std::fmt::Debug + Send + Sync {

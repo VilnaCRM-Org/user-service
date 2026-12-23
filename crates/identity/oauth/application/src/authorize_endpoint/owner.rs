@@ -47,6 +47,18 @@ pub trait OwnerDirectory: std::fmt::Debug + Send + Sync {
     ///
     /// Returns [`OwnerDirectoryUnavailable`] when the store of the accounts fails.
     async fn has_account(&self, identifier: &str) -> Result<bool, OwnerDirectoryUnavailable>;
+
+    /// Like [`OwnerDirectory::has_account`], but waits for a removal of the account that has not
+    /// committed yet and answers `false` once it has. Asked after tokens were stored, it leaves
+    /// no removal that revoked before they existed unnoticed.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`OwnerDirectoryUnavailable`] when the store of the accounts fails.
+    async fn has_settled_account(
+        &self,
+        identifier: &str,
+    ) -> Result<bool, OwnerDirectoryUnavailable>;
 }
 
 #[cfg(test)]

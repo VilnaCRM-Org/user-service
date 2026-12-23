@@ -142,6 +142,8 @@ struct Directory {
     /// How many questions are answered before the account is removed; never removed without one.
     removed_after: Option<usize>,
     asked: Mutex<usize>,
+    /// A removal of the account is open: a plain read still finds it, a settled one does not.
+    removing: bool,
 }
 
 #[async_trait::async_trait]
@@ -155,6 +157,13 @@ impl OwnerDirectory for Directory {
         let removed = self.removed_after.is_some_and(|answered| *asked > answered);
         drop(asked);
         Ok(!removed && self.present == Some(identifier))
+    }
+
+    async fn has_settled_account(
+        &self,
+        identifier: &str,
+    ) -> Result<bool, OwnerDirectoryUnavailable> {
+        Ok(!self.removing && self.has_account(identifier).await?)
     }
 }
 
@@ -1168,6 +1177,31 @@ async fn an_account_removed_while_the_new_tokens_are_stored_gets_them_revoked() 
     assert_eq!(error.error(), "invalid_grant");
     assert_eq!(rig.issued.saved.lock().unwrap().len(), 1);
     assert_eq!(families(&rig), [format!("{OWNER} everywhere")]);
+}
+
+#[tokio::test]
+async fn an_account_whose_removal_is_still_open_gets_the_new_tokens_revoked() {
+    let rig = rig(
+        vec![confidential()],
+        Setup {
+            directory: Some(Directory {
+                present: Some(OWNER),
+                removing: true,
+                ..Directory::default()
+            }),
+            ..Setup::default()
+        },
+    )
+    .await;
+
+    let error = error_of(
+        rig.grant
+            .respond(&request(&rig.refresh_token, Some(AUTH), &json!({})))
+            .await,
+    );
+
+    assert_eq!(error.error(), "invalid_grant");
+    assert_eq!(rig.issued.saved.lock().unwrap().len(), 1);
 }
 
 #[tokio::test]

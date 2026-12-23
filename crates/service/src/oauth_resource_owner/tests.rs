@@ -12,6 +12,7 @@ use user_domain::session::{
     ClientContext, PendingTwoFactor, RefreshToken, RevocationReason, RevokedCount, Session,
     SessionStore, SessionStoreError,
 };
+use user_domain::user::{AccountPresence, UserRepositoryError};
 
 use super::PrincipalResourceOwners;
 
@@ -333,14 +334,28 @@ fn only_a_uuid_of_version_one_to_eight_is_an_id() {
     assert!(!looks_like_uuid(EMAIL));
 }
 
+/// The settled read, answering what it holds.
+#[derive(Debug)]
+struct Presence(Result<bool, UserRepositoryError>);
+
+#[async_trait::async_trait]
+impl AccountPresence for Presence {
+    async fn has_settled_account(&self, _email: &str) -> Result<bool, UserRepositoryError> {
+        self.0.clone()
+    }
+}
+
 #[tokio::test]
 async fn the_directory_knows_an_account_only_by_its_exact_address() {
     use oauth_application::authorize_endpoint::owner::{
         OwnerDirectory as _, OwnerDirectoryUnavailable,
     };
 
-    let directory = super::UserOwnerDirectory::new(Arc::new(known()));
-    let broken = super::UserOwnerDirectory::new(Arc::new(InMemoryUsers::failing()));
+    let directory = super::UserOwnerDirectory::new(Arc::new(known()), Arc::new(Presence(Ok(true))));
+    let broken = super::UserOwnerDirectory::new(
+        Arc::new(InMemoryUsers::failing()),
+        Arc::new(Presence(Err(UserRepositoryError::Unavailable))),
+    );
 
     assert_eq!(directory.has_account(EMAIL).await, Ok(true));
     assert_eq!(
@@ -349,6 +364,11 @@ async fn the_directory_knows_an_account_only_by_its_exact_address() {
     );
     assert_eq!(
         broken.has_account(EMAIL).await,
+        Err(OwnerDirectoryUnavailable)
+    );
+    assert_eq!(directory.has_settled_account(EMAIL).await, Ok(true));
+    assert_eq!(
+        broken.has_settled_account(EMAIL).await,
         Err(OwnerDirectoryUnavailable)
     );
 }

@@ -14,8 +14,8 @@ use sqlx::{PgConnection, PgPool, Row as _};
 use time::OffsetDateTime;
 use user_domain::deletion::UnconfirmedAccounts;
 use user_domain::user::{
-    AvatarKey, SavedUser, User, UserColumn, UserRecord, UserRepository, UserRepositoryError,
-    normalize_email,
+    AccountPresence, AvatarKey, SavedUser, User, UserColumn, UserRecord, UserRepository,
+    UserRepositoryError, normalize_email,
 };
 
 /// The unique index that no two users may violate.
@@ -178,6 +178,18 @@ impl PgUserRepository {
         .await
         .and_then(|row| row.as_ref().map(user_of).transpose())
         .map_err(|error| read_failed(&error))
+    }
+
+    /// The row is read `FOR SHARE`: a removal holds it locked from its first statement until it
+    /// commits, so the read waits for that removal and then skips the deleted row. It is one
+    /// statement of its own transaction, so the caller holds no other lock while it waits.
+    async fn locked_by_exact_email(&self, email: &str) -> Result<bool, UserRepositoryError> {
+        sqlx::query_scalar::<_, String>("SELECT email FROM users WHERE email = $1 FOR SHARE")
+            .bind(email)
+            .fetch_all(&self.pool)
+            .await
+            .map(|found| found.iter().any(|stored| stored == email))
+            .map_err(|error| read_failed(&error))
     }
 
     /// The users whose normalised address is one of `emails` after normalisation. An address that
@@ -380,6 +392,13 @@ fn write_failed(error: &sqlx::Error, email: &str) -> UserRepositoryError {
 fn read_failed(error: &sqlx::Error) -> UserRepositoryError {
     tracing::warn!(%error, "the users table could not be read or written");
     UserRepositoryError::Unavailable
+}
+
+#[async_trait]
+impl AccountPresence for PgUserRepository {
+    async fn has_settled_account(&self, email: &str) -> Result<bool, UserRepositoryError> {
+        self.locked_by_exact_email(email).await
+    }
 }
 
 #[async_trait]
