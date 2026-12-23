@@ -60,7 +60,7 @@ pub use social_identities::{PgSocialIdentities, SocialIdentityCleanup, unlink_al
 pub use social_identity_unlinks::PgSocialUnlinks;
 pub use two_factor_enrollment::PgTwoFactorEnrollment;
 pub use two_factor_reset::UnconfirmedTwoFactorReset;
-pub use users::PgUserRepository;
+pub use users::{PgUserRepository, bump_credentials_epoch};
 
 /// The failure of decoding a column, for `map_err`.
 pub(crate) fn decode<E>(error: E) -> sqlx::Error

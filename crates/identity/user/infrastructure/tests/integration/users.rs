@@ -3,9 +3,10 @@ use sqlx::PgPool;
 use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
 use user_domain::deletion::UnconfirmedAccounts as _;
 use user_domain::user::{
-    AccountPresence as _, User, UserColumn, UserRecord, UserRepository as _, UserRepositoryError,
+    AccountPresence as _, AccountState, User, UserColumn, UserRecord, UserRepository as _,
+    UserRepositoryError,
 };
-use user_infrastructure::persistence::PgUserRepository;
+use user_infrastructure::persistence::{PgUserRepository, bump_credentials_epoch};
 
 use crate::support::{at, busy_pool, id, record, user};
 
@@ -195,21 +196,43 @@ async fn the_exact_lookup_is_case_sensitive_and_the_other_lookups_are_not(pool: 
 }
 
 #[sqlx::test(migrator = "MIGRATOR")]
-async fn a_settled_account_is_found_only_by_its_exact_address(pool: PgPool) {
+async fn an_account_is_found_only_by_its_exact_address_with_its_identity_and_epoch(pool: PgPool) {
     let users = PgUserRepository::new(pool.clone());
-    users.save(&user(1, "Ann@Example.com")).await.unwrap();
+    let owner = user(1, "Ann@Example.com");
+    users.save(&owner).await.unwrap();
+    users.save(&user(2, "bob@example.com")).await.unwrap();
+    let mut connection = pool.acquire().await.unwrap();
+    bump_credentials_epoch(&mut connection, "Ann@Example.com")
+        .await
+        .unwrap();
+    bump_credentials_epoch(&mut connection, "Ann@Example.com")
+        .await
+        .unwrap();
+    drop(connection);
+    let ann = Some(AccountState {
+        id: owner.id(),
+        credentials_epoch: 2,
+    });
 
-    assert!(users.has_settled_account("Ann@Example.com").await.unwrap());
-    assert!(!users.has_settled_account("ann@example.com").await.unwrap());
-    assert!(!users.has_settled_account("bob@example.com").await.unwrap());
+    assert_eq!(users.account("Ann@Example.com").await, Ok(ann));
+    assert_eq!(users.settled_account("Ann@Example.com").await, Ok(ann));
+    for absent in ["ann@example.com", "carol@example.com"] {
+        assert_eq!(users.account(absent).await, Ok(None));
+        assert_eq!(users.settled_account(absent).await, Ok(None));
+    }
+    let bob = users.account("bob@example.com").await.unwrap().unwrap();
+    assert_eq!(bob.credentials_epoch, 0);
 
     pool.close().await;
     assert_eq!(
-        users.has_settled_account("Ann@Example.com").await,
+        users.account("Ann@Example.com").await,
+        Err(UserRepositoryError::Unavailable)
+    );
+    assert_eq!(
+        users.settled_account("Ann@Example.com").await,
         Err(UserRepositoryError::Unavailable)
     );
 }
-
 #[sqlx::test(migrator = "MIGRATOR")]
 async fn a_malformed_id_is_not_found_and_not_a_query_error(pool: PgPool) {
     let users = PgUserRepository::new(pool);
@@ -542,4 +565,25 @@ async fn only_unconfirmed_accounts_created_before_the_cutoff_are_listed_oldest_f
     let ids = |found: &[User]| found.iter().map(User::id).collect::<Vec<_>>();
     assert_eq!(ids(&all), [id(2), id(1), id(5)]);
     assert_eq!(ids(&first_two), [id(2), id(1)]);
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn a_settled_read_waits_for_an_open_change_and_sees_what_it_left(pool: PgPool) {
+    let users = PgUserRepository::new(pool.clone());
+    users.save(&user(1, "ann@example.com")).await.unwrap();
+    let mut change = pool.begin().await.unwrap();
+    bump_credentials_epoch(&mut change, "ann@example.com")
+        .await
+        .unwrap();
+    let reader = users.clone();
+    let settling = tokio::spawn(async move { reader.settled_account("ann@example.com").await });
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+
+    let plain = users.account("ann@example.com").await.unwrap().unwrap();
+    assert!(!settling.is_finished(), "the settled read did not wait");
+    change.commit().await.unwrap();
+
+    assert_eq!(plain.credentials_epoch, 0);
+    let settled = settling.await.unwrap().unwrap().unwrap();
+    assert_eq!(settled.credentials_epoch, 1);
 }

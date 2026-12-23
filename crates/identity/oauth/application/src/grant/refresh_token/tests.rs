@@ -10,7 +10,7 @@ use serde_json::{Value, json};
 use test_support::id::SequenceUuidGenerator;
 
 use super::*;
-use crate::authorize_endpoint::owner::{OwnerDirectoryUnavailable, ResourceOwner};
+use crate::authorize_endpoint::owner::{Account, OwnerDirectoryUnavailable, ResourceOwner};
 use crate::fakes::{FakeTokens, Fault, SETTINGS, client_id, confidential, fixture, now, public};
 use crate::fakes_authorization::{
     FakeRefreshTokens, FakeSealer, REFRESH_TTL, Server, parameter, working_server,
@@ -134,6 +134,20 @@ impl CredentialsRevoker for Credentials {
     }
 }
 
+/// What the read that waits finds, when it differs from the plain one.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+enum Settled {
+    #[default]
+    Same,
+    /// A removal of the account is open: a plain read still finds it, a settled one does not.
+    Removed,
+    /// The credentials of the account were ended.
+    CredentialsEnded,
+    /// Another account holds the address.
+    Replaced,
+    Failing,
+}
+
 /// The accounts of the owners: only the one named is present, or the directory fails.
 #[derive(Debug, Default)]
 struct Directory {
@@ -142,13 +156,22 @@ struct Directory {
     /// How many questions are answered before the account is removed; never removed without one.
     removed_after: Option<usize>,
     asked: Mutex<usize>,
-    /// A removal of the account is open: a plain read still finds it, a settled one does not.
-    removing: bool,
+    settled: Settled,
+}
+
+fn account(id: &str, credentials_epoch: i64) -> Account {
+    Account {
+        id: id.to_owned(),
+        credentials_epoch,
+    }
 }
 
 #[async_trait::async_trait]
 impl OwnerDirectory for Directory {
-    async fn has_account(&self, identifier: &str) -> Result<bool, OwnerDirectoryUnavailable> {
+    async fn account(
+        &self,
+        identifier: &str,
+    ) -> Result<Option<Account>, OwnerDirectoryUnavailable> {
         if self.failing {
             return Err(OwnerDirectoryUnavailable);
         }
@@ -156,14 +179,21 @@ impl OwnerDirectory for Directory {
         *asked = asked.saturating_add(1);
         let removed = self.removed_after.is_some_and(|answered| *asked > answered);
         drop(asked);
-        Ok(!removed && self.present == Some(identifier))
+        Ok((!removed && self.present == Some(identifier)).then(|| account("account-1", 0)))
     }
 
-    async fn has_settled_account(
+    async fn settled_account(
         &self,
         identifier: &str,
-    ) -> Result<bool, OwnerDirectoryUnavailable> {
-        Ok(!self.removing && self.has_account(identifier).await?)
+    ) -> Result<Option<Account>, OwnerDirectoryUnavailable> {
+        let found = self.account(identifier).await?;
+        match self.settled {
+            Settled::Same => Ok(found),
+            Settled::Removed => Ok(None),
+            Settled::CredentialsEnded => Ok(found.map(|_| account("account-1", 1))),
+            Settled::Replaced => Ok(found.map(|_| account("account-2", 0))),
+            Settled::Failing => Err(OwnerDirectoryUnavailable),
+        }
     }
 }
 
@@ -1186,7 +1216,7 @@ async fn an_account_whose_removal_is_still_open_gets_the_new_tokens_revoked() {
         Setup {
             directory: Some(Directory {
                 present: Some(OWNER),
-                removing: true,
+                settled: Settled::Removed,
                 ..Directory::default()
             }),
             ..Setup::default()
@@ -1333,4 +1363,93 @@ async fn a_generation_that_cannot_be_read_makes_the_refresh_unavailable() {
 
     assert_eq!(result.err(), Some(TokenError::Unavailable));
     assert!(rig.issued.saved.lock().unwrap().is_empty());
+}
+
+/// The refresh of the working rig over an owner that reads as `settled` once the pair is stored.
+async fn refresh_settling_as(settled: Settled) -> (Rig, Result<TokenResponse, TokenError>) {
+    let rig = rig(
+        vec![confidential()],
+        Setup {
+            directory: Some(Directory {
+                present: Some(OWNER),
+                settled,
+                ..Directory::default()
+            }),
+            ..Setup::default()
+        },
+    )
+    .await;
+    let result = rig
+        .grant
+        .respond(&request(&rig.refresh_token, Some(AUTH), &json!({})))
+        .await;
+    (rig, result)
+}
+
+/// Whether the pair that the refresh stored is revoked.
+fn stored_pair_revoked(rig: &Rig) -> bool {
+    let issued = rig.issued.saved.lock().unwrap().first().unwrap().id.clone();
+    let access = rig.access.stored.lock().unwrap();
+    tail(rig).revoked
+        && access
+            .iter()
+            .all(|token| token.id != issued || token.revoked)
+}
+
+#[tokio::test]
+async fn a_change_while_the_pair_is_stored_revokes_that_pair_only() {
+    for (settled, message) in [
+        (Settled::CredentialsEnded, "Token has been revoked"),
+        (
+            Settled::Replaced,
+            "The resource owner of the token no longer exists",
+        ),
+    ] {
+        let (rig, result) = refresh_settling_as(settled).await;
+
+        assert_eq!(
+            error_of(result),
+            OAuthError::invalid_refresh_token(message),
+            "{settled:?}"
+        );
+        assert!(stored_pair_revoked(&rig), "{settled:?}");
+        assert_eq!(families(&rig), Vec::<String>::new(), "{settled:?}");
+    }
+}
+
+#[tokio::test]
+async fn an_owner_check_that_fails_after_the_pair_was_stored_revokes_it() {
+    let (rig, result) = refresh_settling_as(Settled::Failing).await;
+
+    assert_eq!(result.err(), Some(TokenError::Unavailable));
+    assert!(stored_pair_revoked(&rig));
+}
+
+#[tokio::test]
+async fn a_token_of_an_account_that_no_longer_holds_the_address_revokes_only_itself() {
+    let rig = working_rig().await;
+    let mut other = payload("ClientCredId", "other", &["email"]);
+    other["account_id"] = json!("account-0");
+    let token = crafted(&rig, &other, Some("other"));
+
+    let error = error_of(
+        rig.grant
+            .respond(&request(&token, Some(AUTH), &json!({})))
+            .await,
+    );
+
+    assert_eq!(
+        error,
+        OAuthError::invalid_refresh_token("The resource owner of the token no longer exists")
+    );
+    assert!(tail(&rig).revoked);
+    assert!(rig.issued.saved.lock().unwrap().is_empty());
+
+    // Presented again, it is a reuse that has nothing of the new holder to revoke.
+    error_of(
+        rig.grant
+            .respond(&request(&token, Some(AUTH), &json!({})))
+            .await,
+    );
+    assert_eq!(families(&rig), Vec::<String>::new());
 }

@@ -175,6 +175,7 @@ pub(super) fn state(dependencies: &Dependencies<'_>) -> OAuthState {
         Arc::clone(dependencies.users),
         Arc::clone(dependencies.sessions),
         Arc::clone(dependencies.clock),
+        owner_directory(&dependencies.pool),
     ));
     let server = server(dependencies.pool.clone(), dependencies);
     OAuthState {
@@ -285,6 +286,13 @@ fn issuers(
     }
 }
 
+/// The accounts of the resource owners, read from the database and never from a cache.
+fn owner_directory(pool: &PgPool) -> Arc<dyn OwnerDirectory> {
+    Arc::new(UserOwnerDirectory::new(Arc::new(PgUserRepository::new(
+        pool.clone(),
+    ))))
+}
+
 fn token_endpoint(
     pool: PgPool,
     dependencies: &Dependencies<'_>,
@@ -293,11 +301,7 @@ fn token_endpoint(
     sealer: Arc<dyn PayloadSealer>,
 ) -> Arc<TokenEndpoint> {
     let clock = dependencies.clock;
-    let presence = Arc::new(PgUserRepository::new(pool.clone()));
-    let owners: Arc<dyn OwnerDirectory> = Arc::new(UserOwnerDirectory::new(
-        Arc::clone(dependencies.users),
-        presence,
-    ));
+    let owners = owner_directory(&pool);
     let issuers = issuers(pool, dependencies, registry, &sealer);
     let authorization_code = AuthorizationCodeGrant::new(AuthorizationCodePorts {
         clients: Arc::clone(&issuers.clients),

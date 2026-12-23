@@ -4,17 +4,21 @@
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
-use crate::oauth_overlap::{Gate, HeldDeletion, HeldIssuance, answered_or_blocked};
-use oauth_application::authorize_endpoint::owner::{OwnerDirectory, OwnerDirectoryUnavailable};
+use crate::oauth_overlap::{
+    Ending, Gate, HeldDeletion, HeldIssuance, HeldReset, answered_or_blocked,
+};
+use oauth_application::authorize_endpoint::owner::{
+    Account, OwnerDirectory, OwnerDirectoryUnavailable,
+};
 use oauth_application::grant::GrantHandler as _;
 use oauth_application::grant::refresh_token::{RefreshTokenGrant, RefreshTokenPorts};
-use oauth_application::token_endpoint::TokenRequest;
 use oauth_application::token_endpoint::access_token::{
     AccessTokenIssuance, AccessTokenSettings, AccessTokenSigner, SigningFailed,
 };
 use oauth_application::token_endpoint::client::ClientAuthenticator;
 use oauth_application::token_endpoint::refresh_token_issuance::{Holder, RefreshTokenIssuance};
 use oauth_application::token_endpoint::sealer::{OpenFailed, PayloadSealer, Purpose, SealFailed};
+use oauth_application::token_endpoint::{TokenError, TokenRequest};
 use oauth_domain::client::{Client, ClientId};
 use oauth_domain::grant::Grant;
 use oauth_domain::repository::ClientRepository as _;
@@ -73,15 +77,21 @@ struct Present;
 
 #[async_trait::async_trait]
 impl OwnerDirectory for Present {
-    async fn has_account(&self, _identifier: &str) -> Result<bool, OwnerDirectoryUnavailable> {
-        Ok(true)
-    }
-
-    async fn has_settled_account(
+    async fn account(
         &self,
         _identifier: &str,
-    ) -> Result<bool, OwnerDirectoryUnavailable> {
-        Ok(true)
+    ) -> Result<Option<Account>, OwnerDirectoryUnavailable> {
+        Ok(Some(Account {
+            id: "account-1".to_owned(),
+            credentials_epoch: 0,
+        }))
+    }
+
+    async fn settled_account(
+        &self,
+        identifier: &str,
+    ) -> Result<Option<Account>, OwnerDirectoryUnavailable> {
+        self.account(identifier).await
     }
 }
 
@@ -195,12 +205,14 @@ async fn concurrent_presentations_leave_no_active_token_of_the_family(pool: PgPo
                 &access,
                 Holder {
                     user: Some(USER),
+                    account: None,
                     scopes: &scopes,
                     code: None,
                 },
             )
             .await
-            .unwrap();
+            .unwrap()
+            .sealed;
         let body = json!({"grant_type": "refresh_token", "refresh_token": sealed}).to_string();
         let tasks: Vec<_> = (0..PRESENTATIONS)
             .map(|_| {
@@ -231,10 +243,15 @@ async fn concurrent_presentations_leave_no_active_token_of_the_family(pool: PgPo
 
 /// The sealed refresh token of a fresh pair of the user.
 async fn sealed_pair(rig: &Rig) -> String {
+    sealed_pair_of(rig, USER).await
+}
+
+/// The sealed refresh token of a fresh pair of `address`.
+async fn sealed_pair_of(rig: &Rig, address: &str) -> String {
     let scopes = vec![Scope::Email];
     let access = rig
         .access
-        .issue(&rig.client, Some(USER.to_owned()), scopes.clone())
+        .issue(&rig.client, Some(address.to_owned()), scopes.clone())
         .await
         .unwrap();
     rig.refresh
@@ -242,13 +259,15 @@ async fn sealed_pair(rig: &Rig) -> String {
             &rig.client,
             &access,
             Holder {
-                user: Some(USER),
+                user: Some(address),
+                account: None,
                 scopes: &scopes,
                 code: None,
             },
         )
         .await
         .unwrap()
+        .sealed
 }
 
 #[sqlx::test(migrator = "MIGRATOR")]
@@ -259,10 +278,7 @@ async fn a_refresh_that_overlaps_an_account_deletion_leaves_no_active_token(pool
     let issuing = Arc::new(Gate::default());
     let rig = rig(
         &pool,
-        Arc::new(UserOwnerDirectory::new(
-            Arc::new(users.clone()),
-            Arc::new(users),
-        )),
+        Arc::new(UserOwnerDirectory::new(Arc::new(users))),
         &issuing,
     )
     .await
@@ -294,4 +310,163 @@ async fn a_refresh_that_overlaps_an_account_deletion_leaves_no_active_token(pool
     assert!(!refreshing.await.unwrap(), "the refresh was served");
     assert_eq!(active(&pool, true).await.unwrap(), 0);
     assert_eq!(active(&pool, false).await.unwrap(), 0);
+}
+
+/// A refresh that is held before it stores its pair while `change` commits.
+async fn a_refresh_overlapping(pool: PgPool, change: Ending) {
+    let users = PgUserRepository::new(pool.clone());
+    let owner = User::restore(record("00000000-0000-4000-8000-000000000001", USER));
+    users.save(&owner).await.unwrap();
+    let issuing = Arc::new(Gate::default());
+    let rig = rig(
+        &pool,
+        Arc::new(UserOwnerDirectory::new(Arc::new(users))),
+        &issuing,
+    )
+    .await
+    .unwrap();
+    let sealed = sealed_pair(&rig).await;
+    let body = json!({"grant_type": "refresh_token", "refresh_token": sealed}).to_string();
+    issuing.arm();
+    let grant = Arc::clone(&rig.grant);
+    let refreshing = tokio::spawn(async move { present(&grant, &body).await });
+    issuing.reached.notified().await;
+
+    change.apply(&pool, &owner).await;
+    issuing.released.notify_one();
+
+    let served = refreshing.await.unwrap();
+    assert_eq!(
+        (
+            active(&pool, false).await.unwrap(),
+            active(&pool, true).await.unwrap(),
+            served
+        ),
+        (0, 0, false),
+        "live access tokens, live refresh tokens, served"
+    );
+}
+
+async fn present(grant: &RefreshTokenGrant, body: &str) -> bool {
+    grant
+        .respond(&TokenRequest::parse(
+            Some("application/json"),
+            body.as_bytes(),
+            Some(BASIC),
+        ))
+        .await
+        .is_ok()
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn a_refresh_that_overlaps_a_sign_out_of_all_sessions_leaves_no_token(pool: PgPool) {
+    a_refresh_overlapping(pool, Ending::SignOutAll).await;
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn a_refresh_that_overlaps_a_password_change_leaves_no_token(pool: PgPool) {
+    a_refresh_overlapping(pool, Ending::PasswordChange).await;
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn a_refresh_that_overlaps_a_password_reset_leaves_no_token(pool: PgPool) {
+    a_refresh_overlapping(pool, Ending::PasswordReset).await;
+}
+
+/// The state of the refresh when a password reset has revoked and not committed.
+#[derive(Debug, Clone, Copy)]
+enum Reached {
+    /// The old token is spent; the new pair is stored and checked during the reset.
+    Claimed,
+    /// Nothing yet: the account reads as before the reset and the token is still usable.
+    Nothing,
+}
+
+async fn a_refresh_during_an_open_reset(pool: PgPool, reached: Reached) {
+    let users = PgUserRepository::new(pool.clone());
+    let owner = User::restore(record("00000000-0000-4000-8000-000000000001", USER));
+    users.save(&owner).await.unwrap();
+    let issuing = Arc::new(Gate::default());
+    let rig = rig(
+        &pool,
+        Arc::new(UserOwnerDirectory::new(Arc::new(users))),
+        &issuing,
+    )
+    .await
+    .unwrap();
+    let body = json!({"grant_type": "refresh_token", "refresh_token": sealed_pair(&rig).await})
+        .to_string();
+    let grant = Arc::clone(&rig.grant);
+    let start = move || tokio::spawn(async move { present(&grant, &body).await });
+
+    let (refreshing, reset) = match reached {
+        Reached::Claimed => {
+            issuing.arm();
+            let refreshing = start();
+            issuing.reached.notified().await;
+            let reset = HeldReset::start(&pool, owner).await;
+            issuing.released.notify_one();
+            (refreshing, reset)
+        }
+        Reached::Nothing => {
+            let reset = HeldReset::start(&pool, owner).await;
+            (start(), reset)
+        }
+    };
+    answered_or_blocked(&pool, &refreshing).await;
+    reset.commit().await;
+
+    let served = refreshing.await.unwrap();
+    assert_eq!(
+        (
+            active(&pool, false).await.unwrap(),
+            active(&pool, true).await.unwrap(),
+            served
+        ),
+        (0, 0, false),
+        "live access tokens, live refresh tokens, served"
+    );
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn a_refresh_checked_during_an_open_password_reset_leaves_no_token(pool: PgPool) {
+    a_refresh_during_an_open_reset(pool, Reached::Claimed).await;
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn a_refresh_that_starts_during_an_open_password_reset_leaves_no_token(pool: PgPool) {
+    a_refresh_during_an_open_reset(pool, Reached::Nothing).await;
+}
+
+/// The grant over the stored accounts, for the rounds of the stress test.
+pub(crate) struct Real(Rig);
+
+pub(crate) async fn real_rig(pool: &PgPool) -> Real {
+    let owners = Arc::new(UserOwnerDirectory::new(Arc::new(PgUserRepository::new(
+        pool.clone(),
+    ))));
+    Real(rig(pool, owners, &Arc::default()).await.unwrap())
+}
+
+impl Real {
+    /// The request that redeems the refresh token of a fresh pair of `address`.
+    pub(crate) async fn body_of_a_pair(&self, address: &str) -> String {
+        let sealed = sealed_pair_of(&self.0, address).await;
+        json!({"grant_type": "refresh_token", "refresh_token": sealed}).to_string()
+    }
+
+    /// Presents `body` in a task that answers whether the store was unavailable.
+    pub(crate) fn present_later(&self, body: String) -> tokio::task::JoinHandle<bool> {
+        let grant = Arc::clone(&self.0.grant);
+        tokio::spawn(async move {
+            let answer = grant
+                .respond(&TokenRequest::parse(
+                    Some("application/json"),
+                    body.as_bytes(),
+                    Some(BASIC),
+                ))
+                .await;
+            matches!(answer, Err(TokenError::Unavailable))
+        })
+    }
 }

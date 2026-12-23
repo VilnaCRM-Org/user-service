@@ -19,7 +19,7 @@ use oauth_domain::token::TokenId;
 use shared_domain::Clock;
 
 use super::GrantHandler;
-use crate::authorize_endpoint::owner::OwnerDirectory;
+use crate::authorize_endpoint::owner::{Account, OwnerDirectory};
 use crate::token_endpoint::access_token::AccessTokenIssuance;
 use crate::token_endpoint::client::ClientAuthenticator;
 use crate::token_endpoint::refresh_token_issuance::{Holder, RefreshTokenIssuance};
@@ -42,7 +42,7 @@ pub struct AuthorizationCodePorts {
     pub codes: Arc<dyn AuthorizationCodeRepository>,
     /// Revokes the tokens issued from a code that is redeemed a second time.
     pub credentials: Arc<dyn CredentialsRevoker>,
-    /// Says whether the user of the code still has an account.
+    /// The accounts of the users of the codes.
     pub owners: Arc<dyn OwnerDirectory>,
     /// Opens the sealed code.
     pub sealer: Arc<dyn PayloadSealer>,
@@ -134,17 +134,18 @@ impl AuthorizationCodeGrant {
         payload: &CodePayload,
     ) -> TokenError {
         if payload.client_id == client.id.as_str()
-            && let Err(failed) = self.replayed(&code.id).await
+            && let Err(failed) = self.revoke_issued(&code.id).await
         {
             return failed;
         }
         OAuthError::invalid_grant(REVOKED).into()
     }
 
-    /// A code that was redeemed already came back (RFC 6749 section 4.1.2, RFC 9700 section 4.5):
-    /// what was issued from it is revoked. The client was authenticated and the code is its own,
-    /// so the request cannot revoke the tokens of another client.
-    async fn replayed(&self, code: &TokenId) -> Result<(), TokenError> {
+    /// Revokes what was issued from the code: when a redeemed code comes back (RFC 6749 section
+    /// 4.1.2, RFC 9700 section 4.5), and when the account of the code changed while the code was
+    /// redeemed. The client was authenticated and the code is its own, so the request cannot revoke
+    /// the tokens of another client.
+    async fn revoke_issued(&self, code: &TokenId) -> Result<(), TokenError> {
         self.ports
             .credentials
             .revoke_for_authorization_code(code)
@@ -152,23 +153,42 @@ impl AuthorizationCodeGrant {
         Ok(())
     }
 
-    /// The tokens are stored: an account removal that has not committed yet revoked what existed
-    /// then and does not see them, so the account is asked for with a read that waits for the
-    /// removal. When the account is gone, they are revoked and the request is refused.
-    async fn confirm_owner(&self, user: Option<&str>, code: &TokenId) -> Result<(), TokenError> {
+    /// The account that holds the address of the code, before anything of the code is validated:
+    /// a change of the credentials that commits from here on is told apart by what the account
+    /// says afterwards, and one that committed before is seen by the reads that follow.
+    async fn account_of(&self, payload: &CodePayload) -> Result<Option<Account>, TokenError> {
+        let Some(user) = payload.user_id.as_deref() else {
+            return Ok(None);
+        };
+        self.ports
+            .owners
+            .account(user)
+            .await
+            .map_err(|_unavailable| TokenError::Unavailable)
+    }
+
+    /// The tokens are stored: a change of the account that has not committed yet revoked what
+    /// existed then and does not see them, so the account is asked for with a read that waits for
+    /// the change. When it is not the one read before, they are revoked and the request refused.
+    async fn confirm_owner_settled(
+        &self,
+        user: Option<&str>,
+        before: Option<&Account>,
+        code: &TokenId,
+    ) -> Result<(), TokenError> {
         let Some(user) = user else {
             return Ok(());
         };
-        let present = self
-            .ports
-            .owners
-            .has_settled_account(user)
-            .await
-            .map_err(|_unavailable| TokenError::Unavailable)?;
-        if present {
+        let Ok(settled) = self.ports.owners.settled_account(user).await else {
+            // Nothing of the pair reaches the client, so none of it stays usable if it can be
+            // helped; the failure of the check is the answer either way.
+            let _best_effort = self.revoke_issued(code).await;
+            return Err(TokenError::Unavailable);
+        };
+        if settled.as_ref() == before {
             return Ok(());
         }
-        self.replayed(code).await?;
+        self.revoke_issued(code).await?;
         Err(OAuthError::invalid_grant(REVOKED).into())
     }
 
@@ -181,10 +201,32 @@ impl AuthorizationCodeGrant {
             .authorization_code_replayed(code)
             .await?
         {
-            self.replayed(code).await?;
+            self.revoke_issued(code).await?;
             return Err(OAuthError::invalid_grant(REVOKED).into());
         }
         Ok(())
+    }
+}
+
+/// The code of a user is good only while the account it was issued for holds the address and has
+/// not had its credentials ended since.
+fn check_owner(payload: &CodePayload, account: Option<&Account>) -> Result<(), TokenError> {
+    if payload.user_id.is_none() {
+        return Ok(());
+    }
+    let revoked = || TokenError::from(OAuthError::invalid_grant(REVOKED));
+    let account = account.ok_or_else(revoked)?;
+    let same_account = payload
+        .account_id
+        .as_ref()
+        .is_none_or(|id| *id == account.id);
+    let same_epoch = payload
+        .credentials_epoch
+        .is_none_or(|epoch| epoch == account.credentials_epoch);
+    if same_account && same_epoch {
+        Ok(())
+    } else {
+        Err(revoked())
     }
 }
 
@@ -260,13 +302,15 @@ impl GrantHandler for AuthorizationCodeGrant {
             .authenticate(request, Grant::AuthorizationCode, false)
             .await?;
         let payload = self.open(request)?;
+        let account = self.account_of(&payload).await?;
         let code = self.validate(&payload, &client, request).await?;
         let scopes = finalize_scopes(&payload, &client)?;
         check_verifier(&payload, request, self.ports.challenges.as_ref())?;
+        check_owner(&payload, account.as_ref())?;
         // The code is claimed before anything is issued: of two requests that redeem it at the
         // same time only one wins, and the other is refused as a revoked code.
         if !self.ports.codes.revoke(&code.id).await? {
-            self.replayed(&code.id).await?;
+            self.revoke_issued(&code.id).await?;
             return Err(OAuthError::invalid_grant(REVOKED).into());
         }
         let user = payload.user_id.clone();
@@ -283,17 +327,19 @@ impl GrantHandler for AuthorizationCodeGrant {
                 &access,
                 Holder {
                     user: user.as_deref(),
+                    account: account.as_ref().map(|account| account.id.as_str()),
                     scopes: &scopes,
                     code: Some(&code.id),
                 },
             )
             .await?;
-        self.confirm_owner(user.as_deref(), &code.id).await?;
+        self.confirm_owner_settled(user.as_deref(), account.as_ref(), &code.id)
+            .await?;
         self.confirm_unreplayed(&code.id).await?;
         Ok(TokenResponse {
             access_token: access.token,
             expires_in: access.expires_in,
-            refresh_token: Some(refresh),
+            refresh_token: Some(refresh.sealed),
         })
     }
 }

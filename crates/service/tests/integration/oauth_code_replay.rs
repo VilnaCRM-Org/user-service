@@ -7,7 +7,7 @@ use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use oauth_application::authorize_endpoint::consent::ImplicitConsent;
-use oauth_application::authorize_endpoint::owner::ResourceOwner;
+use oauth_application::authorize_endpoint::owner::{OwnerDirectory as _, ResourceOwner};
 use oauth_application::authorize_endpoint::{AuthorizeEndpoint, AuthorizePorts};
 use oauth_application::grant::GrantHandler as _;
 use oauth_application::grant::authorization_code::{
@@ -45,7 +45,9 @@ use test_support::users::record;
 use user_domain::user::{User, UserRepository as _};
 use user_infrastructure::persistence::PgUserRepository;
 
-use crate::oauth_overlap::{Gate, HeldDeletion, HeldIssuance, answered_or_blocked};
+use crate::oauth_overlap::{
+    Ending, Gate, HeldDeletion, HeldIssuance, HeldReset, answered_or_blocked,
+};
 
 const USER: &str = "ann@example.com";
 /// `ClientCredId:ClientCredSecret`.
@@ -133,10 +135,9 @@ async fn held_rig(pool: &PgPool, issuing: &Arc<Gate>) -> Rig {
         )),
         codes: Arc::new(codes.clone()),
         credentials: Arc::new(PgCredentialsRevoker::new(pool.clone())),
-        owners: Arc::new(UserOwnerDirectory::new(
-            Arc::new(PgUserRepository::new(pool.clone())),
-            Arc::new(PgUserRepository::new(pool.clone())),
-        )),
+        owners: Arc::new(UserOwnerDirectory::new(Arc::new(PgUserRepository::new(
+            pool.clone(),
+        )))),
         sealer: Arc::clone(&sealer),
         access_tokens: Arc::new(AccessTokenIssuance::new(
             Arc::new(HeldIssuance {
@@ -172,13 +173,18 @@ async fn held_rig(pool: &PgPool, issuing: &Arc<Gate>) -> Rig {
 
 /// Stores the code `id` and returns the request that redeems it.
 async fn issue_code(rig: &Rig, id: &str) -> String {
+    issue_code_to(rig, id, USER).await
+}
+
+/// Stores the code `id` of `user` and returns the request that redeems it.
+async fn issue_code_to(rig: &Rig, id: &str, user: &str) -> String {
     let expiry = rig.now.checked_add(Duration::from_mins(10)).unwrap();
     rig.codes
         .save(&AuthorizationCode::new(
             TokenId::parse(id).unwrap(),
             expiry,
             ClientId::parse("ClientCredId").unwrap(),
-            Some(USER.to_owned()),
+            Some(user.to_owned()),
             vec![Scope::Email],
         ))
         .await
@@ -188,7 +194,7 @@ async fn issue_code(rig: &Rig, id: &str) -> String {
         "redirect_uri": REDIRECT,
         "auth_code_id": id,
         "scopes": ["email"],
-        "user_id": USER,
+        "user_id": user,
         "expire_time": expiry.duration_since(UNIX_EPOCH).unwrap().as_secs(),
         "code_challenge": null,
         "code_challenge_method": null,
@@ -296,6 +302,22 @@ async fn an_exchange_that_overlaps_an_account_deletion_leaves_no_active_token(po
 
 /// Asks the authorization endpoint, as `USER`, for `response_type`.
 async fn authorize(pool: &PgPool, rig: &Rig, response_type: &str) -> Result<String, TokenError> {
+    authorize_as(
+        pool,
+        rig,
+        response_type,
+        ResourceOwner::new(USER.to_owned()),
+    )
+    .await
+}
+
+/// Asks the authorization endpoint, as `owner`, for `response_type`.
+async fn authorize_as(
+    pool: &PgPool,
+    rig: &Rig,
+    response_type: &str,
+    owner: ResourceOwner,
+) -> Result<String, TokenError> {
     let clock: Arc<dyn Clock> = Arc::new(FakeClock::at(rig.now));
     let endpoint = AuthorizeEndpoint::new(
         AuthorizePorts {
@@ -312,10 +334,7 @@ async fn authorize(pool: &PgPool, rig: &Rig, response_type: &str) -> Result<Stri
         "response_type={response_type}&client_id=ClientCredId&redirect_uri={REDIRECT}&scope=email"
     );
     endpoint
-        .authorize(
-            &TokenRequest::parse(None, query.as_bytes(), None),
-            &ResourceOwner::new(USER.to_owned()),
-        )
+        .authorize(&TokenRequest::parse(None, query.as_bytes(), None), &owner)
         .await
 }
 
@@ -356,4 +375,138 @@ async fn a_code_authorized_during_an_account_deletion_is_refused_at_the_exchange
         (0, 0, false),
         "live access tokens, live refresh tokens, served"
     );
+}
+
+/// An exchange that is held before it stores its pair while `change` commits.
+async fn an_exchange_overlapping(pool: PgPool, change: Ending) {
+    let owner = saved_owner(&pool).await;
+    let issuing = Arc::new(Gate::default());
+    let rig = held_rig(&pool, &issuing).await;
+    let body = issue_code(&rig, "code-1").await;
+    issuing.arm();
+    let grant = Arc::clone(&rig.grant);
+    let exchanging = tokio::spawn(async move { redeem(&grant, &body).await });
+    issuing.reached.notified().await;
+
+    change.apply(&pool, &owner).await;
+    issuing.released.notify_one();
+
+    let served = exchanging.await.unwrap();
+    assert_eq!(
+        (
+            active(&pool, true).await,
+            active(&pool, false).await,
+            served
+        ),
+        (0, 0, false),
+        "live access tokens, live refresh tokens, served"
+    );
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn an_exchange_that_overlaps_a_sign_out_of_all_sessions_leaves_no_token(pool: PgPool) {
+    an_exchange_overlapping(pool, Ending::SignOutAll).await;
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn an_exchange_that_overlaps_a_password_change_leaves_no_token(pool: PgPool) {
+    an_exchange_overlapping(pool, Ending::PasswordChange).await;
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn an_exchange_that_overlaps_a_password_reset_leaves_no_token(pool: PgPool) {
+    an_exchange_overlapping(pool, Ending::PasswordReset).await;
+}
+
+/// A password reset that has revoked and not committed: the exchange reads the account as before,
+/// so it is the check after its tokens are stored, or the claim of the code, that waits.
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn an_exchange_checked_during_an_open_password_reset_leaves_no_token(pool: PgPool) {
+    let owner = saved_owner(&pool).await;
+    let issuing = Arc::new(Gate::default());
+    let rig = held_rig(&pool, &issuing).await;
+    let body = issue_code(&rig, "code-1").await;
+    issuing.arm();
+    let grant = Arc::clone(&rig.grant);
+    let exchanging = tokio::spawn(async move { redeem(&grant, &body).await });
+    issuing.reached.notified().await;
+    let reset = HeldReset::start(&pool, owner).await;
+
+    issuing.released.notify_one();
+    answered_or_blocked(&pool, &exchanging).await;
+    reset.commit().await;
+
+    let served = exchanging.await.unwrap();
+    assert_eq!(
+        (
+            active(&pool, true).await,
+            active(&pool, false).await,
+            served
+        ),
+        (0, 0, false),
+        "live access tokens, live refresh tokens, served"
+    );
+}
+
+/// The authorization endpoint can store a code after a sign-out of every session committed, for a
+/// request that it authenticated before: the code names the state of the account that the sign-out
+/// ended.
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn a_code_authorized_across_a_sign_out_of_all_sessions_is_refused(pool: PgPool) {
+    let owner = saved_owner(&pool).await;
+    let rig = held_rig(&pool, &Arc::default()).await;
+    let accounts = UserOwnerDirectory::new(Arc::new(PgUserRepository::new(pool.clone())));
+    let authenticated = accounts.account(USER).await.unwrap().unwrap();
+
+    Ending::SignOutAll.apply(&pool, &owner).await;
+    let owner = ResourceOwner::new(USER.to_owned()).with_account(authenticated);
+    let location = authorize_as(&pool, &rig, "code", owner).await.unwrap();
+
+    let (_, code) = location.split_once("code=").unwrap();
+    let code = code.split('&').next().unwrap();
+    let body =
+        format!("grant_type=authorization_code&code={code}&redirect_uri=https%3A%2F%2Fexample.com");
+    let served = rig
+        .grant
+        .respond(&TokenRequest::parse(None, body.as_bytes(), Some(BASIC)))
+        .await
+        .is_ok();
+    assert_eq!(
+        (
+            active(&pool, true).await,
+            active(&pool, false).await,
+            served
+        ),
+        (0, 0, false),
+        "live access tokens, live refresh tokens, served"
+    );
+}
+
+/// The grant over the stored accounts, for the rounds of the stress test.
+pub(crate) struct Real(Rig);
+
+pub(crate) async fn real_rig(pool: &PgPool) -> Real {
+    Real(held_rig(pool, &Arc::default()).await)
+}
+
+impl Real {
+    /// The request that redeems the stored code `id` of `address`.
+    pub(crate) async fn body_of_a_code(&self, id: &str, address: &str) -> String {
+        issue_code_to(&self.0, id, address).await
+    }
+
+    /// Redeems `body` in a task that answers whether the store was unavailable.
+    pub(crate) fn exchange_later(&self, body: String) -> tokio::task::JoinHandle<bool> {
+        let grant = Arc::clone(&self.0.grant);
+        tokio::spawn(async move {
+            let answer = grant
+                .respond(&TokenRequest::parse(
+                    Some("application/json"),
+                    body.as_bytes(),
+                    Some(BASIC),
+                ))
+                .await;
+            matches!(answer, Err(TokenError::Unavailable))
+        })
+    }
 }

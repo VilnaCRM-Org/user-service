@@ -16,7 +16,7 @@ use test_support::clock::FakeClock;
 use test_support::id::SequenceUuidGenerator;
 
 use crate::authorize_endpoint::consent::{AuthorizationConsent, ImplicitConsent};
-use crate::authorize_endpoint::owner::{OwnerDirectory, OwnerDirectoryUnavailable};
+use crate::authorize_endpoint::owner::{Account, OwnerDirectory, OwnerDirectoryUnavailable};
 use crate::authorize_endpoint::{AuthorizeEndpoint, AuthorizePorts};
 use crate::fakes::{FakeClients, FakeTokens, Fault, Fixture, SETTINGS, fixture, now};
 use crate::grant::authorization_code::{AuthorizationCodeGrant, AuthorizationCodePorts};
@@ -234,10 +234,16 @@ pub(crate) struct Faults {
     pub(crate) code_revocations: bool,
     /// A second redemption of every code raced the first.
     pub(crate) racing_replays: bool,
-    /// The account of every user was removed.
+    /// The account of every user is removed while tokens are stored.
     pub(crate) removed_owners: bool,
+    /// No user has an account.
+    pub(crate) absent_owners: bool,
     /// The accounts cannot be asked for.
     pub(crate) owners: bool,
+    /// The accounts cannot be asked for once tokens are stored.
+    pub(crate) settled_owners: bool,
+    /// The credentials of every account are ended while tokens are stored.
+    pub(crate) credentials_ended: bool,
 }
 
 /// An authorization server over in-memory ports.
@@ -318,7 +324,10 @@ pub(crate) fn server(
         access_tokens: Arc::clone(&fixture.issuance),
         owners: Arc::new(FakeOwners {
             removed: faults.removed_owners,
+            absent: faults.absent_owners,
             failing: faults.owners,
+            settled_failing: faults.settled_owners,
+            credentials_ended: faults.credentials_ended,
         }),
         challenges: Arc::new(FakeDigest),
         refresh_tokens: Arc::new(RefreshTokenIssuance::new(
@@ -359,27 +368,50 @@ pub(crate) fn parameter(location: &str, name: &str) -> Option<String> {
         .map(|(_, value)| value)
 }
 
-/// The accounts of the users: all present, all removed or unavailable.
+/// The accounts of the users: one per address, which can be removed, changed while a request is
+/// served, or unavailable.
 #[derive(Debug)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "one switch per state of the accounts that a test sets"
+)]
 struct FakeOwners {
     removed: bool,
+    absent: bool,
     failing: bool,
+    settled_failing: bool,
+    credentials_ended: bool,
 }
 
 #[async_trait::async_trait]
 impl OwnerDirectory for FakeOwners {
-    async fn has_account(&self, _identifier: &str) -> Result<bool, OwnerDirectoryUnavailable> {
+    async fn account(
+        &self,
+        _identifier: &str,
+    ) -> Result<Option<Account>, OwnerDirectoryUnavailable> {
         if self.failing {
             return Err(OwnerDirectoryUnavailable);
         }
-        Ok(!self.removed)
+        Ok((!self.absent).then(|| Account {
+            id: "account-1".to_owned(),
+            credentials_epoch: 0,
+        }))
     }
 
-    async fn has_settled_account(
+    async fn settled_account(
         &self,
         identifier: &str,
-    ) -> Result<bool, OwnerDirectoryUnavailable> {
-        self.has_account(identifier).await
+    ) -> Result<Option<Account>, OwnerDirectoryUnavailable> {
+        if self.settled_failing {
+            return Err(OwnerDirectoryUnavailable);
+        }
+        let found = self.account(identifier).await?;
+        Ok(found.filter(|_| !self.removed).map(|account| Account {
+            credentials_epoch: account
+                .credentials_epoch
+                .saturating_add(i64::from(self.credentials_ended)),
+            ..account
+        }))
     }
 }
 
