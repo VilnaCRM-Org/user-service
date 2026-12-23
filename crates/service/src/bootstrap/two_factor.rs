@@ -229,6 +229,7 @@ pub(super) fn state(adapters: &Adapters, config: &Config) -> TwoFactorState {
             totp: Arc::new(RandomTotpGenerator),
             cipher: Arc::clone(&ports.cipher),
             sessions: Arc::clone(&adapters.sign_in.sessions),
+            enrollment: Arc::clone(&ports.enrollment),
             clock: Arc::clone(&adapters.clock),
         })),
         confirm: Arc::new(ConfirmTwoFactorHandler::new(
@@ -265,7 +266,7 @@ pub(super) fn state(adapters: &Adapters, config: &Config) -> TwoFactorState {
         regenerate: Arc::new(RegenerateRecoveryCodesHandler::new(RegeneratePorts {
             users: Arc::clone(&adapters.users),
             sessions: Arc::clone(&adapters.sign_in.sessions),
-            store: Arc::clone(&ports.store),
+            enrollment: Arc::clone(&ports.enrollment),
             issuer,
             clock: Arc::clone(&adapters.clock),
         })),

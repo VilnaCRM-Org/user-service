@@ -229,7 +229,8 @@ impl UpdateUserHandler {
         let changes_email = user.is_email_change(&command.email);
         let issue = changes_email.then(|| self.issue(&user, &command.email, context));
         let revokes = command.changes_password();
-        let checked = (revokes || changes_email).then(|| User::restore(user.record().clone()));
+        // Every update writes the pending address, so every update rests on the copy read above.
+        let checked = User::restore(user.record().clone());
         let raised = raise(&mut user, &command, hash, context);
         let topic = self.ports.events_topic.as_str();
         let events = |revoked: RevokedCount| {
@@ -237,7 +238,7 @@ impl UpdateUserHandler {
         };
         let change = ProfileChange {
             user: &user,
-            checked: checked.as_ref(),
+            checked: Some(&checked),
             revoke_others: revokes.then(|| OtherSessions {
                 keep_session_id: command.caller.session_id(),
                 at: now,

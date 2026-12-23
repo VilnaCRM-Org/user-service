@@ -17,6 +17,9 @@ pub enum PasskeySignInError {
     /// The credential is unknown, belongs to somebody else than the challenge, or does not verify.
     #[error("Invalid passkey credential.")]
     InvalidCredential,
+    /// The account changed while the sign-in ran; no session is opened.
+    #[error("Invalid credentials.")]
+    CredentialsChanged,
     /// The credential is not well-formed, or the ceremony could not be built.
     #[error(transparent)]
     Passkey(PasskeyError),
@@ -62,7 +65,13 @@ pub enum PasskeySignInFailure {
 
 impl From<PasskeySignInFailure> for PasskeySignInError {
     fn from(failure: PasskeySignInFailure) -> Self {
-        Self::Failed(failure)
+        match failure {
+            PasskeySignInFailure::Session(SignInFailure::CredentialsChanged)
+            | PasskeySignInFailure::Pending(SignInFailure::CredentialsChanged) => {
+                Self::CredentialsChanged
+            }
+            other => Self::Failed(other),
+        }
     }
 }
 

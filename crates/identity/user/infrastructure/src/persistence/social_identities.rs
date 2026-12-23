@@ -132,6 +132,15 @@ impl PgSocialIdentities {
         insert_identity(&mut transaction, identity)
             .await
             .map_err(|error| link_failed(&error))?;
+        // A link by the address alone looks for an unlink again, after its insert: an unlink of
+        // the same provider account that was running has committed by then.
+        if matches!(guard, LinkGuard::Address(_))
+            && is_unlinked(&mut transaction, identity)
+                .await
+                .map_err(failed_sql)?
+        {
+            return Err(SocialIdentityError::Unlinked);
+        }
         if let Some(record) = forgotten {
             delete_tombstone(&mut transaction, record)
                 .await
@@ -140,6 +149,22 @@ impl PgSocialIdentities {
         transaction.commit().await.map_err(failed_sql)?;
         Ok(true)
     }
+}
+
+/// Whether an unlink of the provider account of `identity` from its user is recorded.
+async fn is_unlinked(
+    connection: &mut PgConnection,
+    identity: &SocialIdentity,
+) -> Result<bool, sqlx::Error> {
+    sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM social_identity_unlinks \
+         WHERE user_id = $1 AND provider = $2 AND provider_id = $3)",
+    )
+    .bind(&identity.user_id)
+    .bind(identity.provider.as_str())
+    .bind(&identity.provider_id)
+    .fetch_one(connection)
+    .await
 }
 
 /// Locks the row of the user `FOR SHARE` on the connection of a transaction and answers whether

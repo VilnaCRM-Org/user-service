@@ -88,6 +88,7 @@ impl From<SocialIdentityError> for SocialUnlinkError {
             SocialIdentityError::NotFound => Self::NotLinked,
             other @ (SocialIdentityError::ProviderAlreadyLinked
             | SocialIdentityError::ProviderAccountAlreadyLinked
+            | SocialIdentityError::Unlinked
             | SocialIdentityError::Unavailable) => Self::Identity(other),
         }
     }

@@ -11,8 +11,8 @@ use shared_domain::Clock;
 use user_domain::access_token::Principal;
 use user_domain::credential::SecretCipher;
 use user_domain::session::SessionStore;
-use user_domain::two_factor::{TotpGenerator, TotpSetup};
-use user_domain::user::{UserColumn, UserRepository};
+use user_domain::two_factor::{TotpGenerator, TotpSetup, TwoFactorEnrollment};
+use user_domain::user::UserRepository;
 
 use super::regenerate_recovery_codes::has_recent_session;
 use super::two_factor::{TwoFactorError, resolve};
@@ -26,6 +26,8 @@ pub struct SetupPorts {
     pub totp: Arc<dyn TotpGenerator>,
     /// Encrypts the secret for storage.
     pub cipher: Arc<dyn SecretCipher>,
+    /// Stores the secret on the account as it is now.
+    pub enrollment: Arc<dyn TwoFactorEnrollment>,
     /// The session of the caller.
     pub sessions: Arc<dyn SessionStore>,
     /// The time.
@@ -76,10 +78,7 @@ impl SetupTwoFactorHandler {
         }
         let setup = self.ports.totp.create(user.email());
         user.set_two_factor_secret(Some(self.ports.cipher.encrypt(&setup.secret)?));
-        self.ports
-            .users
-            .update_column(&user, UserColumn::TwoFactorSecret)
-            .await?;
+        self.ports.enrollment.set_up(&user).await?;
         Ok(setup)
     }
 }
