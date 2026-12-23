@@ -488,10 +488,15 @@ async fn entries_written_while_a_request_runs_carry_the_request_id(pool: PgPool)
     let inside: Vec<_> = finished.lines[listening.unwrap().saturating_add(1)..signal.unwrap()]
         .iter()
         .filter(|line| !line["target"].as_str().unwrap().starts_with("krafka"))
-        // The backlog sampler runs beside the requests and writes its statements without a span.
+        // The backlog sampler runs beside the requests and writes its statements without a span,
+        // and so does the TLS library for a connection that such a task opens.
         .filter(|line| {
             let target = line["target"].as_str().unwrap();
-            !(target.starts_with("sqlx")
+            let tls = line["log.target"]
+                .as_str()
+                .is_some_and(|library| library.starts_with("rustls::"));
+            !(tls
+                || target.starts_with("sqlx")
                 || target.ends_with("persistence::backlog")
                 || target.ends_with("metrics::sampler"))
                 || line["spans"].as_array().is_some_and(|spans| !spans.is_empty())
