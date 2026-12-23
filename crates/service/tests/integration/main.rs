@@ -27,6 +27,8 @@ mod http_registration_race;
 #[cfg(test)]
 mod in_process;
 #[cfg(test)]
+mod key_guard;
+#[cfg(test)]
 mod mail_relay;
 #[cfg(test)]
 mod migrate;

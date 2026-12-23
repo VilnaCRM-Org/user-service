@@ -4,8 +4,8 @@
 # (the unit tests fail on one). Story 15.3 adds the workers, the migrate Job and the reaper CronJob (the blocks `workers`,
 # `migrate` and `reap` at the end).
 #
-# Required, with no default: frontendBaseUrl, secret.existingSecret and image.digest (or image.allowUnpinned with
-# image.tag). values.schema.json and `helm template` fail with a message that names the missing value.
+# Required, with no default: frontendBaseUrl, secret.existingSecret and vilna-service.image.digest (or
+# image.allowUnpinned with image.tag). values.schema.json and `helm template` fail with a message that names the missing value.
 # Use one of values-local.yaml, values-test.yaml and values-prod.yaml for the environment.
 
 nameOverride: ''
@@ -14,15 +14,22 @@ fullnameOverride: ''
 # The web workload is stateless, so replicas are independent. The value is ignored when autoscaling.enabled is true.
 replicaCount: 2
 
+# The library chart `vilna-service` of the platform (Chart.yaml). The release record sets `image.digest`: Argo CD passes
+# vilna-service.image.repository and vilna-service.image.digest, and every pod of the release runs that image. The other
+# values of the library for the web workload are computed from this file (user-service.libraryValues in
+# templates/_rollout.tpl), so do not set them here. There is no digest here on purpose: a render without one fails.
+vilna-service:
+  name: user-service-web
+  image:
+    repository: ghcr.io/vilnacrm-org/user-service
+
+# A local or throw-away cluster only: allowUnpinned with a tag runs repository:tag instead of the released digest.
+# Never in test or production, where the admission policy refuses an image without a digest.
 image:
-  repository: ghcr.io/vilnacrm-org/user-service
-  # Digest of the release image (sha256:<64 hex digits>). The publish workflow prints it and signs the image by it
-  # with cosign; the admission policy of the cluster verifies the signature.
-  digest: ''
-  # Optional and for the reader: rendered as repository:tag@digest. The digest decides which image runs.
+  # Empty: the repository of vilna-service.image.
+  repository: ''
   tag: ''
   pullPolicy: IfNotPresent
-  # Accept a tag without a digest. For a local or throw-away cluster only; never in test or production.
   allowUnpinned: false
 
 imagePullSecrets: []
@@ -148,7 +155,9 @@ containerSecurityContext:
 
 podAnnotations:
 podLabels:
+# The PriorityClass of the pods: vilna-test in test, vilna-prod in production. A Job may take another one (vilna-batch).
 priorityClassName: ''
+jobPriorityClassName: ''
 nodeSelector:
 tolerations: []
 affinity:
@@ -191,8 +200,8 @@ autoscaling:
 # The sum must stay below the Pooler's max_client_conn (with room for a canary), and the servers behind it
 # (pooler instances x (default_pool_size + reserve_pool_size)) below the cluster's max_connections minus
 # superuser_reserved_connections and the connections of CloudNativePG and monitoring. With the numbers of values-prod.yaml
-# (web 8 x 6 = 48, outbox 3 + mail 10 = 13, events 4 x 2 = 8, reap 2) that is 71 clients in steady state; during a surge
-# (web 8 x (6 + 1) = 56, outbox 2 x 3 + mail 2 x 10 = 26, events 4 x 3 = 12, reap 2) it is 96.
+# (web 8 x 3 = 24, outbox 3 + mail 10 = 13, events 4 x 2 = 8, reap 2) that is 47 clients in steady state; during a
+# surge (web 8 x (3 + 1) = 32, outbox 2 x 3 + mail 2 x 10 = 26, events 4 x 3 = 12, reap 2) it is 72.
 # The outbox relay and reaper loops are serial, so 2 to 3 connections do not limit them; web needs one per concurrent query.
 # The mail relay settles MAIL_RELAY_CONCURRENCY (default 8) deliveries at once and every one takes a pooled connection for each
 # statement (the claim runs serially in the loop and needs none of its own): its pool is that number plus one of margin, plus
@@ -211,6 +220,42 @@ database:
   # sets it explicitly so the service never has to guess it from the host name. The migrate Job always declares false:
   # its URL is the direct read-write service.
   pooled: true
+
+# The certificate authority of the Kafka brokers. The platform copies its ConfigMap into the namespace of the service; the
+# roles that talk to Kafka mount it and KAFKA_SSL_CA_FILE names the file. Empty: the public authorities are trusted.
+kafkaCa:
+  configMap: ''
+  key: ca.crt
+  mountPath: /run/config/kafka
+
+# What each role may reach beyond DNS and its own namespace, as the pod labels that the network policies of the platform
+# select (`vilna.io/egress-<class>`, and `vilna.io/egress: external` for public addresses on 443 and 587). Labels alone
+# open nothing: the tenant entry of the platform must allow the class too. Least privilege: name only what the role calls.
+egress:
+  # The pooler, the rate limits and lockouts, the broker probe of the readiness check, the flag relay; object store and
+  # social sign-in providers over public HTTPS.
+  web:
+    classes: [databases, valkey, kafka, flags]
+    external: true
+  # Rows of the outbox to Kafka, mails over SMTP submission.
+  worker-outbox:
+    classes: [databases, kafka]
+    external: true
+  # Events from Kafka, deleted avatars in the object store.
+  worker-events:
+    classes: [databases, kafka]
+    external: true
+  migrate:
+    classes: [databases]
+    external: false
+  reap:
+    classes: [databases]
+    external: false
+  # The post-deploy gate calls the web Service of its own namespace only.
+  gate:
+    classes: []
+    external: false
+
 extraEnv: []
 extraVolumes: []
 extraVolumeMounts: []
@@ -361,6 +406,11 @@ rollout:
 analysis:
   enabled: true
   smoke:
+    # `job` runs k6 against the canary Service. `prometheus` reads the metrics of the canary pods instead: the admission
+    # policy of the platform refuses a Job that the Rollouts controller creates.
+    provider: job
+    # How long a `prometheus` smoke waits for the first scrapes of the new pods.
+    initialDelay: 90s
     image: grafana/k6:2.3.0@sha256:2dd4756ec6e14e62778916e1eb850108e4b499304c02df56760fa0bdb0fba0b8
     # The Job fails (and so does the step) after this many seconds, whatever k6 is doing.
     deadlineSeconds: 120
@@ -441,7 +491,8 @@ gate:
 #   reap     : no ingress; out to the pooler and DNS.
 # A peer is a namespaceSelector and/or a podSelector, as in a NetworkPolicy. A peer with neither is refused, because an
 # empty peer would admit every pod. Set the namespaces and labels of the environment in values-*.yaml; the defaults
-# are the conventional names of the k3s cluster.
+# are conventional names. Switched off in values-test.yaml and values-prod.yaml: on the VilnaCRM platform the tenancy owns every
+# NetworkPolicy and the project of the service may not write one, so the `egress` labels above decide there.
 # ---------------------------------------------------------------------------------------------------------------------
 networkPolicy:
   enabled: true
@@ -559,6 +610,10 @@ sealedSecrets:
     # private.pem and public.pem of the OAuth authorization server (keys.oauth.existingSecret).
     oauth:
       encryptedData:
+  # client-id and client-secret of the OAuth client of the gate (gate.lanes.k6-smoke.oauthClientSecret). Empty: the Secret
+  # exists outside the chart.
+  smokeClient:
+    encryptedData:
 
 # Story 15.5: the observability pack. The ServiceMonitor scrapes /metrics on the management port of the web pods (the
 # workers serve no HTTP port, so their health comes from kube-state-metrics alerts). The PrometheusRule holds the SLO
@@ -587,3 +642,6 @@ observability:
     outboxOldestAgeSeconds: 300
     mailBacklog: 500
     consumerLag: 1000
+    # Within 15 minutes.
+    signinFailures: 100
+    accountLockouts: 10

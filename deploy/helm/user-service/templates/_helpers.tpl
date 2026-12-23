@@ -52,22 +52,33 @@ app.kubernetes.io/managed-by: {{ .Release.Service }}
 {{- end -}}
 
 {{/*
-The image reference. A release image is pinned by digest: repository@digest, or repository:tag@digest when a tag is
-given for the reader. A tag without a digest is refused unless image.allowUnpinned is set (a local or throw-away cluster).
+The image reference of every pod of the release: `vilna-service.image`, the key the Argo CD ApplicationSet of the platform
+sets from the release record, pinned by digest. Only a local or throw-away cluster runs a tag (image.allowUnpinned).
 */}}
 {{- define "user-service.image" -}}
 {{- $image := .Values.image -}}
-{{- if $image.digest -}}
-{{- if $image.tag -}}
-{{- printf "%s:%s@%s" $image.repository $image.tag $image.digest -}}
+{{- $release := (index .Values "vilna-service").image -}}
+{{- if and $image.allowUnpinned $image.tag -}}
+{{- printf "%s:%s" (default $release.repository $image.repository) $image.tag -}}
+{{- else if $release.digest -}}
+{{- printf "%s@%s" $release.repository $release.digest -}}
 {{- else -}}
-{{- printf "%s@%s" $image.repository $image.digest -}}
+{{- fail "vilna-service.image.digest is required: pin the image by its digest (sha256:...); image.allowUnpinned with image.tag is for a local or throw-away cluster only" -}}
 {{- end -}}
-{{- else if and $image.allowUnpinned $image.tag -}}
-{{- printf "%s:%s" $image.repository $image.tag -}}
-{{- else -}}
-{{- fail "image.digest is required: pin the image by its digest (sha256:...); image.allowUnpinned with image.tag is for a local or throw-away cluster only" -}}
 {{- end -}}
+
+{{/*
+The egress classes of a role, as the labels that the network policies of the platform select (docs/platform-tenancy.md of
+bootstrap-infrastructure). A role without a class reaches DNS and its own namespace only. Call with (dict "root" . "role" "web").
+*/}}
+{{- define "user-service.egressLabels" -}}
+{{- $egress := index .root.Values.egress .role -}}
+{{- range $class := $egress.classes }}
+vilna.io/egress-{{ $class }}: "true"
+{{- end }}
+{{- if $egress.external }}
+vilna.io/egress: external
+{{- end }}
 {{- end -}}
 
 {{/*
@@ -92,7 +103,7 @@ the first two.
 Variables that the chart sets itself from typed values: a config entry of the same name would be a second, conflicting source.
 */}}
 {{- define "user-service.reservedEnv" -}}
-APP_ENV APP_PORT APP_MANAGEMENT_PORT FRONTEND_BASE_URL API_BASE_URL SHUTDOWN_GRACE_PERIOD DATABASE_MAX_CONNECTIONS DATABASE_POOLED
+APP_ENV APP_PORT APP_MANAGEMENT_PORT FRONTEND_BASE_URL API_BASE_URL SHUTDOWN_GRACE_PERIOD DATABASE_MAX_CONNECTIONS DATABASE_POOLED KAFKA_SSL_CA_FILE
 {{- end -}}
 
 {{/*
@@ -255,11 +266,38 @@ its age: the liveness probe fails when the loop has not beaten the file for work
   volumeMounts:
     - name: tmp
       mountPath: /tmp
+    {{- if .kafka }}
+    {{- include "user-service.kafkaCaMount" $root | nindent 4 }}
+    {{- end }}
+{{- end -}}
+
+{{/*
+The certificate authority of the Kafka brokers: a ConfigMap that the platform copies into the namespace of the service.
+Mounted by the roles that talk to Kafka, which read it from KAFKA_SSL_CA_FILE.
+*/}}
+{{- define "user-service.kafkaCaMount" -}}
+{{- if .Values.kafkaCa.configMap }}
+- name: kafka-ca
+  mountPath: {{ .Values.kafkaCa.mountPath }}
+  readOnly: true
+{{- end }}
+{{- end -}}
+
+{{- define "user-service.kafkaCaVolume" -}}
+{{- if .Values.kafkaCa.configMap }}
+- name: kafka-ca
+  configMap:
+    name: {{ .Values.kafkaCa.configMap }}
+    items:
+      - key: {{ .Values.kafkaCa.key }}
+        path: ca.crt
+{{- end }}
 {{- end -}}
 
 {{/*
 The pod spec shared by the workers, the migrate Job and the reaper: no service account token, the pod security context,
-an in-memory /tmp and the image pull secrets. Call with (dict "root" .).
+an in-memory /tmp and the image pull secrets. Call with (dict "root" .), and with "job" true for
+a Job, which takes jobPriorityClassName when it is set.
 */}}
 {{- define "user-service.podCommon" -}}
 automountServiceAccountToken: false
@@ -267,7 +305,7 @@ automountServiceAccountToken: false
 imagePullSecrets:
   {{- toYaml . | nindent 2 }}
 {{- end }}
-{{- with .root.Values.priorityClassName }}
+{{- with (ternary (default .root.Values.priorityClassName .root.Values.jobPriorityClassName) .root.Values.priorityClassName (default false .job)) }}
 priorityClassName: {{ . }}
 {{- end }}
 securityContext:

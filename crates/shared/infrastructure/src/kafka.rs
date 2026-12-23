@@ -86,6 +86,9 @@ pub struct KafkaSettings {
     pub client_id: String,
     /// The security protocol and its credentials.
     pub security: KafkaSecurity,
+    /// The PEM file of the certificate authority of the brokers. Only it is trusted, in place of the
+    /// public authorities; `None` keeps those. Unused by a protocol without TLS.
+    pub ca_file: Option<String>,
     /// How long a produced message may take to be acknowledged, and how long a request may take.
     pub request_timeout: Duration,
 }
@@ -197,7 +200,7 @@ impl Connector {
         let connect = (self.handles)()
             .client_id(settings.client_id.as_str())
             .metadata_max_age(METADATA_MAX_AGE)
-            .security(auth_config(&settings.security))
+            .security(auth_config(&settings.security, settings.ca_file.as_deref()))
             .request_timeout(settings.request_timeout)
             .connect_timeout(settings.request_timeout)
             .connect();
@@ -208,13 +211,22 @@ impl Connector {
     }
 }
 
-/// The security configuration of the client for `security`.
-fn auth_config(security: &KafkaSecurity) -> AuthConfig {
+/// The security configuration of the client for `security`; TLS trusts `ca_file` when it is given.
+fn auth_config(security: &KafkaSecurity, ca_file: Option<&str>) -> AuthConfig {
     match security {
         KafkaSecurity::Plaintext => AuthConfig::plaintext(),
-        KafkaSecurity::Ssl => AuthConfig::ssl(TlsConfig::new()),
+        KafkaSecurity::Ssl => AuthConfig::ssl(tls(ca_file)),
         KafkaSecurity::SaslPlaintext(credentials) => sasl(credentials),
-        KafkaSecurity::SaslSsl(credentials) => sasl(credentials).with_tls(TlsConfig::new()),
+        KafkaSecurity::SaslSsl(credentials) => sasl(credentials).with_tls(tls(ca_file)),
+    }
+}
+
+/// TLS that verifies the brokers against `ca_file`, or against the public authorities.
+fn tls(ca_file: Option<&str>) -> TlsConfig {
+    let config = TlsConfig::new();
+    match ca_file {
+        Some(path) => config.with_ca_cert(path),
+        None => config,
     }
 }
 

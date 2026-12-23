@@ -1,7 +1,7 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
   "type": "object",
-  "required": ["frontendBaseUrl", "secret", "image"],
+  "required": ["frontendBaseUrl", "secret", "vilna-service"],
   "additionalProperties": false,
   "if": {
     "required": ["appEnv"],
@@ -29,11 +29,9 @@
     "replicaCount": { "type": "integer", "minimum": 1 },
     "image": {
       "type": "object",
-      "required": ["repository"],
       "additionalProperties": false,
       "properties": {
-        "repository": { "type": "string", "minLength": 1 },
-        "digest": { "type": "string", "pattern": "^(sha256:[0-9a-f]{64})?$" },
+        "repository": { "type": "string" },
         "tag": { "type": "string" },
         "pullPolicy": { "enum": ["Always", "IfNotPresent", "Never"] },
         "allowUnpinned": { "type": "boolean" }
@@ -406,7 +404,9 @@
                 "requests": { "type": "object", "required": ["cpu", "memory"] },
                 "limits": { "type": "object", "required": ["memory"] }
               }
-            }
+            },
+            "provider": { "enum": ["job", "prometheus"] },
+            "initialDelay": { "type": "string", "pattern": "^[0-9]+(s|m)$" }
           }
         },
         "prometheus": {
@@ -645,6 +645,19 @@
             }
           }
         },
+        "smokeClient": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "encryptedData": {
+              "type": ["object", "null"],
+              "additionalProperties": {
+                "type": "string",
+                "pattern": "^Ag[A-Za-z0-9+/]{16,}={0,2}$"
+              }
+            }
+          }
+        },
         "keys": {
           "type": "object",
           "additionalProperties": false,
@@ -723,7 +736,110 @@
             "outboxPending": { "type": "integer", "minimum": 1 },
             "outboxOldestAgeSeconds": { "type": "integer", "minimum": 1 },
             "mailBacklog": { "type": "integer", "minimum": 1 },
-            "consumerLag": { "type": "integer", "minimum": 1 }
+            "consumerLag": { "type": "integer", "minimum": 1 },
+            "signinFailures": { "type": "integer", "minimum": 1 },
+            "accountLockouts": { "type": "integer", "minimum": 1 }
+          }
+        }
+      }
+    },
+    "vilna-service": {
+      "type": "object",
+      "description": "Values of the library chart of the platform; its own schema checks them.",
+      "required": ["image"]
+    },
+    "jobPriorityClassName": { "type": "string" },
+    "kafkaCa": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["configMap", "key", "mountPath"],
+      "properties": {
+        "configMap": { "type": "string" },
+        "key": { "type": "string", "minLength": 1 },
+        "mountPath": { "type": "string", "pattern": "^/[a-z0-9/_-]*[a-z0-9]$" }
+      }
+    },
+    "egress": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["web", "worker-outbox", "worker-events", "migrate", "reap", "gate"],
+      "properties": {
+        "web": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["classes", "external"],
+          "properties": {
+            "classes": {
+              "type": "array",
+              "uniqueItems": true,
+              "items": { "enum": ["databases", "valkey", "kafka", "flags", "mail"] }
+            },
+            "external": { "type": "boolean" }
+          }
+        },
+        "worker-outbox": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["classes", "external"],
+          "properties": {
+            "classes": {
+              "type": "array",
+              "uniqueItems": true,
+              "items": { "enum": ["databases", "valkey", "kafka", "flags", "mail"] }
+            },
+            "external": { "type": "boolean" }
+          }
+        },
+        "worker-events": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["classes", "external"],
+          "properties": {
+            "classes": {
+              "type": "array",
+              "uniqueItems": true,
+              "items": { "enum": ["databases", "valkey", "kafka", "flags", "mail"] }
+            },
+            "external": { "type": "boolean" }
+          }
+        },
+        "migrate": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["classes", "external"],
+          "properties": {
+            "classes": {
+              "type": "array",
+              "uniqueItems": true,
+              "items": { "enum": ["databases", "valkey", "kafka", "flags", "mail"] }
+            },
+            "external": { "type": "boolean" }
+          }
+        },
+        "reap": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["classes", "external"],
+          "properties": {
+            "classes": {
+              "type": "array",
+              "uniqueItems": true,
+              "items": { "enum": ["databases", "valkey", "kafka", "flags", "mail"] }
+            },
+            "external": { "type": "boolean" }
+          }
+        },
+        "gate": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["classes", "external"],
+          "properties": {
+            "classes": {
+              "type": "array",
+              "uniqueItems": true,
+              "items": { "enum": ["databases", "valkey", "kafka", "flags", "mail"] }
+            },
+            "external": { "type": "boolean" }
           }
         }
       }

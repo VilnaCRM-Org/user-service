@@ -21,11 +21,15 @@ spec:
     metadata:
       annotations:
         checksum/config: {{ include (print $.Template.BasePath "/configmap.yaml.txt") . | sha256sum }}
+        {{- with include "user-service.sealedChecksum" . }}
+        {{- . | nindent 8 }}
+        {{- end }}
         {{- with .Values.podAnnotations }}
         {{- toYaml . | nindent 8 }}
         {{- end }}
       labels:
         {{- include "user-service.roleLabels" $ctx | nindent 8 }}
+        {{- include "user-service.egressLabels" (dict "root" . "role" "worker-events") | nindent 8 }}
         {{- with .Values.podLabels }}
         {{- toYaml . | nindent 8 }}
         {{- end }}
@@ -35,9 +39,10 @@ spec:
       terminationGracePeriodSeconds: {{ include "user-service.workerTerminationGracePeriodSeconds" . }}
       containers:
         # The consumer of the domain events: the subscribers run for each message of the events topic.
-        {{- include "user-service.workerContainer" (dict "root" . "name" "consume" "args" (list "consume") "secrets" (include "user-service.consumeSecretEnv" .) "resources" .Values.workers.events.resources "maxConnections" .Values.database.maxConnections.events "managementPort" (int .Values.managementPort) "portName" "events-metrics") | nindent 8 }}
+        {{- include "user-service.workerContainer" (dict "root" . "name" "consume" "args" (list "consume") "secrets" (include "user-service.consumeSecretEnv" .) "resources" .Values.workers.events.resources "maxConnections" .Values.database.maxConnections.events "managementPort" (int .Values.managementPort) "portName" "events-metrics" "kafka" true) | nindent 8 }}
       volumes:
         {{- include "user-service.tmpVolume" . | nindent 8 }}
+        {{- include "user-service.kafkaCaVolume" . | nindent 8 }}
         {{- with .Values.extraVolumes }}
         {{- toYaml . | nindent 8 }}
         {{- end }}

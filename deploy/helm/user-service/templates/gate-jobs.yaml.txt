@@ -45,6 +45,9 @@ metadata:
     # upgrade. A failed, late or missing Job fails the sync.
     argocd.argoproj.io/hook: PostSync
     argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
+    # One lane after the other: together they would exceed the memory quota of the namespace, and each would load the
+    # service while another measures it. A failed lane ends the sync before the next one.
+    argocd.argoproj.io/sync-wave: {{ get (dict "smoke" "1" "schemathesis" "2" "k6-smoke" "3") $lane | quote }}
     helm.sh/hook: post-install,post-upgrade
     helm.sh/hook-weight: "5"
     helm.sh/hook-delete-policy: before-hook-creation

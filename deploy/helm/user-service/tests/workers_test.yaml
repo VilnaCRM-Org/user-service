@@ -7,6 +7,9 @@ templates:
   - networkpolicy.yaml.txt
 values:
   - ../values-prod.yaml
+set:
+  # A cluster without the tenancy of the platform: the chart then writes the policies itself.
+  networkPolicy.enabled: true
 release:
   name: rel
   namespace: users
@@ -122,7 +125,7 @@ tests:
           path: spec.template.spec.terminationGracePeriodSeconds
           value: 20
 
-  - it: refuses a grace period that does not exceed the drain (the first failing template of the chart reports it)
+  - it: refuses a grace period that does not exceed the drain (the schema of the library)
     template: worker-outbox.yaml.txt
     set:
       workers.terminationGracePeriodSeconds: 15
@@ -223,13 +226,13 @@ tests:
       - hasDocuments:
           count: 0
 
-  - it: refuses an image without a digest (the first failing template of the chart reports it)
+  - it: refuses an image without a digest (the schema of the library)
     template: worker-outbox.yaml.txt
     set:
-      image.digest: ''
+      vilna-service.image.digest: ''
     asserts:
       - failedTemplate:
-          errorPattern: image.digest is required
+          errorPattern: "at '/image/digest'"
 
   - it: gives every container of worker-outbox its own management port (9090 and 9091, unique within the pod), which overrides the configmap
     template: worker-outbox.yaml.txt

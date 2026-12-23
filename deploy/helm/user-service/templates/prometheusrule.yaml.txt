@@ -3,7 +3,7 @@
 {{- $ns := .Release.Namespace }}
 {{- $svc := include "user-service.metricsName" . }}
 {{- $sel := printf "namespace=%q, service=%q" $ns $svc }}
-{{- /* The background gauges and counters are exported by the workers (PodMonitor), which carry no `service` label. */}}
+{{- /* The background gauges and counters are exported by the workers, whose `service` label is that of their own metrics Services. */}}
 {{- $bgSel := printf "namespace=%q" $ns }}
 {{- /* The object names, cut as the objects are. Pod names are cut further by Kubernetes, so pods are found by the label of their ReplicaSet, which carries the whole object name. */}}
 {{- $webName := include "user-service.webName" . }}
@@ -209,4 +209,29 @@ spec:
             summary: "The consumer backlog is not being measured"
             description: "No event consumer has read the backlog from the broker for more than 10 minutes, so the lag and dead-letter gauges are stale or were never set."
             runbook_url: {{ $base }}/UserServiceConsumerBacklogStale.md
+    - name: user-service.authentication
+      rules:
+        - alert: UserServiceSigninFailures
+          # Refused sign-ins (4xx: wrong credentials, a locked account, a rate limit) of every account together. Both
+          # conditions must hold: many failures, and more failures than sign-ins, which a busy hour alone does not give.
+          expr: >-
+            sum(increase(user_service_endpoint_operations_total{ {{ $sel }}, endpoint="/api/signin", status="4xx" }[15m])) > {{ $o.thresholds.signinFailures }}
+            and sum(increase(user_service_endpoint_operations_total{ {{ $sel }}, endpoint="/api/signin", status="4xx" }[15m]))
+            > 0.5 * sum(increase(user_service_endpoint_operations_total{ {{ $sel }}, endpoint="/api/signin" }[15m]))
+          for: 5m
+          labels:
+            severity: warning
+          annotations:
+            summary: "Most sign-ins fail"
+            description: "More than {{ $o.thresholds.signinFailures }} sign-ins, and more than half of all, were refused within 15 minutes: a password attack, or a client that broke."
+            runbook_url: {{ $base }}/UserServiceSigninFailures.md
+        - alert: UserServiceAccountLockouts
+          expr: sum(increase(user_service_account_lockouts_total{ {{ $sel }} }[15m])) > {{ $o.thresholds.accountLockouts }}
+          for: 5m
+          labels:
+            severity: warning
+          annotations:
+            summary: "Many accounts are being locked"
+            description: "More than {{ $o.thresholds.accountLockouts }} accounts were locked within 15 minutes after too many failed sign-ins."
+            runbook_url: {{ $base }}/UserServiceAccountLockouts.md
 {{- end }}

@@ -7,6 +7,17 @@ templates:
   - configmap.yaml.txt
 values:
   - ../values-test.yaml
+# The templates of the policies are for a cluster without the tenancy of the platform.
+set:
+  networkPolicy.enabled: true
+  gate.additionalEgress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: mail
+      ports:
+        - protocol: TCP
+          port: 8025
 release:
   name: rel
   namespace: users
@@ -36,6 +47,22 @@ tests:
           path: metadata.annotations["helm.sh/hook"]
           value: post-install,post-upgrade
         documentIndex: 1
+
+  - it: runs one lane after the other, the account lifecycle first
+    template: gate-jobs.yaml.txt
+    asserts:
+      - equal:
+          path: metadata.annotations["argocd.argoproj.io/sync-wave"]
+          value: '3'
+        documentIndex: 0
+      - equal:
+          path: metadata.annotations["argocd.argoproj.io/sync-wave"]
+          value: '2'
+        documentIndex: 1
+      - equal:
+          path: metadata.annotations["argocd.argoproj.io/sync-wave"]
+          value: '1'
+        documentIndex: 2
 
   - it: gives every Job a deadline and a single attempt
     template: gate-jobs.yaml.txt
@@ -75,7 +102,7 @@ tests:
           path: spec.template.spec.containers[0].env
           content:
             name: MAIL_CATCHER_URL
-            value: http://mailpit.mail.svc:8025
+            value: http://mailpit.mail-test.svc:8025
 
   - it: gives the k6 smoke the mail catcher and the OAuth client of its Secret
     template: gate-jobs.yaml.txt
@@ -85,7 +112,7 @@ tests:
           path: spec.template.spec.containers[0].env
           content:
             name: MAIL_CATCHER_URL
-            value: http://mailpit.mail.svc:8025
+            value: http://mailpit.mail-test.svc:8025
       - contains:
           path: spec.template.spec.containers[0].env
           content:
@@ -118,7 +145,7 @@ tests:
           content: --include-method=GET
       - matchRegex:
           path: spec.template.spec.containers[0].image
-          pattern: ^schemathesis/schemathesis:.*@sha256:[0-9a-f]{64}$
+          pattern: ^docker\.io/schemathesis/schemathesis@sha256:[0-9a-f]{64}$
 
   - it: meets the restricted Pod Security profile and carries the labels that the network policies select
     template: gate-jobs.yaml.txt

@@ -29,13 +29,14 @@ spec:
             {{- end }}
           labels:
             {{- include "user-service.roleLabels" $ctx | nindent 12 }}
+            {{- include "user-service.egressLabels" (dict "root" . "role" "reap") | nindent 12 }}
             {{- with .Values.podLabels }}
             {{- toYaml . | nindent 12 }}
             {{- end }}
         spec:
           restartPolicy: Never
           serviceAccountName: {{ include "user-service.serviceAccountName" . }}
-          {{- include "user-service.podCommon" (dict "root" .) | nindent 10 }}
+          {{- include "user-service.podCommon" (dict "root" . "job" true) | nindent 10 }}
           containers:
             - name: reap
               image: {{ include "user-service.image" . | quote }}
@@ -61,8 +62,10 @@ spec:
               volumeMounts:
                 - name: tmp
                   mountPath: /tmp
+                {{- include "user-service.kafkaCaMount" . | nindent 16 }}
           volumes:
             {{- include "user-service.tmpVolume" . | nindent 12 }}
+            {{- include "user-service.kafkaCaVolume" . | nindent 12 }}
           {{- with .Values.nodeSelector }}
           nodeSelector:
             {{- toYaml . | nindent 12 }}

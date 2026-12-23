@@ -93,23 +93,59 @@ tests:
           path: spec.groups[3].rules[0].expr
           pattern: service=
 
-  - it: scrapes the management port of every worker container with a PodMonitor
+  - it: gives the management ports of each worker a headless Service, which selects that worker only
     template: servicemonitor.yaml.txt
-    documentIndex: 2
+    asserts:
+      - equal:
+          path: metadata.name
+          value: rel-user-service-worker-outbox-metrics
+        documentIndex: 2
+      - equal:
+          path: spec.clusterIP
+          value: None
+        documentIndex: 2
+      - equal:
+          path: spec.ports
+          value:
+            - name: mail-metrics
+              port: 9091
+              targetPort: mail-metrics
+              protocol: TCP
+            - name: outbox-metrics
+              port: 9090
+              targetPort: outbox-metrics
+              protocol: TCP
+        documentIndex: 2
+      - equal:
+          path: spec.selector["app.kubernetes.io/component"]
+          value: worker-outbox
+        documentIndex: 2
+      - equal:
+          path: spec.ports[0].name
+          value: events-metrics
+        documentIndex: 3
+      - equal:
+          path: spec.selector["app.kubernetes.io/component"]
+          value: worker-events
+        documentIndex: 3
+
+  - it: scrapes the management port of every worker container
+    template: servicemonitor.yaml.txt
+    documentIndex: 4
     asserts:
       - isKind:
-          of: PodMonitor
+          of: ServiceMonitor
       - equal:
           path: metadata.name
           value: rel-user-service-workers
       - equal:
-          path: spec.podMetricsEndpoints[0].port
-          value: outbox-metrics
-      - equal:
-          path: spec.podMetricsEndpoints[1].port
+          path: spec.endpoints[0].port
           value: mail-metrics
       - equal:
-          path: spec.podMetricsEndpoints[2].port
+          path: spec.endpoints[1].port
+          value: outbox-metrics
+      - equal:
+          path: spec.endpoints[2].port
           value: events-metrics
       - equal:
           path: spec.selector.matchExpressions[0].values
@@ -149,11 +185,11 @@ tests:
   - it: copies the labels of the release and of the role onto the series of the workers
     template: servicemonitor.yaml.txt
     documentSelector:
-      path: kind
-      value: PodMonitor
+      path: metadata.name
+      value: rel-user-service-workers
     asserts:
       - equal:
-          path: spec.podTargetLabels
+          path: spec.targetLabels
           value:
             - app.kubernetes.io/instance
             - app.kubernetes.io/component

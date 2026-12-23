@@ -21,11 +21,15 @@ spec:
     metadata:
       annotations:
         checksum/config: {{ include (print $.Template.BasePath "/configmap.yaml.txt") . | sha256sum }}
+        {{- with include "user-service.sealedChecksum" . }}
+        {{- . | nindent 8 }}
+        {{- end }}
         {{- with .Values.podAnnotations }}
         {{- toYaml . | nindent 8 }}
         {{- end }}
       labels:
         {{- include "user-service.roleLabels" $ctx | nindent 8 }}
+        {{- include "user-service.egressLabels" (dict "root" . "role" "worker-outbox") | nindent 8 }}
         {{- with .Values.podLabels }}
         {{- toYaml . | nindent 8 }}
         {{- end }}
@@ -35,10 +39,11 @@ spec:
       terminationGracePeriodSeconds: {{ include "user-service.workerTerminationGracePeriodSeconds" . }}
       containers:
         # Two loops of one role, each with its own management port (managementPort, managementPort + 1): the outbox rows go to Kafka, the pending mails go over SMTP.
-        {{- include "user-service.workerContainer" (dict "root" . "name" "outbox-relay" "args" (list "outbox-relay") "secrets" (include "user-service.outboxRelaySecretEnv" .) "resources" .Values.workers.outbox.resources "maxConnections" .Values.database.maxConnections.outboxRelay "managementPort" (int .Values.managementPort) "portName" "outbox-metrics") | nindent 8 }}
+        {{- include "user-service.workerContainer" (dict "root" . "name" "outbox-relay" "args" (list "outbox-relay") "secrets" (include "user-service.outboxRelaySecretEnv" .) "resources" .Values.workers.outbox.resources "maxConnections" .Values.database.maxConnections.outboxRelay "managementPort" (int .Values.managementPort) "portName" "outbox-metrics" "kafka" true) | nindent 8 }}
         {{- include "user-service.workerContainer" (dict "root" . "name" "mail-relay" "args" (list "mail-relay") "secrets" (include "user-service.mailRelaySecretEnv" .) "resources" .Values.workers.outbox.mailResources "maxConnections" .Values.database.maxConnections.mailRelay "managementPort" (add (int .Values.managementPort) 1) "portName" "mail-metrics") | nindent 8 }}
       volumes:
         {{- include "user-service.tmpVolume" . | nindent 8 }}
+        {{- include "user-service.kafkaCaVolume" . | nindent 8 }}
         {{- with .Values.extraVolumes }}
         {{- toYaml . | nindent 8 }}
         {{- end }}

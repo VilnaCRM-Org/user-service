@@ -1,13 +1,43 @@
 # The TEST environment of the k3s cluster: production settings with its own origins and a pinned image.
-# image.digest comes from the release (Argo CD sets it); the placeholder below only renders.
+# Written for the namespace user-service-test and the contracts of the platform (docs/platform.md lists what must exist
+# before the first deploy). vilna-service.image.digest comes from deploy/chart/release.yaml (Argo CD sets it); the
+# placeholder below only renders.
 appEnv: test
 frontendBaseUrl: https://app.vilnacrmtest.com
 apiBaseUrl: https://api.vilnacrmtest.com
 
-replicaCount: 2
+# One replica, as every service of the test cluster. All sizes below fit the quota of the tenant size `small` in test:
+# 500m CPU and 512Mi memory requested, 1Gi memory limit, with one more web pod during a canary and one gate Job at a time.
+replicaCount: 1
 
-image:
-  digest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+vilna-service:
+  image:
+    digest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+
+priorityClassName: vilna-test
+
+# The tenancy of the platform owns the network policies; the `egress` labels select them.
+networkPolicy:
+  enabled: false
+
+# Test mails end in the mail catcher of the environment, so no worker needs a public mail relay.
+egress:
+  worker-outbox:
+    classes: [databases, kafka, mail]
+    external: false
+  gate:
+    classes: [mail]
+
+# The ConfigMap `kafka-ca` that the platform copies into the namespaces of the services.
+kafkaCa:
+  configMap: kafka-ca
+
+resources:
+  requests:
+    cpu: 100m
+    memory: 96Mi
+  limits:
+    memory: 256Mi
 
 secret:
   existingSecret: user-service
@@ -30,23 +60,64 @@ config:
   AVATAR_S3_ENDPOINT: https://<account>.r2.cloudflarestorage.com
   AVATAR_S3_REGION: auto
   AVATAR_S3_BUCKET: user-service-avatars-test
-  # The in-cluster services of the platform namespaces (the networkPolicy.egress peers name the same namespaces).
-  KAFKA_BOOTSTRAP_SERVERS: kafka.kafka.svc:9092
-  SMTP_HOST: mailpit.mail.svc
-  FEATURE_FLAGS_OFREP_URL: http://flags.flags.svc:1031
+  # The in-cluster services of the platform namespaces (the `egress` classes open the same namespaces).
+  KAFKA_BOOTSTRAP_SERVERS: kafka.kafka-test.svc:9093
+  KAFKA_SECURITY_PROTOCOL: sasl_ssl
+  KAFKA_SASL_MECHANISM: SCRAM-SHA-512
+  KAFKA_SASL_USERNAME: user-service
+  SMTP_HOST: mailpit.mail-test.svc
+  FEATURE_FLAGS_OFREP_URL: http://flags.flags-test.svc:1031
   # The pod network of the k3s cluster (its default is 10.42.0.0/16), where the gateway pods of the `gateway` namespace run. Only
-  # they may reach the API port (networkPolicy.ingress.gateway). The chart refuses to render without a value. Replace it
+  # they may reach the API port (the `ingress` of the tenant entry). The chart refuses to render without a value. Replace it
   # with the pod CIDR of the gateway when the cluster uses another network, and narrow it where the CNI allows (docs/operations.md).
   GATEWAY_TRUSTED_CIDRS: 10.42.0.0/16
 
 autoscaling:
   enabled: false
 
-# Story 15.3: the schema migration reaches the database over the read-write service of the CloudNativePG cluster.
+# Story 15.3: the schema migration reaches the database over the read-write service of the CloudNativePG cluster `pg`. The
+# platform copies the Secret of the login `users` (username and password) into this namespace.
 migrate:
   database:
-    host: user-service-db-rw
-    credentialsSecret: user-service-db-app
+    host: pg-rw.databases-test.svc
+    credentialsSecret: pg-role-users
+  resources:
+    requests:
+      cpu: 25m
+      memory: 32Mi
+    limits:
+      memory: 128Mi
+
+workers:
+  outbox:
+    resources:
+      requests:
+        cpu: 25m
+        memory: 32Mi
+      limits:
+        memory: 96Mi
+    mailResources:
+      requests:
+        cpu: 25m
+        memory: 32Mi
+      limits:
+        memory: 96Mi
+  events:
+    resources:
+      requests:
+        cpu: 25m
+        memory: 64Mi
+      limits:
+        memory: 128Mi
+
+reap:
+  resources:
+    requests:
+      cpu: 25m
+      memory: 32Mi
+    limits:
+      memory: 64Mi
+
 # The sealed secrets of this environment. The values below are placeholders of the right shape: replace each with the
 # output of kubeseal for this cluster and namespace (docs/secrets.md, "Sealing a value"). The credentials must be
 # sealed for this environment only: a blob of another namespace does not unseal here.
@@ -62,7 +133,7 @@ sealedSecrets:
       VALKEY_URL: AgPlaceholderReplaceWithKubesealOutput
       AVATAR_S3_ACCESS_KEY_ID: AgPlaceholderReplaceWithKubesealOutput
       AVATAR_S3_SECRET_ACCESS_KEY: AgPlaceholderReplaceWithKubesealOutput
-      SMTP_PASSWORD: AgPlaceholderReplaceWithKubesealOutput
+      KAFKA_SASL_PASSWORD: AgPlaceholderReplaceWithKubesealOutput
   keys:
     jwt:
       encryptedData:
@@ -72,6 +143,10 @@ sealedSecrets:
       encryptedData:
         private.pem: AgPlaceholderReplaceWithKubesealOutput
         public.pem: AgPlaceholderReplaceWithKubesealOutput
+  smokeClient:
+    encryptedData:
+      client-id: AgPlaceholderReplaceWithKubesealOutput
+      client-secret: AgPlaceholderReplaceWithKubesealOutput
 
 # Story 15.7: the canary of the test environment is short, and every TEST deploy runs the post-deploy gate.
 rollout:
@@ -82,24 +157,30 @@ rollout:
       - setWeight: 100
 
 analysis:
+  smoke:
+    # The admission policy of the platform refuses a Job of the Rollouts controller.
+    provider: prometheus
   prometheus:
-    address: http://prometheus-operated.monitoring.svc:9090
+    address: http://vmsingle-metrics.observability.svc:8428
 
 gate:
   enabled: true
+  images:
+    # The one k6 image that the admission policy of the platform admits (images.load of its values, k6 1.8.3).
+    k6: docker.io/grafana/k6@sha256:2cd9cd09e4119340a122aaf06f30cf3009c19db23b87954909fba0d3eda58e08
+    # Schemathesis 4.33.1. The platform has to admit this digest first (images.services of its policies, docs/platform.md).
+    schemathesis: docker.io/schemathesis/schemathesis@sha256:ddf8b3c9e0b3ee7edfa65dad4d0c0e05c53fb5d92f99db379d40da01883474c7
+  resources:
+    requests:
+      cpu: 50m
+      memory: 64Mi
+    limits:
+      memory: 320Mi
   lanes:
     smoke:
-      # The mail catcher of the test environment (an assumption: the platform repository names it).
-      mailCatcherUrl: http://mailpit.mail.svc:8025
+      # The mail catcher of the test environment, which the platform has yet to provide (docs/platform.md).
+      mailCatcherUrl: http://mailpit.mail-test.svc:8025
     k6-smoke:
-      mailCatcherUrl: http://mailpit.mail.svc:8025
-      # Provisioned by the platform: the OAuth client of the smoke run (keys client-id and client-secret).
+      mailCatcherUrl: http://mailpit.mail-test.svc:8025
+      # The OAuth client of the smoke run (keys client-id and client-secret).
       oauthClientSecret: user-service-smoke-oauth-client
-  additionalEgress:
-    - to:
-        - namespaceSelector:
-            matchLabels:
-              kubernetes.io/metadata.name: mail
-      ports:
-        - protocol: TCP
-          port: 8025

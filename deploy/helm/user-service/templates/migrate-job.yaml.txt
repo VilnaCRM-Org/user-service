@@ -39,6 +39,7 @@ spec:
     metadata:
       labels:
         {{- include "user-service.roleLabels" $ctx | nindent 8 }}
+        {{- include "user-service.egressLabels" (dict "root" . "role" "migrate") | nindent 8 }}
         {{- with .Values.podLabels }}
         {{- toYaml . | nindent 8 }}
         {{- end }}
@@ -50,7 +51,7 @@ spec:
       restartPolicy: Never
       # No service account of the release and no ConfigMap of it: a hook runs before the release objects exist (the
       # first install), so the Job needs only the default account and the credentials Secret of the database cluster.
-      {{- include "user-service.podCommon" (dict "root" .) | nindent 6 }}
+      {{- include "user-service.podCommon" (dict "root" . "job" true) | nindent 6 }}
       terminationGracePeriodSeconds: 30
       containers:
         - name: migrate

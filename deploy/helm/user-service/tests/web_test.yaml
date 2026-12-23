@@ -99,7 +99,7 @@ tests:
     asserts:
       - equal:
           path: spec.template.spec.containers[0].resources.requests.cpu
-          value: 500m
+          value: 100m
       - equal:
           path: spec.template.spec.containers[0].resources.requests.memory
           value: 128Mi
@@ -186,24 +186,23 @@ tests:
   - it: refuses an image without a digest
     template: web.yaml.txt
     set:
-      image.digest: ''
+      vilna-service.image.digest: ''
     asserts:
       - failedTemplate:
-          errorPattern: image.digest is required
+          errorPattern: "at '/image/digest'"
 
-  - it: refuses a tag without a digest unless unpinned images are allowed
+  - it: ignores a tag unless unpinned images are allowed
     template: web.yaml.txt
     set:
-      image.digest: ''
       image.tag: dev
     asserts:
-      - failedTemplate:
-          errorPattern: image.digest is required
+      - matchRegex:
+          path: spec.template.spec.containers[0].image
+          pattern: '^ghcr\.io/vilnacrm-org/user-service@sha256:[0-9a-f]{64}$'
 
   - it: accepts an unpinned tag for a local cluster
     template: web.yaml.txt
     set:
-      image.digest: ''
       image.tag: dev
       image.allowUnpinned: true
     asserts:

@@ -5,6 +5,8 @@ use std::time::Duration;
 
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
+use jsonwebtoken::{Algorithm, DecodingKey, EncodingKey, Header, Validation};
+use serde_json::{Value, json};
 use sha2::{Digest as _, Sha256};
 
 use std::str::FromStr as _;
@@ -112,8 +114,37 @@ pub(super) fn check(collector: &mut Collector, config: &mut Config) {
         fixture_keys(collector, config);
         cors_origin(collector, &config.app.cors_allow_origin);
     }
+    signing_pair(collector, config);
     timeouts(collector, config);
     outbox_lease(collector, &config.kafka);
+}
+
+/// The two JWT files must be one key pair in every environment: with two halves that do not match,
+/// the service refuses every token that it signs itself. A file that cannot be read, or is no key,
+/// is left to the readiness check.
+fn signing_pair(collector: &mut Collector, config: &Config) {
+    let Some((private, public)) = std::fs::read(&config.auth.jwt_private_key_file)
+        .ok()
+        .and_then(|pem| EncodingKey::from_rsa_pem(&pem).ok())
+        .zip(
+            std::fs::read(&config.auth.jwt_public_key_file)
+                .ok()
+                .and_then(|pem| DecodingKey::from_rsa_pem(&pem).ok()),
+        )
+    else {
+        return;
+    };
+    let mut validation = Validation::new(Algorithm::RS256);
+    validation.required_spec_claims.clear();
+    validation.validate_exp = false;
+    let verified = jsonwebtoken::encode(&Header::new(Algorithm::RS256), &json!({}), &private)
+        .and_then(|token| jsonwebtoken::decode::<Value>(&token, &public, &validation));
+    if verified.is_err() {
+        collector.reject(
+            "JWT_PUBLIC_KEY_FILE",
+            "must be the public half of the key in JWT_PRIVATE_KEY_FILE",
+        );
+    }
 }
 
 /// What `outbox-relay`, `consume`, `reap`, `redrive` and `replay-outbox` hold: the same rules as
@@ -313,7 +344,12 @@ fn fixture_keys(collector: &mut Collector, config: &Config) {
 /// The SHA-256 of `pem` without its trailing white space, in lower-case hexadecimal.
 #[must_use]
 pub fn fingerprint(pem: &[u8]) -> String {
-    Sha256::digest(pem.trim_ascii_end())
+    hexadecimal(&Sha256::digest(pem.trim_ascii_end()))
+}
+
+/// `bytes` in lower-case hexadecimal.
+pub(crate) fn hexadecimal(bytes: &[u8]) -> String {
+    bytes
         .iter()
         .flat_map(|byte| [byte >> 4, byte & 0x0f])
         .filter_map(|nibble| char::from_digit(u32::from(nibble), 16))

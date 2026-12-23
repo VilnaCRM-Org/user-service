@@ -6,8 +6,11 @@
 # The AnalysisTemplates of the canary (story 15.7). The arguments come from the Rollout step: the name of the canary
 # Service, of the Rollout and of the namespace, and the pod-template-hash of the new ReplicaSet (the controller fills it).
 # lane: canary-smoke
-# A read-only GET smoke (tests/deployed-smoke/read-only.js) against the canary Service. The Job is created by the
-# controller; its failure, or a deadline overrun, fails the analysis and aborts the Rollout.
+# With analysis.smoke.provider `job`: a read-only GET smoke (tests/deployed-smoke/read-only.js) against the canary Service.
+# The Job is created by the controller; its failure, or a deadline overrun, fails the analysis and aborts the Rollout.
+# With `prometheus`: the admission policies of the platform refuse a Job of the Rollouts controller, so the step reads what
+# the canary pods report about themselves: they are scraped, hold a connection to the database, and Valkey answers them. That
+# proves less than the requests of the Job: no endpoint is called. The gate Jobs after the sync call them.
 apiVersion: argoproj.io/v1alpha1
 kind: AnalysisTemplate
 metadata:
@@ -21,6 +24,7 @@ spec:
     - name: namespace
     - name: canary-hash
   metrics:
+    {{- if eq $a.smoke.provider "job" }}
     - name: read-only-smoke
       # One run, no retry: a smoke that needs a retry is a finding.
       count: 1
@@ -37,6 +41,28 @@ spec:
             template:
               {{- $env := dict "BASE_URL" (printf "http://%s.%s.svc:%d" (print `{{args.canary-service}}`) .Release.Namespace $port) }}
               {{- include "user-service.gatePod" (dict "root" . "component" "analysis" "name" "read-only-smoke" "image" $a.smoke.image "args" (list "run" "/scripts/read-only.js") "env" $env "resources" $a.smoke.resources) | nindent 14 }}
+    {{- else }}
+    {{- $p := $a.prometheus }}
+    {{- $address := required "analysis.prometheus.address is required: the Prometheus that scrapes the pods, for the canary-smoke analysis" $p.address }}
+    {{- $pods := `pod=~"{{args.rollout}}-{{args.canary-hash}}-.*",namespace="{{args.namespace}}"` }}
+    {{- $checks := list
+      (dict "name" "canary-pods-up" "query" (printf "min(up{%s}) or vector(0)" $pods) "successCondition" "result[0] == 1")
+      (dict "name" "canary-database-connections" "query" (printf "min(user_service_db_pool_open_connections{%s}) or vector(0)" $pods) "successCondition" "result[0] > 0")
+      (dict "name" "canary-valkey-failures" "query" (printf "sum(user_service_rate_limit_store_failures_total{%s}) or vector(1)" $pods) "successCondition" "result[0] == 0")
+    }}
+    {{- range $checks }}
+    - name: {{ .name }}
+      # The first scrapes of a new pod need a moment; without one the queries return the failing default.
+      initialDelay: {{ $a.smoke.initialDelay }}
+      count: 1
+      failureLimit: 0
+      successCondition: {{ .successCondition | quote }}
+      provider:
+        prometheus:
+          address: {{ $address | quote }}
+          query: {{ .query | quote }}
+    {{- end }}
+    {{- end }}
 ---
 # lane: canary-health
 # The metrics of the canary pods only (the pod name is <rollout>-<pod-template-hash>-<suffix>): the web pods export the
@@ -72,7 +98,8 @@ spec:
             min(up{ {{- $pods -}} }) or vector(0)
     # The canary answers without a 5xx: the share of 5xx among the requests it completed over the window stays under 1 %
     # (user_service_endpoint_operations_total, label status = the class of the status code). No request in the window
-    # gives no ratio, which passes: the read-only smoke before this step sends the traffic.
+    # gives no ratio, which passes: only the smoke Job (provider `job`) sends requests of its own, so with the provider
+    # `prometheus` this check judges nothing until users or the gateway send traffic to the canary.
     - name: http-5xx-ratio
       interval: {{ $p.interval }}
       count: {{ $p.count }}

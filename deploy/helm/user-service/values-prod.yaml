@@ -1,11 +1,32 @@
-# The PRODUCTION environment of the k3s cluster. image.digest comes from the release (Argo CD sets it); the
-# placeholder below only renders.
+# The PRODUCTION environment of the k3s cluster (namespace user-service, docs/platform.md). vilna-service.image.digest comes
+# from deploy/chart/release.yaml on the branch deploy/prod (Argo CD sets it); the placeholder below only renders.
 appEnv: prod
 frontendBaseUrl: https://app.vilnacrm.com
 apiBaseUrl: https://api.vilnacrm.com
 
-image:
-  digest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+vilna-service:
+  image:
+    digest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+
+priorityClassName: vilna-prod
+jobPriorityClassName: vilna-batch
+
+# The tenancy of the platform owns the network policies; the `egress` labels select them.
+networkPolicy:
+  enabled: false
+
+# The ConfigMap `kafka-ca` that the platform copies into the namespaces of the services.
+kafkaCa:
+  configMap: kafka-ca
+
+# All sizes fit the quota of the tenant size `small` in production: 1 CPU and 1Gi memory requested, 2Gi memory limit, with
+# the canary pod on top of the largest replica count. More replicas need a larger tenant size first.
+resources:
+  requests:
+    cpu: 100m
+    memory: 128Mi
+  limits:
+    memory: 320Mi
 
 secret:
   existingSecret: user-service
@@ -28,7 +49,7 @@ config:
   AVATAR_S3_ENDPOINT: https://<account>.r2.cloudflarestorage.com
   AVATAR_S3_REGION: auto
   AVATAR_S3_BUCKET: user-service-avatars
-  # The in-cluster services of the platform namespaces (the networkPolicy.egress peers name the same namespaces).
+  # The in-cluster services of the platform namespaces (the `egress` classes open the same namespaces).
   # SEC-08: production refuses every cleartext connection (docs/environment.md, "Transport security"). Kafka is reached
   # over TLS with SASL on the TLS listener (9093) of the platform broker; SMTP over STARTTLS on the submission port.
   # The Secret holds the matching DATABASE_URL (sslmode=require, verify-ca or verify-full) and VALKEY_URL (rediss://).
@@ -36,18 +57,17 @@ config:
   KAFKA_SECURITY_PROTOCOL: sasl_ssl
   KAFKA_SASL_MECHANISM: SCRAM-SHA-512
   KAFKA_SASL_USERNAME: user-service
-  SMTP_HOST: smtp.mail.svc
+  SMTP_HOST: smtp-relay.brevo.com
   SMTP_PORT: 587
   SMTP_ENCRYPTION: starttls
   # The one exception to the rule that production refuses every cleartext connection (SEC-08), and a deliberate one. Plain
   # http on purpose: the GO Feature Flag relay is an in-cluster service (the `flags` namespace) and the only path the
-  # network policy opens for it is egress to that namespace on port 1031 (networkPolicy.egress.flagRelay, web only). The
+  # network policy opens for it is egress to that namespace on port 1031 (egress class `flags`, web only). The
   # request carries no credential, the cluster network does not leave the node mesh, and the relay serves no TLS. If the
-  # relay moves out of the cluster, change this to https:// and replace networkPolicy.egress.flagRelay with a rule for
-  # the new address (docs/operations.md).
+  # relay moves out of the cluster, change this to https:// (docs/operations.md).
   FEATURE_FLAGS_OFREP_URL: http://flags.flags.svc:1031
   # The pod network of the k3s cluster (its default is 10.42.0.0/16), where the gateway pods of the `gateway` namespace run. Only
-  # they may reach the API port (networkPolicy.ingress.gateway). The chart refuses to render without a value. Replace it
+  # they may reach the API port (the `ingress` of the tenant entry). The chart refuses to render without a value. Replace it
   # with the pod CIDR of the gateway when the cluster uses another network, and narrow it where the CNI allows (docs/operations.md).
   GATEWAY_TRUSTED_CIDRS: 10.42.0.0/16
 
@@ -55,27 +75,56 @@ config:
 autoscaling:
   enabled: true
   minReplicas: 2
-  maxReplicas: 6
+  maxReplicas: 3
 
 podDisruptionBudget:
   enabled: true
   maxUnavailable: 1
 
-# The TLS listener of the Kafka brokers (KAFKA_BOOTSTRAP_SERVERS above).
-networkPolicy:
-  egress:
-    kafka:
-      ports: [9093]
-
-# Story 15.3: the schema migration reaches the database over the read-write service of the CloudNativePG cluster.
+# Story 15.3: the schema migration reaches the database over the read-write service of the CloudNativePG cluster `pg`. The
+# platform copies the Secret of the login `users` (username and password) into this namespace.
 migrate:
   database:
-    host: user-service-db-rw
-    credentialsSecret: user-service-db-app
+    host: pg-rw.databases.svc
+    credentialsSecret: pg-role-users
+  resources:
+    requests:
+      cpu: 25m
+      memory: 32Mi
+    limits:
+      memory: 128Mi
 
 workers:
+  outbox:
+    resources:
+      requests:
+        cpu: 25m
+        memory: 48Mi
+      limits:
+        memory: 128Mi
+    mailResources:
+      requests:
+        cpu: 25m
+        memory: 48Mi
+      limits:
+        memory: 128Mi
   events:
     replicaCount: 2
+    resources:
+      requests:
+        cpu: 25m
+        memory: 64Mi
+      limits:
+        memory: 160Mi
+
+reap:
+  resources:
+    requests:
+      cpu: 25m
+      memory: 32Mi
+    limits:
+      memory: 64Mi
+
 # The sealed secrets of this environment. The values below are placeholders of the right shape: replace each with the
 # output of kubeseal for this cluster and namespace (docs/secrets.md, "Sealing a value"). The credentials must be
 # sealed for this environment only: a blob of another namespace does not unseal here.
@@ -106,5 +155,8 @@ sealedSecrets:
 # Story 15.7: production runs the read-only canary smoke and the metrics of the canary pods; the write lanes of the gate
 # (an account, Schemathesis, k6) are for the test environment only.
 analysis:
+  smoke:
+    # The admission policy of the platform refuses a Job of the Rollouts controller.
+    provider: prometheus
   prometheus:
-    address: http://prometheus-operated.monitoring.svc:9090
+    address: http://vmsingle-metrics.observability.svc:8428

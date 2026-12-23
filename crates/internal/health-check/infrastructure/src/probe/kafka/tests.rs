@@ -12,6 +12,7 @@ fn settings(bootstrap_servers: &str) -> KafkaSettings {
         bootstrap_servers: bootstrap_servers.to_owned(),
         client_id: "user-service".to_owned(),
         security: KafkaSecurity::Plaintext,
+        ca_file: None,
         request_timeout: Duration::from_secs(3),
     }
 }

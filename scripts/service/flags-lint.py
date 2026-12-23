@@ -8,8 +8,8 @@ Rules, each violation printed as `file: reason`:
      step) needs a signed availability record: deploy/flags/availability-record.yaml with `signed: true`,
      `signed_by` and `signed_at`. The location and format of the record are assumption A5 of the
      user-service Kubernetes plan; the platform may move them.
-  4. Every flag key that the Rust sources read (`Flag::off("key")`) is defined in a deploy file, so a flag is
-     never removed while the code still references it. Keys of the local relay file
+  4. Every flag key that the Rust sources read (`Flag::off("key")`) is defined in every deploy file, so a flag
+     is removed from no environment while the code still references it. Keys of the local relay file
      (scripts/compose/goff/flags.yaml) are exempt.
 
 Usage: flags-lint.py [--root DIR] [file ...]
@@ -134,20 +134,25 @@ def referenced_keys(root):
 
 
 def lint_references(files, root):
-    defined = set()
+    defined = {}
     for path in files:
         try:
             loaded = load(path)
         except (OSError, yaml.YAMLError):
-            continue
-        defined |= set(loaded) if isinstance(loaded, dict) else set()
+            loaded = None
+        defined[path] = set(loaded) if isinstance(loaded, dict) else set()
     local = root / LOCAL_FILE
     local_keys = set(load(local) or {}) if local.is_file() else set()
-    return [
-        f"{source}: flag {key} is read by the code but defined in no deploy flag file"
-        for key, source in referenced_keys(root).items()
-        if key not in defined and key not in local_keys
-    ]
+    problems = []
+    for key, source in referenced_keys(root).items():
+        lacking = [path for path, keys in defined.items() if key not in keys]
+        if key in local_keys or not lacking:
+            continue
+        if len(lacking) == len(defined):
+            problems.append(f"{source}: flag {key} is read by the code but defined in no deploy flag file")
+        else:
+            problems += [f"{source}: flag {key} is read by the code but not defined in {path}" for path in lacking]
+    return problems
 
 
 def main(argv):

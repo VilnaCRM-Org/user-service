@@ -15,6 +15,9 @@
 {{- $_ := set $env "FRONTEND_BASE_URL" (required "frontendBaseUrl is required: the origin of the frontend, which every link in a mail is built on" .Values.frontendBaseUrl) -}}
 {{- with .Values.apiBaseUrl }}{{ $_ := set $env "API_BASE_URL" . }}{{ end -}}
 {{- $_ := set $env "SHUTDOWN_GRACE_PERIOD" (printf "%ds" (int .Values.lifecycle.shutdownGracePeriodSeconds)) -}}
+{{- if .Values.kafkaCa.configMap -}}
+{{- $_ := set $env "KAFKA_SSL_CA_FILE" (printf "%s/ca.crt" .Values.kafkaCa.mountPath) -}}
+{{- end -}}
 {{- range $name, $value := .Values.config -}}
 {{- $_ := set $env $name (toString $value) -}}
 {{- end -}}

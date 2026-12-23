@@ -20,12 +20,13 @@ token is mounted. The pods carry the name, instance and component labels that th
 metadata:
   labels:
     {{- include "user-service.roleLabels" (dict "root" $root "component" .component) | nindent 4 }}
+    {{- include "user-service.egressLabels" (dict "root" $root "role" "gate") | nindent 4 }}
     {{- with $root.Values.podLabels }}
     {{- toYaml . | nindent 4 }}
     {{- end }}
 spec:
   restartPolicy: Never
-  {{- include "user-service.podCommon" (dict "root" $root) | nindent 2 }}
+  {{- include "user-service.podCommon" (dict "root" $root "job" true) | nindent 2 }}
   containers:
     - name: {{ .name }}
       image: {{ .image | quote }}

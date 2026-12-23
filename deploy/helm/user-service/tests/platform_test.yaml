@@ -29,13 +29,25 @@ tests:
     asserts:
       - equal:
           path: data.KAFKA_BOOTSTRAP_SERVERS
-          value: kafka.kafka.svc:9092
+          value: kafka.kafka-test.svc:9093
+      - equal:
+          path: data.KAFKA_SECURITY_PROTOCOL
+          value: sasl_ssl
+      - equal:
+          path: data.KAFKA_SASL_MECHANISM
+          value: SCRAM-SHA-512
+      - equal:
+          path: data.KAFKA_SASL_USERNAME
+          value: user-service
+      - equal:
+          path: data.KAFKA_SSL_CA_FILE
+          value: /run/config/kafka/ca.crt
       - equal:
           path: data.SMTP_HOST
-          value: mailpit.mail.svc
+          value: mailpit.mail-test.svc
       - equal:
           path: data.FEATURE_FLAGS_OFREP_URL
-          value: http://flags.flags.svc:1031
+          value: http://flags.flags-test.svc:1031
 
   - it: names no AWS endpoint and holds no credential in the ConfigMap
     template: configmap.yaml.txt
@@ -50,7 +62,7 @@ tests:
       - notExists:
           path: data.SMTP_PASSWORD
 
-  - it: takes the object-store and SMTP credentials from the sealed secret
+  - it: takes the object-store and Kafka credentials from the sealed secret
     template: secrets.yaml.txt
     documentIndex: 0
     asserts:
@@ -59,7 +71,31 @@ tests:
       - exists:
           path: spec.encryptedData.AVATAR_S3_SECRET_ACCESS_KEY
       - exists:
-          path: spec.encryptedData.SMTP_PASSWORD
+          path: spec.encryptedData.KAFKA_SASL_PASSWORD
+
+  - it: seals the OAuth client of the gate for the Secret that the k6 smoke reads, before the pods are replaced
+    template: secrets.yaml.txt
+    documentIndex: 3
+    asserts:
+      - equal:
+          path: metadata.name
+          value: user-service-smoke-oauth-client
+      - equal:
+          path: metadata.annotations["argocd.argoproj.io/sync-wave"]
+          value: '-1'
+      - exists:
+          path: spec.encryptedData.client-id
+      - exists:
+          path: spec.encryptedData.client-secret
+
+  - it: refuses the OAuth client of the gate without its secret
+    template: secrets.yaml.txt
+    set:
+      sealedSecrets.smokeClient.encryptedData: null
+      sealedSecrets.smokeClient.encryptedData.client-id: AgPlaceholderReplaceWithKubesealOutput
+    asserts:
+      - failedTemplate:
+          errorPattern: sealedSecrets.smokeClient.encryptedData lacks client-secret
 ---
 suite: platform settings of prod
 templates:
@@ -95,7 +131,7 @@ tests:
           value: kafka.kafka.svc:9093
       - equal:
           path: data.SMTP_HOST
-          value: smtp.mail.svc
+          value: smtp-relay.brevo.com
       - equal:
           path: data.KAFKA_SECURITY_PROTOCOL
           value: sasl_ssl

@@ -1987,6 +1987,46 @@ fn production_accepts_a_key_file_that_is_missing_or_not_a_fixture() {
     assert_eq!(config.app_env, AppEnv::Prod);
 }
 
+#[rstest]
+#[case("dev")]
+#[case("test")]
+fn every_environment_refuses_two_jwt_files_that_are_not_one_pair(#[case] app_env: &str) {
+    let mut args = with(&[
+        ("JWT_PRIVATE_KEY_FILE", &fixture_path("other-private")),
+        ("JWT_PUBLIC_KEY_FILE", &fixture_path("public")),
+    ]);
+    args.app_env = some(app_env);
+
+    let errors = Config::from_args(args).unwrap_err();
+
+    let variables: Vec<_> = errors.problems().iter().map(|one| one.variable).collect();
+    assert_eq!(variables, ["JWT_PUBLIC_KEY_FILE"]);
+}
+
+#[test]
+fn a_matching_jwt_pair_is_accepted() {
+    let mut args = with(&[
+        ("JWT_PRIVATE_KEY_FILE", &fixture_path("private")),
+        ("JWT_PUBLIC_KEY_FILE", &fixture_path("public")),
+    ]);
+    args.app_env = some("test");
+
+    assert!(Config::from_args(args).is_ok());
+}
+
+#[test]
+fn the_accepted_key_changes_name_known_keys_only() {
+    let accepted = config_with(&[("ACCEPTED_KEY_CHANGES", " jwt , oauth-encryption ")]);
+    let found = problems_with(&[("ACCEPTED_KEY_CHANGES", "jwt,everything")]);
+
+    assert_eq!(
+        accepted.auth.accepted_key_changes,
+        ["jwt", "oauth-encryption"]
+    );
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert_eq!(found[0].0, "ACCEPTED_KEY_CHANGES");
+}
+
 #[test]
 fn development_accepts_the_fixture_keys() {
     let mut args = with(&[("JWT_PRIVATE_KEY_FILE", &fixture_path("private"))]);

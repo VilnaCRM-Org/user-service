@@ -112,10 +112,12 @@ metadata:
   name: {{ .name }}
   labels:
     {{- include "user-service.labels" .root | nindent 4 }}
-  {{- with .root.Values.sealedSecrets.annotations }}
   annotations:
+    # Unsealed before the pods that read it are replaced.
+    argocd.argoproj.io/sync-wave: "-1"
+    {{- with .root.Values.sealedSecrets.annotations }}
     {{- toYaml . | nindent 4 }}
-  {{- end }}
+    {{- end }}
 spec:
   encryptedData:
     {{- toYaml $data | nindent 4 }}
@@ -125,4 +127,15 @@ spec:
       labels:
         {{- include "user-service.labels" .root | nindent 8 }}
     type: Opaque
+{{- end -}}
+
+{{- /*
+The checksum of the sealed credentials, for the pod templates: the service reads its credentials and keys at start-up, so a
+value that was sealed again must roll the pods. Otherwise a changed key would show only when a stable pod restarts, long
+after the change and without a canary. Call with the root context.
+*/ -}}
+{{- define "user-service.sealedChecksum" -}}
+{{- if .Values.sealedSecrets.enabled -}}
+checksum/sealed-secrets: {{ dict "secret" .Values.sealedSecrets.secret "keys" .Values.sealedSecrets.keys | toJson | sha256sum }}
+{{- end -}}
 {{- end -}}

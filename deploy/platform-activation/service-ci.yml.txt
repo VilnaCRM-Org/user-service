@@ -1,0 +1,31 @@
+# NOT ACTIVE: `make validate-invariants` wants `timeout-minutes` in every job, and GitHub refuses that key in a job that calls a
+# workflow (docs/platform.md, "Workflow callers"). Then move it to .github/workflows/service-ci.yml without these lines.
+#
+# Only the release App may change deploy/chart/release.yaml, and only by one signed release (S14.7, issue #573). The rules
+# and their code are in bootstrap-infrastructure (docs/service-release.md, "Only the release App changes `release.yaml`").
+# The check is named `release / Release shape`.
+#
+# `pull_request_target` takes this file from `main`, so a pull request cannot change the check that judges it. That is safe
+# here because the called job reads the pull request through the API only: it checks out nothing of it, runs none of its
+# code, and gets read rights and no secret. Never add a job that checks out the pull request to this file.
+name: service-ci
+
+on:
+  pull_request_target: # zizmor: ignore[dangerous-triggers] the called job reads the pull request through the API only, checks out none of it and holds no secret
+    branches: [main]
+    types: [opened, synchronize, reopened, edited]
+
+permissions: { }
+
+# A new event of the pull request replaces the run of the old one; the check reads the pull request again at its end.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  release:
+    # A called workflow cannot exceed the permissions of its caller.
+    permissions:
+      contents: read
+      pull-requests: read
+    uses: VilnaCRM-Org/bootstrap-infrastructure/.github/workflows/service-ci.yml@39155cc08fe2907624a978597ceff3ed65ebf4a8 # v0.53.0

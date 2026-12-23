@@ -16,6 +16,9 @@ docker_build(
     ignore=['../target', '../.git'],
 )
 
+# The library chart of the platform, pinned by digest, that the chart is built on (kept when it is already there).
+local(['../scripts/service/chart-library.sh', 'helm/user-service'], quiet=True)
+
 k8s_yaml(helm(
     'helm/user-service',
     name='user-service',

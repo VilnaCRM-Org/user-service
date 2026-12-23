@@ -25,6 +25,8 @@ group! {
             "SASL user name";
         sasl_password: Secret = "KAFKA_SASL_PASSWORD" "kafka-sasl-password", Fallback::Value(""), read::secret,
             "SASL password";
+        ssl_ca_file: String = "KAFKA_SSL_CA_FILE" "kafka-ssl-ca-file", Fallback::Value(""), read::text,
+            "PEM file of the certificate authority of the brokers, trusted in place of the public ones; the public ones when empty";
         notification_topic: String = "KAFKA_NOTIFICATION_TOPIC" "kafka-notification-topic", Fallback::Value("notifications"), read::non_empty,
             "Topic of the account notifications";
         events_topic: String = "KAFKA_EVENTS_TOPIC" "kafka-events-topic", Fallback::Value("user.events.v1"), read::non_empty,
@@ -69,7 +71,8 @@ impl KafkaSettings {
     ///
     /// The problem of `KAFKA_SASL_MECHANISM` or of `KAFKA_SASL_USERNAME` when the protocol is a SASL
     /// one and the mechanism is not one of `PLAIN`, `SCRAM-SHA-256` and `SCRAM-SHA-512` or the user
-    /// name is empty. The reason never holds a value.
+    /// name is empty, and of `KAFKA_SSL_CA_FILE` when the protocol is a TLS one and the file holds no
+    /// certificate. The reason never holds a value.
     pub fn client(&self) -> Result<KafkaClientSettings, (&'static str, String)> {
         let security = match self.security_protocol.as_str() {
             "ssl" => KafkaSecurity::Ssl,
@@ -81,8 +84,28 @@ impl KafkaSettings {
             bootstrap_servers: self.bootstrap_servers.clone(),
             client_id: self.client_id.clone(),
             security,
+            ca_file: self.ca_file()?,
             request_timeout: self.delivery_timeout,
         })
+    }
+
+    /// The file of the certificate authority, checked here so that a missing mount stops the start
+    /// and not the first event.
+    fn ca_file(&self) -> Result<Option<String>, (&'static str, String)> {
+        let tls = matches!(self.security_protocol.as_str(), "ssl" | "sasl_ssl");
+        if !tls || self.ssl_ca_file.is_empty() {
+            return Ok(None);
+        }
+        let readable = std::fs::read_to_string(&self.ssl_ca_file)
+            .is_ok_and(|pem| pem.contains("-----BEGIN CERTIFICATE-----"));
+        if readable {
+            Ok(Some(self.ssl_ca_file.clone()))
+        } else {
+            Err((
+                "KAFKA_SSL_CA_FILE",
+                "must name a readable PEM file with a certificate".to_owned(),
+            ))
+        }
     }
 
     fn credentials(&self) -> Result<SaslCredentials, (&'static str, String)> {

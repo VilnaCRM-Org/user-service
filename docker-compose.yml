@@ -208,7 +208,8 @@ services:
     <<: *hardening
     image: valkey/valkey:9.2.1@sha256:1b0f8bddc9e92cfb06880738844dcfab84133c7b6a4825f5379cfcd7b8d53c70
     profiles: [secured]
-    # The default user is off, so a client without a password can do nothing.
+    # The default user is off, so a client without a password can do nothing. The user `app` has the rights that the
+    # platform gives this service (docs/platform.md, "Valkey"): its own keys and the commands of the client, no more.
     command:
       - 'valkey-server'
       - '--save'
@@ -222,9 +223,25 @@ services:
       - 'app'
       - 'on'
       - '>local-dev-only'
-      - '~*'
-      - '&*'
-      - '+@all'
+      - '~us:*'
+      - 'resetchannels'
+      - '-@all'
+      - '+ping'
+      - '+get'
+      - '+set'
+      - '+getdel'
+      - '+del'
+      - '+pttl'
+      - '+exists'
+      - '+incr'
+      - '+pexpire'
+      - '+hmget'
+      - '+hset'
+      - '+eval'
+      - '+evalsha'
+      - '+script|load'
+      - '+client|setinfo'
+      - '+select'
     user: '999:999'
     ports:
       - '127.0.0.1:${VALKEY_ACL_PORT:-6380}:6379'

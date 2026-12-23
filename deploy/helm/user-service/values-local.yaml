@@ -5,6 +5,11 @@ apiBaseUrl: https://localhost
 
 replicaCount: 1
 
+# The schema of the library chart wants a digest; `image` below decides what a local pod runs.
+vilna-service:
+  image:
+    digest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+
 image:
   repository: user-service-app
   tag: dev

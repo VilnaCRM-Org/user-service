@@ -8,6 +8,7 @@ How the credentials of the service reach the cluster, who owns each one, how oft
 - [Sealing a value](#sealing-a-value)
 - [Secret register and rotation cadence](#secret-register-and-rotation-cadence)
 - [Rotating a secret](#rotating-a-secret)
+- [Key change detection](#key-change-detection)
 - [Network policy](#network-policy)
 - [Pod security](#pod-security)
 
@@ -20,6 +21,7 @@ With `sealedSecrets.enabled` the chart renders one `SealedSecret` for each Secre
 | `secret.existingSecret` (`user-service`) | the credentials of the register below, one key for each environment variable | one `secretKeyRef` for each credential a role reads (the table below); never the whole Secret |
 | `keys.jwt.existingSecret` (`user-service-jwt-keys`) | `private.pem`, `public.pem` | mounted read-only at `keys.jwt.mountPath` of the web pods only |
 | `keys.oauth.existingSecret` (`user-service-oauth-keys`) | `private.pem`, `public.pem` | mounted read-only at `keys.oauth.mountPath` of the web pods only |
+| `gate.lanes.k6-smoke.oauthClientSecret` (`user-service-smoke-oauth-client`, test only) | `client-id`, `client-secret` | the last gate Job; sealed under `sealedSecrets.smokeClient` |
 
 Each role receives only the credentials its command reads (SEC-12). A name that the Secret lacks is skipped (`optional: true`), and the service refuses the missing credential of an integration that is switched on:
 
@@ -36,15 +38,15 @@ Each role receives only the credentials its command reads (SEC-12). A name that 
 
 The values files of the test and production environments carry the sealed blobs under `sealedSecrets.*.encryptedData`. The blobs in the repository are placeholders of the right shape (`AgPlaceholderReplaceWithKubesealOutput`): replace each one with the output of `kubeseal` before the first deployment. The render refuses a name that is not a credential of the chart, a missing required credential, a key pair without both halves and a value that is not a `kubeseal` blob (base64 that starts with `Ag`), so a plaintext value cannot be committed by mistake; `make secrets-scan` is the second line of defence. A local cluster sets `sealedSecrets.enabled: false` and creates the Secret named in `values-local.yaml` itself (development values only).
 
-The default scope of `kubeseal` is `strict`: a blob unseals only under the name and the namespace it was sealed for. Seal for the Secret name and the release namespace of the environment, and keep a different blob for each environment.
+The default scope of `kubeseal` is `strict`: a blob unseals only under the name and the namespace it was sealed for. Seal for the Secret name and the release namespace of the environment (`user-service-test` or `user-service`), and keep a different blob for each environment.
 
 ## Sealing a value
 
-Install `kubeseal` and read the public certificate of the controller of the target cluster. Nothing below puts a value on the command line or in a file that outlives the command.
+Install `kubeseal` and get the public certificate of the target cluster. On the VilnaCRM platform nobody may call the controller, so `kubeseal --fetch-cert` does not work: take the certificate out of the escrow file of the cluster and compare its fingerprint, as the page "Platform tree" in the docs of bootstrap-infrastructure describes. Nothing below puts a value on the command line or in a file that outlives the command.
 
 ```sh
-# Once for each cluster: the public certificate of the Sealed Secrets controller (it is not a secret).
-kubeseal --controller-namespace kube-system --controller-name sealed-secrets --fetch-cert > sealed-secrets-<environment>.pem
+# Once for each cluster: the public certificate of the sealing key (it is not a secret).
+openssl pkcs12 -in <escrow-file>.p12 -nokeys -clcerts -out sealed-secrets-<environment>.pem
 
 # One credential: read the value from the terminal, seal it for the Secret and the namespace, print the blob.
 read -rs value
@@ -59,7 +61,7 @@ kubeseal --raw --cert sealed-secrets-<environment>.pem --namespace <namespace> \
 
 Paste the printed blob under the name of the variable in `sealedSecrets.secret.encryptedData` (or `private.pem` and `public.pem` under `sealedSecrets.keys.<jwt|oauth>.encryptedData`) in `values-test.yaml` or `values-prod.yaml`. Generate a fresh random value (`openssl rand -base64 48`; at least 32 bytes is required in prod) for `APP_SECRET`, `OAUTH_ENCRYPTION_KEY` and `MAIL_PAYLOAD_ENCRYPTION_KEY`, a fresh key of exactly 32 bytes (`openssl rand -base64 32`) for `TWO_FACTOR_ENCRYPTION_KEY` and a fresh RSA pair (`openssl genrsa`) for each key pair; never reuse a value between environments, and never reuse a development value.
 
-The test and production values files carry placeholder blobs for `AVATAR_S3_ACCESS_KEY_ID`, `AVATAR_S3_SECRET_ACCESS_KEY` and `SMTP_PASSWORD` next to the required credentials; the plain settings that go with them (`AVATAR_S3_ENDPOINT` as `https://<account>.r2.cloudflarestorage.com`, `AVATAR_S3_REGION=auto`, `AVATAR_S3_BUCKET`, `KAFKA_BOOTSTRAP_SERVERS`, `SMTP_HOST` and `FEATURE_FLAGS_OFREP_URL`) are in `config` of the same files. Replace `<account>` with the Cloudflare account id before a release: the service refuses to start on the placeholder. `SMTP_HOST` in `values-prod.yaml` is `smtp.mail.svc`, a value to set at deploy: replace it with the host of the real relay before a release. A mail that a wrong host cannot take stays in `mail_deliveries` and is retried (see `docs/operations.md`).
+The test and production values files carry placeholder blobs for `AVATAR_S3_ACCESS_KEY_ID` and `AVATAR_S3_SECRET_ACCESS_KEY` next to the required credentials; the plain settings that go with them (`AVATAR_S3_ENDPOINT` as `https://<account>.r2.cloudflarestorage.com`, `AVATAR_S3_REGION=auto`, `AVATAR_S3_BUCKET`, `KAFKA_BOOTSTRAP_SERVERS`, `SMTP_HOST` and `FEATURE_FLAGS_OFREP_URL`) are in `config` of the same files. Replace `<account>` with the Cloudflare account id before a release: the service refuses to start on the placeholder. `SMTP_HOST` is the mail catcher in test and `smtp-relay.brevo.com` in production; `SMTP_PASSWORD` is needed in production only, and `KAFKA_SASL_PASSWORD` in both. `scripts/service/platform-readiness.py --env test` names every placeholder that is left. A mail that a wrong host cannot take stays in `mail_deliveries` and is retried (see `docs/operations.md`).
 
 ## Secret register and rotation cadence
 
@@ -84,12 +86,12 @@ Every variable of `docs/environment.md` that holds a credential, with the team t
 | `OAUTH_TWITTER_CLIENT_SECRET` | Client secret of the Twitter sign-in application | Service team | 365 days | As above |
 | `AVATAR_S3_ACCESS_KEY_ID` | Access key id of the object store (R2) | Platform | 90 days | Rotate with the secret access key; create the new token before deleting the old |
 | `AVATAR_S3_SECRET_ACCESS_KEY` | Secret access key of the object store (R2) | Platform | 90 days | As above |
-| `JWT_PRIVATE_KEY_FILE`, `JWT_PUBLIC_KEY_FILE` | Key pair that signs and verifies the access tokens (`user-service-jwt-keys`) | Service team | 365 days | Access tokens live 15 minutes; roll the pair by publishing the new public half before signing with the new private half |
-| `OAUTH_PRIVATE_KEY_FILE`, `OAUTH_PUBLIC_KEY_FILE` | Key pair of the OAuth authorization server (`user-service-oauth-keys`) | Service team | 365 days | Clients that cache the public key need the new one first |
+| `JWT_PRIVATE_KEY_FILE`, `JWT_PUBLIC_KEY_FILE` | Key pair that signs and verifies the access tokens (`user-service-jwt-keys`) | Service team | 365 days | Access tokens live 15 minutes and end with the old pair; both halves change together ("Key change detection") |
+| `OAUTH_PRIVATE_KEY_FILE`, `OAUTH_PUBLIC_KEY_FILE` | Key pair of the OAuth authorization server (`user-service-oauth-keys`) | Service team | 365 days | Both halves change together; every OAuth access token ends with the old pair |
 
 Not secrets of the service, and never sealed into it: `DB_PASSWORD`, `DB_TEST_PASSWORD`, `DB_ADMIN_PASSWORD`, `OBJECT_STORE_PASSWORD` (the compose stack, development values only) and `GITHUB_TOKEN` (a build secret of the development image, owned by the person who runs the build).
 
-The Sealed Secrets controller key is owned by Platform. It renews itself every 30 days and keeps the old keys, so existing blobs stay valid; back it up outside the cluster and rotate the sealed values by the cadence above, not by the key.
+The sealing key is owned by Platform and kept in escrow outside the cluster. The platform does not renew it by itself; after it was rotated, every value is sealed again with the new certificate. Rotate the sealed values by the cadence above, not by the key.
 
 ## Rotating a secret
 
@@ -98,9 +100,26 @@ The Sealed Secrets controller key is owned by Platform. It renews itself every 3
 3. Merge the change; Argo CD applies the `SealedSecret`, the controller updates the `Secret`. The pods read the environment at start, so the rolling update that the chart's checksum or a restart triggers picks the value up.
 4. Watch the sign-in and registration outcomes of the dashboard for one hour, then revoke the old value at its source.
 
-A key pair is rolled in two steps (publish the new public half, then sign with the new private half) so that no token or client sees a key it does not know.
+## Key change detection
+
+A key that is lost and generated again breaks what was made with the old one: the access tokens, the OAuth grants and the second factor of every account. Two checks stop the service before that happens.
+
+- **At the start** the private and the public file of the JWT keys must be one pair. If they are not, the service exits with status 2 and names `JWT_PUBLIC_KEY_FILE`. So the two halves always change together: the service reads one public key only and cannot accept the tokens of two pairs.
+- **After the start** `service serve` compares a fingerprint of each key with the one in the table `key_fingerprints`. The first process that uses a database records them. On another key it logs `a key changed, shutting down`, finishes the open requests and exits with status 1. A value that is sealed again rolls the pods (the pod template has a checksum of the sealed values), so the canary finds it: it restarts, never becomes ready for good, and the old version keeps serving until the Rollout gives up. A Secret that was changed in the cluster by hand has no such canary; the next pod that restarts stops. If the database cannot be reached, the check waits and tries again. When the database answers with an error, such as a missing table, it logs `the fingerprints of the keys could not be compared` once as a warning.
+
+The names of the keys are `jwt`, `oauth`, `oauth-encryption` and `two-factor-encryption`. The table holds a SHA-256 of each key, never a key.
+
+To rotate a key on purpose:
+
+1. Seal the new value (both halves of a pair) and set `ACCEPTED_KEY_CHANGES` in `config` to the name of the key, in the same change. The sealed values are synced before the pods, but the controller unseals them on its own time.
+2. Deploy. The new pods log `accepted the change of a key` and record the new fingerprint. If a new pod does not log it, it started with the old key: restart the Rollout. While the canary runs, an old pod that restarts stops, because its key is now the changed one; so do it in a quiet hour.
+3. Remove `ACCEPTED_KEY_CHANGES` with the next change. While it is set, the key is not protected.
+
+A rollback to the old key is a change too: keep or set the name in `ACCEPTED_KEY_CHANGES` for it. Never accept `two-factor-encryption` without a migration that encrypts the stored secrets again.
 
 ## Network policy
+
+On the VilnaCRM platform the tenancy owns the network policies: `values-test.yaml` and `values-prod.yaml` switch those of the chart off, and each pod carries the labels `vilna.io/egress-<class>` of what it may reach ([platform.md](platform.md)). The rest of this section is about another cluster.
 
 With `networkPolicy.enabled` (the default) the chart renders a default-deny policy for every pod of the release and one policy for each role. A pod reaches only what its role needs:
 

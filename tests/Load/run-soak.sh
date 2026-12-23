@@ -11,14 +11,18 @@
 # Growth is judged on a sample taken SOAK_SETTLE_SECONDS after a round. At 5 s a 19 MiB Argon2 buffer may still be
 # held; after an idle minute only retained memory is left. The sample at 5 s is recorded for information.
 #
+# Each target also has a budget: its settled memory may never pass 80 % of the memory limit that its container has in
+# production (deploy/helm/user-service/values-prod.yaml), the warm-up included. A flow that leaves the budget blocks the
+# promotion (S14.13): raise the limit and its quota on purpose, or fix the memory.
+#
 # Usage: run-soak.sh [scenario...]            (default: every script of tests/Load/soak)
 # Reads: SOAK_ROUNDS (6), SOAK_WARMUP_ROUNDS (2), SOAK_STEP_TOLERANCE_KB (8192), SOAK_TOTAL_TOLERANCE_KB (32768),
-#   SOAK_SETTLE_SECONDS (60), SOAK_TARGETS (names of the processes to sample), SOAK_PIDS (name=pid pairs, to sample
+#   SOAK_SETTLE_SECONDS (60), SOAK_BUDGETS_KB (name=KiB pairs, instead of the budgets of the chart), SOAK_TARGETS (names of the processes to sample), SOAK_PIDS (name=pid pairs, to sample
 #   processes of the host instead of containers), SOAK_RESULTS_FILE, and what run-soak-flow.sh reads.
 # Targets are the compose services of the isolated project $LOAD_TEST_PROJECT (default targets: app, outbox-relay,
 # mail-relay, consumer); their memory is read with `docker stats`.
-# Exit status: 0 when every flow passed its thresholds and every target stayed within its tolerances; 1 on growth or
-# a failed run; 2 on usage errors.
+# Exit status: 0 when every flow passed its thresholds and every target stayed within its tolerances; 1 on growth, a crossed
+# budget or a failed run; 2 on usage errors.
 set -euo pipefail
 
 LOAD_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -54,6 +58,18 @@ else
     targets+=("${service}=")
   done
 fi
+
+# The budgets of the targets: 80 % of the memory limits of the chart, by the name of the compose service.
+declare -A budgets=()
+budget_pairs="${SOAK_BUDGETS_KB:-}"
+if [[ -z "${budget_pairs}" ]]; then
+  budget_pairs="$(python3 "${LOAD_DIR}/../../scripts/service/memory-budgets.py")" \
+    || { echo "run-soak.sh: could not read the memory limits of the chart." >&2; exit 2; }
+fi
+for pair in ${budget_pairs}; do
+  [[ "${pair}" =~ ^[a-z-]+=[0-9]+$ ]] || { echo "run-soak.sh: ${pair} is not a name=KiB pair." >&2; exit 2; }
+  budgets[${pair%%=*}]="${pair#*=}"
+done
 
 # Resident memory of a target in KiB.
 sample_kb() {
@@ -106,6 +122,14 @@ for scenario in "${scenarios[@]}"; do
       printf '%s,%s,%s,%s,%s,%s,%s,%s\n' "${scenario}" "${round}" "${name}" "${rss}" "${delta_previous}" "${delta_first}" \
         "${is_warmup}" "${early[${name}]}" >>"${results_file}"
       echo "   round ${round} ${name}: ${rss} KiB, ${early[${name}]} KiB at ${early_settle} s (step ${delta_previous}, since the first measured round ${delta_first})"
+      budget="${budgets[${name}]:-}"
+      if [[ -z "${budget}" ]]; then
+        echo "run-soak.sh: ${name} has no memory budget." >&2
+        status=1
+      elif (( rss > budget )); then
+        echo "run-soak.sh: ${name} holds ${rss} KiB after round ${round} of ${scenario} (budget ${budget})." >&2
+        status=1
+      fi
       if [[ "${is_warmup}" == false ]]; then
         if (( delta_previous > step_tolerance_kb )); then
           echo "run-soak.sh: ${name} grew by ${delta_previous} KiB in round ${round} of ${scenario} (limit ${step_tolerance_kb})." >&2
@@ -122,5 +146,5 @@ for scenario in "${scenarios[@]}"; do
   unset previous first early
 done
 
-(( status == 0 )) && echo "run-soak.sh: memory stayed bounded; the samples are in ${results_file}."
+(( status == 0 )) && echo "run-soak.sh: memory stayed bounded and within its budget; the samples are in ${results_file}."
 exit "${status}"

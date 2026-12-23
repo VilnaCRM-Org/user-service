@@ -1,0 +1,118 @@
+# NOT ACTIVE: `make validate-invariants` and `make secret-isolation` refuse this caller, and a maintainer decides about both rules
+# first (docs/platform.md, "Workflow callers"). Then move it to .github/workflows/publish.yml without these lines.
+#
+# Publishes the image and the chart for the platform (S14.7, issue #573): the build, SBOM, SLSA provenance, cosign
+# signatures and the push by digest are the org workflow `service-publish.yml` of bootstrap-infrastructure, pinned by commit.
+# The org `release-pr.yml` finds a published commit by itself and writes deploy/chart/release.yaml, so nothing here
+# dispatches it.
+#
+# The repository variable USER_SERVICE_PUBLISH_ENABLED is the switch: with any value but `true`, every job is skipped.
+name: publish
+
+on:
+  push:
+    branches: [main]
+    # The release pull request changes only this file; building again from it would publish a new digest every time.
+    paths-ignore:
+      - deploy/chart/release.yaml
+
+permissions: { }
+
+# Never cancel a publish on main: a run that is cancelled after the push leaves a digest that nobody signed.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  readiness:
+    name: The values of test are complete
+    if: ${{ github.ref == 'refs/heads/main' && vars.USER_SERVICE_PUBLISH_ENABLED == 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - name: Check out the commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # A release with a placeholder for a sealed key would only crash in the cluster.
+      - name: Refuse a placeholder
+        run: python3 scripts/service/platform-readiness.py --env test
+
+  publish:
+    name: Build, sign and push
+    needs: readiness
+    if: ${{ github.ref == 'refs/heads/main' && vars.USER_SERVICE_PUBLISH_ENABLED == 'true' }}
+    # A called workflow cannot exceed the permissions of its caller.
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+    uses: VilnaCRM-Org/bootstrap-infrastructure/.github/workflows/service-publish.yml@39155cc08fe2907624a978597ceff3ed65ebf4a8 # v0.53.0
+    with:
+      context: .
+      dockerfile: Dockerfile
+      chart: deploy/helm/user-service
+      build-args: |
+        COMMIT_SHA=${{ github.sha }}
+    # The key exists only in the environment `publish` of this repository, which admits only `main` and which the job of the
+    # org workflow enters. GitHub gives a called workflow an environment secret only if the caller names it. Never create
+    # these two as repository or organisation secrets: a workflow of any branch could read them.
+    secrets:
+      COSIGN_PRIVATE_KEY: ${{ secrets.COSIGN_PRIVATE_KEY }}
+      COSIGN_PASSWORD: ${{ secrets.COSIGN_PASSWORD }}
+
+  smoke:
+    name: Verify and start the digest
+    needs: publish
+    if: ${{ github.ref == 'refs/heads/main' && vars.USER_SERVICE_PUBLISH_ENABLED == 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: read
+    env:
+      IMAGE: ${{ needs.publish.outputs.image }}
+      DIGEST: ${{ needs.publish.outputs.digest }}
+      # The pins of the org workflow (platform/versions.yaml, tools.cosign).
+      COSIGN_VERSION: 3.1.6
+      COSIGN_SHA256: 318a99ade4156a0c4113aa983b46c0a0830fa7896a096c63121ee47b610a94c6
+      # The keyless certificate names the org workflow at the commit that is pinned above.
+      SIGNER_REF: 39155cc08fe2907624a978597ceff3ed65ebf4a8
+    steps:
+      - name: Install the pinned cosign
+        run: |
+          set -euo pipefail
+          curl --fail --silent --show-error --location --proto '=https' --tlsv1.2 --retry 3 \
+            --output "$RUNNER_TEMP/cosign" \
+            "https://github.com/sigstore/cosign/releases/download/v${COSIGN_VERSION}/cosign-linux-amd64"
+          echo "${COSIGN_SHA256}  $RUNNER_TEMP/cosign" | sha256sum --check --strict -
+          chmod 0755 "$RUNNER_TEMP/cosign"
+
+      - name: Log in to GHCR
+        env:
+          REGISTRY_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          printf '%s' "$REGISTRY_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+
+      - name: Verify the keyless signature of the digest
+        run: |
+          set -euo pipefail
+          [[ "$DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "::error::publish returned no digest"; exit 1; }
+          "$RUNNER_TEMP/cosign" verify \
+            --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+            --certificate-identity "https://github.com/VilnaCRM-Org/bootstrap-infrastructure/.github/workflows/service-publish.yml@${SIGNER_REF}" \
+            --certificate-github-workflow-repository "$GITHUB_REPOSITORY" \
+            --certificate-github-workflow-ref refs/heads/main \
+            --certificate-github-workflow-trigger push \
+            "${IMAGE}@${DIGEST}" > /dev/null
+
+      # The published bytes, with the restrictions of the pod: the service must at least know its own commands.
+      - name: Start the digest
+        run: |
+          set -euo pipefail
+          docker run --rm --platform linux/amd64 --read-only --cap-drop ALL --security-opt no-new-privileges \
+            --user 10001:10001 --network none "${IMAGE}@${DIGEST}" --help

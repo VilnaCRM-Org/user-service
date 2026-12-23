@@ -1,0 +1,3 @@
+# Written only by release-pr.yml of bootstrap-infrastructure. Do not edit.
+schemaVersion: 1
+service: user-service

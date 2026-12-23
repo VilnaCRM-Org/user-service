@@ -222,6 +222,8 @@ tests:
   - it: aborts on a failed read-only smoke Job against the canary Service
     template: analysis.yaml.txt
     documentIndex: 0
+    set:
+      analysis.smoke.provider: job
     asserts:
       - equal:
           path: kind
@@ -261,6 +263,36 @@ tests:
           path: spec.metrics[0].provider.job.spec.template.spec.securityContext.runAsNonRoot
           value: true
 
+  - it: reads the smoke of the canary from its metrics on the platform, which refuses a Job of the controller
+    template: analysis.yaml.txt
+    documentIndex: 0
+    asserts:
+      - lengthEqual:
+          path: spec.metrics
+          count: 3
+      - matchRegex:
+          path: spec.metrics[0].provider.prometheus.query
+          pattern: ^min\(up\{pod=~"\{\{args.rollout\}\}-\{\{args.canary-hash\}\}-\.\*",namespace="\{\{args.namespace\}\}"\}\) or vector\(0\)$
+      - equal:
+          path: spec.metrics[0].successCondition
+          value: result[0] == 1
+      # No scrape is a failure for each of the three checks, never a pass.
+      - matchRegex:
+          path: spec.metrics[1].provider.prometheus.query
+          pattern: ^min\(user_service_db_pool_open_connections\{.*\}\) or vector\(0\)$
+      - equal:
+          path: spec.metrics[1].successCondition
+          value: result[0] > 0
+      - matchRegex:
+          path: spec.metrics[2].provider.prometheus.query
+          pattern: ^sum\(user_service_rate_limit_store_failures_total\{.*\}\) or vector\(1\)$
+      - equal:
+          path: spec.metrics[2].successCondition
+          value: result[0] == 0
+      - equal:
+          path: spec.metrics[2].failureLimit
+          value: 0
+
   - it: queries the metrics that the service exports, for the canary pods only
     template: analysis.yaml.txt
     documentIndex: 1
@@ -294,7 +326,7 @@ tests:
           value: 0
       - equal:
           path: spec.metrics[0].provider.prometheus.address
-          value: http://prometheus-operated.monitoring.svc:9090
+          value: http://vmsingle-metrics.observability.svc:8428
 
   - it: does not gate the canary on worker counters that web pods never emit
     template: analysis.yaml.txt

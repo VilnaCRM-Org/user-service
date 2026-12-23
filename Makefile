@@ -594,3 +594,4 @@ ci-delivery: ## Stage 5 of make ci-full: production image, image scan, Schemathe
 	$(call STAGE_RECIPE,$(CI_DELIVERY_TARGETS))
 
 -include make/service.mk
+-include make/platform.mk

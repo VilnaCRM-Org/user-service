@@ -1,0 +1,212 @@
+suite: library chart of the platform
+templates:
+  - rollout.yaml.txt
+  - worker-outbox.yaml.txt
+  - worker-events.yaml.txt
+  - migrate-job.yaml.txt
+  - reap-cronjob.yaml.txt
+  - gate-jobs.yaml.txt
+  - networkpolicy.yaml.txt
+  - configmap.yaml.txt
+values:
+  - ../values-test.yaml
+release:
+  name: user-service
+  namespace: user-service-test
+tests:
+  - it: runs the released image, which the release record sets under the key of the library, in every pod
+    set:
+      vilna-service.image.digest: sha256:1111111111111111111111111111111111111111111111111111111111111111
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].image
+          value: &image ghcr.io/vilnacrm-org/user-service@sha256:1111111111111111111111111111111111111111111111111111111111111111
+        template: rollout.yaml.txt
+        documentIndex: 0
+      - equal:
+          path: spec.template.spec.containers[1].image
+          value: *image
+        template: worker-outbox.yaml.txt
+      - equal:
+          path: spec.template.spec.containers[0].image
+          value: *image
+        template: worker-events.yaml.txt
+      - equal:
+          path: spec.template.spec.containers[0].image
+          value: *image
+        template: migrate-job.yaml.txt
+      - equal:
+          path: spec.jobTemplate.spec.template.spec.containers[0].image
+          value: *image
+        template: reap-cronjob.yaml.txt
+
+  - it: builds the Rollout on the one of the library
+    template: rollout.yaml.txt
+    documentIndex: 0
+    asserts:
+      # Set by the library only.
+      - equal:
+          path: spec.template.spec.enableServiceLinks
+          value: false
+      - equal:
+          path: spec.template.metadata.annotations["vilna.io/drain-seconds"]
+          value: '15'
+      - equal:
+          path: spec.template.spec.topologySpreadConstraints[0].matchLabelKeys
+          value: [rollouts-pod-template-hash]
+      # Laid over it by this chart.
+      - equal:
+          path: spec.template.spec.topologySpreadConstraints[0].labelSelector.matchLabels["app.kubernetes.io/component"]
+          value: web
+      - equal:
+          path: spec.template.spec.securityContext.runAsUser
+          value: 10001
+      - lengthEqual:
+          path: spec.template.spec.containers
+          count: 1
+      - equal:
+          path: spec.template.spec.containers[0].args
+          value: [serve]
+
+  - it: applies the cross-field rules of the library
+    template: rollout.yaml.txt
+    set:
+      autoscaling.enabled: true
+      autoscaling.maxReplicas: 1
+      replicaCount: 2
+    asserts:
+      - failedTemplate:
+          errorPattern: 'vilna-service: autoscaling.maxReplicas \(1\) must be at least replicas \(2\)'
+
+  - it: runs every pod in the priority class of the environment
+    asserts:
+      - equal:
+          path: spec.template.spec.priorityClassName
+          value: vilna-test
+        template: rollout.yaml.txt
+        documentIndex: 0
+      - equal:
+          path: spec.template.spec.priorityClassName
+          value: vilna-test
+        template: migrate-job.yaml.txt
+      - equal:
+          path: spec.template.spec.priorityClassName
+          value: vilna-test
+        template: gate-jobs.yaml.txt
+        documentIndex: 0
+
+  - it: gives a Job a priority class of its own when one is set
+    set:
+      jobPriorityClassName: vilna-batch
+    asserts:
+      - equal:
+          path: spec.template.spec.priorityClassName
+          value: vilna-batch
+        template: migrate-job.yaml.txt
+      - equal:
+          path: spec.jobTemplate.spec.template.spec.priorityClassName
+          value: vilna-batch
+        template: reap-cronjob.yaml.txt
+      - equal:
+          path: spec.template.spec.priorityClassName
+          value: vilna-test
+        template: worker-events.yaml.txt
+
+  - it: writes no network policy, which the tenancy of the platform owns
+    template: networkpolicy.yaml.txt
+    asserts:
+      - hasDocuments:
+          count: 0
+
+  - it: opens the web pods to what they call
+    template: rollout.yaml.txt
+    documentIndex: 0
+    asserts:
+      - isSubset:
+          path: spec.template.metadata.labels
+          content:
+            vilna.io/egress-databases: 'true'
+            vilna.io/egress-valkey: 'true'
+            vilna.io/egress-kafka: 'true'
+            vilna.io/egress-flags: 'true'
+            vilna.io/egress: external
+
+  - it: opens the migrate Job and the reaper to the database only
+    asserts:
+      - equal:
+          path: spec.template.metadata.labels["vilna.io/egress-databases"]
+          value: 'true'
+        template: migrate-job.yaml.txt
+      - notExists:
+          path: spec.template.metadata.labels["vilna.io/egress-kafka"]
+        template: migrate-job.yaml.txt
+      - notExists:
+          path: spec.template.metadata.labels["vilna.io/egress"]
+        template: migrate-job.yaml.txt
+      - equal:
+          path: spec.jobTemplate.spec.template.metadata.labels["vilna.io/egress-databases"]
+          value: 'true'
+        template: reap-cronjob.yaml.txt
+      - notExists:
+          path: spec.jobTemplate.spec.template.metadata.labels["vilna.io/egress"]
+        template: reap-cronjob.yaml.txt
+
+  - it: keeps the mails of the test environment inside the cluster
+    template: worker-outbox.yaml.txt
+    asserts:
+      - equal:
+          path: spec.template.metadata.labels["vilna.io/egress-mail"]
+          value: 'true'
+      - notExists:
+          path: spec.template.metadata.labels["vilna.io/egress"]
+
+  - it: mounts the certificate authority of Kafka where the setting names it
+    template: worker-events.yaml.txt
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].volumeMounts
+          content:
+            name: kafka-ca
+            mountPath: /run/config/kafka
+            readOnly: true
+
+  - it: gives the mail relay, which never talks to Kafka, no authority
+    template: worker-outbox.yaml.txt
+    asserts:
+      - lengthEqual:
+          path: spec.template.spec.containers[1].volumeMounts
+          count: 1
+
+  - it: refuses an egress class that the tenancy does not know
+    template: networkpolicy.yaml.txt
+    set:
+      egress.web.classes: [internet]
+    asserts:
+      - failedTemplate:
+          errorPattern: egress
+
+  - it: carries the checksum of the sealed values in the web pods and the workers, so that a new value rolls them
+    documentSelector:
+      path: spec.template.metadata.labels
+      matchMany: true
+      skipEmptyTemplates: true
+    set:
+      sealedSecrets.keys.jwt.encryptedData:
+        private.pem: AgAnotherPlaceholderOfTheRightShape
+        public.pem: AgAnotherPlaceholderOfTheRightShape
+    templates:
+      - rollout.yaml.txt
+      - worker-outbox.yaml.txt
+      - worker-events.yaml.txt
+    asserts:
+      - matchRegex:
+          path: spec.template.metadata.annotations["checksum/sealed-secrets"]
+          pattern: ^[0-9a-f]{64}$
+
+  - it: refuses a spread that the library cannot give
+    template: rollout.yaml.txt
+    set:
+      topologySpread.maxSkew: 2
+    asserts:
+      - failedTemplate:
+          errorPattern: 'topologySpread: the Rollout of the library chart'

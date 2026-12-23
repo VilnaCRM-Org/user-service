@@ -71,10 +71,10 @@ tests:
           path: spec.template.spec.containers[0].env
           content:
             name: DATABASE_MIGRATION_URL
-            value: postgres://$(MIGRATE_DB_USER):$(MIGRATE_DB_PASSWORD)@user-service-db-rw:5432/users?sslmode=require
+            value: postgres://$(MIGRATE_DB_USER):$(MIGRATE_DB_PASSWORD)@pg-rw.databases.svc:5432/users?sslmode=require
       - matchRegex:
           path: spec.template.spec.containers[0].env[2].value
-          pattern: '@[a-z0-9.-]+-rw:5432/'
+          pattern: '@[a-z0-9-]+-rw(\.[a-z0-9.-]+)?:5432/'
 
   - it: takes the credentials from the Secret of the cluster
     template: migrate-job.yaml.txt
@@ -82,12 +82,12 @@ tests:
       - equal:
           path: spec.template.spec.containers[0].env[0].valueFrom.secretKeyRef
           value:
-            name: user-service-db-app
+            name: pg-role-users
             key: username
       - equal:
           path: spec.template.spec.containers[0].env[1].valueFrom.secretKeyRef
           value:
-            name: user-service-db-app
+            name: pg-role-users
             key: password
 
   - it: accepts a fully qualified -rw service

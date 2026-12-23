@@ -12,6 +12,8 @@ mod flags;
 #[cfg(test)]
 mod id;
 #[cfg(test)]
+mod key_fingerprints;
+#[cfg(test)]
 mod mail;
 #[cfg(test)]
 mod outbox;

@@ -489,7 +489,7 @@ async fn entries_written_while_a_request_runs_carry_the_request_id(pool: PgPool)
         .iter()
         .filter(|line| !line["target"].as_str().unwrap().starts_with("krafka"))
         // The backlog sampler runs beside the requests and writes its statements without a span,
-        // and so does the TLS library for a connection that such a task opens.
+        // and so do the guard of the keys and the TLS library for a connection that such a task opens.
         .filter(|line| {
             let target = line["target"].as_str().unwrap();
             let tls = line["log.target"]
@@ -498,7 +498,8 @@ async fn entries_written_while_a_request_runs_carry_the_request_id(pool: PgPool)
             !(tls
                 || target.starts_with("sqlx")
                 || target.ends_with("persistence::backlog")
-                || target.ends_with("metrics::sampler"))
+                || target.ends_with("metrics::sampler")
+                || target.ends_with("service::key_guard"))
                 || line["spans"].as_array().is_some_and(|spans| !spans.is_empty())
         })
         .collect();

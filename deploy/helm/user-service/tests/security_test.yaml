@@ -12,6 +12,9 @@ values:
   - ../values-prod.yaml
 # The plain Deployment (rollout.yaml of story 15.7 covers the Rollout).
 set:
+  # A cluster without the tenancy of the platform: the chart then writes the policies itself.
+  networkPolicy.enabled: true
+  networkPolicy.egress.kafka.ports: [9093]
   rollout.enabled: false
 release:
   name: rel

@@ -1,6 +1,6 @@
 // Write smoke of a TEST deploy (story 15.7): the run creates its own account, confirms it with the token from the mail
-// catcher, signs in and deletes the account again, so that nothing is left behind. It never touches an account it did
-// not create, and the account is deleted even when a step fails (the `finally` block). Never run it against production.
+// catcher, signs in, resets the password with the token of the second mail, signs in again and deletes the account, so
+// that nothing is left behind. It never touches an account it did not create, and the account is deleted even when a step fails (the `finally` block). Never run it against production.
 //   k6 run -e BASE_URL=... -e MAIL_CATCHER_URL=http://mailpit.mail.svc:8025 tests/deployed-smoke/account-lifecycle.js
 import { check, fail } from 'k6';
 import { Counter } from 'k6/metrics';
@@ -11,7 +11,10 @@ import {
   newAccount,
   register,
   removeAccount,
+  requestPasswordReset,
   requireMailCatcher,
+  resetPassword,
+  resetToken,
   signIn,
 } from './account.js';
 import { expectStatus, requireBaseUrl } from './common.js';
@@ -46,6 +49,13 @@ export default function accountLifecycle() {
     }
     expectStatus(confirm(token), 200, 'PATCH /api/users/confirm');
     expectStatus(signIn(account), 200, 'POST /api/signin');
+    expectStatus(requestPasswordReset(account), 204, 'POST /api/reset-password');
+    const reset = resetToken(account.email);
+    if (!check(reset, { 'the password-reset mail arrived': value => value !== null })) {
+      fail(`no password-reset mail for ${account.email}`);
+    }
+    expectStatus(resetPassword(account, reset), 204, 'POST /api/reset-password/confirm');
+    expectStatus(signIn(account), 200, 'POST /api/signin with the new password');
     completed.add(1);
   } finally {
     if (mayExist) {
