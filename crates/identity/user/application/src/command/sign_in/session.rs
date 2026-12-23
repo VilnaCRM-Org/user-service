@@ -130,6 +130,7 @@ impl SessionIssuer {
                 &prepared.session,
                 &prepared.refresh_token,
                 user.password_hash(),
+                user.is_two_factor_enabled(),
             )
             .await
             .map_err(SignInFailure::Sessions)?;

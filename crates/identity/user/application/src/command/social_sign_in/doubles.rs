@@ -195,12 +195,14 @@ impl SocialIdentityRepository for MemoryIdentities {
         Ok(())
     }
 
-    async fn touch_last_used(&self, id: &str, at: SystemTime) -> Result<(), SocialIdentityError> {
+    async fn touch_last_used(&self, id: &str, at: SystemTime) -> Result<bool, SocialIdentityError> {
         self.check()?;
+        let mut touched = false;
         for identity in locked(&self.identities).iter_mut().filter(|i| i.id == id) {
             identity.touch_last_used(at);
+            touched = true;
         }
-        Ok(())
+        Ok(touched)
     }
 
     async fn find_by_account(

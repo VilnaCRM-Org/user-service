@@ -250,13 +250,13 @@ impl SocialIdentityRepository for PgSocialIdentities {
         self.save_guarded(identity, forgotten, guard).await
     }
 
-    async fn touch_last_used(&self, id: &str, at: SystemTime) -> Result<(), SocialIdentityError> {
+    async fn touch_last_used(&self, id: &str, at: SystemTime) -> Result<bool, SocialIdentityError> {
         sqlx::query("UPDATE social_identities SET last_used_at = $2 WHERE id = $1")
             .bind(id)
             .bind(OffsetDateTime::from(at))
             .execute(&self.pool)
             .await
-            .map(|_| ())
+            .map(|done| done.rows_affected() > 0)
             .map_err(failed_sql)
     }
 

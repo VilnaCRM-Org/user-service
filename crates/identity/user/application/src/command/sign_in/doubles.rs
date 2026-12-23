@@ -362,6 +362,7 @@ impl SessionStore for MemorySessions {
         session: &Session,
         refresh_token: &RefreshToken,
         _expected_password_hash: &str,
+        _second_factor: bool,
     ) -> Result<bool, SessionStoreError> {
         if self.failing == Some(Failing::PasswordChanged) {
             return Ok(false);

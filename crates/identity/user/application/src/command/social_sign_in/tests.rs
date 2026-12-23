@@ -151,10 +151,7 @@ async fn an_account_that_changed_before_the_link_was_stored_gets_no_link_and_no_
 
     let error = rig.handler.callback(&callback("github")).await.unwrap_err();
 
-    assert!(
-        matches!(error, SocialSignInError::UserNotFound),
-        "{error:?}"
-    );
+    assert!(matches!(error, SocialSignInError::LinkRefused), "{error:?}");
     assert!(rig.identities.identities.lock().unwrap().is_empty());
     assert!(rig.sessions.sessions.lock().unwrap().is_empty());
 }
