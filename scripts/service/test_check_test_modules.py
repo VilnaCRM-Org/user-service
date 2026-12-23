@@ -70,6 +70,18 @@ class Undeclared(unittest.TestCase):
         files = {"c/src/a.rs": 'const ANY: &str = "*/*";\nconst T: &str = "text/*";\nmod tests;\n/* end */\n'}
         self.assertEqual(self.found({**files, "c/src/a/tests.rs": ""}), [])
 
+    def test_a_declaration_inside_a_string_does_not_count(self):
+        for case, text in {
+            "a string over several lines": 'const S: &str = "\nmod tests;\n";\n',
+            "a raw string with a quote": 'const S: &str = r#"a "\nmod tests;\n"#;\n',
+        }.items():
+            with self.subTest(case=case):
+                self.assertEqual(self.found({"c/src/a.rs": text, "c/src/a/tests.rs": ""}), ["c/src/a/tests.rs"])
+
+    def test_a_quote_character_opens_no_string(self):
+        files = {"c/src/a.rs": "const Q: char = '\"';\nmod tests;\n// \"\n", "c/src/a/tests.rs": ""}
+        self.assertEqual(self.found(files), [])
+
     def test_files_outside_a_source_tree_are_left_alone(self):
         self.assertEqual(self.found({"c/tests/a/tests.rs": "", "target/src/tests.rs": ""}), [])
 
