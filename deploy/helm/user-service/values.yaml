@@ -292,11 +292,12 @@ migrate:
   waitTimeout: 60s
   statementTimeout: 60s
   # How long a step waits for a lock (DATABASE_LOCK_TIMEOUT). Queries queue behind a waiting ALTER TABLE, so it is
-  # shorter than the 5s of the service; the retries make up for it.
+  # shorter than the 5s of the service; the retries make up for it. A migration outside a transaction blocks no
+  # query while it waits and gets no lock timeout: statementTimeout alone bounds it.
   lockTimeout: 2s
-  # A failed attempt is retried backoffLimit times, after 10s, 20s, 40s, 80s and 160s; the Job fails after
-  # activeDeadlineSeconds in all.
-  backoffLimit: 5
+  # A failed attempt is retried backoffLimit times, after 10s, 20s, 40s and 80s: 150s of pauses, half of the 300s
+  # that helm waits for a hook by default. The Job fails after activeDeadlineSeconds in all.
+  backoffLimit: 4
   activeDeadlineSeconds: 600
   ttlSecondsAfterFinished: 3600
   resources:

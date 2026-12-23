@@ -30,12 +30,24 @@ tests:
           path: spec.template.spec.containers[0].args
           value: [migrate]
 
+  - it: ends the Job at once when an index is invalid, which no retry repairs
+    template: migrate-job.yaml.txt
+    asserts:
+      - equal:
+          path: spec.podFailurePolicy.rules
+          value:
+            - action: FailJob
+              onExitCodes:
+                containerName: migrate
+                operator: In
+                values: [3]
+
   - it: retries with a backoff limit and stops at a deadline
     template: migrate-job.yaml.txt
     asserts:
       - equal:
           path: spec.backoffLimit
-          value: 5
+          value: 4
       - equal:
           path: spec.activeDeadlineSeconds
           value: 600
