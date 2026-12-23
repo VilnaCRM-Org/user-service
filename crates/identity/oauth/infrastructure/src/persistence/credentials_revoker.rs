@@ -36,15 +36,24 @@ const REVOKE_TOKENS: [&str; 3] = [
 /// What the access tokens of a client do not lead to: its codes, and the refresh tokens that name
 /// it or whose access token was revoked before.
 const REVOKE_REST_OF_CLIENT: [&str; 3] = [
-    "UPDATE oauth2_authorization_codes SET revoked = TRUE WHERE identifier IN \
-     (SELECT identifier FROM oauth2_authorization_codes \
-      WHERE client = $1 AND NOT revoked LIMIT $2)",
-    "UPDATE oauth2_refresh_tokens SET revoked = TRUE WHERE identifier IN \
-     (SELECT identifier FROM oauth2_refresh_tokens WHERE client = $1 AND NOT revoked LIMIT $2)",
-    "UPDATE oauth2_refresh_tokens SET revoked = TRUE WHERE identifier IN \
-     (SELECT r.identifier FROM oauth2_refresh_tokens r \
-      JOIN oauth2_access_tokens a ON a.identifier = r.access_token \
-      WHERE a.client = $1 AND NOT r.revoked LIMIT $2)",
+    "WITH picked AS (SELECT identifier FROM oauth2_authorization_codes \
+     WHERE client = $1 AND NOT revoked LIMIT $2), \
+     ended AS (UPDATE oauth2_authorization_codes SET revoked = TRUE \
+     WHERE identifier IN (SELECT identifier FROM picked)) \
+     SELECT count(*) FROM picked",
+    "WITH picked AS (SELECT identifier FROM oauth2_refresh_tokens \
+     WHERE client = $1 AND NOT revoked LIMIT $2), \
+     ended AS (UPDATE oauth2_refresh_tokens SET revoked = TRUE \
+     WHERE identifier IN (SELECT identifier FROM picked)) \
+     SELECT count(*) FROM picked",
+    // The statement above ends every token that names the client, so this one looks only at the
+    // records that name none.
+    "WITH picked AS (SELECT r.identifier FROM oauth2_refresh_tokens r \
+     JOIN oauth2_access_tokens a ON a.identifier = r.access_token \
+     WHERE r.client IS NULL AND a.client = $1 AND NOT r.revoked LIMIT $2), \
+     ended AS (UPDATE oauth2_refresh_tokens SET revoked = TRUE \
+     WHERE identifier IN (SELECT identifier FROM picked)) \
+     SELECT count(*) FROM picked",
 ];
 
 /// The revoker over PostgreSQL.
@@ -164,18 +173,18 @@ impl PgCredentialsRevoker {
         Ok(batch.len())
     }
 
-    /// Runs one batch of `statement` for `client` and answers how many rows it revoked.
+    /// Runs one batch of `statement` for `client` and answers how many rows it picked. A picked
+    /// row that is gone by the update does not end the run while others remain.
     async fn revoke_batch(
         &self,
         statement: &'static str,
         client: &ClientId,
-    ) -> Result<u64, sqlx::Error> {
-        sqlx::query(statement)
+    ) -> Result<i64, sqlx::Error> {
+        sqlx::query_scalar(statement)
             .bind(client.as_str())
             .bind(CLIENT_BATCH)
-            .execute(&self.pool)
+            .fetch_one(&self.pool)
             .await
-            .map(|revoked| revoked.rows_affected())
     }
 }
 

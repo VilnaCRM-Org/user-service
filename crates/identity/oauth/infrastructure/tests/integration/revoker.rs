@@ -338,24 +338,25 @@ async fn revoking_a_client_goes_on_until_nothing_is_left(pool: PgPool) {
         sqlx::query(statement).execute(&pool).await.unwrap();
     }
 
-    for _repeat in 0..2 {
+    let revoke = async || {
         store
             .revoker
             .revoke_for_client(&client_id("alpha"))
             .await
             .unwrap();
-    }
+        sqlx::query_scalar::<_, i64>(
+            "SELECT (SELECT count(*) FROM oauth2_access_tokens WHERE NOT revoked) \
+             + (SELECT count(*) FROM oauth2_refresh_tokens WHERE NOT revoked) \
+             + (SELECT count(*) FROM oauth2_authorization_codes WHERE NOT revoked)",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap()
+    };
 
-    let left: i64 = sqlx::query_scalar(
-        "SELECT (SELECT count(*) FROM oauth2_access_tokens WHERE NOT revoked) \
-         + (SELECT count(*) FROM oauth2_refresh_tokens WHERE NOT revoked) \
-         + (SELECT count(*) FROM oauth2_authorization_codes WHERE NOT revoked)",
-    )
-    .fetch_one(&pool)
-    .await
-    .unwrap();
-    // The three credentials of the second client stay.
-    assert_eq!(left, 3);
+    // The three credentials of the second client stay, after one run and after a repetition.
+    assert_eq!(revoke().await, 3);
+    assert_eq!(revoke().await, 3);
     let active: Vec<bool> =
         sqlx::query_scalar("SELECT active FROM oauth2_clients ORDER BY identifier")
             .fetch_all(&pool)
