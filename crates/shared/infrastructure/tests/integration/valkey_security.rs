@@ -62,12 +62,12 @@ async fn a_server_with_acl_serves_the_user_with_its_password() {
     assert_eq!(store.get(KEY).await.unwrap().as_deref(), Some("1"));
 }
 
-/// The user `app` of the stack has the rights that the platform is asked for (docs/platform.md): the
+/// The user `user-service` of the stack has the rights that the platform is asked for (docs/platform.md): the
 /// keys below `us:` and the listed commands. Every operation of the store works with them.
 #[tokio::test]
 async fn the_least_privileged_user_can_do_everything_that_the_store_does() {
     let store = store(format!(
-        "redis://app:local-dev-only@{}/0",
+        "redis://user-service:local-dev-only@{}/0",
         valkey_acl_addr()
     ));
     let key = "it:valkey:privileges";
@@ -111,7 +111,7 @@ async fn the_least_privileged_user_can_do_everything_that_the_store_does() {
 #[tokio::test]
 async fn the_least_privileged_user_reaches_no_key_of_another_service() {
     let client = redis::Client::open(format!(
-        "redis://app:local-dev-only@{}/0",
+        "redis://user-service:local-dev-only@{}/0",
         valkey_acl_addr()
     ))
     .unwrap();

@@ -104,7 +104,7 @@ Everything below is for the test cluster. Nothing of it exists today. The chart 
 | Eviction | must not evict keys that have a lifetime before they end, or a lockout ends early |
 | TLS | optional in test; production refuses a `redis://` URL |
 
-The user `app` of the service `valkey-acl` in `docker-compose.yml` has exactly these rights, and the integration tests run with it.
+The user `user-service` of the service `valkey-acl` in `docker-compose.yml` has exactly these rights, and the integration tests run with it.
 
 ### Object storage, mail, flags and routes
 
