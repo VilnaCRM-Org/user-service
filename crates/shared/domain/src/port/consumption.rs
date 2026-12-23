@@ -52,6 +52,20 @@ pub trait MessageSource: std::fmt::Debug + Send + Sync {
     async fn commit(&self, records: &[IncomingRecord]) -> Result<(), MessagingError>;
 }
 
+/// The source of a redrive: a member of a group of its own that reads a dead-letter topic once.
+#[async_trait::async_trait]
+pub trait DeadLetterSource: MessageSource {
+    /// Whether the group holds no committed offset at all although its topic holds records: a read
+    /// then starts at the oldest record, whether or not it was republished before.
+    async fn never_committed(&self) -> Result<bool, MessagingError>;
+
+    /// Whether the member holds a partition.
+    async fn assigned(&self) -> bool;
+
+    /// Leaves the group, so that the next member gets the partitions at once.
+    async fn close(&self);
+}
+
 /// The identity of a message for idempotence: the same event id with another type is another
 /// message.
 #[derive(Debug, Clone, PartialEq, Eq)]

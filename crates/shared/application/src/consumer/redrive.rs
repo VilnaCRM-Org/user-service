@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-use shared_domain::port::consumption::{IncomingRecord, MessageSource};
+use shared_domain::port::consumption::{DeadLetterSource, IncomingRecord};
 use shared_domain::port::messaging::{
     HEADER_EVENT_ID, HEADER_EVENT_TYPE, MessagePublisher, MessagingError,
 };
@@ -23,6 +23,8 @@ pub struct RedriveRequest {
     pub limit: usize,
     /// List the messages without republishing or committing them.
     pub dry_run: bool,
+    /// Publish from the oldest record when the group holds no committed offset.
+    pub from_oldest: bool,
 }
 
 /// A dead letter, as the operator sees it.
@@ -63,48 +65,92 @@ pub struct RedriveReport {
     pub entries: Vec<RedriveEntry>,
     /// How many of them were republished: zero for a dry run.
     pub republished: usize,
+    /// The group holds no committed offset, so the read started at the oldest record.
+    pub never_committed: bool,
 }
 
-/// Why a redrive stopped. The messages already republished are committed first.
+/// Why a redrive stopped.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
-#[error("the redrive stopped after {republished} message(s): {cause}")]
-pub struct RedriveError {
-    /// Messages republished before the failure.
-    pub republished: usize,
-    /// The failure.
-    pub cause: MessagingError,
+pub enum RedriveError {
+    /// The broker failed. The messages already republished are committed first.
+    #[error("the redrive stopped after {republished} message(s): {cause}")]
+    Broker {
+        /// Messages republished before the failure.
+        republished: usize,
+        /// The failure.
+        cause: MessagingError,
+    },
+    /// A first read of the topic, or a group whose offsets the broker dropped.
+    #[error(
+        "nothing was republished: the redrive group holds no committed offset although the \
+         dead-letter topic has records, so this run would start at the oldest one and could publish \
+         records that were redriven before (the broker drops the offsets of an idle group after \
+         offsets.retention.minutes). List them with --dry-run, then pass --from-oldest"
+    )]
+    NoCommit,
+    /// Another member holds the partitions.
+    #[error(
+        "nothing was read: the redrive got no partition of the dead-letter topic. Another redrive \
+         may be running, or one that was killed still holds it; try again in a minute"
+    )]
+    NotAssigned,
 }
 
 /// Takes up to `request.limit` messages from `source` and, unless it is a dry run, republishes them
-/// to their original topic and commits them.
+/// to their original topic and commits them. The source leaves its group on every way out.
 ///
 /// # Errors
 ///
-/// [`RedriveError`] when the broker failed; what was republished before is committed.
+/// [`RedriveError`] when the broker failed (what was republished before is committed), when the
+/// group committed nothing yet and `request.from_oldest` is not set, and when the source got no
+/// partition.
 pub async fn redrive(
-    source: &dyn MessageSource,
+    source: &dyn DeadLetterSource,
     publisher: &dyn MessagePublisher,
     request: RedriveRequest,
 ) -> Result<RedriveReport, RedriveError> {
-    let mut report = RedriveReport::default();
-    let mut taken: Vec<IncomingRecord> = Vec::new();
-    let outcome = take(source, publisher, request, &mut report, &mut taken).await;
-    if !request.dry_run && !taken.is_empty() {
-        source.commit(&taken).await.map_err(|cause| RedriveError {
-            republished: report.republished,
+    let outcome = run(source, publisher, request).await;
+    source.close().await;
+    outcome
+}
+
+/// The redrive itself, without leaving the group.
+async fn run(
+    source: &dyn DeadLetterSource,
+    publisher: &dyn MessagePublisher,
+    request: RedriveRequest,
+) -> Result<RedriveReport, RedriveError> {
+    let never_committed = source
+        .never_committed()
+        .await
+        .map_err(|cause| RedriveError::Broker {
+            republished: 0,
             cause,
         })?;
+    if never_committed && !request.dry_run && !request.from_oldest {
+        return Err(RedriveError::NoCommit);
     }
+    let mut report = RedriveReport {
+        never_committed,
+        ..RedriveReport::default()
+    };
+    let mut taken: Vec<IncomingRecord> = Vec::new();
+    let outcome = take(source, publisher, request, &mut report, &mut taken).await;
     let republished = report.republished;
-    match outcome {
-        Ok(()) => Ok(report),
-        Err(cause) => Err(RedriveError { republished, cause }),
+    let failed = |cause| RedriveError::Broker { republished, cause };
+    if !request.dry_run && !taken.is_empty() {
+        source.commit(&taken).await.map_err(failed)?;
     }
+    outcome.map_err(failed)?;
+    if report.entries.is_empty() && !source.assigned().await {
+        return Err(RedriveError::NotAssigned);
+    }
+    Ok(report)
 }
 
 /// Reads and republishes until the limit is reached or the topic has nothing more.
 async fn take(
-    source: &dyn MessageSource,
+    source: &dyn DeadLetterSource,
     publisher: &dyn MessagePublisher,
     request: RedriveRequest,
     report: &mut RedriveReport,

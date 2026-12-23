@@ -23,16 +23,43 @@ defaults:
     shell: bash
 
 jobs:
-  # The publish precondition: nothing is built, pushed or signed unless every required check of
-  # docs/repository-settings.md passed on the released commit (scripts/service/release-ci-check.py, from main).
-  verify-ci:
-    name: CI passed on the released commit
+  # A tests run can take longer than one job may (45 minutes), so two jobs wait one after the other. This one
+  # fails on a failed check and leaves a missing or pending one to verify-ci.
+  await-ci:
+    name: CI still running on the released commit
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     if: ${{ github.ref == 'refs/heads/main' }}
     permissions:
       contents: read
       checks: read
+      actions: read # which check runs belong to push runs on main
+    env:
+      TAG: ${{ inputs.tag }}
+    steps:
+      - name: Check out main with the tags
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Wait for CI
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/service/release-ci-check.py --repo "$GITHUB_REPOSITORY" --tag "$TAG" --timeout 2400 --defer
+
+  # The publish precondition: nothing is built, pushed or signed unless every required check of
+  # docs/repository-settings.md passed on the released commit (scripts/service/release-ci-check.py, from main).
+  verify-ci:
+    name: CI passed on the released commit
+    needs: await-ci
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    if: ${{ github.ref == 'refs/heads/main' }}
+    permissions:
+      contents: read
+      checks: read
+      actions: read # which check runs belong to push runs on main
     outputs:
       sha: ${{ steps.verify.outputs.sha }}
     env:
@@ -45,7 +72,7 @@ jobs:
           persist-credentials: false
 
       # release.yml starts this workflow while CI on main still runs, so a missing or pending check is waited for,
-      # for 40 minutes at most; then the run fails.
+      # for 40 more minutes at most; then the run fails.
       - name: Verify CI
         id: verify
         env:

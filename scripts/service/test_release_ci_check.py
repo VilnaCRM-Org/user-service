@@ -20,8 +20,27 @@ SPEC.loader.exec_module(CHECK)
 PULL_REQUEST_ONLY = {"Pull-request title", "Dependency review"}
 
 
-def run_of(name, status="completed", conclusion="success", app="github-actions"):
-    return {"name": name, "status": status, "conclusion": conclusion, "app": {"slug": app}}
+MAIN_SUITE = 11
+
+
+def run_of(name, status="completed", conclusion="success", app="github-actions", suite=MAIN_SUITE):
+    return {
+        "name": name,
+        "status": status,
+        "conclusion": conclusion,
+        "app": {"slug": app},
+        "check_suite": {"id": suite},
+    }
+
+
+def version_files(version, extra_manifest="", serde="1.0.0"):
+    """Cargo.toml and Cargo.lock of a workspace at `version`."""
+    return {
+        "Cargo.toml": f'[workspace.package]\nversion = "{version}"\n\n[workspace.dependencies]\n'
+        f'serde = "1"\n{extra_manifest}',
+        "Cargo.lock": f'[[package]]\nname = "serde"\nversion = "{serde}"\nsource = "registry"\n\n'
+        f'[[package]]\nname = "service"\nversion = "{version}"\n',
+    }
 
 
 def all_green():
@@ -97,14 +116,33 @@ class Pages(unittest.TestCase):
         def answer(*command):
             page = int(command[-1].rsplit("=", 1)[1])
             size = CHECK.PAGE_SIZE if page == 1 else 3
-            return json.dumps({"check_runs": [run_of("x")] * size})
+            key = "workflow_runs" if "/actions/runs" in command[-1] else "check_runs"
+            row = {"check_suite_id": page} if key == "workflow_runs" else run_of("x")
+            return json.dumps({key: [row] * size})
 
-        self.assertEqual(len(CHECK.check_runs("o/r", "abc", run=answer)), CHECK.PAGE_SIZE + 3)
+        self.assertEqual(len(CHECK.pages("o/r", "commits/abc/check-runs?a=b", "check_runs", run=answer)), 103)
+
+    def test_only_the_checks_of_push_runs_on_main_count(self):
+        asked = []
+
+        def answer(*command):
+            asked.append(command[-1])
+            if "/actions/runs" in command[-1]:
+                return json.dumps({"workflow_runs": [{"check_suite_id": MAIN_SUITE}]})
+            return json.dumps({"check_runs": [run_of("a"), run_of("b", suite=12)]})
+
+        self.assertEqual([r["name"] for r in CHECK.check_runs("o/r", "abc", run=answer)], ["a"])
+        self.assertTrue(any("actions/runs?head_sha=abc&branch=main&event=push&" in url for url in asked), asked)
 
 
 class CommitToVerify(unittest.TestCase):
-    def git(self, subject, changed, parents="parent"):
+    def git(self, subject, changed, parents="parent", after=None):
+        files = {"parent": version_files("1.2.2"), "tagged": after or version_files("1.2.3")}
+
         def run(*command):
+            if command[1] == "show":
+                commit, path = command[-1].split(":", 1)
+                return files[commit][path]
             answers = {
                 "rev-parse": "tagged\n",
                 "rev-list": f"tagged {parents}\n",
@@ -115,11 +153,11 @@ class CommitToVerify(unittest.TestCase):
 
         return CHECK.commit_to_verify("v1.2.3", run=run)
 
+    ALL = ["CHANGELOG.md", "Cargo.toml", "Cargo.lock"]
+    SUBJECT = "chore(release): v1.2.3 [skip ci]"
+
     def test_the_release_commit_is_verified_on_its_parent(self):
-        self.assertEqual(
-            self.git("chore(release): v1.2.3 [skip ci]", ["CHANGELOG.md", "Cargo.toml", "Cargo.lock"]),
-            ("tagged", "parent"),
-        )
+        self.assertEqual(self.git(self.SUBJECT, self.ALL), ("tagged", "parent"))
 
     def test_every_other_commit_is_verified_itself(self):
         cases = [
@@ -131,6 +169,57 @@ class CommitToVerify(unittest.TestCase):
         for subject, changed, parents in cases:
             with self.subTest(subject=subject, changed=changed, parents=parents):
                 self.assertEqual(self.git(subject, changed, parents), ("tagged", "tagged"))
+
+    def test_a_manifest_or_lock_that_changes_more_than_the_version_is_verified_itself(self):
+        cases = {
+            "a new dependency": version_files("1.2.3", extra_manifest='rand = "1"\n'),
+            "another locked version": version_files("1.2.3", serde="1.0.1"),
+            "a locked dependency at the release version": version_files("1.2.3", serde="1.2.3"),
+            "another version than the tag": version_files("1.2.4"),
+        }
+        for case, after in cases.items():
+            with self.subTest(case=case):
+                self.assertEqual(self.git(self.SUBJECT, self.ALL, after=after), ("tagged", "tagged"))
+
+
+class ApiErrors(unittest.TestCase):
+    def fetches(self, *answers):
+        queue = list(answers)
+
+        def fetch():
+            answer = queue.pop(0) if len(queue) > 1 else queue[0]
+            if answer is None:
+                raise subprocess.CalledProcessError(1, "gh", stderr="HTTP 502")
+            return answer
+
+        clock = Clock()
+        return CHECK.wait_for_checks(fetch, 120, 60, clock=clock, sleep=clock.sleep)
+
+    def test_an_error_is_asked_again(self):
+        self.assertIs(self.fetches(None, all_green()), True)
+
+    def test_errors_until_the_time_runs_out_verify_nothing(self):
+        self.assertIsNone(self.fetches(None))
+
+    def test_pending_is_undecided_and_failed_is_not(self):
+        self.assertIsNone(self.fetches(replaced("Service checks")))
+        self.assertIs(self.fetches(replaced("Schemathesis", run_of("Schemathesis", conclusion="failure"))), False)
+
+
+class Deferral(unittest.TestCase):
+    def status(self, outcome, *extra):
+        originals = CHECK.commit_to_verify, CHECK.wait_for_checks
+        CHECK.commit_to_verify = lambda tag: ("tagged", "parent")
+        CHECK.wait_for_checks = lambda *args: outcome
+        try:
+            return CHECK.main(["--repo", "o/r", "--tag", "v1.2.3", *extra])
+        finally:
+            CHECK.commit_to_verify, CHECK.wait_for_checks = originals
+
+    def test_only_an_undecided_result_is_left_to_the_next_job(self):
+        self.assertEqual(self.status(None, "--defer"), 0)
+        self.assertEqual(self.status(None), 1)
+        self.assertEqual(self.status(False, "--defer"), 1)
 
 
 class Arguments(unittest.TestCase):

@@ -123,6 +123,9 @@ pub struct RedriveArgs {
     /// List the messages without republishing them.
     #[arg(long)]
     pub dry_run: bool,
+    /// Publish from the oldest dead letter although the redrive group holds no committed offset.
+    #[arg(long)]
+    pub from_oldest: bool,
 }
 
 /// Where a worker serves `/metrics`: the same variables as `serve`.
