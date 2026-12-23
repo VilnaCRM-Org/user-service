@@ -16,14 +16,16 @@ The failed rows stay in `outbox_messages` and are retried, so delivery is late, 
 
 ```sh
 NS=users                # the namespace of the release
-REL=user-service        # the release name; the objects are <REL>-user-service-web and so on
+REL=user-service        # the release name
+case $REL in *user-service*) FULL=$REL ;; *) FULL=$REL-user-service ;; esac   # the chart does not repeat its name; with fullnameOverride, set FULL to it
+kubectl -n $NS get configmap "$FULL" >/dev/null || { echo "no ConfigMap $FULL: correct NS, REL or FULL" >&2; unset FULL; }
 ```
 
 ```sh
-kubectl -n $NS port-forward deploy/$REL-user-service-web 9090:9090 &
+kubectl -n $NS port-forward deploy/${FULL:?}-web 9090:9090 &
 curl -s localhost:9090/metrics | grep user_service_outbox_publish_failures_total
-kubectl -n $NS logs deploy/$REL-user-service-worker-outbox -c outbox-relay --tail=200 | grep -iE 'kafka|publish|sasl|timeout'
-kubectl -n $NS get cm $REL-user-service -o yaml | grep KAFKA_
+kubectl -n $NS logs deploy/${FULL:?}-worker-outbox -c outbox-relay --tail=200 | grep -iE 'kafka|publish|sasl|timeout'
+kubectl -n $NS get cm ${FULL:?} -o yaml | grep KAFKA_
 kubectl -n <kafka-namespace> get pods
 kafka-topics.sh --bootstrap-server <broker>:9092 --describe --topic user.events.v1
 ```

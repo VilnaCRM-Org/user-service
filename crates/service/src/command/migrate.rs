@@ -16,15 +16,19 @@ use crate::cli::{MigrateAction, MigrateArgs};
 use crate::command::{self, REJECTED};
 use crate::config::{ConfigErrors, MigrateSettings};
 
+mod indexes;
+
 /// Pause between two attempts to reach the database.
 const ATTEMPT_INTERVAL: Duration = Duration::from_secs(1);
 
-/// Applies the pending migrations (`applied <n> migration(s)`) or, with the action `revert`,
-/// reverts the most recent one (`reverted <version>` or `nothing to revert`).
+/// Applies the pending migrations or, with the action `revert`, reverts the most recent one.
 ///
-/// Returns 0 on success, 1 when the database stays unreachable or a migration fails (the error is
-/// printed as `error: <message>`) and 2 for an invalid configuration, which is reported as one
-/// line `<VARIABLE>: <reason>` per problem.
+/// Applying prints `applied <n> migration(s)` and then fails when an index of the schema was left
+/// invalid; reverting prints `reverted <version>` or `nothing to revert`.
+///
+/// Returns 0 on success, 1 when the database stays unreachable, a migration fails or an index is
+/// invalid (the error is printed as `error: <message>`) and 2 for an invalid configuration, which
+/// is reported as one line `<VARIABLE>: <reason>` per problem.
 pub fn run(args: &MigrateArgs, stdout: &mut dyn Write, stderr: &mut dyn Write) -> ExitCode {
     let outcome = match MigrateSettings::from_args(args) {
         Ok(settings) => execute(&settings, args.action, stdout, stderr).map_err(Failure::Run),
@@ -77,6 +81,7 @@ fn execute(
         None => {
             let applied = runtime.block_on(apply(&pool, &MIGRATOR))?;
             writeln!(stdout, "applied {applied} migration(s)")?;
+            check_indexes(&runtime, &pool, stderr)?;
         }
         Some(MigrateAction::Revert) => {
             let version = runtime.block_on(revert(&pool, &MIGRATOR))?;
@@ -84,6 +89,20 @@ fn execute(
         }
     }
     Ok(())
+}
+
+/// Reports every index that is still being built and fails when one was left invalid.
+fn check_indexes(
+    runtime: &Runtime,
+    pool: &PgPool,
+    stderr: &mut dyn Write,
+) -> Result<(), Box<dyn Error>> {
+    let found = runtime.block_on(indexes::invalid(pool))?;
+    for index in found.iter().filter(|index| index.building) {
+        let notice = indexes::in_progress_message(index);
+        writeln!(stderr, "{notice}")?;
+    }
+    indexes::repair_message(&found).map_or_else(|| Ok(()), |message| Err(message.into()))
 }
 
 /// Writes `reverted <version>` or `nothing to revert`.

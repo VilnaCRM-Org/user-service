@@ -16,15 +16,17 @@ Confirmation, password-reset and e-mail-change mails arrive late; users cannot f
 
 ```sh
 NS=users                # the namespace of the release
-REL=user-service        # the release name; the objects are <REL>-user-service-web and so on
+REL=user-service        # the release name
+case $REL in *user-service*) FULL=$REL ;; *) FULL=$REL-user-service ;; esac   # the chart does not repeat its name; with fullnameOverride, set FULL to it
+kubectl -n $NS get configmap "$FULL" >/dev/null || { echo "no ConfigMap $FULL: correct NS, REL or FULL" >&2; unset FULL; }
 ```
 
 ```sh
 psql "$DATABASE_URL" -c "select status, count(*), min(created_at) from mail_deliveries group by 1"
 psql "$DATABASE_URL" -c "select failure_reason, count(*) from mail_deliveries where status='pending' group by 1"
 psql "$DATABASE_URL" -c "select id, subscriber, role, attempts, next_attempt_at, lease_until from mail_deliveries where status='pending' order by next_attempt_at limit 10"
-kubectl -n $NS logs deploy/$REL-user-service-worker-outbox -c mail-relay --tail=200
-kubectl -n $NS exec deploy/$REL-user-service-worker-outbox -c mail-relay -- /app/service healthcheck --worker
+kubectl -n $NS logs deploy/${FULL:?}-worker-outbox -c mail-relay --tail=200
+kubectl -n $NS exec deploy/${FULL:?}-worker-outbox -c mail-relay -- /app/service healthcheck --worker
 ```
 
 ## Mitigation

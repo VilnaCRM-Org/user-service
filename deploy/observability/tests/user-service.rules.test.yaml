@@ -131,6 +131,10 @@ tests:
         values: '0x20'
       - series: 'kube_pod_status_ready{namespace="users",pod="rel-user-service-web-b",condition="false"}'
         values: '1x20'
+      - series: 'kube_pod_owner{namespace="users",pod="rel-user-service-web-a",owner_kind="ReplicaSet",owner_name="rel-user-service-web-5d4f"}'
+        values: '1x40'
+      - series: 'kube_pod_owner{namespace="users",pod="rel-user-service-web-b",owner_kind="ReplicaSet",owner_name="rel-user-service-web-5d4f"}'
+        values: '1x40'
     alert_rule_test:
       - eval_time: 15m
         alertname: UserServiceWebNotReady
@@ -165,6 +169,8 @@ tests:
     input_series:
       - series: 'kube_pod_container_status_restarts_total{namespace="users",pod="rel-user-service-worker-events-x",container="consume"}'
         values: '0+1x40'
+      - series: 'kube_pod_owner{namespace="users",pod="rel-user-service-worker-events-x",owner_kind="ReplicaSet",owner_name="rel-user-service-worker-events-7c9b"}'
+        values: '1x40'
     alert_rule_test:
       - eval_time: 30m
         alertname: UserServicePodRestarting
@@ -333,7 +339,7 @@ tests:
   - interval: 1m
     name: a consumer worker that never read the broker
     input_series:
-      - series: 'user_service_consumer_backlog_last_success_timestamp_seconds{namespace="users",pod="rel-user-service-worker-events-a"}'
+      - series: 'user_service_consumer_backlog_last_success_timestamp_seconds{namespace="users",pod="rel-user-service-worker-events-a",app_kubernetes_io_instance="rel",app_kubernetes_io_component="worker-events"}'
         values: '0x30'
     alert_rule_test:
       - eval_time: 4m
@@ -352,11 +358,11 @@ tests:
   - interval: 1m
     name: a consumer worker that reads the broker, beside processes that export the zero of the gauge
     input_series:
-      - series: 'user_service_consumer_backlog_last_success_timestamp_seconds{namespace="users",pod="rel-user-service-worker-events-a"}'
+      - series: 'user_service_consumer_backlog_last_success_timestamp_seconds{namespace="users",pod="rel-user-service-worker-events-a",app_kubernetes_io_instance="rel",app_kubernetes_io_component="worker-events"}'
         values: '0+60x30'
-      - series: 'user_service_consumer_backlog_last_success_timestamp_seconds{namespace="users",pod="rel-user-service-web-a"}'
+      - series: 'user_service_consumer_backlog_last_success_timestamp_seconds{namespace="users",pod="rel-user-service-web-a",app_kubernetes_io_instance="rel",app_kubernetes_io_component="web"}'
         values: '0x30'
-      - series: 'user_service_consumer_backlog_last_success_timestamp_seconds{namespace="users",pod="rel-user-service-worker-outbox-a"}'
+      - series: 'user_service_consumer_backlog_last_success_timestamp_seconds{namespace="users",pod="rel-user-service-worker-outbox-a",app_kubernetes_io_instance="rel",app_kubernetes_io_component="worker-outbox"}'
         values: '0x30'
     alert_rule_test:
       - eval_time: 25m
