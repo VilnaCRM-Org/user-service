@@ -28,7 +28,7 @@ Find which status the 5xx come from and whether one pod or one dependency is beh
 kubectl -n $NS get pods -l app.kubernetes.io/component=web -o wide
 kubectl -n $NS logs -l app.kubernetes.io/component=web --since=30m --tail=200 | grep -E '"level":"(ERROR|WARN)"'
 kubectl -n $NS port-forward "${WEB_POD:?}" 9090:9090 &
-curl -s localhost:9090/metrics | grep 'user_service_endpoint_operations_total{endpoint="/api/signin"'
+curl -s --retry 10 --retry-delay 1 --retry-connrefused localhost:9090/metrics | grep 'user_service_endpoint_operations_total{endpoint="/api/signin"'
 curl -s localhost:9090/metrics | grep -E 'user_service_(outbox|mail)'
 kubectl -n $NS get events --sort-by=.lastTimestamp | tail -20
 ```
