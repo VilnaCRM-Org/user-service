@@ -36,12 +36,13 @@ impl RevokeCredentials {
         self.revoker.revoke_for_user(user_identifier).await
     }
 
-    /// Revokes everything that was issued to the client; a client that is not registered has
-    /// nothing revoked.
+    /// Disables the client and revokes everything that was issued to it, in batches; a client that
+    /// is not registered has nothing revoked.
     ///
     /// # Errors
     ///
-    /// Returns [`OAuthStoreError`] when the store fails; nothing is revoked then.
+    /// Returns [`OAuthStoreError`] when the store fails; the batches done stay revoked, and a
+    /// repetition ends the rest.
     pub async fn for_client(&self, client: &ClientId) -> Result<(), OAuthStoreError> {
         self.revoker.revoke_for_client(client).await
     }
