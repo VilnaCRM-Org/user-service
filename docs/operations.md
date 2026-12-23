@@ -40,6 +40,8 @@ A migration that touches a large table is split so that no step holds a lock for
 
 In a deployed environment the production image runs the same step with its first argument: `migrate` applies and `migrate revert` reverts. The compose files run it as the one-shot service `migrate`, which the service `app` waits for.
 
+The migrate Job of the chart sets `DATABASE_LOCK_TIMEOUT` to `migrate.lockTimeout` (2 seconds): every query on a table queues behind a migration that waits to change it, so the step gives up early and the Job retries it (`migrate.backoffLimit`, 5, within `migrate.activeDeadlineSeconds`). A retry is enough for a migration that runs in a transaction, which is rolled back whole. It is not enough for `CREATE INDEX CONCURRENTLY`: a lock timeout there leaves an INVALID index, the retry skips it because of `IF NOT EXISTS` and reports success. After a release that adds such a migration and logged a failed attempt, look for `SELECT indexrelid::regclass FROM pg_index WHERE NOT indisvalid`, drop each one with `DROP INDEX CONCURRENTLY` and create it again from its migration file.
+
 Rules:
 
 1. An applied migration is never edited. A migration that has reached `main` may already have run in other environments; correct it with a new migration.

@@ -35,13 +35,22 @@ tests:
     asserts:
       - equal:
           path: spec.backoffLimit
-          value: 3
+          value: 5
       - equal:
           path: spec.activeDeadlineSeconds
           value: 600
       - equal:
           path: spec.template.spec.restartPolicy
           value: Never
+
+  - it: gives up a lock early, so that the queries behind a waiting migration are not held for long
+    template: migrate-job.yaml.txt
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: DATABASE_LOCK_TIMEOUT
+            value: 2s
 
   - it: connects to the -rw service of the cluster
     template: migrate-job.yaml.txt
