@@ -89,3 +89,6 @@ pub trait OwnerDirectory: std::fmt::Debug + Send + Sync {
         identifier: &str,
     ) -> Result<Option<Account>, OwnerDirectoryUnavailable>;
 }
+
+#[cfg(test)]
+mod tests;
