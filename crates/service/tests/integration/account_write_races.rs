@@ -790,8 +790,8 @@ async fn a_setup_does_not_write_over_a_reset(pool: PgPool) {
     );
 
     assert_eq!(reply.status, 401, "{}", reply.body);
-    let secrets = "SELECT count(*) FROM users WHERE two_factor_secret IS NOT NULL";
-    assert_eq!(count(&pool, secrets).await, 0);
+    let enrolled = "SELECT count(*) FROM users WHERE two_factor_secret IS NOT NULL";
+    assert_eq!(count(&pool, enrolled).await, 0);
 }
 
 /// New recovery codes asked for before a reset are not stored after it.
