@@ -30,6 +30,7 @@ mod migrations;
 mod oauth_code_replay;
 #[cfg(test)]
 mod oauth_deletion;
+#[cfg(test)]
 mod oauth_refresh_race;
 #[cfg(test)]
 mod oauth_revocation;

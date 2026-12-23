@@ -380,7 +380,7 @@ async fn a_refresh_that_overlaps_an_account_deletion_leaves_no_active_token(pool
     ];
     let removal = AccountRemoval {
         user: owner,
-        revoked_at: SystemTime::now(),
+        revoked_at: SystemTime::UNIX_EPOCH,
         outbox: Vec::new(),
     };
     let deleting = tokio::spawn(async move { remover.remove(&removal, &cleanups).await });
