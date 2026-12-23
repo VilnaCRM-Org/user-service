@@ -593,18 +593,19 @@ After a TEST deploy (`gate.enabled`), PostSync Jobs run against the stable Servi
 
 ## Toolchain update procedure
 
-The Rust toolchain version is held in three places. `make validate-invariants` fails when they differ, and all three are protected configuration:
+The Rust toolchain version is held in four places. `make validate-invariants` fails when the first three, which are protected configuration, differ; `make toolchain-copies` (part of `make service-checks`) fails when the fourth differs from the first:
 
 | Place | What it holds |
 | --- | --- |
 | `rust-toolchain.toml` | the channel, for every local and CI build |
 | `Dockerfile` | the tag (and digest) of the builder image, a literal `FROM` reference |
 | `Cargo.toml` | `rust-version` in `[workspace.package]` |
+| `.qlty/qlty.toml` | `rust` in `[runtimes.enabled]`, for the Qlty check of pull requests |
 
-Dependabot opens one pull request for the toolchain file and one for the images. Do not merge them separately: each leaves the three places unequal and fails the invariant gate.
+Dependabot opens one pull request for the toolchain file and one for the images. Do not merge them separately: each leaves the places unequal and fails the invariant gate.
 
 1. Create one branch from `main`.
-2. Take the toolchain change of the Dependabot toolchain pull request and the builder-image change (tag and digest) of the Docker pull request, and set `rust-version` to the same version. Close both Dependabot pull requests when yours is open.
+2. Take the toolchain change of the Dependabot toolchain pull request and the builder-image change (tag and digest) of the Docker pull request, and set `rust-version` and the `rust` of `.qlty/qlty.toml` to the same version. Close both Dependabot pull requests when yours is open.
 3. Review `make/tool-versions.mk` for the new toolchain (see the next section), because Dependabot cannot update that file.
 4. Run `make ci`. Fix new compiler or clippy findings; do not weaken a lint or add a suppression to pass.
 5. Open one pull request, title `chore(#<issue>): update Rust to <version>`, and ask a maintainer to add the label `approved-config-change`. The change-control job fails without it because the files are protected.
