@@ -13,6 +13,7 @@ use std::time::Duration;
 use shared_application::metrics::sampler::{SAMPLE_INTERVAL, Sampler};
 use shared_domain::BoxError;
 use shared_domain::port::sampling::ConsumerBacklogProbe;
+use shared_infrastructure::clock::SystemClock;
 use shared_infrastructure::persistence::pool::PgPoolProbe;
 use shared_infrastructure::telemetry::PrometheusMetrics;
 use sqlx::PgPool;
@@ -94,7 +95,8 @@ pub(crate) fn sample_consumer(
     pool: &PgPool,
     probe: Arc<dyn ConsumerBacklogProbe>,
 ) -> JoinHandle<()> {
-    spawn_sampler(pool_sampler(metrics, pool).with_consumer_backlog(probe))
+    let clock = Arc::new(SystemClock);
+    spawn_sampler(pool_sampler(metrics, pool).with_consumer_backlog(probe, clock))
 }
 
 fn log_failed(name: &str, error: &BoxError) {

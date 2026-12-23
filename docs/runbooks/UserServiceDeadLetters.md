@@ -6,7 +6,9 @@ Severity: warning. Alert defined in `deploy/helm/user-service/templates/promethe
 
 ## Meaning
 
-`user_service_dead_letter_messages` has been above 0 for 15 minutes: `user.events.v1.dlq` holds records that the redrive group (`<KAFKA_CONSUMER_GROUP>.redrive`) has not republished. A redrive commits what it republished, so the gauge falls to 0 once everything was redriven. A redriven record that fails again is parked again and counts again.
+`user_service_dead_letter_messages` has been above 0 for 15 minutes: `user.events.v1.dlq` holds records that the redrive group (`<KAFKA_CONSUMER_GROUP>.redrive`) has not republished. A redrive commits what it republished, so the gauge falls to 0 once everything was redriven. A redriven record that fails again is parked again and counts again. If the gauge counts records that were redriven before, the broker dropped the offsets of the idle redrive group (`offsets.retention.minutes` below the retention of the topic, `docs/operations.md`): compare the event ids with the earlier redrive before you publish anything.
+
+`user_service_consumer_backlog_last_success_timestamp_seconds` says when the worker last read the broker; an old value means this gauge is stale.
 
 ## Impact
 
@@ -27,6 +29,26 @@ kubectl -n $NS logs deploy/$REL-user-service-worker-events -c consume --tail=200
 ## Mitigation
 
 - Find the cause in the error class of the listed messages and in the log.
-- A transient cause that is fixed: `service redrive --topic user.events.v1 --limit 50` (`docs/operations.md`, Workers). `processed_messages` makes a second delivery a no-op.
+- A transient cause that is fixed: redrive, as below.
 - A bug: ship the fix first, then redrive.
-- A record that must never be applied: redrive is not selective; keep the record for the investigation until its retention ends, and note it in the incident.
+
+```sh
+kubectl -n $NS exec deploy/$REL-user-service-worker-events -- /app/service redrive --topic user.events.v1 --limit 50
+```
+
+- The command refuses with `holds no committed offset` on the first redrive of a cluster, or after the broker dropped the offsets. List the records with `--dry-run`, check in the logs and the incident notes that none of them was redriven before, then add `--from-oldest`.
+- A second delivery of an event is a no-op only within `PROCESSED_MESSAGE_TTL_SECONDS` (7 days by default) of the first. A record that was handled longer ago runs its subscribers again, mails included.
+
+## A record that must never be applied
+
+`redrive` republishes in order and cannot skip one record. Note its partition and offset from the dry run.
+
+1. Redrive the records in front of it: `--limit` set to their number.
+2. Move the redrive group past it. No redrive may be running, so that the group is empty:
+
+```sh
+kafka-consumer-groups.sh --bootstrap-server <broker>:9092 --group "$KAFKA_CONSUMER_GROUP.redrive" \
+  --topic user.events.v1.dlq:<partition> --reset-offsets --to-offset <offset + 1> --execute
+```
+
+The reset skips every earlier record of that partition that was not redriven, so do step 1 first. The record stays in the topic for the investigation until its retention ends. Where you have no broker access, silence the alert until then and record the reason in the incident; do not run a redrive that would take the record.

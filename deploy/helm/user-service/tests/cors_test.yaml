@@ -67,6 +67,62 @@ tests:
       - failedTemplate:
           errorPattern: config.CORS_ALLOW_ORIGIN is inconsistent with frontendBaseUrl
 
+  - it: refuses a pattern that accepts a longer host in front
+    set:
+      config.CORS_ALLOW_ORIGIN: ^https://[a-z]*app\.vilnacrm\.com$
+    asserts:
+      - failedTemplate:
+          errorPattern: config.CORS_ALLOW_ORIGIN is inconsistent with frontendBaseUrl
+
+  - it: refuses a pattern that accepts anything after the host
+    set:
+      config.CORS_ALLOW_ORIGIN: ^https://app\.vilnacrm\.com.*$
+    asserts:
+      - failedTemplate:
+          errorPattern: config.CORS_ALLOW_ORIGIN is inconsistent with frontendBaseUrl
+
+  - it: refuses a pattern that accepts any name ending in the domain
+    set:
+      config.CORS_ALLOW_ORIGIN: ^https://.*vilnacrm\.com$
+    asserts:
+      - failedTemplate:
+          errorPattern: config.CORS_ALLOW_ORIGIN is inconsistent with frontendBaseUrl
+
+  - it: refuses a pattern whose first dot is not escaped
+    set:
+      config.CORS_ALLOW_ORIGIN: ^https://app.vilnacrm\.com$
+    asserts:
+      - failedTemplate:
+          errorPattern: config.CORS_ALLOW_ORIGIN is inconsistent with frontendBaseUrl
+
+  - it: refuses a pattern whose last dot is not escaped
+    set:
+      config.CORS_ALLOW_ORIGIN: ^https://app\.vilnacrm.com$
+    asserts:
+      - failedTemplate:
+          errorPattern: config.CORS_ALLOW_ORIGIN is inconsistent with frontendBaseUrl
+
+  - it: refuses a pattern that accepts plain http
+    set:
+      config.CORS_ALLOW_ORIGIN: ^https?://app\.vilnacrm\.com$
+    asserts:
+      - failedTemplate:
+          errorPattern: config.CORS_ALLOW_ORIGIN is inconsistent with frontendBaseUrl
+
+  - it: refuses a pattern that accepts the origin null
+    set:
+      config.CORS_ALLOW_ORIGIN: ^(null|https://app\.vilnacrm\.com)$
+    asserts:
+      - failedTemplate:
+          errorPattern: config.CORS_ALLOW_ORIGIN is inconsistent with frontendBaseUrl
+
+  - it: refuses a pattern that accepts another site of the same top-level domain
+    set:
+      config.CORS_ALLOW_ORIGIN: ^(https://app\.vilnacrm\.com|https://[a-z-]+\.com)$
+    asserts:
+      - failedTemplate:
+          errorPattern: config.CORS_ALLOW_ORIGIN is inconsistent with frontendBaseUrl
+
   - it: refuses a pattern that is not anchored
     set:
       config.CORS_ALLOW_ORIGIN: https://app\.vilnacrm\.com

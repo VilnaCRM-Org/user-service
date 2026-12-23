@@ -13,6 +13,7 @@ fn every_worker_command_is_dispatched_and_rejects_an_empty_configuration() {
         worker: WorkerArgs::default(),
         topic: "user.events.v1".to_owned(),
         limit: 1,
+        from_oldest: false,
         dry_run: true,
     };
     let replay = ReplayArgs {

@@ -65,34 +65,39 @@ impl KrafkaBacklog {
         }
     }
 
-    /// Both backlogs; a failure lets the connection go, so the next read connects anew.
-    async fn read(&self) -> Result<ConsumerBacklog, Failure> {
+    /// Both backlogs, one after the other; a failure lets the connection go, so the next read
+    /// connects anew.
+    async fn read(&self) -> ConsumerBacklog {
         let mut kept = self.kept.lock().await;
-        let outcome = self.ask(&mut kept).await;
-        if outcome.is_err() {
-            *kept = None;
-        }
+        let lag = self.ask(&mut kept, &self.consumed).await;
+        let dead_letters = self.ask(&mut kept, &self.dead).await;
         drop(kept);
-        outcome
+        ConsumerBacklog { lag, dead_letters }
     }
 
-    /// Reads over the kept handle, which a first read makes.
-    async fn ask(&self, kept: &mut Option<Kafka>) -> Result<ConsumerBacklog, Failure> {
+    /// One backlog, read over the kept handle, which a first read makes.
+    async fn ask(
+        &self,
+        kept: &mut Option<Kafka>,
+        target: &BacklogTarget,
+    ) -> Result<u64, ConsumerBacklogUnavailable> {
+        let outcome = self.over(kept, target).await;
+        outcome.map_err(|failure| {
+            *kept = None;
+            failure.log("backlog");
+            ConsumerBacklogUnavailable
+        })
+    }
+
+    async fn over(&self, kept: &mut Option<Kafka>, target: &BacklogTarget) -> Result<u64, Failure> {
         let kafka = match *kept {
             Some(ref kafka) => kafka,
             None => kept.insert(self.connector.connect().await?),
         };
         let timeout = self.connector.settings.request_timeout;
-        tokio::time::timeout(timeout, self.both(kafka))
+        tokio::time::timeout(timeout, behind(kafka, target))
             .await
             .map_err(timed_out)?
-    }
-
-    async fn both(&self, kafka: &Kafka) -> Result<ConsumerBacklog, Failure> {
-        Ok(ConsumerBacklog {
-            lag: behind(kafka, &self.consumed).await?,
-            dead_letters: behind(kafka, &self.dead).await?,
-        })
     }
 }
 
@@ -130,9 +135,15 @@ async fn offsets(
     Ok(listed)
 }
 
-/// The records of the topics of `target` behind which its group has committed nothing. A partition
-/// without a commit, or with one that retention has passed, counts from the oldest record kept.
-async fn behind(kafka: &Kafka, target: &BacklogTarget) -> Result<u64, Failure> {
+/// The offsets of one partition: the oldest record kept, the end, and the commit of the group.
+struct Position {
+    start: i64,
+    end: i64,
+    commit: Option<i64>,
+}
+
+/// The offsets of every partition of the topics of `target`, with the commits of its group.
+async fn positions(kafka: &Kafka, target: &BacklogTarget) -> Result<Vec<Position>, Failure> {
     let partitions = partitions(kafka, &target.topics).await?;
     let starts = offsets(kafka, &partitions, OffsetSpec::Earliest).await?;
     let ends = offsets(kafka, &partitions, OffsetSpec::Latest).await?;
@@ -143,15 +154,43 @@ async fn behind(kafka: &Kafka, target: &BacklogTarget) -> Result<u64, Failure> {
             ListConsumerGroupOffsetsOptions::default().partitions(partitions.clone()),
         )
         .await?;
+    partitions
+        .iter()
+        .map(|partition| {
+            Ok(Position {
+                start: answered(starts.get(partition))?.offset,
+                end: answered(ends.get(partition))?.offset,
+                commit: answered(committed.get(partition))?.offset,
+            })
+        })
+        .collect()
+}
+
+/// The records of the topics of `target` behind which its group has committed nothing. A partition
+/// without a commit, or with one that retention has passed, counts from the oldest record kept.
+async fn behind(kafka: &Kafka, target: &BacklogTarget) -> Result<u64, Failure> {
     let mut total = 0_u64;
-    for partition in &partitions {
-        let start = answered(starts.get(partition))?.offset;
-        let end = answered(ends.get(partition))?.offset;
-        let commit = answered(committed.get(partition))?.offset;
-        let from = commit.map_or(start, |commit| commit.max(start));
-        total = total.saturating_add(u64::try_from(end.saturating_sub(from)).unwrap_or(0));
+    for position in positions(kafka, target).await? {
+        let from = position
+            .commit
+            .map_or(position.start, |commit| commit.max(position.start));
+        let pending = position.end.saturating_sub(from);
+        total = total.saturating_add(u64::try_from(pending).unwrap_or(0));
     }
     Ok(total)
+}
+
+/// Whether the topics of `target` hold records and its group committed no offset for any partition.
+pub(crate) async fn uncommitted_records(
+    kafka: &Kafka,
+    target: &BacklogTarget,
+) -> Result<bool, Failure> {
+    let positions = positions(kafka, target).await?;
+    let committed = positions.iter().any(|position| position.commit.is_some());
+    let records = positions
+        .iter()
+        .any(|position| position.end > position.start);
+    Ok(records && !committed)
 }
 
 /// The answer of the broker for one partition; a partition without one fails the read.
@@ -164,11 +203,8 @@ const fn answered<T, E>(answer: Option<&Result<T, E>>) -> Result<&T, Failure> {
 
 #[async_trait]
 impl ConsumerBacklogProbe for KrafkaBacklog {
-    async fn backlog(&self) -> Result<ConsumerBacklog, ConsumerBacklogUnavailable> {
-        self.read().await.map_err(|failure| {
-            failure.log("backlog");
-            ConsumerBacklogUnavailable
-        })
+    async fn backlog(&self) -> ConsumerBacklog {
+        self.read().await
     }
 }
 

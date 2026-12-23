@@ -62,4 +62,6 @@ mod user_read;
 #[cfg(test)]
 mod valkey_loss;
 #[cfg(test)]
+mod worker_broker;
+#[cfg(test)]
 mod worker_commands;

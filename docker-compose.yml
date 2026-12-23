@@ -314,6 +314,9 @@ services:
       KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: '1'
       KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: '0'
       KAFKA_AUTO_CREATE_TOPICS_ENABLE: 'false'
+      # 35 days, above the 30 days a dead letter is kept: the redrive group is empty between runs, and the broker
+      # drops the offsets of an empty group after this time (docs/operations.md).
+      KAFKA_OFFSETS_RETENTION_MINUTES: '50400'
       # The image writes its log to /tmp otherwise; the volume keeps the topics and their records across restarts.
       KAFKA_LOG_DIRS: /var/lib/kafka/data
     ports:
