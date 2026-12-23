@@ -275,6 +275,7 @@ STUB
     [[ ! -s "${tmp}/child" ]] || break
     sleep 0.1
   done
+  [[ -s "${tmp}/child" ]] || fail 'the stage did not start its command'
   kill -s TERM "${runner}"
   wait "${runner}" || status=$?
   assert_equal "${status}" 143
@@ -287,14 +288,53 @@ STUB
   # The reader leaves in the middle of the first stage, whose output is more than a pipe holds.
   printf '#!/bin/bash\nseq 100000\n' >"${tmp}/make"
   chmod +x "${tmp}/make"
-  local script='set -o pipefail; timeout 20 scripts/run-ci-stages.sh one two | head -n 3'
+  # The alarm of Perl is the deadline: macOS has no timeout.
+  local script='set -o pipefail; perl -e "alarm shift; exec @ARGV" 20 scripts/run-ci-stages.sh one two | head -n 3'
   MAKE_COMMAND="${tmp}/make" run bash -c "${script}"
   assert_failure 141
   # shellcheck disable=SC2016 # the dollar sign belongs to the stand-in
   printf '#!/bin/bash\nkill -s KILL "$PPID"\n' >"${tmp}/make"
-  MAKE_COMMAND="${tmp}/make" run timeout 20 scripts/run-ci-stages.sh one
+  MAKE_COMMAND="${tmp}/make" run perl -e 'alarm shift; exec @ARGV' 20 scripts/run-ci-stages.sh one
   assert_failure 1
   assert_line 'Failed stages: one'
+}
+
+@test "run-ci-stages.sh ends what a killed stage left and refuses a stage that is named twice" {
+  cat >"${tmp}/make" <<STUB
+#!/bin/bash
+sleep 30 &
+echo "\$!" >"${tmp}/child"
+kill -s KILL "\$PPID"
+wait
+STUB
+  chmod +x "${tmp}/make"
+  local state
+  MAKE_COMMAND="${tmp}/make" run perl -e 'alarm shift; exec @ARGV' 20 scripts/run-ci-stages.sh one
+  assert_failure 1
+  [[ -s "${tmp}/child" ]] || fail 'the stage did not start its command'
+  state="$(ps -o stat= -p "$(cat "${tmp}/child")" || true)"
+  [[ -z "${state}" || "${state}" == Z* ]] || fail 'the command of the killed stage outlived the runner'
+  run scripts/run-ci-stages.sh one one
+  assert_failure 2
+  assert_output 'run-ci-stages: a stage is named twice'
+}
+
+@test "SIGTERM ends run-ci-stages.sh at once while the reader of its output is stalled" {
+  printf '#!/bin/bash\nseq 100000\n' >"${tmp}/make"
+  chmod +x "${tmp}/make"
+  mkfifo "${tmp}/pipe"
+  # The reader opens the pipe and never reads from it.
+  (exec 9<"${tmp}/pipe" 3>&- && exec sleep 10) &
+  local reader=$! runner status=0 started
+  MAKE_COMMAND="${tmp}/make" scripts/run-ci-stages.sh one >"${tmp}/pipe" 2>/dev/null 3>&- &
+  runner=$!
+  sleep 1
+  started="${SECONDS}"
+  kill -s TERM "${runner}"
+  wait "${runner}" || status=$?
+  kill "${reader}" 2>/dev/null || true
+  assert_equal "${status}" 143
+  [[ $((SECONDS - started)) -lt 5 ]] || fail 'the runner waited for the reader'
 }
 
 # Prints what a stand-in for docker is given by the target or script that follows.
