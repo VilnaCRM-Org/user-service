@@ -40,6 +40,20 @@ impl PasskeyRegistrationError {
     /// The stable code of [`PasskeyRegistrationError::AccountUnconfirmed`], the one of the social
     /// link.
     pub const ACCOUNT_UNCONFIRMED_CODE: &'static str = "account_unconfirmed";
+
+    /// The reason of the audit line, when the caller may not make the change.
+    pub(crate) const fn refusal(&self) -> Option<&'static str> {
+        match self {
+            Self::Forbidden => Some("forbidden"),
+            Self::Unauthenticated => Some("unauthenticated"),
+            Self::AccountUnconfirmed => Some("account_unconfirmed"),
+            Self::StepUp(error) => error.refusal(),
+            Self::InvalidChallenge
+            | Self::CredentialTaken
+            | Self::Passkey(..)
+            | Self::Failed(..) => None,
+        }
+    }
 }
 
 /// What failed behind a [`PasskeyRegistrationError::Failed`].

@@ -36,6 +36,7 @@ pub(super) fn link_handler(
     flows: &Arc<dyn SocialFlows>,
 ) -> SocialLinkHandler {
     SocialLinkHandler::new(SocialLinkPorts {
+        audit: Arc::clone(&adapters.audit),
         flows: Arc::clone(flows),
         providers: adapters.social.providers.clone(),
         identities: Arc::clone(&adapters.social.identities),
@@ -60,6 +61,7 @@ pub(super) fn register_commands(
     config: &Config,
 ) -> Result<InMemoryCommandBus, BootstrapError> {
     let handler = SocialUnlinkHandler::new(SocialUnlinkPorts {
+        audit: Arc::clone(&adapters.audit),
         users: Arc::clone(&adapters.users),
         identities: Arc::clone(&adapters.social.identities),
         passkeys: super::passkey::credentials(adapters),

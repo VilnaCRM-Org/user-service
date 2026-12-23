@@ -1,5 +1,7 @@
 use std::sync::Arc;
 
+use crate::audit::doubles::assert_refused;
+use crate::command::sign_in::doubles::RecordedAudit;
 use crate::step_up::doubles::{signed_in, signed_out};
 use shared_domain::{Command as _, CommandHandler as _};
 use test_support::log::LogRecorder;
@@ -35,6 +37,7 @@ fn store() -> Arc<FakeObjectStore> {
 
 fn handler(users: Arc<InMemoryUsers>, store: &Arc<FakeObjectStore>) -> RemoveAvatarHandler {
     RemoveAvatarHandler::new(RemoveAvatarPorts {
+        audit: Arc::new(RecordedAudit::default()),
         users,
         store: Arc::<FakeObjectStore>::clone(store),
         session: signed_in(),
@@ -139,7 +142,9 @@ async fn a_user_store_that_fails_is_unavailable() {
 async fn a_session_that_ended_or_cannot_be_read_removes_nothing() {
     for session_fails in [false, true] {
         let store = store();
+        let audit = Arc::new(RecordedAudit::default());
         let handler = RemoveAvatarHandler::new(RemoveAvatarPorts {
+            audit: Arc::<RecordedAudit>::clone(&audit),
             users: users(),
             store: Arc::<FakeObjectStore>::clone(&store),
             session: signed_out(session_fails),
@@ -156,5 +161,10 @@ async fn a_session_that_ended_or_cannot_be_read_removes_nothing() {
             !session_fails
         );
         assert_eq!(store.keys().unwrap(), vec![KEY.to_owned()]);
+        if session_fails {
+            assert_eq!(audit.events(), []);
+        } else {
+            assert_refused(&audit, "unauthenticated");
+        }
     }
 }

@@ -106,7 +106,8 @@ pub trait CredentialsRevoker: Debug + Send + Sync {
     async fn revoke_for_user(&self, user_identifier: &str) -> Result<(), OAuthStoreError>;
 
     /// Revokes the access tokens, the authorization codes and, through their access tokens, the
-    /// refresh tokens of the client. A client that is not in the registry has nothing revoked.
+    /// refresh tokens of the client, and leaves the client disabled. It goes in batches, so it can
+    /// be repeated after a failure. A client that is not in the registry has nothing revoked.
     async fn revoke_for_client(&self, client: &ClientId) -> Result<(), OAuthStoreError>;
 
     /// Revokes the access tokens, the authorization codes and the refresh tokens that `client`

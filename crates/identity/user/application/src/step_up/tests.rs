@@ -186,6 +186,7 @@ fn a_locked_second_factor_is_a_step_up_error_of_its_own() {
         error.to_string(),
         "Too many two-factor attempts. Try again later."
     );
+    assert_eq!(error.refusal(), Some("second_factor_locked"));
 }
 
 #[tokio::test]

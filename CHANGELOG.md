@@ -2,6 +2,15 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## v2.10.1 (2026-12-23)
+
+### Bug Fixes
+
+- **#621:** close the last account and operations follow-ups (#626) (f636003)
+
+
+- - -
+
 ## v2.10.0 (2026-12-23)
 
 ### Features

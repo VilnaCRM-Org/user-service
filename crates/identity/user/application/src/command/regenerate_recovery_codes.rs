@@ -1,15 +1,17 @@
 //! Replaces the recovery codes (`RegenerateRecoveryCodesCommandHandler`): every old code stops
 //! working and eight new ones are shown once. It needs a recent sign-in (sudo mode).
 
+use shared_domain::AuditLog;
 use std::sync::Arc;
 use std::time::Duration;
 
 use shared_domain::Clock;
 use user_domain::access_token::Principal;
 use user_domain::session::{SessionStore, SessionStoreError};
-use user_domain::two_factor::TwoFactorStore;
+use user_domain::two_factor::TwoFactorEnrollment;
 use user_domain::user::UserRepository;
 
+use crate::audit;
 use crate::session_guard::active_session;
 
 use super::two_factor::{RecoveryCodeIssuer, TwoFactorError, resolve};
@@ -20,12 +22,14 @@ pub const SUDO_MODE_TTL: Duration = Duration::from_secs(300);
 /// What the regeneration reads and writes.
 #[derive(Debug, Clone)]
 pub struct RegeneratePorts {
+    /// The `auth_audit` channel.
+    pub audit: Arc<dyn AuditLog>,
     /// The users.
     pub users: Arc<dyn UserRepository>,
     /// The session of the caller.
     pub sessions: Arc<dyn SessionStore>,
-    /// The recovery codes.
-    pub store: Arc<dyn TwoFactorStore>,
+    /// Stores the codes on the account as it is now.
+    pub enrollment: Arc<dyn TwoFactorEnrollment>,
     /// Issues the recovery codes.
     pub issuer: RecoveryCodeIssuer,
     /// The time.
@@ -54,6 +58,17 @@ impl RegenerateRecoveryCodesHandler {
     /// [`TwoFactorError::ReauthenticationRequired`] when the session is older than
     /// [`SUDO_MODE_TTL`] or unknown and [`TwoFactorError::Failed`] when a dependency fails.
     pub async fn regenerate(&self, caller: &Principal) -> Result<Vec<String>, TwoFactorError> {
+        self.replace(caller).await.inspect_err(|error| {
+            audit::refused_change(
+                self.ports.audit.as_ref(),
+                Some(caller.subject()),
+                caller.session_id(),
+                error.refusal(),
+            );
+        })
+    }
+
+    async fn replace(&self, caller: &Principal) -> Result<Vec<String>, TwoFactorError> {
         let user = resolve(self.ports.users.as_ref(), caller).await?;
         if !user.is_two_factor_enabled() {
             return Err(TwoFactorError::NotEnabled);
@@ -62,8 +77,8 @@ impl RegenerateRecoveryCodesHandler {
         let user_id = user.id().to_string();
         let issued = self.ports.issuer.issue(&user_id).await?;
         self.ports
-            .store
-            .replace_recovery_codes(&user_id, &issued.hashed)
+            .enrollment
+            .replace_codes(&user, &issued.hashed)
             .await?;
         Ok(issued.plain)
     }

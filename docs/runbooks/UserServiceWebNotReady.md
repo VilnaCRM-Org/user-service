@@ -27,9 +27,11 @@ kubectl -n $NS get pods -l app.kubernetes.io/component=web
 kubectl -n $NS exec "${WEB_POD:?}" -- /app/service healthcheck
 kubectl -n $NS port-forward "${WEB_POD:?}" 8080:8080 &
 curl -s localhost:8080/api/health        # names the failing dependency and its cause
-kubectl -n $NS get cluster,pods -l cnpg.io/cluster              # CloudNativePG cluster and the pooler pods
+kubectl -n $NS get clusters.postgresql.cnpg.io                   # the CloudNativePG cluster
+kubectl -n $NS get pods -l cnpg.io/cluster                        # its instances
+kubectl -n $NS get pods -l cnpg.io/poolerName                     # the pooler
 psql "$DATABASE_URL" -c "select state, wait_event_type, count(*) from pg_stat_activity group by 1,2 order by 3 desc"
-psql "$DATABASE_URL" -c "show pool_mode" -c "show max_client_conn"   # on the PgBouncer admin console
+psql "$PGBOUNCER_ADMIN_URL" -c "show config"   # the console (database pgbouncer, an admin user): pool_mode, max_client_conn
 valkey-cli -u "$VALKEY_URL" ping
 valkey-cli -u "$VALKEY_URL" info clients | grep -E 'connected_clients|blocked_clients'
 kubectl argo rollouts status ${FULL:?}-web -n $NS   # where rollout.enabled is false: kubectl -n $NS rollout status deploy/${FULL:?}-web

@@ -129,16 +129,55 @@ impl PgSocialIdentities {
         {
             return Ok(false);
         }
-        insert_identity(&mut transaction, identity)
-            .await
-            .map_err(|error| link_failed(&error))?;
-        if let Some(record) = forgotten {
-            delete_tombstone(&mut transaction, record)
-                .await
-                .map_err(failed_sql)?;
-        }
+        write_link(&mut transaction, identity, forgotten, guard).await?;
         transaction.commit().await.map_err(failed_sql)?;
         Ok(true)
+    }
+}
+
+/// Inserts the link and deletes the record `forgotten` of an earlier unlink with it. A link by the
+/// address alone that knows of no unlink looks for one again.
+async fn write_link(
+    connection: &mut PgConnection,
+    identity: &SocialIdentity,
+    forgotten: Option<&UnlinkedSocialIdentity>,
+    guard: LinkGuard<'_>,
+) -> Result<(), SocialIdentityError> {
+    insert_identity(connection, identity)
+        .await
+        .map_err(|error| link_failed(&error))?;
+    if let Some(record) = forgotten {
+        return delete_tombstone(connection, record)
+            .await
+            .map_err(failed_sql);
+    }
+    if matches!(guard, LinkGuard::Address(_)) {
+        assert_not_unlinked(connection, identity).await?;
+    }
+    Ok(())
+}
+
+/// Refuses a link by the address alone when an unlink of the provider account from the user is
+/// recorded. It runs after the insert of the link: an unlink of the same provider account that was
+/// running has committed by then.
+async fn assert_not_unlinked(
+    connection: &mut PgConnection,
+    identity: &SocialIdentity,
+) -> Result<(), SocialIdentityError> {
+    let unlinked: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM social_identity_unlinks \
+         WHERE user_id = $1 AND provider = $2 AND provider_id = $3)",
+    )
+    .bind(&identity.user_id)
+    .bind(identity.provider.as_str())
+    .bind(&identity.provider_id)
+    .fetch_one(connection)
+    .await
+    .map_err(failed_sql)?;
+    if unlinked {
+        Err(SocialIdentityError::Unlinked)
+    } else {
+        Ok(())
     }
 }
 

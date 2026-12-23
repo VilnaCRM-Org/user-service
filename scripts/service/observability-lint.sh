@@ -76,6 +76,9 @@ sed -n '/^spec:/,$p' "${work_dir}/rendered.yaml" | sed '1d; s/^  //' > "${work_d
   --show-only templates/prometheusrule.yaml.txt | sed -n '/^spec:/,$p' | sed '1d; s/^  //' > "${work_dir}/long-release.rules.yaml" \
   || fail "helm could not render the rules of a long release name"
 cp "${obs}"/tests/*.test.yaml "${work_dir}/"
+# The dashboard panels that pick pods, for a release with an overridden name and one with the default names.
+python3 scripts/service/dashboard-test.py "${obs}/dashboards/user-service-overview.json" "${work_dir}/dashboard.test.yaml" \
+  || fail "scripts/service/dashboard-test.py could not write the test of the dashboard"
 
 echo "observability-lint: promtool check rules"
 "${promtool[@]}" check rules /work/user-service.rules.yaml || status=1

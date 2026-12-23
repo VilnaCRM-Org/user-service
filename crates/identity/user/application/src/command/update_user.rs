@@ -147,6 +147,21 @@ impl UpdateUserError {
     pub const INVALID_PASSWORD_CODE: &'static str = "INVALID_PASSWORD";
     /// The translation template of [`UpdateUserError::InvalidPassword`].
     pub const INVALID_PASSWORD_TEMPLATE: &'static str = "error.invalid-password";
+
+    /// The reason of the audit line, when the caller may not make the change.
+    pub(crate) const fn refusal(&self) -> Option<&'static str> {
+        match self {
+            Self::Forbidden => Some("forbidden"),
+            Self::InvalidPassword => Some("invalid_password"),
+            Self::StepUp(error) => error.refusal(),
+            Self::NotFound
+            | Self::Locked { .. }
+            | Self::Unavailable { .. }
+            | Self::Hashing(..)
+            | Self::Users(..)
+            | Self::Store(..) => None,
+        }
+    }
 }
 
 /// What the handler reads and writes.
@@ -229,7 +244,8 @@ impl UpdateUserHandler {
         let changes_email = user.is_email_change(&command.email);
         let issue = changes_email.then(|| self.issue(&user, &command.email, context));
         let revokes = command.changes_password();
-        let checked = (revokes || changes_email).then(|| User::restore(user.record().clone()));
+        // Every update writes the pending address, so every update rests on the copy read above.
+        let checked = User::restore(user.record().clone());
         let raised = raise(&mut user, &command, hash, context);
         let topic = self.ports.events_topic.as_str();
         let events = |revoked: RevokedCount| {
@@ -237,7 +253,7 @@ impl UpdateUserHandler {
         };
         let change = ProfileChange {
             user: &user,
-            checked: checked.as_ref(),
+            checked: Some(&checked),
             revoke_others: revokes.then(|| OtherSessions {
                 keep_session_id: command.caller.session_id(),
                 at: now,
@@ -519,7 +535,18 @@ const fn unwritable(_error: EnvelopeError) -> EventsFailed {
 #[async_trait::async_trait]
 impl CommandHandler<UpdateUser> for UpdateUserHandler {
     async fn handle(&self, command: UpdateUser) -> Result<(), UpdateUserError> {
-        self.update(command).await
+        let caller = (
+            Some(command.caller.subject().to_owned()),
+            command.caller.session_id().map(str::to_owned),
+        );
+        self.update(command).await.inspect_err(|error| {
+            audit::refused_change(
+                self.ports.audit.as_ref(),
+                caller.0.as_deref(),
+                caller.1.as_deref(),
+                error.refusal(),
+            );
+        })
     }
 }
 

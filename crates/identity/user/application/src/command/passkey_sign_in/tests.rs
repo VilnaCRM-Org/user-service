@@ -681,3 +681,26 @@ async fn the_doubles_answer_the_operations_that_the_sign_in_never_uses() {
     test_support::exercise::passkey_credentials(&MemoryCredentials::default()).await;
     test_support::exercise::passkey_verifier(&FakeVerifier::default());
 }
+
+#[tokio::test]
+async fn a_sign_in_that_a_password_change_overtakes_is_refused() {
+    for two_factor in [false, true] {
+        let rig = Parts {
+            users: InMemoryUsers::new().with(user(two_factor)),
+            sessions: MemorySessions {
+                failing: Some(Failing::PasswordChanged),
+                ..MemorySessions::default()
+            },
+            ..Parts::default()
+        }
+        .rig()
+        .with_challenge(context(false));
+
+        let refused = rig.handler.complete(&complete()).await;
+
+        assert!(matches!(
+            refused,
+            Err(PasskeySignInError::CredentialsChanged)
+        ));
+    }
+}

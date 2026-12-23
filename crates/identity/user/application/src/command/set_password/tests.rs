@@ -1,3 +1,4 @@
+use crate::audit::doubles::assert_refused;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, SystemTime};
 
@@ -283,6 +284,7 @@ async fn a_stale_or_missing_sign_in_is_refused() {
             ))
         ));
         assert_eq!(rig.store.all().len(), 0);
+        assert_refused(&rig.audit, "reauthentication_required");
     }
 }
 

@@ -19,6 +19,7 @@ use crate::value_object::uuid::Uuid;
 #[case(AuditKind::SessionRevoked, "auth.session.revoked")]
 #[case(AuditKind::PasskeyRegistered, "auth.passkey.registered")]
 #[case(AuditKind::PasskeyRemoved, "auth.passkey.removed")]
+#[case(AuditKind::AccountChangeRefused, "auth.account.change_refused")]
 fn names_the_event(#[case] kind: AuditKind, #[case] name: &str) {
     assert_eq!(kind.name(), name);
 }

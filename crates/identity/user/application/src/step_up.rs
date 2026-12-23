@@ -177,5 +177,18 @@ impl StepUp {
 
 #[cfg(test)]
 pub(crate) mod doubles;
+impl StepUpError {
+    /// The reason of the audit line, when the caller may not make the change.
+    pub(crate) const fn refusal(&self) -> Option<&'static str> {
+        match self {
+            Self::ReauthenticationRequired => Some("reauthentication_required"),
+            Self::CodeRequired => Some("second_factor_required"),
+            Self::CodeInvalid => Some("second_factor_invalid"),
+            Self::TooManyAttempts { .. } => Some("second_factor_locked"),
+            Self::Unavailable { .. } | Self::Failed(..) => None,
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests;

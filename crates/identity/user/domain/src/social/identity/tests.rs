@@ -37,6 +37,12 @@ fn a_new_link_was_last_used_when_it_was_made() {
     ErrorClass::Conflict
 )]
 #[case(
+    SocialIdentityError::Unlinked,
+    "SOCIAL_IDENTITY_UNLINKED",
+    "error.social-identity-unlinked",
+    ErrorClass::Conflict
+)]
+#[case(
     SocialIdentityError::NotFound,
     "SOCIAL_IDENTITY_NOT_FOUND",
     "error.social-identity-not-found",

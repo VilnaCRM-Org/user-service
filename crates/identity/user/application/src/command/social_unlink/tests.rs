@@ -1,3 +1,5 @@
+use crate::audit::doubles::assert_refused;
+use crate::command::sign_in::doubles::RecordedAudit;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::Duration;
@@ -119,6 +121,7 @@ impl SocialIdentityRepository for Racy {
 }
 
 struct Rig {
+    audit: Arc<RecordedAudit>,
     handler: SocialUnlinkHandler,
     identities: Arc<MemoryIdentities>,
     events: Arc<RecordedEvents>,
@@ -199,16 +202,19 @@ impl Parts {
                 lookups: AtomicUsize::new(0),
             }),
         };
+        let audit = Arc::new(RecordedAudit::default());
         let handler = SocialUnlinkHandler::new(SocialUnlinkPorts {
             users: Arc::new(users),
             identities: store,
             passkeys: Arc::new(self.passkeys),
             step_up: step_up(self.age, MemoryStore::default(), false),
             events: events(Arc::<RecordedEvents>::clone(&sink)),
+            audit: Arc::<RecordedAudit>::clone(&audit),
             clock: Arc::new(FakeClock::at(now())),
             ids: Arc::new(SequenceUuidGenerator::starting_at(800)),
         });
         Rig {
+            audit,
             handler,
             identities,
             events: sink,
@@ -378,17 +384,15 @@ async fn an_unlink_needs_a_recent_sign_in() {
     let mut parts = Parts::new();
     parts.age = Some(Duration::from_secs(4_000));
 
-    let error = parts
-        .rig()
-        .handler
-        .handle(command("github"))
-        .await
-        .unwrap_err();
+    let rig = parts.rig();
+
+    let error = rig.handler.handle(command("github")).await.unwrap_err();
 
     assert!(matches!(
         error,
         SocialUnlinkError::StepUp(StepUpError::ReauthenticationRequired)
     ));
+    assert_refused(&rig.audit, "reauthentication_required");
 }
 
 #[tokio::test]

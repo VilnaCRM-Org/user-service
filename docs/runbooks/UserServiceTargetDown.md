@@ -34,4 +34,4 @@ kubectl -n $NS get servicemonitor,svc ${FULL:?}-metrics
 
 - Pod crash-looping or not started: see `UserServicePodRestarting`.
 - Pod running and `curl` works through the port-forward: the network blocks Prometheus. Check that the NetworkPolicy of the namespace admits the Prometheus namespace on port 9090, and that the ServiceMonitor labels match the `serviceMonitor.labels` of the chart values.
-- Pod running and `curl` fails: the management listener did not start. Read `kubectl logs` for `listening` and `serve failed`; restart the pod with `kubectl -n $NS delete pod <pod>`.
+- Pod running and `curl` fails: the management listener did not start. Read `kubectl -n $NS logs <pod>` for `listening` and `serve failed`; restart the pod with `kubectl -n $NS delete pod <pod>`.

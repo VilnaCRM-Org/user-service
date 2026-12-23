@@ -70,6 +70,14 @@ A preflight that asks for a header the API does not allow (`Content-Type`, `Auth
 | Passkey registration | `CompletePasskeyRegistrationCommandHandler` wrote no event, no audit entry and no notification. | The audit line `auth.passkey.registered` and the event `user.passkey_registered` (`data.userId` only), which becomes one record `user.account.passkey_registered` with `data` `{"code": "passkey_registered"}`. A failure of the outbox fails the request after the credential is stored. | A passkey is a new way to sign in to the account, so the owner must learn of it as of a password or a second-factor change (security finding SEC-06). The code is new, so notification-service ignores it until it knows it. |
 | Where the record is built | `AccountNotificationEventSubscriber` queued a Messenger message in the request, after the flush. | The consumer of `user.events.v1` appends the record to the outbox, from where the relay publishes it. | The outbox replaces the Redis queue (no lost record between the save and the enqueue); the record, its id and its key are unchanged. |
 
+## Account changes: client revocation, the audit of refusals and sign-out
+
+| Area | PHP | Rust | Why |
+| --- | --- | --- | --- |
+| Revocation of the credentials of an OAuth client | The client stays active. | The client is disabled first and stays disabled; its credentials are revoked in batches. | A client that may still ask for tokens gets new ones while the old ones are ended, and one statement over a large client passes the time limit. |
+| A refused account change | No audit line. | The audit line `auth.account.change_refused` with a fixed reason; `docs/operations.md` names the refusals that write none. | A refused change of an account is worth seeing in the audit channel. |
+| One GraphQL document with `signOutUser` and then `signOutAllUser` | Both fields run. | The first ends the current session, so the second answers 401 and only that session is signed out. | The sign-out of every session needs a session that is still open. |
+
 ## SEC-06 and SEC-31: step-up of the sensitive account operations
 
 The step-up is the one of the e-mail change and of the unlink of a provider: a session no older than the sudo-mode window (`SUDO_MODE_TTL`, 300 s) and, when the account has two-factor authentication on, a code that is checked and spent. A stale sign-in answers 403 `Re-authentication required.`, a missing code 403 `Two-factor code required.`, a wrong code 401 `Invalid two-factor code.`; a refusal before the second factor spends no code.
