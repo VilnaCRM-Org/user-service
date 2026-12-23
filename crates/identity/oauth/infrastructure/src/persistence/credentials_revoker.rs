@@ -5,9 +5,12 @@
 //! ends within its time limit, so its revocation disables the client first and then goes in
 //! batches, each its own transaction, until nothing is left; one that failed part way is repeated.
 //! A refresh token is found by the user or the client
-//! that it names itself, and by its access token for a record that predates those columns, so it is
-//! revoked even after its access token was reaped or never stored. A transaction stays on one
-//! server connection behind a pooler in transaction mode.
+//! that it names itself, so it is revoked even after its access token was reaped or never stored.
+//! A record that names neither, because it predates those columns, is found by its access token
+//! only: the backfill (20271201000100) copied the names while that one was still there. Such a
+//! record whose access token is gone is found neither by user nor by client, and it stays
+//! until it expires; a revoked client is disabled, so it cannot redeem it unless it is enabled
+//! again. A transaction stays on one server connection behind a pooler in transaction mode.
 //! The access tokens are locked in the order of their identifiers before they are updated, so two
 //! revocations cannot wait for each other over them. The refresh tokens are updated in no set
 //! order.

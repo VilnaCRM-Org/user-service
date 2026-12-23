@@ -11,6 +11,7 @@ import sys
 MARKER = "user_service_db_pool_max_connections"
 # The two web pods that are ready, the one that is not, and the worker of a release.
 PODS = ("7c9-a", "7c9-b", "7c9-c", "5d4-w")
+DEPLOYMENT = "kube_deployment_status_replicas_available"
 # Scraped pods of other applications in the namespace: with a Service, without one, and with a worker component.
 FOREIGN = {"billing-web-1f2-z": {"service": "billing-metrics"}, "billing-job-1f2-y": {},
            "billing-worker-1f2-x": {"app_kubernetes_io_instance": "billing",
@@ -44,7 +45,7 @@ def pod_series(name, ready, scraped, marked, listening=True):
     return series
 
 
-def release(web, worker, ready, listening=True):
+def release(web, worker, ready, listening=True, working=True):
     """The names and series of a release whose web pods are ready as `ready` says."""
     names = [f"{web}-{suffix}" for suffix in PODS[:3]] + [f"{worker}-{PODS[3]}"]
     worker_labels = {"app_kubernetes_io_instance": web.removesuffix("-web"),
@@ -52,7 +53,8 @@ def release(web, worker, ready, listening=True):
     scraped = [{"service": f"{web}-metrics"}] * 3 + [worker_labels]
     series = []
     for name, is_ready, target in zip(names, (*ready, True), scraped):
-        series += pod_series(name, is_ready, target, True, listening)
+        series += pod_series(name, is_ready, target, True, listening and (working or "service" in target))
+    series.append((f'{DEPLOYMENT}{{namespace="users",deployment="{worker}"}}', f"{int(listening and working)}x20"))
     return names, series
 
 
@@ -66,19 +68,27 @@ def number(value):
     return [{"labels": "{}", "value": value}]
 
 
-def scenario(targets, title, releases, service, shown, ready, workers=None):
+def deployment(name, value):
+    """A worker the panel shows by its Deployment: the name of the release holds the chart's."""
+    return {"labels": f'{DEPLOYMENT}{{namespace="users",deployment="{name}"}}', "value": value}
+
+
+def scraped(name, value):
+    """A worker the panel shows by its scraped pods, under the release and the role."""
+    return {"labels": f'{{deployment="{name}"}}', "value": value}
+
+
+def scenario(targets, title, releases, service, shown, ready, workers):
     """The panels for `service`, with other applications beside the releases; `shown` are the pods of the releases."""
     series = [entry for _names, entries in releases for entry in entries]
-    for name, scraped in FOREIGN.items():
-        series += pod_series(name, True, scraped, False)
+    for name, labels in FOREIGN.items():
+        series += pod_series(name, True, labels, False)
     ready_expr, not_ready_expr = targets["Web readiness (pool and Valkey dependencies)"]
     restarts = [{"labels": f'{{pod="{pod}"}}', "value": 5} for pod in sorted(shown)]
     cases = [case(targets["Web pods ready"][0], service, number(ready[0])),
              case(ready_expr, service, number(ready[0])), case(not_ready_expr, service, number(ready[1])),
-             case(f'round({targets["Worker and web restarts"][0]})', service, restarts)]
-    if workers is not None:
-        samples = [{"labels": '{deployment="worker-outbox"}', "value": workers}]
-        cases.append(case(targets["Workers available"][0], service, samples))
+             case(f'round({targets["Worker and web restarts"][0]})', service, restarts),
+             case(targets["Workers available"][0], service, workers)]
     return {"interval": "1m", "name": title, "input_series": [{"series": s, "values": v} for s, v in series],
             "promql_expr_test": cases}
 
@@ -98,15 +108,23 @@ def main(argv):
     down = release("accounts-web", "accounts-worker-outbox", (False, False, False))
     crashed = release("accounts-web", "accounts-worker-outbox", (False, False, False), listening=False)
     ledger = release("ledger-web", "ledger-worker-outbox", (True, False, False))
+    stopped = release("accounts-web", "accounts-worker-outbox", (True, True, False), working=False)
+    renamed, named = scraped("accounts-worker-outbox", 1), deployment("rel-user-service-worker-outbox", 1)
     tests = [
-        scenario(targets, "a renamed release, all services", [accounts], ".*", accounts[0], (2, 1), 1),
-        scenario(targets, "a renamed release, its service", [accounts], "accounts-web-metrics", accounts[0], (2, 1), 1),
-        scenario(targets, "a release with the default names", [default], ".*", default[0], (2, 1)),
-        scenario(targets, "no web pod is ready", [down], ".*", down[0], (0, 3), 1),
-        scenario(targets, "every process of a renamed release crashes", [crashed], ".*", crashed[0], (0, 3)),
+        scenario(targets, "a renamed release, all services", [accounts], ".*", accounts[0], (2, 1), [renamed]),
+        scenario(targets, "a renamed release, its service", [accounts], "accounts-web-metrics", accounts[0], (2, 1),
+                 [renamed]),
+        scenario(targets, "a release with the default names", [default], ".*", default[0], (2, 1), [named]),
+        scenario(targets, "no web pod is ready", [down], ".*", down[0], (0, 3), [renamed]),
+        scenario(targets, "every worker of a renamed release is down", [stopped], ".*", stopped[0], (2, 1),
+                 [scraped("accounts-worker-outbox", 0)]),
+        scenario(targets, "every process of a renamed release crashes", [crashed], ".*", crashed[0], (0, 3),
+                 [scraped("accounts-worker-outbox", 0)]),
+        scenario(targets, "a renamed release beside one with the default names", [default, accounts], ".*",
+                 default[0] + accounts[0], (4, 2), [named, renamed]),
         # The workers carry no label of the web service, so both releases' workers stay.
         scenario(targets, "one of two releases in a namespace", [accounts, ledger], "accounts-web-metrics",
-                 accounts[0] + [ledger[0][3]], (2, 1), 2),
+                 accounts[0] + [ledger[0][3]], (2, 1), [renamed, scraped("ledger-worker-outbox", 1)]),
     ]
     with open(argv[2], "w", encoding="utf-8") as out:
         json.dump({"evaluation_interval": "1m", "tests": tests}, out, indent=1)
