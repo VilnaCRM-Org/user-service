@@ -891,7 +891,8 @@ async fn a_wrong_current_password_counts_and_the_failure_that_reaches_the_limit_
         assert!(matches!(result, Err(UpdateUserError::InvalidPassword)));
     }
     assert_eq!(rig.lockout.count(), 2);
-    assert_eq!(rig.audit.events().len(), 0);
+    let kinds: Vec<_> = rig.audit.events().iter().map(|event| event.kind).collect();
+    assert_eq!(kinds, [AuditKind::AccountChangeRefused; 2]);
 
     let result = rig.handler.handle(wrong("wrong")).await;
 
@@ -901,7 +902,7 @@ async fn a_wrong_current_password_counts_and_the_failure_that_reaches_the_limit_
     ));
     assert_eq!(rig.lockout.count(), 3);
     assert_eq!(rig.metrics.count(Counter::AccountLockouts), 1);
-    let events = rig.audit.events();
+    let events = rig.audit.events().split_off(2);
     assert_eq!(events.len(), 1);
     assert_eq!(events[0].kind, AuditKind::Lockout);
     assert_eq!(

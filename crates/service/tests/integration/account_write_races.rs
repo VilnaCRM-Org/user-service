@@ -710,6 +710,143 @@ async fn a_sign_in_does_not_skip_a_second_factor_that_is_turned_on(pool: PgPool)
     assert_eq!(count(&pool, SESSIONS).await, before);
 }
 
+/// A second factor whose completion runs beside a change of the password is answered as a password
+/// sign-in that the change overtook.
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn a_second_factor_overtaken_by_a_reset_is_a_401(pool: PgPool) {
+    let stack = Stack::new(&database_url(&pool).await);
+    let owner = owner(&stack, &pool, "step@example.com").await;
+    let code = set_up_second_factor(&stack, &owner).await;
+    let body = json!({"twoFactorCode": code});
+    let confirmed = authorized(&stack, &owner, "/api/2fa/confirm", body).await;
+    assert_eq!(confirmed.status, 200, "{}", confirmed.body);
+    let body = json!({"email": owner.email, "password": PASSWORD});
+    let pending = stack.post("/api/signin", body).await.json()["pending_session_id"].clone();
+    let code = confirmed.json()["recovery_codes"][0].clone();
+    let body = json!({"pendingSessionId": pending, "twoFactorCode": code});
+    let reset = Reset::begin(&pool, &owner, Some("auth_sessions")).await;
+
+    let (reply, ()) = tokio::join!(
+        stack.post("/api/signin/2fa", body),
+        reset.commit_change(&pool, &owner, Change::Password),
+    );
+
+    assert_eq!(reply.status, 401, "{}", reply.body);
+    assert_eq!(reply.json()["detail"], "Invalid credentials.");
+}
+
+/// The account is unlinked from the provider after an automatic link looked for that record: the
+/// link looks again before it commits.
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn an_automatic_link_sees_an_unlink_that_commits_while_it_runs(pool: PgPool) {
+    let stack = Stack::new(&database_url(&pool).await).with_social(providers());
+    let owner = owner(&stack, &pool, "relinked@example.com").await;
+    let user_id = id_of(&pool, &owner).await;
+    let started = stack.get_with_cookie("/api/auth/social/github", "").await;
+    let location = started.headers["location"].to_str().unwrap();
+    let (_, state) = location.split_once("state=").unwrap();
+    let cookie = started.headers["set-cookie"].to_str().unwrap();
+    let cookie = cookie.split(';').next().unwrap().to_owned();
+    let path = format!(
+        "/api/auth/social/github/callback?code={}&state={state}",
+        owner.email
+    );
+    let mut unlink = pool.begin().await.unwrap();
+    sqlx::query("LOCK TABLE social_identities IN EXCLUSIVE MODE")
+        .execute(&mut *unlink)
+        .await
+        .unwrap();
+    sqlx::query(
+        "INSERT INTO social_identity_unlinks (id, provider, provider_id, user_id, unlinked_at) \
+         VALUES ('unlink-1', 'github', $1, $2, now())",
+    )
+    .bind(&owner.email)
+    .bind(&user_id)
+    .execute(&mut *unlink)
+    .await
+    .unwrap();
+
+    let (reply, ()) = tokio::join!(stack.get_with_cookie(&path, &cookie), async {
+        lock_waited_for(&pool).await;
+        unlink.commit().await.unwrap();
+    });
+
+    assert_eq!(reply.status, 409, "{}", reply.body);
+    assert_eq!(reply.json()["error_code"], "social_identity_unlinked");
+    let links = count(&pool, "SELECT count(*) FROM social_identities").await;
+    assert_eq!(links, 0);
+}
+
+/// A setup that read the account before a reset stores no secret.
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn a_setup_does_not_write_over_a_reset(pool: PgPool) {
+    let stack = Stack::new(&database_url(&pool).await);
+    let owner = owner(&stack, &pool, "setup@example.com").await;
+    let reset = Reset::begin(&pool, &owner, None).await;
+
+    let (reply, ()) = tokio::join!(
+        authorized(&stack, &owner, "/api/2fa/setup", json!({})),
+        reset.commit_change(&pool, &owner, Change::Password),
+    );
+
+    assert_eq!(reply.status, 401, "{}", reply.body);
+    let enrolled = "SELECT count(*) FROM users WHERE two_factor_secret IS NOT NULL";
+    assert_eq!(count(&pool, enrolled).await, 0);
+}
+
+/// New recovery codes asked for before a reset are not stored after it.
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn new_recovery_codes_do_not_outlive_a_reset(pool: PgPool) {
+    let stack = Stack::new(&database_url(&pool).await);
+    let owner = owner(&stack, &pool, "codes@example.com").await;
+    let code = set_up_second_factor(&stack, &owner).await;
+    let body = json!({"twoFactorCode": code});
+    let confirmed = authorized(&stack, &owner, "/api/2fa/confirm", body).await;
+    assert_eq!(confirmed.status, 200, "{}", confirmed.body);
+    let codes = "SELECT string_agg(r::text, ',' ORDER BY r::text) FROM recovery_codes r";
+    let before: String = sqlx::query_scalar(codes).fetch_one(&pool).await.unwrap();
+    let reset = Reset::begin(&pool, &owner, None).await;
+
+    let (reply, ()) = tokio::join!(
+        authorized(&stack, &owner, "/api/2fa/recovery-codes", json!({})),
+        reset.commit_change(&pool, &owner, Change::Password),
+    );
+
+    assert_eq!(reply.status, 401, "{}", reply.body);
+    let after: String = sqlx::query_scalar(codes).fetch_one(&pool).await.unwrap();
+    assert_eq!(after, before);
+}
+
+/// An update of the initials alone writes the pending address too, so it is refused as well.
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn an_update_of_the_initials_does_not_write_over_a_reset(pool: PgPool) {
+    let stack = Stack::new(&database_url(&pool).await);
+    let owner = owner(&stack, &pool, "initials@example.com").await;
+    let id = id_of(&pool, &owner).await;
+    let mutation = format!(
+        "mutation {{ updateUser(input: {{id: \"/api/users/{id}\", initials: \"ZZ\"}}) \
+         {{ user {{ id }} }} }}"
+    );
+    sqlx::query("UPDATE users SET pending_email = 'next@example.com'")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let reset = Reset::begin(&pool, &owner, None).await;
+
+    let (reply, ()) = tokio::join!(
+        stack.graphql(&mutation, Some(&owner.token)),
+        reset.commit_change(&pool, &owner, Change::Password),
+    );
+
+    assert!(
+        reply.body.contains("Re-authentication required."),
+        "{}",
+        reply.body
+    );
+    let pending = "SELECT count(*) FROM users WHERE pending_email = 'next@example.com'";
+    assert_eq!(count(&pool, pending).await, 1);
+}
+
 const ROUNDS: usize = 30;
 
 /// The guarded writes of one account, all started against its password reset: every one either

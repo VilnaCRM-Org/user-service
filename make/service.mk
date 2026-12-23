@@ -1,6 +1,6 @@
 # Targets of this service that the template does not have. Documented in docs/make-targets-service.md.
 
-.PHONY: pooler-safety migration-lint integration-tests-pooler no-emf no-legacy no-legacy-selftest secret-isolation service-checks flags-lint image-runtime-test helm-test observability-lint check-gate-lanes routes-drift dlq-retention dlq-retention-selftest release-ci-check-selftest image-findings-issue-selftest test-modules ensure-secured-valkey schema-compat schema-compat-selftest
+.PHONY: pooler-safety migration-lint integration-tests-pooler no-emf no-legacy no-legacy-selftest secret-isolation service-checks flags-lint image-runtime-test helm-test observability-lint check-gate-lanes routes-drift dlq-retention dlq-retention-selftest release-ci-check-selftest image-findings-issue-selftest test-modules toolchain-copies ensure-secured-valkey schema-compat schema-compat-selftest
 
 pooler-safety: ## Fail when SQL in the sources or migrations needs session state behind a transaction pooler, then self-test the exception
 	python3 scripts/service/pooler-safety.py
@@ -40,6 +40,10 @@ dlq-retention-selftest: ## Prove that dlq-retention fails on a dead-letter topic
 test-modules: ## Fail when a src/**/tests.rs is declared by no module, so its tests never run, then self-test the check
 	python3 scripts/service/check-test-modules.py
 	python3 scripts/service/test_check_test_modules.py
+
+toolchain-copies: ## Fail when .qlty/qlty.toml names another Rust than rust-toolchain.toml, then self-test the check
+	python3 scripts/service/check-toolchain-copies.py
+	python3 scripts/service/test_check_toolchain_copies.py
 
 release-ci-check-selftest: ## Prove that the publish precondition of release-image.yml fails closed and requires the checks of docs/repository-settings.md
 	python3 scripts/service/test_release_ci_check.py
@@ -123,7 +127,7 @@ secret-isolation: ## Fail when a pull-request job has a write token, a secret or
 
 # The gate of the service workflow (story 16.4). helm-test and observability-lint need Docker, routes-drift builds
 # the service. The cheap greps run first.
-SERVICE_CHECKS := pooler-safety migration-lint test-modules no-emf no-legacy no-legacy-selftest secret-isolation flags-lint check-gate-lanes dlq-retention dlq-retention-selftest schema-compat-selftest release-ci-check-selftest image-findings-issue-selftest helm-test observability-lint routes-drift
+SERVICE_CHECKS := pooler-safety migration-lint test-modules toolchain-copies no-emf no-legacy no-legacy-selftest secret-isolation flags-lint check-gate-lanes dlq-retention dlq-retention-selftest schema-compat-selftest release-ci-check-selftest image-findings-issue-selftest helm-test observability-lint routes-drift
 
 service-checks: ## Run the checks of this service: pooler safety, migration lint, no-EMF, no-legacy, secret isolation, flags, gate lanes, chart tests, promtool, route drift
 	@for target in $(SERVICE_CHECKS); do \

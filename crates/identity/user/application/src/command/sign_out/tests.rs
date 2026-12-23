@@ -1,3 +1,4 @@
+use crate::audit::doubles::assert_refused;
 use serde_json::{Value, json};
 use shared_domain::{AuditKind, AuditSubject, Uuid};
 use user_domain::access_token::Principal;
@@ -6,6 +7,7 @@ use user_domain::session::RevocationReason;
 use super::doubles::{Call, FakeSignOut, Rig, SESSION_ID, caller};
 use super::{SignOutFailure, audit_event};
 use crate::command::sign_in::doubles::USER_ID;
+use crate::command::two_factor::doubles::FoundSession;
 
 fn payload(rig: &Rig) -> Value {
     let Some(Call::One { outbox, .. }) = rig.calls().into_iter().next() else {
@@ -130,4 +132,29 @@ fn an_envelope_failure_is_a_failed_sign_out() {
     let error: SignOutFailure = shared_application::outbox::EnvelopeError::InvalidType.into();
 
     assert!(matches!(error, SignOutFailure::Failed(_)));
+}
+
+#[tokio::test]
+async fn a_caller_whose_session_ended_signs_nothing_out() {
+    for failing in [false, true] {
+        let session = FoundSession {
+            session: None,
+            failing,
+        };
+        let rig = Rig::with_session(FakeSignOut::default(), session);
+
+        let refused = rig.sign_out_all.sign_out_all(&caller()).await;
+
+        assert_eq!(
+            matches!(refused, Err(SignOutFailure::Unauthenticated)),
+            !failing
+        );
+        assert!(refused.is_err());
+        assert_eq!(rig.calls(), []);
+        if failing {
+            assert_eq!(rig.audit.events(), []);
+        } else {
+            assert_refused(&rig.audit, "unauthenticated");
+        }
+    }
 }

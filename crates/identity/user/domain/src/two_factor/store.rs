@@ -63,13 +63,6 @@ pub trait TwoFactorStore: std::fmt::Debug + Send + Sync {
         used_at: SystemTime,
     ) -> Result<bool, TwoFactorStoreError>;
 
-    /// Deletes every recovery code of `user_id`; answers how many were deleted.
-    ///
-    /// # Errors
-    ///
-    /// [`TwoFactorStoreError`] when the store fails.
-    async fn delete_recovery_codes(&self, user_id: &str) -> Result<u64, TwoFactorStoreError>;
-
     /// Records `timestep` as the last accepted one unless it is at or below the recorded one;
     /// answers whether this call recorded it. Of parallel checks of one code, one wins.
     ///

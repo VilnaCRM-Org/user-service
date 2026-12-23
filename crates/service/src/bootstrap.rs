@@ -431,6 +431,7 @@ fn register_avatar_commands(
     adapters: &Adapters,
 ) -> Result<InMemoryCommandBus, BootstrapError> {
     let upload = UploadAvatarHandler::new(UploadAvatarPorts {
+        audit: Arc::clone(&adapters.audit),
         users: Arc::clone(&adapters.users),
         session: SessionGuard::new(
             Arc::clone(&adapters.sign_in.sessions),
@@ -442,6 +443,7 @@ fn register_avatar_commands(
         decodes: decode_permits(),
     });
     let remove = RemoveAvatarHandler::new(RemoveAvatarPorts {
+        audit: Arc::clone(&adapters.audit),
         users: Arc::clone(&adapters.users),
         session: SessionGuard::new(
             Arc::clone(&adapters.sign_in.sessions),
@@ -507,6 +509,7 @@ pub fn deletion_cleanups() -> UserDeletionCleanups {
 /// The handler of the deletion of an account.
 fn delete_user_handler(adapters: &Adapters, config: &Config) -> DeleteUserHandler {
     DeleteUserHandler::new(DeleteUserPorts {
+        audit: Arc::clone(&adapters.audit),
         users: Arc::clone(&adapters.users),
         remover: Arc::clone(&adapters.account_remover),
         step_up: profile::step_up(adapters),

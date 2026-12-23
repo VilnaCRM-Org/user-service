@@ -614,3 +614,18 @@ async fn a_busy_hasher_is_a_retryable_error_that_keeps_the_step_and_the_code() {
     ));
     assert!(rig.sessions.step(PENDING_ID).is_some());
 }
+
+#[tokio::test]
+async fn a_completion_that_a_password_change_overtakes_opens_no_session() {
+    let mut parts = Parts::with_user(user_record(true, Some(ENCRYPTED)), Some(step(false)));
+    parts.sessions.failing = Some(Failing::PasswordChanged);
+    let rig = parts.rig();
+
+    let refused = complete(&rig, CODE).await;
+
+    assert!(matches!(
+        refused,
+        Err(CompleteTwoFactorError::CredentialsChanged)
+    ));
+    assert!(rig.sessions.sessions.lock().unwrap().is_empty());
+}

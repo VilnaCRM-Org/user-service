@@ -12,6 +12,7 @@ use user_domain::passkey::PasskeyError;
 use super::passkey_sign_up::{INVALID_CHALLENGE, INVALID_CREDENTIAL};
 use super::sign_in::{ACCOUNT_LOCKED, SignInRejection, TEMPORARILY_UNAVAILABLE};
 use crate::command::passkey_sign_in::PasskeySignInError;
+use crate::problem::sign_in::INVALID_CREDENTIALS;
 
 /// A failed passkey sign-in: its problem and the headers that go with the status, which are the
 /// ones of a failed password sign-in.
@@ -33,6 +34,10 @@ pub fn of_passkey_sign_in(error: PasskeySignInError) -> PasskeySignInRejection {
         | PasskeySignInError::Passkey(PasskeyError::Rejected) => {
             (detailed(StatusCode::UNAUTHORIZED, INVALID_CREDENTIAL), None)
         }
+        PasskeySignInError::CredentialsChanged => (
+            detailed(StatusCode::UNAUTHORIZED, INVALID_CREDENTIALS),
+            None,
+        ),
         PasskeySignInError::Passkey(PasskeyError::BadRequest(detail)) => {
             (detailed(StatusCode::BAD_REQUEST, detail), None)
         }

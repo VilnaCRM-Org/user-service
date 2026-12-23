@@ -169,6 +169,14 @@ async fn wrong_codes_lock_the_second_factor_and_a_correct_code_cannot_disable_it
     ));
     assert!(rig.enrollment.disabled.lock().unwrap().is_empty());
     assert_eq!(*rig.store.last_step.lock().unwrap(), None);
+    let locked: Vec<_> = rig
+        .audit
+        .events()
+        .iter()
+        .filter(|event| event.reason == Some("second_factor_locked"))
+        .map(|event| event.kind)
+        .collect();
+    assert_eq!(locked, [AuditKind::AccountChangeRefused; 2]);
     assert_eq!(rig.queue.messages.lock().unwrap().len(), 1);
     assert!(rig.guard.is_set());
 }

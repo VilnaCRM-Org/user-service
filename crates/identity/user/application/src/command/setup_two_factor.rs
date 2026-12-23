@@ -5,14 +5,17 @@
 //! the confirmation needs no check of its own, because it only completes a secret that a setup of
 //! a recent sign-in stored.
 
+use shared_domain::AuditLog;
 use std::sync::Arc;
 
 use shared_domain::Clock;
 use user_domain::access_token::Principal;
 use user_domain::credential::SecretCipher;
 use user_domain::session::SessionStore;
-use user_domain::two_factor::{TotpGenerator, TotpSetup};
-use user_domain::user::{UserColumn, UserRepository};
+use user_domain::two_factor::{TotpGenerator, TotpSetup, TwoFactorEnrollment};
+use user_domain::user::UserRepository;
+
+use crate::audit;
 
 use super::regenerate_recovery_codes::has_recent_session;
 use super::two_factor::{TwoFactorError, resolve};
@@ -20,12 +23,16 @@ use super::two_factor::{TwoFactorError, resolve};
 /// What the setup reads and writes.
 #[derive(Debug, Clone)]
 pub struct SetupPorts {
+    /// The `auth_audit` channel.
+    pub audit: Arc<dyn AuditLog>,
     /// The users.
     pub users: Arc<dyn UserRepository>,
     /// Creates the secret and the provisioning URI.
     pub totp: Arc<dyn TotpGenerator>,
     /// Encrypts the secret for storage.
     pub cipher: Arc<dyn SecretCipher>,
+    /// Stores the secret on the account as it is now.
+    pub enrollment: Arc<dyn TwoFactorEnrollment>,
     /// The session of the caller.
     pub sessions: Arc<dyn SessionStore>,
     /// The time.
@@ -58,6 +65,17 @@ impl SetupTwoFactorHandler {
     /// [`SUDO_MODE_TTL`](super::regenerate_recovery_codes::SUDO_MODE_TTL) or unknown and
     /// [`TwoFactorError::Failed`] when a dependency fails. Nothing is stored for any of them.
     pub async fn setup(&self, caller: &Principal) -> Result<TotpSetup, TwoFactorError> {
+        self.store_secret(caller).await.inspect_err(|error| {
+            audit::refused_change(
+                self.ports.audit.as_ref(),
+                Some(caller.subject()),
+                caller.session_id(),
+                error.refusal(),
+            );
+        })
+    }
+
+    async fn store_secret(&self, caller: &Principal) -> Result<TotpSetup, TwoFactorError> {
         let mut user = resolve(self.ports.users.as_ref(), caller).await?;
         if !user.is_confirmed() {
             return Err(TwoFactorError::AccountUnconfirmed);
@@ -76,10 +94,7 @@ impl SetupTwoFactorHandler {
         }
         let setup = self.ports.totp.create(user.email());
         user.set_two_factor_secret(Some(self.ports.cipher.encrypt(&setup.secret)?));
-        self.ports
-            .users
-            .update_column(&user, UserColumn::TwoFactorSecret)
-            .await?;
+        self.ports.enrollment.set_up(&user).await?;
         Ok(setup)
     }
 }

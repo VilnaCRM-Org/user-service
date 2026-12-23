@@ -11,6 +11,7 @@
 
 pub mod events;
 
+use shared_domain::AuditLog;
 use std::sync::Arc;
 
 use shared_domain::{Clock, UuidGenerator};
@@ -23,6 +24,7 @@ use user_domain::social::{
 };
 use user_domain::user::{User, UserRepository, UserRepositoryError};
 
+use crate::audit;
 use crate::step_up::{StepUp, StepUpError};
 use events::{Change, SocialEvents};
 
@@ -97,11 +99,29 @@ impl SocialLinkError {
             | Self::Events(_) => None,
         }
     }
+
+    /// The reason of the audit line, when the caller may not make the change.
+    pub(crate) const fn refusal(&self) -> Option<&'static str> {
+        match self {
+            Self::SessionMissing | Self::SessionEnded | Self::UserNotFound => {
+                Some("unauthenticated")
+            }
+            Self::AccountUnconfirmed => Some("account_unconfirmed"),
+            Self::StepUp(error) => error.refusal(),
+            Self::Flow(..)
+            | Self::Identity(..)
+            | Self::Users(..)
+            | Self::Sessions(..)
+            | Self::Events(..) => None,
+        }
+    }
 }
 
 /// What the link reads and writes.
 #[derive(Debug, Clone)]
 pub struct SocialLinkPorts {
+    /// The `auth_audit` channel.
+    pub audit: Arc<dyn AuditLog>,
     /// Starts a flow.
     pub flows: Arc<dyn SocialFlows>,
     /// The providers that are switched on.
@@ -147,6 +167,25 @@ impl SocialLinkHandler {
     /// failures of the stores. Nothing is stored for any of them, and a refusal before the second
     /// factor spends no code.
     pub async fn start(
+        &self,
+        caller: &Principal,
+        provider: &str,
+        redirect_uri: &str,
+        two_factor_code: Option<&str>,
+    ) -> Result<StartedFlow, SocialLinkError> {
+        self.begin(caller, provider, redirect_uri, two_factor_code)
+            .await
+            .inspect_err(|error| {
+                audit::refused_change(
+                    self.ports.audit.as_ref(),
+                    Some(caller.subject()),
+                    caller.session_id(),
+                    error.refusal(),
+                );
+            })
+    }
+
+    async fn begin(
         &self,
         caller: &Principal,
         provider: &str,
@@ -207,7 +246,15 @@ impl SocialLinkHandler {
         code: &str,
         code_verifier: &str,
     ) -> Result<&'static str, SocialLinkError> {
-        match self.link(link, provider, code, code_verifier).await {
+        let linked = self.link(link, provider, code, code_verifier).await;
+        match linked.inspect_err(|error| {
+            audit::refused_change(
+                self.ports.audit.as_ref(),
+                Some(&link.user_id),
+                Some(&link.session_id),
+                error.refusal(),
+            );
+        }) {
             Ok(()) => Ok(RESULT_LINKED),
             Err(refusal) => refusal.result_code().ok_or(refusal),
         }

@@ -8,6 +8,7 @@
 //! The avatar object is removed right after the commit, as the PHP handler does, and the subscribers
 //! of the event remove it again (a repeated delete is harmless) and clear the caches.
 
+use shared_domain::AuditLog;
 use std::sync::Arc;
 
 use serde_json::json;
@@ -19,6 +20,7 @@ use user_domain::access_token::Principal;
 use user_domain::deletion::{AccountRemoval, AccountRemovalError, AccountRemover};
 use user_domain::user::{EventContext, User, UserRepository, UserRepositoryError};
 
+use crate::audit;
 use crate::command::upload_avatar::forget;
 use crate::deletion::UserDeletionCleanups;
 use crate::query::get_user::access::{owns, user_role};
@@ -76,6 +78,8 @@ pub enum UserDeletionError {
 /// What the handler needs.
 #[derive(Debug, Clone)]
 pub struct DeleteUserPorts {
+    /// The `auth_audit` channel.
+    pub audit: Arc<dyn AuditLog>,
     /// Finds the user to delete.
     pub users: Arc<dyn UserRepository>,
     /// Removes the account in one transaction.
@@ -173,7 +177,36 @@ impl DeleteUserHandler {
 #[async_trait::async_trait]
 impl CommandHandler<DeleteUser> for DeleteUserHandler {
     async fn handle(&self, command: DeleteUser) -> Result<(), UserDeletionError> {
-        self.delete(command).await
+        let caller = (
+            command
+                .caller
+                .as_ref()
+                .map(|caller| caller.subject().to_owned()),
+            command
+                .caller
+                .as_ref()
+                .and_then(|caller| caller.session_id())
+                .map(str::to_owned),
+        );
+        self.delete(command).await.inspect_err(|error| {
+            audit::refused_change(
+                self.ports.audit.as_ref(),
+                caller.0.as_deref(),
+                caller.1.as_deref(),
+                error.refusal(),
+            );
+        })
+    }
+}
+
+impl UserDeletionError {
+    /// The reason of the audit line, when the caller may not make the change.
+    pub(crate) const fn refusal(&self) -> Option<&'static str> {
+        match self {
+            Self::Forbidden => Some("forbidden"),
+            Self::StepUp(error) => error.refusal(),
+            Self::NotFound | Self::Unavailable(..) | Self::Removal(..) | Self::Event(..) => None,
+        }
     }
 }
 

@@ -10,6 +10,7 @@
 //! pass the count; the guard is therefore enforced again after the removal, and the link is put
 //! back when nothing remains.
 
+use shared_domain::AuditLog;
 use std::sync::Arc;
 
 use shared_domain::{Clock, Command, CommandHandler, UuidGenerator};
@@ -21,6 +22,7 @@ use user_domain::social::{
 };
 use user_domain::user::{User, UserRepository, UserRepositoryError};
 
+use crate::audit;
 use crate::command::social_link::events::{Change, SocialEvents};
 use crate::step_up::{StepUp, StepUpError};
 
@@ -88,6 +90,7 @@ impl From<SocialIdentityError> for SocialUnlinkError {
             SocialIdentityError::NotFound => Self::NotLinked,
             other @ (SocialIdentityError::ProviderAlreadyLinked
             | SocialIdentityError::ProviderAccountAlreadyLinked
+            | SocialIdentityError::Unlinked
             | SocialIdentityError::Unavailable) => Self::Identity(other),
         }
     }
@@ -96,6 +99,8 @@ impl From<SocialIdentityError> for SocialUnlinkError {
 /// What the handler reads and writes.
 #[derive(Debug, Clone)]
 pub struct SocialUnlinkPorts {
+    /// The `auth_audit` channel.
+    pub audit: Arc<dyn AuditLog>,
     /// The users.
     pub users: Arc<dyn UserRepository>,
     /// The linked provider accounts.
@@ -267,7 +272,34 @@ impl SocialUnlinkHandler {
 #[async_trait::async_trait]
 impl CommandHandler<UnlinkSocialIdentity> for SocialUnlinkHandler {
     async fn handle(&self, command: UnlinkSocialIdentity) -> Result<(), SocialUnlinkError> {
-        self.unlink(command).await
+        let caller = (
+            Some(command.caller.subject().to_owned()),
+            command.caller.session_id().map(str::to_owned),
+        );
+        self.unlink(command).await.inspect_err(|error| {
+            audit::refused_change(
+                self.ports.audit.as_ref(),
+                caller.0.as_deref(),
+                caller.1.as_deref(),
+                error.refusal(),
+            );
+        })
+    }
+}
+
+impl SocialUnlinkError {
+    /// The reason of the audit line, when the caller may not make the change.
+    pub(crate) const fn refusal(&self) -> Option<&'static str> {
+        match self {
+            Self::SessionMissing | Self::UserNotFound => Some("unauthenticated"),
+            Self::StepUp(error) => error.refusal(),
+            Self::NotLinked
+            | Self::LastSignInMethod
+            | Self::Identity(..)
+            | Self::Users(..)
+            | Self::Passkeys(..)
+            | Self::Events(..) => None,
+        }
     }
 }
 

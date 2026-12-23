@@ -1,5 +1,6 @@
 use std::time::Duration;
 
+use crate::audit::doubles::assert_refused;
 use test_support::users::InMemoryUsers;
 use user_domain::session::Session;
 use user_domain::social::{
@@ -120,6 +121,7 @@ async fn start_without_a_session_in_the_token_is_refused() {
         .unwrap_err();
 
     assert!(matches!(error, SocialLinkError::SessionMissing));
+    assert_refused(&rig.audit, "unauthenticated");
 }
 
 #[tokio::test]
@@ -347,6 +349,7 @@ async fn complete_ends_when_the_session_that_started_the_link_has_ended() {
         assert!(rig.provider.exchanged.lock().unwrap().is_empty());
         assert!(rig.identities.identities.lock().unwrap().is_empty());
         assert_eq!(rig.events.types().len(), 0);
+        assert_refused(&rig.audit, "unauthenticated");
     }
 }
 

@@ -9,7 +9,7 @@ use axum::response::{IntoResponse, Response};
 use shared_application::http::Problem;
 
 use crate::command::complete_two_factor::CompleteTwoFactorError;
-use crate::problem::sign_in::{TEMPORARILY_UNAVAILABLE, retry_after_seconds};
+use crate::problem::sign_in::{INVALID_CREDENTIALS, TEMPORARILY_UNAVAILABLE, retry_after_seconds};
 
 /// The challenge of a 401: the access token is a bearer token.
 const BEARER: &str = "Bearer";
@@ -61,6 +61,9 @@ pub fn of_complete(error: &CompleteTwoFactorError) -> CompleteRejection {
     let problem = match error {
         CompleteTwoFactorError::SessionExpired => {
             unauthorized(error, CompleteTwoFactorError::SESSION_EXPIRED_CODE)
+        }
+        CompleteTwoFactorError::CredentialsChanged => {
+            Problem::new(StatusCode::UNAUTHORIZED).with_detail(INVALID_CREDENTIALS)
         }
         CompleteTwoFactorError::CodeInvalid => {
             unauthorized(error, CompleteTwoFactorError::CODE_INVALID_CODE)

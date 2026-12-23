@@ -10,6 +10,7 @@
 use std::sync::Arc;
 use std::time::SystemTime;
 
+use crate::audit;
 use crate::session_guard::SessionGuard;
 use serde_json::json;
 use shared_application::outbox::EnvelopeError;
@@ -81,6 +82,17 @@ impl ConfirmTwoFactorHandler {
         caller: &Principal,
         code: &str,
     ) -> Result<Vec<String>, TwoFactorError> {
+        self.turn_on(caller, code).await.inspect_err(|error| {
+            audit::refused_change(
+                self.ports.audit.as_ref(),
+                Some(caller.subject()),
+                caller.session_id(),
+                error.refusal(),
+            );
+        })
+    }
+
+    async fn turn_on(&self, caller: &Principal, code: &str) -> Result<Vec<String>, TwoFactorError> {
         let mut user =
             resolve_signed_in(self.ports.users.as_ref(), &self.ports.session, caller).await?;
         if user.is_two_factor_enabled() {

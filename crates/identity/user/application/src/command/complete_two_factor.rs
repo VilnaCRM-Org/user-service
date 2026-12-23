@@ -68,6 +68,9 @@ pub enum CompleteTwoFactorError {
     /// authentication.
     #[error("Invalid or expired two-factor session.")]
     SessionExpired,
+    /// The account changed while the sign-in ran; no session is opened.
+    #[error("Invalid credentials.")]
+    CredentialsChanged,
     /// The code does not match; the step stays for a retry.
     #[error("Invalid two-factor code.")]
     CodeInvalid,
@@ -133,6 +136,19 @@ impl From<SessionStoreError> for CompleteTwoFactorError {
 impl From<TwoFactorStoreError> for CompleteTwoFactorError {
     fn from(error: TwoFactorStoreError) -> Self {
         Self::Failed(CompleteTwoFactorFailure::Store(error))
+    }
+}
+
+/// A change of the account that overtook the sign-in is its own refusal; the rest are failures.
+fn not_issued(failure: SignInFailure) -> CompleteTwoFactorError {
+    match failure {
+        SignInFailure::CredentialsChanged => CompleteTwoFactorError::CredentialsChanged,
+        other @ (SignInFailure::Users(..)
+        | SignInFailure::Sessions(..)
+        | SignInFailure::Hashing(..)
+        | SignInFailure::Signing(..)) => {
+            CompleteTwoFactorError::Failed(CompleteTwoFactorFailure::Issue(other))
+        }
     }
 }
 
@@ -311,9 +327,7 @@ impl CompleteTwoFactorHandler {
             .issuer
             .open_for(user, &request.client, pending.remember_me)
             .await
-            .map_err(|failure| {
-                CompleteTwoFactorError::Failed(CompleteTwoFactorFailure::Issue(failure))
-            })?;
+            .map_err(not_issued)?;
         let remaining = match consumed {
             Consumed::Totp => None,
             Consumed::RecoveryCode => Some(

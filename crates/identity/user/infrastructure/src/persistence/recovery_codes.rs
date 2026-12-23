@@ -85,11 +85,6 @@ impl PgTwoFactorStore {
             .map(|done| done.rows_affected() > 0)
     }
 
-    async fn delete(&self, user_id: &str) -> Result<u64, sqlx::Error> {
-        let mut connection = self.pool.acquire().await?;
-        delete_on(&mut connection, user_id).await
-    }
-
     async fn advance(&self, user_id: &str, timestep: i64) -> Result<bool, sqlx::Error> {
         let Ok(user_id) = Uuid::parse(user_id) else {
             return Ok(false);
@@ -205,12 +200,6 @@ impl TwoFactorStore for PgTwoFactorStore {
         used_at: SystemTime,
     ) -> Result<bool, TwoFactorStoreError> {
         self.mark_used(id, used_at)
-            .await
-            .map_err(|error| unavailable(&error))
-    }
-
-    async fn delete_recovery_codes(&self, user_id: &str) -> Result<u64, TwoFactorStoreError> {
-        self.delete(user_id)
             .await
             .map_err(|error| unavailable(&error))
     }

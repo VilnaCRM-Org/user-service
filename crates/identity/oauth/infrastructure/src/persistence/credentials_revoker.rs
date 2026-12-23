@@ -1,7 +1,10 @@
 //! Revokes the credentials of a user or of a client.
 //!
-//! Each revocation is one transaction, so a reader never sees the access tokens
-//! revoked and the refresh tokens still valid. A refresh token is found by the user or the client
+//! A revocation by user or by code is one transaction, so a reader never sees the access tokens
+//! revoked and the refresh tokens still valid. A client can hold more tokens than one statement
+//! ends within its time limit, so its revocation disables the client first and then goes in
+//! batches, each its own transaction, until nothing is left; one that failed part way is repeated.
+//! A refresh token is found by the user or the client
 //! that it names itself, and by its access token for a record that predates those columns, so it is
 //! revoked even after its access token was reaped or never stored. A transaction stays on one
 //! server connection behind a pooler in transaction mode.
@@ -16,6 +19,42 @@ use oauth_domain::token::TokenId;
 use sqlx::{PgConnection, PgPool};
 
 use super::store_failed;
+
+/// How many rows of one kind one statement of a client revocation takes.
+const CLIENT_BATCH: i64 = 5_000;
+
+/// Ends a batch of access tokens, locked in the order of their identifiers, and the refresh
+/// tokens issued with them.
+const REVOKE_TOKENS: [&str; 3] = [
+    "SELECT 1 FROM oauth2_access_tokens WHERE identifier = ANY($1) \
+     ORDER BY identifier FOR NO KEY UPDATE",
+    "UPDATE oauth2_access_tokens SET revoked = TRUE WHERE identifier = ANY($1)",
+    "UPDATE oauth2_refresh_tokens SET revoked = TRUE \
+     WHERE access_token = ANY($1) AND NOT revoked",
+];
+
+/// What the access tokens of a client do not lead to: its codes, and the refresh tokens that name
+/// it or whose access token was revoked before.
+const REVOKE_REST_OF_CLIENT: [&str; 3] = [
+    "WITH picked AS (SELECT identifier FROM oauth2_authorization_codes \
+     WHERE client = $1 AND NOT revoked LIMIT $2), \
+     ended AS (UPDATE oauth2_authorization_codes SET revoked = TRUE \
+     WHERE identifier IN (SELECT identifier FROM picked)) \
+     SELECT count(*) FROM picked",
+    "WITH picked AS (SELECT identifier FROM oauth2_refresh_tokens \
+     WHERE client = $1 AND NOT revoked LIMIT $2), \
+     ended AS (UPDATE oauth2_refresh_tokens SET revoked = TRUE \
+     WHERE identifier IN (SELECT identifier FROM picked)) \
+     SELECT count(*) FROM picked",
+    // The statement above ends every token that names the client, so this one looks only at the
+    // records that name none.
+    "WITH picked AS (SELECT r.identifier FROM oauth2_refresh_tokens r \
+     JOIN oauth2_access_tokens a ON a.identifier = r.access_token \
+     WHERE r.client IS NULL AND a.client = $1 AND NOT r.revoked LIMIT $2), \
+     ended AS (UPDATE oauth2_refresh_tokens SET revoked = TRUE \
+     WHERE identifier IN (SELECT identifier FROM picked)) \
+     SELECT count(*) FROM picked",
+];
 
 /// The revoker over PostgreSQL.
 #[derive(Debug, Clone)]
@@ -97,16 +136,55 @@ impl PgCredentialsRevoker {
     }
 
     async fn revoke_client(&self, client: &ClientId) -> Result<(), sqlx::Error> {
-        let mut transaction = self.pool.begin().await?;
-        let known = sqlx::query("SELECT 1 FROM oauth2_clients WHERE identifier = $1")
-            .bind(client.as_str())
-            .fetch_optional(&mut *transaction)
-            .await?
-            .is_some();
-        if known {
-            revoke_of_client(&mut transaction, client).await?;
+        let disabled =
+            sqlx::query("UPDATE oauth2_clients SET active = FALSE WHERE identifier = $1")
+                .bind(client.as_str())
+                .execute(&self.pool)
+                .await?;
+        if disabled.rows_affected() == 0 {
+            return Ok(());
         }
-        transaction.commit().await
+        while self.revoke_token_batch(client).await? > 0 {}
+        for statement in REVOKE_REST_OF_CLIENT {
+            while self.revoke_batch(statement, client).await? > 0 {}
+        }
+        Ok(())
+    }
+
+    /// Revokes one batch of the access tokens of `client` with the refresh tokens issued with them,
+    /// and answers how many access tokens it took.
+    async fn revoke_token_batch(&self, client: &ClientId) -> Result<usize, sqlx::Error> {
+        let mut transaction = self.pool.begin().await?;
+        let batch: Vec<String> = sqlx::query_scalar(
+            "SELECT identifier FROM oauth2_access_tokens \
+             WHERE client = $1 AND NOT revoked LIMIT $2",
+        )
+        .bind(client.as_str())
+        .bind(CLIENT_BATCH)
+        .fetch_all(&mut *transaction)
+        .await?;
+        for statement in REVOKE_TOKENS {
+            sqlx::query(statement)
+                .bind(&batch)
+                .execute(&mut *transaction)
+                .await?;
+        }
+        transaction.commit().await?;
+        Ok(batch.len())
+    }
+
+    /// Runs one batch of `statement` for `client` and answers how many rows it picked. A picked
+    /// row that is gone by the update does not end the run while others remain.
+    async fn revoke_batch(
+        &self,
+        statement: &'static str,
+        client: &ClientId,
+    ) -> Result<i64, sqlx::Error> {
+        sqlx::query_scalar(statement)
+            .bind(client.as_str())
+            .bind(CLIENT_BATCH)
+            .fetch_one(&self.pool)
+            .await
     }
 }
 
@@ -239,36 +317,6 @@ async fn revoke_of_authorization_code(
         .bind(code.as_str())
         .execute(&mut **transaction)
         .await?;
-    Ok(())
-}
-
-async fn revoke_of_client(
-    transaction: &mut sqlx::PgTransaction<'_>,
-    client: &ClientId,
-) -> Result<(), sqlx::Error> {
-    sqlx::query(
-        "SELECT 1 FROM oauth2_access_tokens WHERE client = $1 \
-         ORDER BY identifier FOR NO KEY UPDATE",
-    )
-    .bind(client.as_str())
-    .execute(&mut **transaction)
-    .await?;
-    sqlx::query("UPDATE oauth2_access_tokens SET revoked = TRUE WHERE client = $1")
-        .bind(client.as_str())
-        .execute(&mut **transaction)
-        .await?;
-    sqlx::query("UPDATE oauth2_authorization_codes SET revoked = TRUE WHERE client = $1")
-        .bind(client.as_str())
-        .execute(&mut **transaction)
-        .await?;
-    sqlx::query(
-        "UPDATE oauth2_refresh_tokens SET revoked = TRUE WHERE client = $1 \
-         OR access_token IN \
-         (SELECT identifier FROM oauth2_access_tokens WHERE client = $1)",
-    )
-    .bind(client.as_str())
-    .execute(&mut **transaction)
-    .await?;
     Ok(())
 }
 

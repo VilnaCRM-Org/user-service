@@ -39,6 +39,8 @@ pub enum AuditKind {
     PasskeyRegistered,
     /// A passkey was removed from an account.
     PasskeyRemoved,
+    /// A change of an account was refused because the caller may not make it.
+    AccountChangeRefused,
 }
 
 impl AuditKind {
@@ -59,6 +61,7 @@ impl AuditKind {
             Self::SessionRevoked => "auth.session.revoked",
             Self::PasskeyRegistered => "auth.passkey.registered",
             Self::PasskeyRemoved => "auth.passkey.removed",
+            Self::AccountChangeRefused => "auth.account.change_refused",
         }
     }
 }

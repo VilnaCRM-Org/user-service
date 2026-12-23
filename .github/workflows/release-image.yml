@@ -156,7 +156,7 @@ jobs:
         run: |
           for arch in amd64 arm64; do
             if ! docker buildx imagetools inspect "${IMAGE}:${TAG}-${arch}" > /dev/null 2>&1; then
-              echo "::notice::The ${arch} image is not published yet; the run of that architecture publishes the index"
+              echo "::notice::The ${arch} image is not published yet; its job publishes, signs and attests the index, so this job skips those steps"
               echo 'ready=false' >> "$GITHUB_OUTPUT"
               exit 0
             fi

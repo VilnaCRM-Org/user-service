@@ -10,12 +10,14 @@ use test_support::id::SequenceUuidGenerator;
 use user_domain::access_token::Principal;
 use user_domain::session::sign_out::AllSessionsEvents;
 use user_domain::session::{
-    RevocationReason, RevokedCount, SessionSignOut, SessionStoreError, SignOutError,
+    RevocationReason, RevokedCount, Session, SessionSignOut, SessionStoreError, SignOutError,
 };
 
 use super::super::sign_out_all::SignOutAllHandler;
 use super::{SignOutHandler, SignOutPorts};
 use crate::command::sign_in::doubles::{RecordedAudit, USER_ID};
+use crate::command::two_factor::doubles::{FoundSession, session_aged};
+use crate::session_guard::SessionGuard;
 
 /// The session of the caller of the tests.
 pub(crate) const SESSION_ID: &str = "018dd6ba-e901-7a8c-b27d-65d122caca6d";
@@ -91,6 +93,19 @@ impl SessionSignOut for FakeSignOut {
     }
 }
 
+/// The open session of [`caller`].
+fn live_session() -> FoundSession {
+    let session = Session {
+        id: SESSION_ID.to_owned(),
+        user_id: USER_ID.to_owned(),
+        ..session_aged(Duration::from_secs(10))
+    };
+    FoundSession {
+        session: Some(session),
+        failing: false,
+    }
+}
+
 /// Everything a test looks at after a sign-out.
 pub(crate) struct Rig {
     pub(crate) sign_out: SignOutHandler,
@@ -102,22 +117,29 @@ pub(crate) struct Rig {
 impl Rig {
     /// A rig over `store`; the clock is at the epoch plus 1,000 s and the ids count from 1.
     pub(crate) fn over(store: FakeSignOut) -> Self {
+        Self::with_session(store, live_session())
+    }
+
+    /// The same rig, where the session of the caller is what `session` answers.
+    pub(crate) fn with_session(store: FakeSignOut, session: FoundSession) -> Self {
+        let now = SystemTime::UNIX_EPOCH
+            .checked_add(Duration::from_secs(1_000))
+            .unwrap();
         let store = Arc::new(store);
         let audit = Arc::new(RecordedAudit::default());
         let ports = SignOutPorts {
             sessions: Arc::<FakeSignOut>::clone(&store),
-            clock: Arc::new(FakeClock::at(
-                SystemTime::UNIX_EPOCH
-                    .checked_add(Duration::from_secs(1_000))
-                    .unwrap(),
-            )),
+            clock: Arc::new(FakeClock::at(now)),
             ids: Arc::new(SequenceUuidGenerator::starting_at(1)),
             audit: Arc::<RecordedAudit>::clone(&audit),
             events_topic: "user.events.v1".to_owned(),
         };
         Self {
             sign_out: SignOutHandler::new(ports.clone()),
-            sign_out_all: SignOutAllHandler::new(ports),
+            sign_out_all: SignOutAllHandler::new(
+                ports,
+                SessionGuard::new(Arc::new(session), Arc::new(FakeClock::at(now))),
+            ),
             store,
             audit,
         }

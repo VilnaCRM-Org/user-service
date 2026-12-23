@@ -13,8 +13,9 @@ import pathlib
 import re
 import sys
 
-# A comment, or a string that may hold what looks like the start of one.
-COMMENT_OR_STRING = re.compile(r'("(?:\\.|[^"\\])*")|//[^\n]*|/\*.*?\*/', re.DOTALL)
+# A comment, or a literal that may hold what looks like the start of one. Only a string of one line is kept, for the
+# `#[path]` of a declaration; a raw string and one of several lines could hold what looks like a declaration.
+COMMENT_OR_STRING = re.compile(r"""\bb?r(\#*)".*?"\1|('"')|("(?:\\.|[^"\\\n])*")|"(?:\\.|[^"\\])*"|//[^\n]*|/\*.*?\*/""", re.DOTALL)
 # A module declared in its own file, with the `#[path]` that redirects it, if any.
 DECLARATION = re.compile(
     r'^[ \t]*(?:#\[path\s*=\s*"(?P<path>[^"]+)"\]\s*)?(?:#\[[^\]\n]*\]\s*)*?'
@@ -27,7 +28,7 @@ SKIPPED = frozenset({"target", ".git", "node_modules"})
 
 def declarations(path):
     """The `(name, path attribute or None)` of every module that `path` declares in a file of its own."""
-    text = COMMENT_OR_STRING.sub(lambda match: match.group(1) or "", path.read_text(encoding="utf-8"))
+    text = COMMENT_OR_STRING.sub(lambda match: match.group(2) or match.group(3) or "", path.read_text(encoding="utf-8"))
     return [(found["name"], found["path"] or found["later"]) for found in DECLARATION.finditer(text)]
 
 

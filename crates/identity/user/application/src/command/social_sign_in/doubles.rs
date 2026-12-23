@@ -374,6 +374,7 @@ impl Parts {
         ));
         let client: Arc<dyn SocialProviderClient> = Arc::<ScriptedProvider>::clone(&provider);
         let link = link_handler(Wiring {
+            audit: Arc::new(RecordedAudit::default()),
             flows: Arc::<Flows>::clone(&flows),
             providers: SocialProviders::new(vec![Arc::clone(&client)]),
             identities: Arc::<MemoryIdentities>::clone(&identities),
