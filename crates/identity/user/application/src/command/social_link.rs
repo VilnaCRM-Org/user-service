@@ -21,7 +21,7 @@ use user_domain::social::{
     SocialIdentityError, SocialIdentityRepository, SocialProvider, SocialProviders,
     SocialUnlinkRepository, StartedFlow,
 };
-use user_domain::user::{UserRepository, UserRepositoryError};
+use user_domain::user::{User, UserRepository, UserRepositoryError};
 
 use crate::step_up::{StepUp, StepUpError};
 use events::{Change, SocialEvents};
@@ -222,11 +222,20 @@ impl SocialLinkHandler {
         code: &str,
         code_verifier: &str,
     ) -> Result<(), SocialLinkError> {
+        // Read before the session is checked: a reset that commits later ends the session, which
+        // is seen here, or changes the password, which is seen when the link is stored.
+        let user = self
+            .ports
+            .users
+            .find_by_id(&link.user_id)
+            .await
+            .map_err(SocialLinkError::Users)?;
         self.assert_session_alive(link).await?;
         let client = self.ports.providers.get(provider)?;
         let token = client.exchange_code(code, code_verifier).await?;
         let provider_id = client.fetch_provider_id(&token).await?;
-        self.link_to_user(&link.user_id, client.provider(), &provider_id)
+        let user = user.ok_or(SocialLinkError::SessionEnded)?;
+        self.link_to_user(&user, client.provider(), &provider_id)
             .await?;
         Ok(self
             .ports
@@ -260,17 +269,11 @@ impl SocialLinkHandler {
     /// in the same write, so a link that loses a duplicate race keeps the record.
     async fn link_to_user(
         &self,
-        user_id: &str,
+        user: &User,
         provider: SocialProvider,
         provider_id: &str,
     ) -> Result<(), SocialLinkError> {
-        let user = self
-            .ports
-            .users
-            .find_by_id(user_id)
-            .await
-            .map_err(SocialLinkError::Users)?
-            .ok_or(SocialLinkError::SessionEnded)?;
+        let user_id = &user.id().to_string();
         if !user.is_confirmed() {
             return Err(SocialLinkError::AccountUnconfirmed);
         }
@@ -287,16 +290,16 @@ impl SocialLinkHandler {
             user_id.to_owned(),
             self.ports.clock.now(),
         );
-        match tombstone {
-            None => self.ports.identities.insert(&identity).await,
-            Some(record) => {
-                self.ports
-                    .identities
-                    .save_and_forget_unlink(&identity, &record)
-                    .await
-            }
+        let stored = self
+            .ports
+            .identities
+            .link_if_password(&identity, tombstone.as_ref(), user.password_hash())
+            .await?;
+        if stored {
+            Ok(())
+        } else {
+            Err(SocialLinkError::SessionEnded)
         }
-        .map_err(SocialLinkError::from)
     }
 
     async fn assert_linkable(

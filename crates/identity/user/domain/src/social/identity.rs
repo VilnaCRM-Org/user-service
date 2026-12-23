@@ -134,6 +134,22 @@ pub trait SocialIdentityRepository: std::fmt::Debug + Send + Sync {
     /// [`SocialIdentityError::Unavailable`] when the store fails.
     async fn insert(&self, identity: &SocialIdentity) -> Result<(), SocialIdentityError>;
 
+    /// Stores a new link, and deletes the record `forgotten` of an earlier unlink with it, only
+    /// while the password of the account is still `expected_password_hash`, in one transaction
+    /// that keeps a change of the password waiting, so that a link cannot outlive a reset that ran
+    /// beside it. Answers `false`, and stores nothing, when the password changed or the account
+    /// is gone.
+    ///
+    /// # Errors
+    ///
+    /// The errors of [`insert`](Self::insert).
+    async fn link_if_password(
+        &self,
+        identity: &SocialIdentity,
+        forgotten: Option<&UnlinkedSocialIdentity>,
+        expected_password_hash: &str,
+    ) -> Result<bool, SocialIdentityError>;
+
     /// Records a sign-in with the link `id` at `at`.
     ///
     /// # Errors

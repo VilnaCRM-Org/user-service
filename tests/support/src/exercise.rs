@@ -151,13 +151,18 @@ pub async fn passkey_credentials(store: &dyn PasskeyCredentialStore) {
     let now = SystemTime::UNIX_EPOCH;
     let credential =
         PasskeyCredential::register("k".to_owned(), "u".to_owned(), record(), "label", now);
-    let _answer = store.save(&credential).await;
+    saves(store, &credential).await;
     let _answer = store.record_usage(&credential, record().usage()).await;
     let _answer = store.delete("k").await;
     let _answer = store.delete_by_user_id("u").await;
     let _answer = store.find_by_credential_id("Y3JlZA").await;
     let _answer = store.find_by_user_id("u").await;
     let _answer = store.exists_by_credential_id("k").await;
+}
+
+async fn saves(store: &dyn PasskeyCredentialStore, credential: &PasskeyCredential) {
+    let _answer = store.save(credential).await;
+    let _answer = store.save_if_password(credential, "hash").await;
 }
 
 /// Starts and verifies a ceremony of `verifier` once each and drops the answers.
@@ -223,6 +228,7 @@ async fn finders(store: &dyn SocialIdentityRepository) {
 async fn unlinking(store: &dyn SocialIdentityRepository, link: &SocialIdentity) {
     let _answer = store.remove_and_record_unlink(link, &social_unlink()).await;
     let _answer = store.save_and_forget_unlink(link, &social_unlink()).await;
+    let _answer = store.link_if_password(link, None, "hash").await;
 }
 
 /// Calls every operation of `store` once and drops the answers.

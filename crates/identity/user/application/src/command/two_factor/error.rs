@@ -148,6 +148,7 @@ impl From<EnrollmentError> for TwoFactorError {
     fn from(error: EnrollmentError) -> Self {
         match error {
             EnrollmentError::AlreadyEnabled => Self::AlreadyEnabled,
+            EnrollmentError::CredentialsChanged => Self::AuthenticationRequired,
             other @ (EnrollmentError::Events(_) | EnrollmentError::Unavailable) => {
                 Self::Failed(TwoFactorFailure::Enrollment(other))
             }

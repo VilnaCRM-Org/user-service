@@ -3,7 +3,7 @@ use sqlx::PgPool;
 use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
 use user_domain::deletion::UnconfirmedAccounts as _;
 use user_domain::user::{
-    AccountPresence as _, AccountState, User, UserColumn, UserRecord, UserRepository as _,
+    AccountState, AccountStates as _, User, UserColumn, UserRecord, UserRepository as _,
     UserRepositoryError,
 };
 use user_infrastructure::persistence::{PgUserRepository, bump_credentials_epoch};
@@ -586,4 +586,16 @@ async fn a_settled_read_waits_for_an_open_change_and_sees_what_it_left(pool: PgP
     assert_eq!(plain.credentials_epoch, 0);
     let settled = settling.await.unwrap().unwrap().unwrap();
     assert_eq!(settled.credentials_epoch, 1);
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn raising_the_epoch_of_an_address_that_no_account_holds_fails(pool: PgPool) {
+    let mut connection = pool.acquire().await.unwrap();
+
+    let raised = bump_credentials_epoch(&mut connection, "gone@example.com").await;
+
+    assert!(
+        matches!(raised, Err(sqlx::Error::RowNotFound)),
+        "{raised:?}"
+    );
 }

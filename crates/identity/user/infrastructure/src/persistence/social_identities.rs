@@ -21,6 +21,7 @@ use user_domain::social::{
 use user_domain::user::User;
 
 use super::account_removal::PgDeletionTransaction;
+use super::sessions::password_is_unchanged;
 use super::social_identity_unlinks::insert_tombstone;
 
 /// The unique constraint of one provider account.
@@ -98,13 +99,48 @@ impl PgSocialIdentities {
         insert_identity(&mut transaction, identity)
             .await
             .map_err(|error| link_failed(&error))?;
-        sqlx::query("DELETE FROM social_identity_unlinks WHERE id = $1")
-            .bind(&record.id)
-            .execute(&mut *transaction)
+        delete_tombstone(&mut transaction, record)
             .await
             .map_err(failed_sql)?;
         transaction.commit().await.map_err(failed_sql)
     }
+
+    async fn save_guarded(
+        &self,
+        identity: &SocialIdentity,
+        forgotten: Option<&UnlinkedSocialIdentity>,
+        expected_password_hash: &str,
+    ) -> Result<bool, SocialIdentityError> {
+        let mut transaction = self.pool.begin().await.map_err(failed_sql)?;
+        let user_id = &identity.user_id;
+        if !password_is_unchanged(&mut transaction, user_id, expected_password_hash)
+            .await
+            .map_err(failed_sql)?
+        {
+            return Ok(false);
+        }
+        insert_identity(&mut transaction, identity)
+            .await
+            .map_err(|error| link_failed(&error))?;
+        if let Some(record) = forgotten {
+            delete_tombstone(&mut transaction, record)
+                .await
+                .map_err(failed_sql)?;
+        }
+        transaction.commit().await.map_err(failed_sql)?;
+        Ok(true)
+    }
+}
+
+async fn delete_tombstone(
+    connection: &mut PgConnection,
+    record: &UnlinkedSocialIdentity,
+) -> Result<(), sqlx::Error> {
+    sqlx::query("DELETE FROM social_identity_unlinks WHERE id = $1")
+        .bind(&record.id)
+        .execute(connection)
+        .await
+        .map(|_| ())
 }
 
 async fn insert_identity(
@@ -183,6 +219,16 @@ impl SocialIdentityRepository for PgSocialIdentities {
         insert_identity(&mut connection, identity)
             .await
             .map_err(|error| link_failed(&error))
+    }
+
+    async fn link_if_password(
+        &self,
+        identity: &SocialIdentity,
+        forgotten: Option<&UnlinkedSocialIdentity>,
+        expected_password_hash: &str,
+    ) -> Result<bool, SocialIdentityError> {
+        self.save_guarded(identity, forgotten, expected_password_hash)
+            .await
     }
 
     async fn touch_last_used(&self, id: &str, at: SystemTime) -> Result<(), SocialIdentityError> {

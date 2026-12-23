@@ -52,7 +52,9 @@ user-domain.workspace = true
 user-infrastructure.workspace = true
 
 [dev-dependencies]
+crypto-glue.workspace = true
 krafka.workspace = true
+serde_cbor_2.workspace = true
 http-body-util.workspace = true
 rstest.workspace = true
 test-support.workspace = true

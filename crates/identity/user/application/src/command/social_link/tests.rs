@@ -366,6 +366,22 @@ async fn complete_ends_when_the_user_is_gone() {
 }
 
 #[tokio::test]
+async fn complete_ends_when_the_password_changed_before_the_link_was_stored() {
+    let mut parts = Parts::github();
+    parts.identities.password_changed = true;
+    let rig = parts.rig();
+
+    let result = rig
+        .handler
+        .complete(&context(), "github", "c", "v")
+        .await
+        .unwrap();
+
+    assert_eq!(result, "link_session_ended");
+    assert!(rig.identities.identities.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
 async fn complete_refuses_an_account_that_belongs_to_another_user() {
     let rig = with_identity(Parts::github(), identity(OTHER_USER, PROVIDER_ID)).rig();
 
