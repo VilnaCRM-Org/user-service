@@ -182,7 +182,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "sum(kube_pod_status_ready{namespace=\"$namespace\", condition=\"true\"} * on (namespace, pod) group_left () max by (namespace, pod) (kube_pod_owner{namespace=\"$namespace\", owner_kind=\"ReplicaSet\", owner_name=~\".*user-service.*-web-[a-z0-9]+\"}))"
+          "expr": "sum(kube_pod_status_ready{namespace=\"$namespace\", condition=\"true\"} * on (namespace, pod) group_left () max by (namespace, pod) (kube_pod_owner{namespace=\"$namespace\", owner_kind=\"ReplicaSet\", owner_name=~\".*user-service.*-web-[a-z0-9]+\"} or kube_pod_owner{namespace=\"$namespace\", owner_kind=\"ReplicaSet\"} and on (namespace, pod) up{namespace=\"$namespace\", service=~\"$service\"}))"
         }
       ]
     },
@@ -756,7 +756,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "kube_deployment_status_replicas_available{namespace=\"$namespace\", deployment=~\".*user-service.*-worker-.*\"}",
+          "expr": "kube_deployment_status_replicas_available{namespace=\"$namespace\", deployment=~\".*user-service.*-worker-.*\"} or on () sum by (deployment) (label_replace(max by (namespace, pod, app_kubernetes_io_component) (up{namespace=\"$namespace\", app_kubernetes_io_component=~\"worker-.*\"} == 1), \"deployment\", \"$1\", \"app_kubernetes_io_component\", \"(.*)\"))",
           "legendFormat": "{{deployment}}"
         }
       ]
@@ -916,7 +916,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "sum(kube_pod_status_ready{namespace=\"$namespace\", condition=\"true\"} * on (namespace, pod) group_left () max by (namespace, pod) (kube_pod_owner{namespace=\"$namespace\", owner_kind=\"ReplicaSet\", owner_name=~\".*user-service.*-web-[a-z0-9]+\"}))",
+          "expr": "sum(kube_pod_status_ready{namespace=\"$namespace\", condition=\"true\"} * on (namespace, pod) group_left () max by (namespace, pod) (kube_pod_owner{namespace=\"$namespace\", owner_kind=\"ReplicaSet\", owner_name=~\".*user-service.*-web-[a-z0-9]+\"} or kube_pod_owner{namespace=\"$namespace\", owner_kind=\"ReplicaSet\"} and on (namespace, pod) up{namespace=\"$namespace\", service=~\"$service\"}))",
           "legendFormat": "ready"
         },
         {
@@ -925,7 +925,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "sum(kube_pod_status_ready{namespace=\"$namespace\", condition=\"false\"} * on (namespace, pod) group_left () max by (namespace, pod) (kube_pod_owner{namespace=\"$namespace\", owner_kind=\"ReplicaSet\", owner_name=~\".*user-service.*-web-[a-z0-9]+\"}))",
+          "expr": "sum(kube_pod_status_ready{namespace=\"$namespace\", condition=\"false\"} * on (namespace, pod) group_left () max by (namespace, pod) (kube_pod_owner{namespace=\"$namespace\", owner_kind=\"ReplicaSet\", owner_name=~\".*user-service.*-web-[a-z0-9]+\"} or kube_pod_owner{namespace=\"$namespace\", owner_kind=\"ReplicaSet\"} and on (namespace, pod) up{namespace=\"$namespace\", service=~\"$service\"}))",
           "legendFormat": "not ready"
         }
       ]
@@ -971,7 +971,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "sum by (pod) (increase(kube_pod_container_status_restarts_total{namespace=\"$namespace\"}[$__rate_interval]) * on (namespace, pod) group_left () max by (namespace, pod) (kube_pod_owner{namespace=\"$namespace\", owner_kind=\"ReplicaSet\", owner_name=~\".*user-service.*-(web|worker-[a-z]*)-[a-z0-9]+\"}))",
+          "expr": "sum by (pod) (increase(kube_pod_container_status_restarts_total{namespace=\"$namespace\"}[$__rate_interval]) * on (namespace, pod) group_left () max by (namespace, pod) (kube_pod_owner{namespace=\"$namespace\", owner_kind=\"ReplicaSet\", owner_name=~\".*user-service.*-(web|worker-[a-z]*)-[a-z0-9]+\"} or kube_pod_owner{namespace=\"$namespace\", owner_kind=\"ReplicaSet\"} and on (namespace, pod) up{namespace=\"$namespace\", service=~\"$service\"} or kube_pod_owner{namespace=\"$namespace\", owner_kind=\"ReplicaSet\"} and on (namespace, pod) up{namespace=\"$namespace\", app_kubernetes_io_component=~\"worker-.*\"}))",
           "legendFormat": "{{pod}}"
         }
       ]
