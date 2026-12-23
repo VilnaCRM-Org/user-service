@@ -5,7 +5,7 @@
 #
 # Helm renders a chart with a dependency only when charts/ holds it, and git ignores that directory: the publish workflow
 # of the platform refuses a chart whose charts/ is in git. `make helm-test`, `make observability-lint` and the Tiltfile
-# call this script first (make/platform.mk).
+# call this script first (make/service.mk).
 #
 # The name, version and repository come from Chart.yaml and the digest of the OCI manifest from vilna-service.digest. The
 # manifest must have that digest and the archive the digest that the manifest names, so a moved tag or a changed archive

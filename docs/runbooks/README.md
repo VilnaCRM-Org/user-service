@@ -2,7 +2,7 @@
 
 One runbook for each alert of the `PrometheusRule` of the chart (`deploy/helm/user-service/templates/prometheusrule.yaml.txt`). The file is named after the alert and the `runbook_url` annotation of the alert points at it. Each runbook gives the meaning, the impact, the diagnosis commands (`kubectl`, `psql`, `valkey-cli`) and the mitigation. `make observability-lint` fails on an alert without a runbook and on a runbook without an alert.
 
-The alerts need kube-state-metrics. `UserServiceWebNotReady`, `UserServicePodRestarting` and the pod panels of the dashboard find the pods of the service through `kube_pod_owner`, and stay silent or empty without that series.
+The alerts need kube-state-metrics. `UserServiceWebNotReady`, `UserServicePodRestarting` and the pod panels of the dashboard find the pods of the service through `kube_pod_owner`, and stay silent or empty without that series. The platform does not export it yet ([platform.md](../platform.md), "Observability").
 
 | Alert                                                                                       | Severity | What it covers                                                                          |
 | ------------------------------------------------------------------------------------------- | -------- | --------------------------------------------------------------------------------------- |
@@ -14,6 +14,8 @@ The alerts need kube-state-metrics. `UserServiceWebNotReady`, `UserServicePodRes
 | [UserServiceWebNotReady](UserServiceWebNotReady.md)                                         | critical | most web pods fail readiness: database pool, pooler, Valkey (rate limiter) or a rollout |
 | [UserServiceWorkerUnavailable](UserServiceWorkerUnavailable.md)                             | critical | a worker Deployment has no available pod                                                |
 | [UserServicePodRestarting](UserServicePodRestarting.md)                                     | warning  | a container restarts more than twice in 30 minutes                                      |
+| [UserServiceSigninFailures](UserServiceSigninFailures.md)                                   | warning  | most sign-ins are refused: guessed passwords, a broken client or a rate limit           |
+| [UserServiceAccountLockouts](UserServiceAccountLockouts.md)                                 | warning  | many accounts are locked after too many failed sign-ins                                 |
 | [UserServiceClientAddressFallback](UserServiceClientAddressFallback.md)                     | warning  | the gateway CIDRs do not match, rate limits act on the gateway address                  |
 | [UserServiceOutboxBacklog](UserServiceOutboxBacklog.md)                                     | warning  | too many unpublished outbox messages                                                    |
 | [UserServiceOutboxOldestMessageAge](UserServiceOutboxOldestMessageAge.md)                   | critical | the oldest unpublished outbox message is too old                                        |
@@ -27,7 +29,7 @@ The alerts need kube-state-metrics. `UserServiceWebNotReady`, `UserServicePodRes
 
 ## What the service does not export
 
-The service exports the metric catalogue of `crates/shared/domain/src/metrics.rs` and nothing else, so these signals have no alert of their own yet: request latency (the p95 budgets are proven by the k6 scenarios, not alerted), sign-in lockouts, database pool saturation and the state of the rate-limiter store. Pool saturation and a down Valkey show up as `UserServiceWebNotReady` (the readiness probe checks both), and consumer failures as `UserServiceEventSubscriberFailures`. When the catalogue gains one of these metrics, add the panel, the alert, its test and its runbook together.
+The service exports the metric catalogue of `crates/shared/domain/src/metrics.rs` and nothing else, and these signals have no alert of their own yet: request latency (exported as a histogram, but `make observability-lint` cannot check a histogram yet; the p95 budgets are proven by the k6 scenarios), database pool saturation and the state of the rate-limiter store. Pool saturation and a down Valkey show up as `UserServiceWebNotReady` (the readiness probe checks both), and consumer failures as `UserServiceEventSubscriberFailures`. When the catalogue gains one of these metrics, add the panel, the alert, its test and its runbook together.
 
 ## Routing and dashboard
 
