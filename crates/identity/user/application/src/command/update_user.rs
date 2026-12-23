@@ -227,14 +227,16 @@ impl UpdateUserHandler {
         };
         let changes_email = user.is_email_change(&command.email);
         let issue = changes_email.then(|| self.issue(&user, &command.email, context));
-        let raised = raise(&mut user, &command, hash, context);
         let revokes = command.changes_password();
+        let checked = (revokes || changes_email).then(|| User::restore(user.record().clone()));
+        let raised = raise(&mut user, &command, hash, context);
         let topic = self.ports.events_topic.as_str();
         let events = |revoked: RevokedCount| {
             update_messages(&raised, topic, revokes.then_some(revoked)).map_err(unwritable)
         };
         let change = ProfileChange {
             user: &user,
+            checked: checked.as_ref(),
             revoke_others: revokes.then(|| OtherSessions {
                 keep_session_id: command.caller.session_id(),
                 at: now,
@@ -247,14 +249,18 @@ impl UpdateUserHandler {
             .store
             .store(&change, &events)
             .await
-            .map_err(UpdateUserError::Store)?;
+            .map_err(not_stored)?;
         if revokes {
-            self.ports.audit.record(
-                &AuditEvent::new(AuditKind::SessionRevoked, AuditSubject::User(user.id()))
-                    .with_reason(RevocationReason::PasswordChange.as_str()),
-            );
+            self.audit_revocation(&user);
         }
         Ok(())
+    }
+
+    fn audit_revocation(&self, user: &User) {
+        self.ports.audit.record(
+            &AuditEvent::new(AuditKind::SessionRevoked, AuditSubject::User(user.id()))
+                .with_reason(RevocationReason::PasswordChange.as_str()),
+        );
     }
 
     /// The request of the change of `user` to `new_email` and the two mails that carry its tokens.
@@ -406,6 +412,19 @@ impl UpdateUserHandler {
 }
 
 /// The refusal that the unreachable lockout store earns: the sign-in fails closed in the same way.
+/// A change of the account that overtook the update asks for a new sign-in, which a password
+/// reset, having revoked the sessions, asks for anyway.
+const fn not_stored(error: ProfileError) -> UpdateUserError {
+    match error {
+        ProfileError::CredentialsChanged => {
+            UpdateUserError::StepUp(StepUpError::ReauthenticationRequired)
+        }
+        other @ (ProfileError::Events(_) | ProfileError::Unavailable) => {
+            UpdateUserError::Store(other)
+        }
+    }
+}
+
 const fn unavailable(error: LockoutStoreError) -> UpdateUserError {
     UpdateUserError::Unavailable {
         retry_after: error.retry_after,

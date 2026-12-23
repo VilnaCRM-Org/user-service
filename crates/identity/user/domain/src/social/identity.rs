@@ -69,6 +69,17 @@ pub struct UnlinkedSocialIdentity {
     pub unlinked_at: SystemTime,
 }
 
+/// What has to be unchanged on the account for a link to be stored.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LinkGuard<'a> {
+    /// The password hash: a link that a signed-in user asked for, or one that is put back, must
+    /// not outlive a password reset.
+    Password(&'a str),
+    /// The address: a link made because the provider verified the same address is wrong once the
+    /// account has another one. A password reset alone proves control of that address too.
+    Address(&'a str),
+}
+
 /// Why a link or an unlink was refused or failed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 pub enum SocialIdentityError {
@@ -135,19 +146,18 @@ pub trait SocialIdentityRepository: std::fmt::Debug + Send + Sync {
     async fn insert(&self, identity: &SocialIdentity) -> Result<(), SocialIdentityError>;
 
     /// Stores a new link, and deletes the record `forgotten` of an earlier unlink with it, only
-    /// while the password of the account is still `expected_password_hash`, in one transaction
-    /// that keeps a change of the password waiting, so that a link cannot outlive a reset that ran
-    /// beside it. Answers `false`, and stores nothing, when the password changed or the account
-    /// is gone.
+    /// while the account still has what `guard` names, in one transaction that keeps a change of
+    /// the account waiting. Answers `false`, and stores nothing, when it differs or the account is
+    /// gone.
     ///
     /// # Errors
     ///
     /// The errors of [`insert`](Self::insert).
-    async fn link_if_password(
+    async fn link_if_unchanged(
         &self,
         identity: &SocialIdentity,
         forgotten: Option<&UnlinkedSocialIdentity>,
-        expected_password_hash: &str,
+        guard: LinkGuard<'_>,
     ) -> Result<bool, SocialIdentityError>;
 
     /// Records a sign-in with the link `id` at `at`.

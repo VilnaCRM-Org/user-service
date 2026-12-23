@@ -192,13 +192,18 @@ async fn sign_out_all(pool: &PgPool, owner: &User) {
         .unwrap();
 }
 
+pub(crate) fn profile_store(pool: &PgPool) -> PgProfileStore {
+    PgProfileStore::new(pool.clone(), cache(pool), mail_outbox(), clock())
+        .with_credentials_revocation(account_revocation())
+}
+
 async fn change_password(pool: &PgPool, owner: &User) {
     let mut changed = User::restore(owner.record().clone());
     changed.set_password_hash("$2y$12$changed".to_owned());
-    PgProfileStore::new(pool.clone(), cache(pool), mail_outbox(), clock())
-        .with_credentials_revocation(account_revocation())
+    profile_store(pool)
         .store(
             &ProfileChange {
+                checked: None,
                 user: &changed,
                 revoke_others: Some(OtherSessions {
                     keep_session_id: None,

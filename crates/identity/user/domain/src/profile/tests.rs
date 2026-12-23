@@ -9,6 +9,10 @@ fn a_failed_event_is_an_internal_error_and_a_failed_store_a_transient_one() {
         ErrorClass::Internal
     );
     assert_eq!(ProfileError::Unavailable.class(), ErrorClass::Transient);
+    assert_eq!(
+        ProfileError::CredentialsChanged.class(),
+        ErrorClass::Conflict
+    );
 }
 
 #[test]

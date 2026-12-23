@@ -20,8 +20,9 @@ use super::credentials_revocation::CredentialsRevocation;
 use super::{email_change_requests, password_reset_tokens, sessions};
 use crate::cache::CachedUserRepository;
 
-/// Locks the row of the account first in the transaction and reads the address it holds now.
-const LOCK_ACCOUNT: &str = "SELECT email FROM users WHERE id = $1 FOR UPDATE";
+/// Locks the row of the account first in the transaction and reads the address and the password it
+/// holds now.
+const LOCK_ACCOUNT: &str = "SELECT email, password FROM users WHERE id = $1 FOR UPDATE";
 
 /// The columns that a profile update owns. `$3` tells whether the password changes: otherwise the
 /// password and its flag are left as the row holds them.
@@ -98,14 +99,21 @@ impl PgProfileStore {
     /// Locks the row of the account, reads its address as it is now and writes the columns that a
     /// profile update owns: the initials, the pending address and, only when the password changes,
     /// the password. The other columns (a password that a reset wrote, the two-factor settings, the
-    /// avatar) stay as the row holds them, whatever the copy that the update read before. Answers
+    /// avatar) stay as the row holds them, whatever the copy that the update read before. An update
+    /// that rests on a check is refused once the password or the address differs. Answers
     /// the address that the row held.
     async fn store_account(
         connection: &mut PgConnection,
         change: &ProfileChange<'_>,
     ) -> Result<String, ProfileError> {
         let record = change.user.record();
-        let address = Self::lock_account(connection, record.id.as_uuid()).await?;
+        let (address, password) = Self::lock_account(connection, record.id.as_uuid()).await?;
+        if change
+            .checked
+            .is_some_and(|read| read.email() != address || read.password_hash() != password)
+        {
+            return Err(ProfileError::CredentialsChanged);
+        }
         sqlx::query(UPDATE_PROFILE_COLUMNS)
             .bind(record.id.as_uuid())
             .bind(&record.initials)
@@ -118,12 +126,13 @@ impl PgProfileStore {
         Ok(address)
     }
 
-    /// Locks the row of the account and reads its address; an account that is gone is a failure.
+    /// Locks the row of the account and reads its address and password; an account that is gone is
+    /// a failure.
     async fn lock_account(
         connection: &mut PgConnection,
         id: uuid::Uuid,
-    ) -> Result<String, ProfileError> {
-        let locked: Option<String> = sqlx::query_scalar(LOCK_ACCOUNT)
+    ) -> Result<(String, String), ProfileError> {
+        let locked: Option<(String, String)> = sqlx::query_as(LOCK_ACCOUNT)
             .bind(id)
             .fetch_optional(connection)
             .await

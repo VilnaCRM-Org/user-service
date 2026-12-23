@@ -152,6 +152,7 @@ async fn a_password_change_revokes_the_oauth_credentials_of_the_user_only(pool: 
     store
         .store(
             &ProfileChange {
+                checked: None,
                 user: &owner,
                 revoke_others: Some(OtherSessions {
                     keep_session_id: None,
@@ -182,6 +183,7 @@ async fn a_profile_update_that_keeps_the_password_keeps_the_oauth_credentials(po
     store
         .store(
             &ProfileChange {
+                checked: None,
                 user: &ann(),
                 revoke_others: None,
                 email_change: EmailChangeWrite::Withdraw,

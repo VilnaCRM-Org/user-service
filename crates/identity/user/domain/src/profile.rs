@@ -25,6 +25,10 @@ pub enum ProfileError {
     /// An event could not be written, so nothing was stored.
     #[error(transparent)]
     Events(#[from] EventsFailed),
+    /// The password or the address of the account is no longer the one that the update checked,
+    /// so nothing was stored.
+    #[error("the credentials of the account changed during the update")]
+    CredentialsChanged,
     /// The store failed, so nothing was stored.
     #[error("the profile store is unavailable")]
     Unavailable,
@@ -34,6 +38,7 @@ impl Classified for ProfileError {
     fn class(&self) -> ErrorClass {
         match self {
             Self::Events(_) => ErrorClass::Internal,
+            Self::CredentialsChanged => ErrorClass::Conflict,
             Self::Unavailable => ErrorClass::Transient,
         }
     }
@@ -53,6 +58,9 @@ pub struct OtherSessions<'a> {
 pub struct ProfileChange<'a> {
     /// The account, as it is after the update.
     pub user: &'a User,
+    /// The account as it was read, when the update rests on a check of its password or its
+    /// address: the store refuses once either differs in the stored row.
+    pub checked: Option<&'a User>,
     /// The sessions to revoke with the reason `password_change`; `None` when the password stayed.
     pub revoke_others: Option<OtherSessions<'a>>,
     /// What the update does to the pending e-mail change of the account.
@@ -72,8 +80,9 @@ pub trait ProfileStore: std::fmt::Debug + Send + Sync {
     ///
     /// # Errors
     ///
-    /// [`ProfileError::Events`] when `events` fails and [`ProfileError::Unavailable`] when the
-    /// store fails; nothing is stored then.
+    /// [`ProfileError::Events`] when `events` fails, [`ProfileError::CredentialsChanged`] when the
+    /// account no longer has the password or the address of `checked` and
+    /// [`ProfileError::Unavailable`] when the store fails; nothing is stored then.
     async fn store(
         &self,
         change: &ProfileChange<'_>,

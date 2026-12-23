@@ -136,19 +136,12 @@ impl SetPasswordHandler {
             event_id: self.ports.ids.generate(),
             occurred_at: now,
         };
-        user.set_initial_password(hash, context)?;
-        user.cancel_email_change();
-        user.record_user_updated(None, false, context);
-        let raised = Raised {
-            recorded: user.pull_domain_events(),
-            revocation: Revocation {
-                context,
-                user_id: user.id(),
-            },
-        };
+        let checked = User::restore(user.record().clone());
+        let raised = set_first_password(&mut user, hash, context)?;
         let topic = self.ports.events_topic.as_str();
         let change = ProfileChange {
             user: &user,
+            checked: Some(&checked),
             revoke_others: Some(OtherSessions {
                 keep_session_id: command.caller.session_id(),
                 at: now,
@@ -161,7 +154,7 @@ impl SetPasswordHandler {
                 update_messages(&raised, topic, Some(revoked)).map_err(|_error| EventsFailed)
             })
             .await
-            .map_err(SetPasswordError::Store)?;
+            .map_err(not_stored)?;
         self.ports.audit.record(
             &AuditEvent::new(AuditKind::SessionRevoked, AuditSubject::User(user.id()))
                 .with_reason(RevocationReason::PasswordChange.as_str()),
@@ -187,6 +180,36 @@ impl SetPasswordHandler {
             return Err(PasswordAlreadySet.into());
         }
         Ok(user)
+    }
+}
+
+/// Gives `user` its first password, withdraws the pending e-mail change and answers the events.
+fn set_first_password(
+    user: &mut User,
+    hash: String,
+    context: EventContext,
+) -> Result<Raised, PasswordAlreadySet> {
+    user.set_initial_password(hash, context)?;
+    user.cancel_email_change();
+    user.record_user_updated(None, false, context);
+    Ok(Raised {
+        recorded: user.pull_domain_events(),
+        revocation: Revocation {
+            context,
+            user_id: user.id(),
+        },
+    })
+}
+
+/// A change of the account that overtook the first password asks for a new sign-in.
+const fn not_stored(error: ProfileError) -> SetPasswordError {
+    match error {
+        ProfileError::CredentialsChanged => {
+            SetPasswordError::StepUp(StepUpError::ReauthenticationRequired)
+        }
+        other @ (ProfileError::Events(_) | ProfileError::Unavailable) => {
+            SetPasswordError::Store(other)
+        }
     }
 }
 

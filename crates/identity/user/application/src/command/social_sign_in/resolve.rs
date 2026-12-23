@@ -6,7 +6,9 @@
 //! to, or creates a confirmed account without a known password. An unconfirmed account is never
 //! linked and never confirmed, and an account with a duplicate address is never touched.
 
-use user_domain::social::{SocialFlowError, SocialIdentity, SocialProfile, SocialProvider};
+use user_domain::social::{
+    LinkGuard, SocialFlowError, SocialIdentity, SocialProfile, SocialProvider,
+};
 use user_domain::user::{User, UserRecord, normalize_email};
 
 use super::{SocialSignInError, SocialSignInPorts};
@@ -135,8 +137,18 @@ impl<'a> Resolver<'a> {
             user_id,
             self.ports.clock.now(),
         );
-        self.ports.identities.insert(&identity).await?;
-        Ok(())
+        // The account was read without a lock. A link to one that is gone, or that has another
+        // address by now, would hand the account to the wrong owner of the address.
+        let linked = self
+            .ports
+            .identities
+            .link_if_unchanged(&identity, None, LinkGuard::Address(user.email()))
+            .await?;
+        if linked {
+            Ok(())
+        } else {
+            Err(SocialSignInError::UserNotFound)
+        }
     }
 
     /// A confirmed account whose random password its owner does not know.

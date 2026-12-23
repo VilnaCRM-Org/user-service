@@ -17,8 +17,8 @@ use shared_domain::{Clock, UuidGenerator};
 use user_domain::access_token::Principal;
 use user_domain::session::{SessionStore, SessionStoreError};
 use user_domain::social::{
-    EventsFailed, FlowRequest, LinkContext, SocialFlowError, SocialFlows, SocialIdentity,
-    SocialIdentityError, SocialIdentityRepository, SocialProvider, SocialProviders,
+    EventsFailed, FlowRequest, LinkContext, LinkGuard, SocialFlowError, SocialFlows,
+    SocialIdentity, SocialIdentityError, SocialIdentityRepository, SocialProvider, SocialProviders,
     SocialUnlinkRepository, StartedFlow,
 };
 use user_domain::user::{User, UserRepository, UserRepositoryError};
@@ -293,7 +293,11 @@ impl SocialLinkHandler {
         let stored = self
             .ports
             .identities
-            .link_if_password(&identity, tombstone.as_ref(), user.password_hash())
+            .link_if_unchanged(
+                &identity,
+                tombstone.as_ref(),
+                LinkGuard::Password(user.password_hash()),
+            )
             .await?;
         if stored {
             Ok(())

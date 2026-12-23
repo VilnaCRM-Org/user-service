@@ -16,8 +16,8 @@ use shared_domain::{Clock, Command, CommandHandler, UuidGenerator};
 use user_domain::access_token::Principal;
 use user_domain::passkey::{PasskeyCredentialStore, PasskeyStoreError};
 use user_domain::social::{
-    EventsFailed, SocialIdentity, SocialIdentityError, SocialIdentityRepository, SocialProvider,
-    UnlinkedSocialIdentity,
+    EventsFailed, LinkGuard, SocialIdentity, SocialIdentityError, SocialIdentityRepository,
+    SocialProvider, UnlinkedSocialIdentity,
 };
 use user_domain::user::{User, UserRepository, UserRepositoryError};
 
@@ -146,7 +146,8 @@ impl SocialUnlinkHandler {
             .step_up
             .assert_second_factor(&user, command.two_factor_code.as_deref())
             .await?;
-        self.remove(&identity, other_sign_in).await?;
+        self.remove(&identity, other_sign_in, user.password_hash())
+            .await?;
         Ok(self
             .ports
             .events
@@ -208,6 +209,7 @@ impl SocialUnlinkHandler {
         &self,
         identity: &SocialIdentity,
         other_sign_in: bool,
+        password_hash: &str,
     ) -> Result<(), SocialUnlinkError> {
         let current = self
             .ports
@@ -231,25 +233,34 @@ impl SocialUnlinkHandler {
         if other_sign_in {
             return Ok(());
         }
-        self.assert_a_way_remains(identity, &record).await
+        self.assert_a_way_remains(identity, &record, password_hash)
+            .await
     }
 
     /// Puts the link back when the user would be left without a way to sign in, or when that
-    /// cannot be told because the count failed.
+    /// cannot be told because the count failed. A password that changed meanwhile leaves the link
+    /// removed: a reset removes every link, and the account then has a password.
     async fn assert_a_way_remains(
         &self,
         identity: &SocialIdentity,
         record: &UnlinkedSocialIdentity,
+        password_hash: &str,
     ) -> Result<(), SocialUnlinkError> {
         let remaining = self.count(&identity.user_id).await;
         if matches!(remaining, Ok(count) if count > 0) {
             return Ok(());
         }
-        self.ports
+        let guard = LinkGuard::Password(password_hash);
+        if self
+            .ports
             .identities
-            .save_and_forget_unlink(identity, record)
-            .await?;
-        remaining.and(Err(SocialUnlinkError::LastSignInMethod))
+            .link_if_unchanged(identity, Some(record), guard)
+            .await?
+        {
+            remaining.and(Err(SocialUnlinkError::LastSignInMethod))
+        } else {
+            remaining.map(|_count| ())
+        }
     }
 }
 

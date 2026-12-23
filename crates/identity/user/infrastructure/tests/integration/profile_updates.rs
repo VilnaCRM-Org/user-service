@@ -93,6 +93,7 @@ async fn a_password_change_stores_the_account_and_revokes_the_other_sessions(poo
     store(&pool)
         .store(
             &ProfileChange {
+                checked: None,
                 user: &user,
                 revoke_others: Some(OtherSessions {
                     keep_session_id: Some("current"),
@@ -157,6 +158,7 @@ async fn a_password_change_deletes_the_pending_second_steps_of_the_user_only(poo
     store(&pool)
         .store(
             &ProfileChange {
+                checked: None,
                 user: &user,
                 revoke_others: Some(OtherSessions {
                     keep_session_id: None,
@@ -200,6 +202,7 @@ async fn an_update_without_a_password_change_leaves_every_session(pool: PgPool) 
     store(&pool)
         .store(
             &ProfileChange {
+                checked: None,
                 user: &user,
                 revoke_others: None,
                 email_change: EmailChangeWrite::Withdraw,
@@ -231,6 +234,7 @@ async fn an_event_that_cannot_be_built_stores_nothing(pool: PgPool) {
     let error = store(&pool)
         .store(
             &ProfileChange {
+                checked: None,
                 user: &user,
                 revoke_others: None,
                 email_change: EmailChangeWrite::Withdraw,
@@ -262,6 +266,7 @@ async fn a_failed_outbox_write_rolls_the_update_back(pool: PgPool) {
     let error = store(&pool)
         .store(
             &ProfileChange {
+                checked: None,
                 user: &user,
                 revoke_others: None,
                 email_change: EmailChangeWrite::Withdraw,
@@ -288,6 +293,7 @@ async fn an_address_that_another_account_owns_stores_nothing(pool: PgPool) {
     let error = store(&pool)
         .store(
             &ProfileChange {
+                checked: None,
                 user: &other,
                 revoke_others: None,
                 email_change: EmailChangeWrite::Withdraw,
@@ -356,6 +362,7 @@ async fn replace(pool: &PgPool, issue: &EmailChangeIssue) {
     store(pool)
         .store(
             &ProfileChange {
+                checked: None,
                 user: &user,
                 revoke_others: None,
                 email_change: EmailChangeWrite::Replace(issue),
@@ -479,6 +486,7 @@ async fn resubmitting_the_current_address_withdraws_the_request(pool: PgPool) {
     store(&pool)
         .store(
             &ProfileChange {
+                checked: None,
                 user: &user,
                 revoke_others: None,
                 email_change: EmailChangeWrite::Withdraw,
@@ -500,6 +508,7 @@ async fn a_change_that_keeps_the_request_leaves_the_pending_address_alone(pool: 
     store(&pool)
         .store(
             &ProfileChange {
+                checked: None,
                 user: &user,
                 revoke_others: None,
                 email_change: EmailChangeWrite::Keep,
@@ -526,6 +535,7 @@ async fn a_failed_event_leaves_no_request_behind(pool: PgPool) {
     let error = store(&pool)
         .store(
             &ProfileChange {
+                checked: None,
                 user: &user,
                 revoke_others: None,
                 email_change: EmailChangeWrite::Replace(&new_request),
@@ -554,6 +564,7 @@ async fn a_request_table_that_fails_stores_nothing(pool: PgPool) {
     let error = store(&pool)
         .store(
             &ProfileChange {
+                checked: None,
                 user: &user,
                 revoke_others: None,
                 email_change: EmailChangeWrite::Replace(&issue),
@@ -603,6 +614,7 @@ async fn a_password_change_spends_the_outstanding_reset_tokens_of_the_account_on
     store(&pool)
         .store(
             &ProfileChange {
+                checked: None,
                 user: &user,
                 revoke_others: Some(OtherSessions {
                     keep_session_id: None,
@@ -637,6 +649,7 @@ async fn an_update_that_keeps_the_password_leaves_the_reset_tokens(pool: PgPool)
     store(&pool)
         .store(
             &ProfileChange {
+                checked: None,
                 user: &user,
                 revoke_others: None,
                 email_change: EmailChangeWrite::Withdraw,
@@ -667,6 +680,7 @@ async fn change_password(
         .with_credentials_revocation(CredentialsRevocation::through(revoker))
         .store(
             &ProfileChange {
+                checked: None,
                 user: &user,
                 revoke_others: revoke_others.then_some(OtherSessions {
                     keep_session_id: None,
@@ -732,6 +746,7 @@ async fn a_profile_update_does_not_write_back_the_password_of_a_stale_copy(pool:
     store(&pool)
         .store(
             &ProfileChange {
+                checked: None,
                 user: &copy,
                 revoke_others: None,
                 email_change: EmailChangeWrite::Withdraw,
@@ -757,6 +772,7 @@ async fn a_profile_update_of_a_user_that_is_gone_is_a_store_failure(pool: PgPool
     let result = store(&pool)
         .store(
             &ProfileChange {
+                checked: None,
                 user: &copy,
                 revoke_others: None,
                 email_change: EmailChangeWrite::Withdraw,
@@ -804,6 +820,7 @@ async fn a_reset_confirmation_racing_a_password_change_of_the_same_user_never_de
         changed.set_password_hash("$2y$12$profile".to_owned());
 
         let change = ProfileChange {
+            checked: None,
             user: &changed,
             revoke_others: Some(OtherSessions {
                 keep_session_id: None,

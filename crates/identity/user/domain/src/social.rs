@@ -24,8 +24,8 @@ pub use flow::{
     STATE_TTL, SocialFlows, StartedFlow,
 };
 pub use identity::{
-    SocialIdentity, SocialIdentityError, SocialIdentityRepository, SocialUnlinkRepository,
-    UnlinkedSocialIdentity,
+    LinkGuard, SocialIdentity, SocialIdentityError, SocialIdentityRepository,
+    SocialUnlinkRepository, UnlinkedSocialIdentity,
 };
 pub use profile::SocialProfile;
 pub use provider::SocialProvider;
