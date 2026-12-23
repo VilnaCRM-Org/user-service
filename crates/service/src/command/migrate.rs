@@ -2,13 +2,15 @@
 //! migration or revert the most recently applied one. Output is plain text.
 
 use std::error::Error;
+use std::fmt;
 use std::io::{self, Write};
 use std::process::ExitCode;
 use std::time::Duration;
 
 use shared_infrastructure::persistence::{MIGRATOR, connect_lazy_as};
-use sqlx::migrate::{Migrate as _, Migrator};
-use sqlx::{ConnectOptions as _, PgPool};
+use sqlx::migrate::{Migrate as _, Migration, Migrator};
+use sqlx::pool::PoolConnection;
+use sqlx::{ConnectOptions as _, PgPool, Postgres};
 use tokio::runtime::Runtime;
 use tokio::time::Instant;
 
@@ -21,14 +23,17 @@ mod indexes;
 /// Pause between two attempts to reach the database.
 const ATTEMPT_INTERVAL: Duration = Duration::from_secs(1);
 
+/// The exit status for an index that stays invalid until somebody repairs it.
+const INVALID_INDEX: u8 = 3;
+
 /// Applies the pending migrations or, with the action `revert`, reverts the most recent one.
 ///
 /// Applying prints `applied <n> migration(s)` and then fails when an index of the schema was left
 /// invalid; reverting prints `reverted <version>` or `nothing to revert`.
 ///
-/// Returns 0 on success, 1 when the database stays unreachable, a migration fails or an index is
-/// invalid (the error is printed as `error: <message>`) and 2 for an invalid configuration, which
-/// is reported as one line `<VARIABLE>: <reason>` per problem.
+/// Returns 0 on success, 1 when the database stays unreachable or a migration fails, 3 when an
+/// index is invalid (the error is printed as `error: <message>`) and 2 for an invalid
+/// configuration, which is reported as one line `<VARIABLE>: <reason>` per problem.
 pub fn run(args: &MigrateArgs, stdout: &mut dyn Write, stderr: &mut dyn Write) -> ExitCode {
     let outcome = match MigrateSettings::from_args(args) {
         Ok(settings) => execute(&settings, args.action, stdout, stderr).map_err(Failure::Run),
@@ -36,7 +41,7 @@ pub fn run(args: &MigrateArgs, stdout: &mut dyn Write, stderr: &mut dyn Write) -
     };
     match outcome {
         Ok(()) => ExitCode::SUCCESS,
-        Err(Failure::Run(error)) => command::failure(&*error, stderr),
+        Err(Failure::Run(error)) => run_failure(&*error, stderr),
         Err(Failure::Rejected(errors)) => reject(&errors, stderr)
             .map_or_else(|error| command::failure(&error, stderr), |()| rejected()),
     }
@@ -45,6 +50,17 @@ pub fn run(args: &MigrateArgs, stdout: &mut dyn Write, stderr: &mut dyn Write) -
 enum Failure {
     Run(Box<dyn Error>),
     Rejected(ConfigErrors),
+}
+
+/// Prints the error of a run. An invalid index has a status of its own: a retry cannot help, so
+/// the Job of the chart gives up at once.
+fn run_failure(error: &(dyn Error + 'static), stderr: &mut dyn Write) -> ExitCode {
+    let status = command::failure(error, stderr);
+    if error.is::<InvalidIndexes>() {
+        ExitCode::from(INVALID_INDEX)
+    } else {
+        status
+    }
 }
 
 fn rejected() -> ExitCode {
@@ -91,6 +107,18 @@ fn execute(
     Ok(())
 }
 
+/// The indexes that `migrate` found invalid, as the text that says how to repair them.
+#[derive(Debug)]
+struct InvalidIndexes(String);
+
+impl fmt::Display for InvalidIndexes {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str(&self.0)
+    }
+}
+
+impl Error for InvalidIndexes {}
+
 /// Reports every index that is still being built and fails when one was left invalid.
 fn check_indexes(
     runtime: &Runtime,
@@ -102,7 +130,8 @@ fn check_indexes(
         let notice = indexes::in_progress_message(index);
         writeln!(stderr, "{notice}")?;
     }
-    indexes::repair_message(&found).map_or_else(|| Ok(()), |message| Err(message.into()))
+    indexes::repair_message(&found)
+        .map_or_else(|| Ok(()), |message| Err(InvalidIndexes(message).into()))
 }
 
 /// Writes `reverted <version>` or `nothing to revert`.
@@ -187,16 +216,46 @@ pub async fn apply(pool: &PgPool, migrator: &Migrator) -> Result<usize, Box<dyn 
     connection
         .ensure_migrations_table(&migrator.table_name)
         .await?;
-    let before = connection
+    let applied = connection
         .list_applied_migrations(&migrator.table_name)
-        .await?
-        .len();
+        .await?;
+    for migration in migrator.iter().filter(|migration| {
+        !migration.migration_type.is_down_migration()
+            && applied.iter().all(|done| done.version != migration.version)
+    }) {
+        run_up_to(pool, &mut connection, migrator, migration).await?;
+    }
+    // Checks every applied migration against the sources.
     migrator.run(&mut *connection).await?;
     let after = connection
         .list_applied_migrations(&migrator.table_name)
         .await?
         .len();
-    Ok(after.saturating_sub(before))
+    Ok(after.saturating_sub(applied.len()))
+}
+
+/// Applies `migration` and every pending one before it.
+///
+/// A migration outside a transaction builds an index concurrently or backfills in batches: it
+/// blocks no reader or writer while it waits for a lock, and a wait that is cut short leaves an
+/// invalid index. It runs on a connection without a lock timeout, so that only the statement
+/// timeout bounds it.
+async fn run_up_to(
+    pool: &PgPool,
+    connection: &mut PoolConnection<Postgres>,
+    migrator: &Migrator,
+    migration: &Migration,
+) -> Result<(), Box<dyn Error>> {
+    if migration.no_tx {
+        let options = pool.connect_options().as_ref().clone();
+        let mut patient = options.options([("lock_timeout", "0")]).connect().await?;
+        migrator.run_to(migration.version, &mut patient).await?;
+    } else {
+        migrator
+            .run_to(migration.version, &mut **connection)
+            .await?;
+    }
+    Ok(())
 }
 
 /// Reverts the most recently applied migration of `migrator` and returns its version, or `None`

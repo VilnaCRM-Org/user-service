@@ -1,15 +1,17 @@
 //! `service migrate` and `service migrate revert` against a database of its own.
 
 use std::fs::File;
-use std::process::Stdio;
+use std::process::{Output, Stdio};
 use std::time::Duration;
 
 use shared_infrastructure::persistence::migrator::MIGRATOR;
 use sqlx::{PgPool, Postgres, Transaction};
+use tokio::task::JoinHandle;
 use tokio::time::Instant;
 
 use crate::support::{
-    DEAD_DATABASE_URL, Scratch, direct_database_url, silent_listener, stderr, stdout,
+    DEAD_DATABASE_URL, Scratch, direct_database_url, from_environment, silent_listener, stderr,
+    stdout,
 };
 
 /// What a process start and the output handling may add to a wait that is bounded by its timeout.
@@ -279,6 +281,8 @@ fn production_refuses_an_unencrypted_migration_connection() {
 
 /// The migration that creates `oauth2_refresh_tokens_client_idx` concurrently, and the one before it.
 const BEFORE_CONCURRENT_INDEX: i64 = 20_271_201_000_100;
+/// The migration before the one that adds columns to the same table in a transaction.
+const BEFORE_OWNER_COLUMN: i64 = 20_271_101_000_000;
 const INDEX: &str = "public.oauth2_refresh_tokens_client_idx";
 
 /// A transaction that wrote the table of [`INDEX`] and stays open: a concurrent build waits for it.
@@ -300,7 +304,7 @@ async fn index_is_valid(pool: &PgPool) -> bool {
 }
 
 #[sqlx::test(migrations = false)]
-async fn an_index_that_a_lock_timeout_left_invalid_fails_every_later_run_until_it_is_repaired(
+async fn an_index_that_a_timeout_left_invalid_fails_every_later_run_until_it_is_repaired(
     pool: PgPool,
 ) {
     MIGRATOR
@@ -312,19 +316,19 @@ async fn an_index_that_a_lock_timeout_left_invalid_fails_every_later_run_until_i
     let variables = [
         ("APP_ENV", "test"),
         ("DATABASE_URL", url.as_str()),
-        ("DATABASE_LOCK_TIMEOUT", "1s"),
+        ("DATABASE_STATEMENT_TIMEOUT", "1s"),
     ];
     let writer = open_writer(&pool).await;
     let timed_out = scratch.run(&["migrate"], &variables);
     writer.rollback().await.unwrap();
     assert_eq!(timed_out.status.code(), Some(1));
-    assert!(stderr(&timed_out).contains("lock timeout"));
+    assert!(stderr(&timed_out).contains("statement timeout"));
 
     // The retry skips the index by its name and records the migration; the next run has nothing
     // pending. Both must say that the index is broken.
     for _ in 0..2 {
         let retry = scratch.run(&["migrate"], &variables);
-        assert_eq!(retry.status.code(), Some(1), "{}", stdout(&retry));
+        assert_eq!(retry.status.code(), Some(3), "{}", stdout(&retry));
         assert_eq!(
             stderr(&retry),
             format!(
@@ -359,7 +363,7 @@ async fn an_index_that_another_session_is_still_building_is_reported_as_in_progr
     });
     while !sqlx::query_scalar::<_, bool>(
         "SELECT EXISTS (SELECT 1 FROM pg_stat_progress_create_index \
-         WHERE datname = current_database() AND index_relid <> 0)",
+         WHERE datname = current_database() AND relid <> 0)",
     )
     .fetch_one(&pool)
     .await
@@ -378,4 +382,251 @@ async fn an_index_that_another_session_is_still_building_is_reported_as_in_progr
         "index public.probe_idx is still being built by another session: run migrate again once it \
          has finished\n"
     );
+}
+
+/// Waits until PostgreSQL reports a concurrent build in the database of `pool`.
+async fn until_building(pool: &PgPool) {
+    while !sqlx::query_scalar::<_, bool>(
+        "SELECT EXISTS (SELECT 1 FROM pg_stat_progress_create_index \
+         WHERE datname = current_database() AND relid <> 0)",
+    )
+    .fetch_one(pool)
+    .await
+    .unwrap()
+    {
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+}
+
+/// Runs `statement`, a concurrent build, on a connection of `pool` while the caller goes on.
+fn start_build(pool: &PgPool, statement: &'static str) -> JoinHandle<()> {
+    let pool = pool.clone();
+    tokio::spawn(async move {
+        sqlx::query(statement).execute(&pool).await.unwrap();
+    })
+}
+
+fn migrate(url: &str) -> Output {
+    Scratch::new().run(&["migrate"], &[("APP_ENV", "test"), ("DATABASE_URL", url)])
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_migration_in_a_transaction_gives_up_after_the_lock_timeout(pool: PgPool) {
+    MIGRATOR.run_to(BEFORE_OWNER_COLUMN, &pool).await.unwrap();
+    let url = direct_database_url(&pool).await;
+    let writer = open_writer(&pool).await;
+
+    let output = Scratch::new().run(
+        &["migrate"],
+        &[
+            ("APP_ENV", "test"),
+            ("DATABASE_URL", &url),
+            ("DATABASE_LOCK_TIMEOUT", "500ms"),
+        ],
+    );
+    writer.rollback().await.unwrap();
+
+    assert_eq!(output.status.code(), Some(1));
+    assert!(
+        stderr(&output).contains("lock timeout"),
+        "{}",
+        stderr(&output)
+    );
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_migration_outside_a_transaction_waits_longer_than_the_lock_timeout(pool: PgPool) {
+    MIGRATOR
+        .run_to(BEFORE_CONCURRENT_INDEX, &pool)
+        .await
+        .unwrap();
+    let url = direct_database_url(&pool).await;
+    let writer = open_writer(&pool).await;
+
+    let run = tokio::task::spawn_blocking(move || {
+        Scratch::new().run(
+            &["migrate"],
+            &[
+                ("APP_ENV", "test"),
+                ("DATABASE_URL", &url),
+                ("DATABASE_LOCK_TIMEOUT", "500ms"),
+            ],
+        )
+    });
+    until_building(&pool).await;
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    writer.rollback().await.unwrap();
+    let output = run.await.unwrap();
+
+    assert!(output.status.success(), "{}", stderr(&output));
+    assert!(index_is_valid(&pool).await);
+}
+
+/// During a rebuild the invalid index is the new copy, which the progress view does not name.
+#[sqlx::test(migrations = false)]
+async fn an_index_that_is_being_rebuilt_is_reported_as_in_progress(pool: PgPool) {
+    MIGRATOR.run(&pool).await.unwrap();
+    let url = direct_database_url(&pool).await;
+    let writer = open_writer(&pool).await;
+    let build = start_build(
+        &pool,
+        "REINDEX INDEX CONCURRENTLY public.oauth2_refresh_tokens_client_idx",
+    );
+    until_building(&pool).await;
+
+    let output = migrate(&url);
+    writer.rollback().await.unwrap();
+    build.await.unwrap();
+
+    assert!(output.status.success(), "{}", stderr(&output));
+    assert_eq!(
+        stderr(&output),
+        format!(
+            "index {INDEX}_ccnew is still being built by another session: run migrate again once \
+             it has finished\n"
+        )
+    );
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_copy_that_a_failed_rebuild_leaves_is_to_be_dropped(pool: PgPool) {
+    MIGRATOR.run(&pool).await.unwrap();
+    let url = direct_database_url(&pool).await;
+    let writer = open_writer(&pool).await;
+    let mut rebuild = pool.acquire().await.unwrap();
+    sqlx::query("SET statement_timeout = '1s'")
+        .execute(&mut *rebuild)
+        .await
+        .unwrap();
+    sqlx::query("REINDEX INDEX CONCURRENTLY public.oauth2_refresh_tokens_client_idx")
+        .execute(&mut *rebuild)
+        .await
+        .unwrap_err();
+    writer.rollback().await.unwrap();
+
+    let output = migrate(&url);
+
+    assert_eq!(output.status.code(), Some(3), "{}", stderr(&output));
+    assert_eq!(
+        stderr(&output),
+        format!(
+            "error: invalid index {INDEX}_ccnew, PostgreSQL does not use it: repair it over the \
+             migration connection with `DROP INDEX CONCURRENTLY {INDEX}_ccnew;`\n"
+        )
+    );
+}
+
+/// Leaves `probe_idx` of `schema` invalid: a concurrent build of a unique index on duplicate rows.
+async fn leave_invalid_index(pool: &PgPool, schema: &str) {
+    for statement in [
+        format!("CREATE SCHEMA IF NOT EXISTS {schema}"),
+        format!("CREATE TABLE {schema}.probe (a INT)"),
+        format!("INSERT INTO {schema}.probe VALUES (1), (1)"),
+    ] {
+        sqlx::query(sqlx::AssertSqlSafe(statement))
+            .execute(pool)
+            .await
+            .unwrap();
+    }
+    sqlx::query(sqlx::AssertSqlSafe(format!(
+        "CREATE UNIQUE INDEX CONCURRENTLY probe_idx ON {schema}.probe (a)"
+    )))
+    .execute(pool)
+    .await
+    .unwrap_err();
+}
+
+#[sqlx::test(migrations = false)]
+async fn an_invalid_index_of_another_schema_is_not_this_service_s(pool: PgPool) {
+    MIGRATOR.run(&pool).await.unwrap();
+    let url = direct_database_url(&pool).await;
+    leave_invalid_index(&pool, "elsewhere").await;
+
+    let output = migrate(&url);
+
+    assert!(output.status.success(), "{}", stderr(&output));
+    assert_eq!(stderr(&output), "");
+}
+
+/// The URL of a login that may migrate the database of `pool` and may not see what the sessions of
+/// the test login are doing: the application login of the compose stack.
+async fn unprivileged_migrator(pool: &PgPool) -> String {
+    let [role, password] = ["DB_USER", "DB_PASSWORD"]
+        .map(|name| from_environment(name).unwrap().into_string().unwrap());
+    for statement in [
+        format!("GRANT USAGE, CREATE ON SCHEMA public TO {role}"),
+        format!("GRANT SELECT ON _sqlx_migrations TO {role}"),
+    ] {
+        sqlx::query(sqlx::AssertSqlSafe(statement))
+            .execute(pool)
+            .await
+            .unwrap();
+    }
+    let url = direct_database_url(pool).await;
+    let (scheme, rest) = url.split_once("://").unwrap();
+    let (_, host) = rest.rsplit_once('@').unwrap();
+    format!("{scheme}://{role}:{password}@{host}")
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_build_that_the_role_cannot_see_counts_as_in_progress(pool: PgPool) {
+    MIGRATOR.run(&pool).await.unwrap();
+    let url = unprivileged_migrator(&pool).await;
+    let writer = open_writer(&pool).await;
+    let build = start_build(
+        &pool,
+        "CREATE INDEX CONCURRENTLY probe_idx ON oauth2_refresh_tokens (client)",
+    );
+    until_building(&pool).await;
+
+    let output = migrate(&url);
+    writer.rollback().await.unwrap();
+    build.await.unwrap();
+
+    assert!(output.status.success(), "{}", stderr(&output));
+    assert!(
+        stderr(&output).contains("public.probe_idx is still being built"),
+        "{}",
+        stderr(&output)
+    );
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_build_in_another_database_does_not_hide_an_invalid_index(pool: PgPool) {
+    MIGRATOR.run(&pool).await.unwrap();
+    let url = unprivileged_migrator(&pool).await;
+    leave_invalid_index(&pool, "public").await;
+    let other = format!("other_{}", std::process::id());
+    sqlx::query(sqlx::AssertSqlSafe(format!("CREATE DATABASE {other}")))
+        .execute(&pool)
+        .await
+        .unwrap();
+    let elsewhere = PgPool::connect_with(pool.connect_options().as_ref().clone().database(&other))
+        .await
+        .unwrap();
+    sqlx::query("CREATE TABLE probe (a INT)")
+        .execute(&elsewhere)
+        .await
+        .unwrap();
+    let mut writer = elsewhere.begin().await.unwrap();
+    sqlx::query("LOCK TABLE probe IN ROW EXCLUSIVE MODE")
+        .execute(&mut *writer)
+        .await
+        .unwrap();
+    let build = start_build(
+        &elsewhere,
+        "CREATE INDEX CONCURRENTLY probe_idx ON probe (a)",
+    );
+    until_building(&elsewhere).await;
+
+    let output = migrate(&url);
+    writer.rollback().await.unwrap();
+    build.await.unwrap();
+    elsewhere.close().await;
+    sqlx::query(sqlx::AssertSqlSafe(format!("DROP DATABASE {other}")))
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    assert_eq!(output.status.code(), Some(3), "{}", stderr(&output));
 }

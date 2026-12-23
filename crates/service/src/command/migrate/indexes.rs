@@ -10,8 +10,9 @@ pub(super) struct InvalidIndex {
     pub(super) name: String,
     /// The new or old copy that a failed `REINDEX CONCURRENTLY` leaves beside the index.
     pub(super) leftover: bool,
-    /// Another session may still be building it. A role that may not see that session's progress
-    /// cannot tell which index it builds, so any such build in this database counts.
+    /// Another session may still be building it. A build is matched by its table, because a
+    /// `REINDEX CONCURRENTLY` does not name the invalid copy it builds. A role that may not see
+    /// that session's progress cannot tell the table, so any such build in this database counts.
     pub(super) building: bool,
 }
 
@@ -24,7 +25,7 @@ pub(super) async fn invalid(pool: &PgPool) -> Result<Vec<InvalidIndex>, sqlx::Er
          c.relname ~ '_cc(new|old)[0-9]*$' AS leftover, \
          EXISTS (SELECT 1 FROM pg_stat_progress_create_index p \
                  WHERE p.datname = current_database() \
-                   AND (p.index_relid = i.indexrelid OR p.index_relid IS NULL)) AS building \
+                   AND (p.relid = i.indrelid OR p.relid IS NULL)) AS building \
          FROM pg_index i \
          JOIN pg_class c ON c.oid = i.indexrelid \
          JOIN pg_namespace n ON n.oid = c.relnamespace \
