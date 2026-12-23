@@ -46,6 +46,11 @@ image-findings-issue-selftest: ## Prove that the writer of the image-scan issue 
 ensure-secured-valkey: ## Start the Valkey with ACL users and the TLS-only Valkey of the integration tests unless this shell is the development container
 	@[ "$(IN_DEV_CONTAINER)" = 1 ] || $(MAKE) --no-print-directory start-deps DEPS='valkey-acl valkey-certs valkey-tls'
 
+# Kept here and not in the Makefile, which the template sync overwrites.
+SECURED_VALKEY_TARGETS := integration-tests integration-tests-pooler all-tests tests-with-coverage coverage-xml coverage-html \
+	mutation-tests mutation-tests-diff schema-compat
+$(SECURED_VALKEY_TARGETS): ensure-secured-valkey
+
 ROUTES_FILE := deploy/routes/user-service.json
 ROUTES_EXPORT_CMD = cargo run --locked --quiet -p service -- routes-export
 
