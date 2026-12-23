@@ -16,16 +16,20 @@ Outbox: events are not published and mails are not sent (they queue in `outbox_m
 
 ```sh
 NS=users                # the namespace of the release
-REL=user-service        # the release name; the objects are <REL>-user-service-web and so on
+REL=user-service        # the release name
+case $REL in *user-service*) FULL=$REL ;; *) FULL=$REL-user-service ;; esac   # the chart does not repeat its name; with fullnameOverride, set FULL to it
+kubectl -n $NS get configmap "$FULL" >/dev/null || { echo "no ConfigMap $FULL: correct NS, REL or FULL" >&2; unset FULL; }
+OUTBOX=$(kubectl -n $NS get deploy -l app.kubernetes.io/instance=$REL,app.kubernetes.io/component=worker-outbox -o name)   # by label: a long release name cuts the name
+EVENTS=$(kubectl -n $NS get deploy -l app.kubernetes.io/instance=$REL,app.kubernetes.io/component=worker-events -o name)   # by label: a long release name cuts the name
 ```
 
 ```sh
-kubectl -n $NS get deploy,pods -l app.kubernetes.io/instance=$REL -l 'app.kubernetes.io/component in (worker-outbox, worker-events)'
-kubectl -n $NS describe deploy/$REL-user-service-worker-outbox | sed -n '/Conditions/,/Events/p'
-kubectl -n $NS logs deploy/$REL-user-service-worker-outbox -c outbox-relay --tail=100
-kubectl -n $NS logs deploy/$REL-user-service-worker-outbox -c mail-relay --tail=100
-kubectl -n $NS logs deploy/$REL-user-service-worker-events -c consume --tail=100
-kubectl -n $NS exec deploy/$REL-user-service-worker-events -- /app/service healthcheck --worker
+kubectl -n $NS get deploy,pods -l "app.kubernetes.io/instance=$REL,app.kubernetes.io/component in (worker-outbox,worker-events)"
+kubectl -n $NS describe "${OUTBOX:?}" | sed -n '/Conditions/,/Events/p'
+kubectl -n $NS logs "${OUTBOX:?}" -c outbox-relay --tail=100
+kubectl -n $NS logs "${OUTBOX:?}" -c mail-relay --tail=100
+kubectl -n $NS logs "${EVENTS:?}" -c consume --tail=100
+kubectl -n $NS exec "${EVENTS:?}" -- /app/service healthcheck --worker
 psql "$DATABASE_URL" -c "select count(*), min(occurred_at) from outbox_messages where published_at is null"
 ```
 

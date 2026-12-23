@@ -10,8 +10,9 @@ use test_support::id::SequenceUuidGenerator;
 use test_support::users::{InMemoryUsers, record as user_record};
 use user_domain::access_token::{Principal, ROLE_USER};
 use user_domain::passkey::{
-    PasskeyChallenge, PasskeyChallengeStore, PasskeyCredential, PasskeyCredentialStore,
-    PasskeyEventSink, PasskeyEventsFailed, PasskeyPurpose, PasskeyStoreError, PasskeyUsage,
+    GuardedSave, PasskeyChallenge, PasskeyChallengeStore, PasskeyCredential,
+    PasskeyCredentialStore, PasskeyEventSink, PasskeyEventsFailed, PasskeyPurpose,
+    PasskeyStoreError, PasskeyUsage,
 };
 
 use crate::command::sign_in::doubles::RecordedAudit;
@@ -170,11 +171,17 @@ impl PasskeyChallengeStore for MemoryChallenges {
 
 /// Keeps the credentials; a second credential with one credential id is refused.
 #[derive(Debug, Default)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "one switch per failure that a test sets"
+)]
 pub(crate) struct MemoryCredentials {
     pub(crate) rows: Mutex<Vec<PasskeyCredential>>,
     pub(crate) failing: bool,
     /// Only the removal fails.
     pub(crate) delete_failing: bool,
+    /// The password of the account changes before a guarded save.
+    pub(crate) password_changed: bool,
 }
 
 impl MemoryCredentials {
@@ -189,11 +196,9 @@ impl MemoryCredentials {
     pub(crate) fn all(&self) -> Vec<PasskeyCredential> {
         locked(&self.rows).clone()
     }
-}
 
-#[async_trait]
-impl PasskeyCredentialStore for MemoryCredentials {
-    async fn save(&self, credential: &PasskeyCredential) -> Result<bool, PasskeyStoreError> {
+    /// Stores `credential` unless its credential id is stored; answers whether it did.
+    pub(crate) fn save(&self, credential: &PasskeyCredential) -> Result<bool, PasskeyStoreError> {
         self.check()?;
         let mut rows = locked(&self.rows);
         if rows
@@ -205,6 +210,24 @@ impl PasskeyCredentialStore for MemoryCredentials {
         rows.push(credential.clone());
         drop(rows);
         Ok(true)
+    }
+}
+
+#[async_trait]
+impl PasskeyCredentialStore for MemoryCredentials {
+    async fn save_if_password(
+        &self,
+        credential: &PasskeyCredential,
+        _expected_password_hash: &str,
+    ) -> Result<GuardedSave, PasskeyStoreError> {
+        if self.password_changed {
+            return Ok(GuardedSave::PasswordChanged);
+        }
+        Ok(if self.save(credential)? {
+            GuardedSave::Stored
+        } else {
+            GuardedSave::Taken
+        })
     }
 
     async fn record_usage(

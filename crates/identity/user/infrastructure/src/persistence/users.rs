@@ -14,7 +14,7 @@ use sqlx::{PgConnection, PgPool, Row as _};
 use time::OffsetDateTime;
 use user_domain::deletion::UnconfirmedAccounts;
 use user_domain::user::{
-    AccountPresence, AccountState, AvatarKey, SavedUser, User, UserColumn, UserRecord,
+    AccountState, AccountStates, AvatarKey, SavedUser, User, UserColumn, UserRecord,
     UserRepository, UserRepositoryError, normalize_email,
 };
 
@@ -412,7 +412,7 @@ fn read_failed(error: &sqlx::Error) -> UserRepositoryError {
 }
 
 #[async_trait]
-impl AccountPresence for PgUserRepository {
+impl AccountStates for PgUserRepository {
     async fn account(&self, email: &str) -> Result<Option<AccountState>, UserRepositoryError> {
         self.account_of(ACCOUNT, email).await
     }
@@ -432,16 +432,21 @@ impl AccountPresence for PgUserRepository {
 ///
 /// # Errors
 ///
-/// The error of the database.
+/// The error of the database; an address that no account holds is `RowNotFound`, so that a change
+/// never revokes credentials without raising the epoch that goes with them.
 pub async fn bump_credentials_epoch(
     connection: &mut PgConnection,
     email: &str,
 ) -> Result<(), sqlx::Error> {
-    sqlx::query("UPDATE users SET credentials_epoch = credentials_epoch + 1 WHERE email = $1")
-        .bind(email)
-        .execute(connection)
-        .await
-        .map(|_updated| ())
+    let updated =
+        sqlx::query("UPDATE users SET credentials_epoch = credentials_epoch + 1 WHERE email = $1")
+            .bind(email)
+            .execute(connection)
+            .await?;
+    if updated.rows_affected() == 0 {
+        return Err(sqlx::Error::RowNotFound);
+    }
+    Ok(())
 }
 
 #[async_trait]

@@ -175,14 +175,17 @@ impl AuthorizationCodeGrant {
         user: Option<&str>,
         before: Option<&Account>,
         code: &TokenId,
+        (access, refresh): (&TokenId, &TokenId),
     ) -> Result<(), TokenError> {
         let Some(user) = user else {
             return Ok(());
         };
         let Ok(settled) = self.ports.owners.settled_account(user).await else {
             // Nothing of the pair reaches the client, so none of it stays usable if it can be
-            // helped; the failure of the check is the answer either way.
-            let _best_effort = self.revoke_issued(code).await;
+            // helped; the failure of the check is the answer either way. The pair is revoked by
+            // its own identifiers, which needs no search over the code.
+            let _best_effort = self.ports.refresh_tokens.withdraw(refresh).await;
+            let _best_effort = self.ports.access_tokens.withdraw(access).await;
             return Err(TokenError::Unavailable);
         };
         if settled.as_ref() == before {
@@ -333,7 +336,8 @@ impl GrantHandler for AuthorizationCodeGrant {
                 },
             )
             .await?;
-        self.confirm_owner_settled(user.as_deref(), account.as_ref(), &code.id)
+        let pair = (&access.id, &refresh.id);
+        self.confirm_owner_settled(user.as_deref(), account.as_ref(), &code.id, pair)
             .await?;
         self.confirm_unreplayed(&code.id).await?;
         Ok(TokenResponse {

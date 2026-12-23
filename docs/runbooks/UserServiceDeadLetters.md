@@ -18,12 +18,15 @@ The work of those events is not done. The broker drops a dead letter when the re
 
 ```sh
 NS=users                # the namespace of the release
-REL=user-service        # the release name; the objects are <REL>-user-service-web and so on
+REL=user-service        # the release name
+case $REL in *user-service*) FULL=$REL ;; *) FULL=$REL-user-service ;; esac   # the chart does not repeat its name; with fullnameOverride, set FULL to it
+kubectl -n $NS get configmap "$FULL" >/dev/null || { echo "no ConfigMap $FULL: correct NS, REL or FULL" >&2; unset FULL; }
+EVENTS=$(kubectl -n $NS get deploy -l app.kubernetes.io/instance=$REL,app.kubernetes.io/component=worker-events -o name)   # by label: a long release name cuts the name
 ```
 
 ```sh
-kubectl -n $NS exec deploy/$REL-user-service-worker-events -- /app/service redrive --topic user.events.v1 --limit 50 --dry-run
-kubectl -n $NS logs deploy/$REL-user-service-worker-events -c consume --tail=200 | grep -i 'dead letter'
+kubectl -n $NS exec "${EVENTS:?}" -- /app/service redrive --topic user.events.v1 --limit 50 --dry-run
+kubectl -n $NS logs "${EVENTS:?}" -c consume --tail=200 | grep -i 'dead letter'
 ```
 
 ## Mitigation
@@ -34,7 +37,7 @@ kubectl -n $NS logs deploy/$REL-user-service-worker-events -c consume --tail=200
 - A record that must never be applied: do not run the command below; follow the section at the end.
 
 ```sh
-kubectl -n $NS exec deploy/$REL-user-service-worker-events -- /app/service redrive --topic user.events.v1 --limit 50
+kubectl -n $NS exec "${EVENTS:?}" -- /app/service redrive --topic user.events.v1 --limit 50
 ```
 
 - The command refuses with `holds no committed offset` on the first redrive of a cluster, or after the broker dropped the offsets. List the records with `--dry-run`, check in the logs and the incident notes that none of them was redriven before, then add `--from-oldest`.
@@ -46,8 +49,8 @@ kubectl -n $NS exec deploy/$REL-user-service-worker-events -- /app/service redri
 The service image holds no Kafka tools and no shell. Run `kafka-consumer-groups.sh` from a host or pod that has them and reaches the brokers. Production listens with SASL_SSL on port 9093, so every command needs a client configuration:
 
 ```sh
-GROUP=$(kubectl -n $NS get configmap $REL-user-service -o jsonpath='{.data.KAFKA_CONSUMER_GROUP}')
-GROUP=${GROUP:-user-service}       # the default, when the chart sets none
+GROUP=$(kubectl -n $NS get configmap "${FULL:?}" -o jsonpath='{.data.KAFKA_CONSUMER_GROUP}') \
+  && GROUP=${GROUP:-user-service} || unset GROUP      # user-service is the default, when the chart sets none
 BROKERS=kafka.kafka.svc:9093       # config.KAFKA_BOOTSTRAP_SERVERS of the release
 umask 077
 cat > client.properties <<'PROPERTIES'
@@ -65,10 +68,10 @@ A dry run that ends with `holds no committed offset` means that a redrive starts
 
 ```sh
 # For each partition, 0 to 2 (deploy/kafka/topics.yaml). Nothing of it was redriven before:
-kafka-consumer-groups.sh --bootstrap-server "$BROKERS" --command-config client.properties --group "$GROUP.redrive" \
+kafka-consumer-groups.sh --bootstrap-server "$BROKERS" --command-config client.properties --group "${GROUP:?}.redrive" \
   --topic user.events.v1.dlq:<partition> --reset-offsets --to-earliest --execute
 # Records below <first offset not yet redriven> were redriven before:
-kafka-consumer-groups.sh --bootstrap-server "$BROKERS" --command-config client.properties --group "$GROUP.redrive" \
+kafka-consumer-groups.sh --bootstrap-server "$BROKERS" --command-config client.properties --group "${GROUP:?}.redrive" \
   --topic user.events.v1.dlq:<partition> --reset-offsets --to-offset <first offset not yet redriven> --execute
 ```
 
@@ -81,20 +84,20 @@ Make sure that no other redrive runs. If the group lost its offsets, do the sect
 1. List everything that waits (if the list holds as many messages as the limit, raise the limit):
 
    ```sh
-   kubectl -n $NS exec deploy/$REL-user-service-worker-events -- /app/service redrive --topic user.events.v1 --limit 1000 --dry-run
+   kubectl -n $NS exec "${EVENTS:?}" -- /app/service redrive --topic user.events.v1 --limit 1000 --dry-run
    ```
 
 2. Note the partition P and the offset O of the forbidden record. Count N: the lines of `user.events.v1.dlq[P]` with an offset below O. Lines of other partitions do not count. With more than one forbidden record, take the smallest N of them.
 3. If N is above 0, redrive at most N, right after the dry run, and go back to step 1. Part of the limit may go to other partitions, so it can take several rounds:
 
    ```sh
-   kubectl -n $NS exec deploy/$REL-user-service-worker-events -- /app/service redrive --topic user.events.v1 --limit <N>
+   kubectl -n $NS exec "${EVENTS:?}" -- /app/service redrive --topic user.events.v1 --limit <N>
    ```
 
 4. If N is 0, move the group past the record:
 
    ```sh
-   kafka-consumer-groups.sh --bootstrap-server "$BROKERS" --command-config client.properties --group "$GROUP.redrive" \
+   kafka-consumer-groups.sh --bootstrap-server "$BROKERS" --command-config client.properties --group "${GROUP:?}.redrive" \
      --topic user.events.v1.dlq:<P> --reset-offsets --to-offset <O + 1> --execute
    ```
 

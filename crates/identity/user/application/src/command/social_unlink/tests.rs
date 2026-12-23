@@ -9,7 +9,7 @@ use test_support::id::SequenceUuidGenerator;
 use test_support::users::InMemoryUsers;
 use user_domain::access_token::Principal;
 use user_domain::social::{
-    SocialIdentity, SocialIdentityError, SocialIdentityRepository, SocialProvider,
+    LinkGuard, SocialIdentity, SocialIdentityError, SocialIdentityRepository, SocialProvider,
     UnlinkedSocialIdentity,
 };
 use user_domain::user::UserRecord;
@@ -19,6 +19,7 @@ use crate::command::passkey_registration::doubles::MemoryCredentials;
 use crate::command::passkey_sign_in::doubles::credential;
 use crate::command::social_link::doubles::{RecordedEvents, events};
 use crate::command::social_sign_in::doubles::MemoryIdentities;
+use crate::command::social_sign_in::doubles::Overtaken;
 use crate::command::two_factor::doubles::{
     ENCRYPTED, MemoryStore, USER_ID, caller, now, user_record,
 };
@@ -48,15 +49,22 @@ struct Racy {
 
 #[async_trait]
 impl SocialIdentityRepository for Racy {
-    async fn insert(&self, identity: &SocialIdentity) -> Result<(), SocialIdentityError> {
-        self.inner.insert(identity).await
+    async fn link_if_unchanged(
+        &self,
+        identity: &SocialIdentity,
+        forgotten: Option<&UnlinkedSocialIdentity>,
+        guard: LinkGuard<'_>,
+    ) -> Result<bool, SocialIdentityError> {
+        self.inner
+            .link_if_unchanged(identity, forgotten, guard)
+            .await
     }
 
     async fn touch_last_used(
         &self,
         id: &str,
         at: std::time::SystemTime,
-    ) -> Result<(), SocialIdentityError> {
+    ) -> Result<bool, SocialIdentityError> {
         self.inner.touch_last_used(id, at).await
     }
 
@@ -107,14 +115,6 @@ impl SocialIdentityRepository for Racy {
     ) -> Result<(), SocialIdentityError> {
         self.removed.store(true, Ordering::SeqCst);
         self.inner.remove_and_record_unlink(identity, record).await
-    }
-
-    async fn save_and_forget_unlink(
-        &self,
-        identity: &SocialIdentity,
-        record: &UnlinkedSocialIdentity,
-    ) -> Result<(), SocialIdentityError> {
-        self.inner.save_and_forget_unlink(identity, record).await
     }
 }
 
@@ -544,4 +544,17 @@ async fn a_failing_passkey_store_fails_the_unlink_and_keeps_the_link() {
 
     assert!(matches!(error, SocialUnlinkError::Passkeys(_)));
     assert_eq!(rig.identities.identities.lock().unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn the_link_is_not_put_back_once_the_password_has_changed() {
+    let mut parts = Parts::new().without_password();
+    parts.race = Some(Race::NoneLeft);
+    parts.identities.overtaken = Some(Overtaken::Account);
+    let rig = parts.rig();
+
+    rig.handler.handle(command("github")).await.unwrap();
+
+    assert_eq!(rig.identities.unlinks.lock().unwrap().len(), 1);
+    assert_eq!(rig.events.types().len(), 1);
 }

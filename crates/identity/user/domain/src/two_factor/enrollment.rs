@@ -32,6 +32,10 @@ pub enum EnrollmentError {
     /// confirmation of the same account won, so nothing was stored.
     #[error("two-factor authentication is already enabled")]
     AlreadyEnabled,
+    /// The password of the account is not the one of the copy that the change was made from: a
+    /// reset or another change committed in between, so nothing was stored.
+    #[error("the password of the account changed during the two-factor change")]
+    CredentialsChanged,
 }
 
 impl Classified for EnrollmentError {
@@ -39,7 +43,7 @@ impl Classified for EnrollmentError {
         match self {
             Self::Events(_) => ErrorClass::Internal,
             Self::Unavailable => ErrorClass::Transient,
-            Self::AlreadyEnabled => ErrorClass::Conflict,
+            Self::AlreadyEnabled | Self::CredentialsChanged => ErrorClass::Conflict,
         }
     }
 }
@@ -71,7 +75,9 @@ pub trait TwoFactorEnrollment: std::fmt::Debug + Send + Sync {
     /// # Errors
     ///
     /// [`EnrollmentError::Events`] when `events` fails, [`EnrollmentError::AlreadyEnabled`] when
-    /// two-factor authentication was already on (another confirmation of the account won) and
+    /// two-factor authentication was already on (another confirmation of the account won),
+    /// [`EnrollmentError::CredentialsChanged`] when the password changed since the account was
+    /// read and
     /// [`EnrollmentError::Unavailable`] when the store fails; nothing is stored then.
     async fn enable(
         &self,
@@ -79,11 +85,13 @@ pub trait TwoFactorEnrollment: std::fmt::Debug + Send + Sync {
         events: EnablingEvents<'_>,
     ) -> Result<(), EnrollmentError>;
 
-    /// Stores the account, deletes its recovery codes and appends `events`, in one transaction.
+    /// Stores the second factor of the account, deletes its recovery codes and appends `events`,
+    /// in one transaction.
     ///
     /// # Errors
     ///
-    /// [`EnrollmentError::Unavailable`] when the store fails; nothing is stored then.
+    /// [`EnrollmentError::CredentialsChanged`] when the password changed since the account was
+    /// read and [`EnrollmentError::Unavailable`] when the store fails; nothing is stored then.
     async fn disable(&self, user: &User, events: &[OutboxMessage]) -> Result<(), EnrollmentError>;
 }
 

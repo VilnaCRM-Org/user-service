@@ -362,6 +362,31 @@ fn nothing_left(credentials: Arc<MemoryCredentials>) -> Racing {
     }
 }
 
+#[tokio::test]
+async fn a_passkey_is_not_put_back_once_the_password_has_changed() {
+    let rig = Parts {
+        user: without_password(),
+        credentials: MemoryCredentials {
+            password_changed: true,
+            ..Default::default()
+        },
+        race: Some(nothing_left),
+        ..Parts::default()
+    }
+    .rig()
+    .with([
+        passkey("row-1", USER_ID, "cred-1"),
+        passkey("row-2", USER_ID, "cred-2"),
+    ]);
+
+    rig.handler
+        .remove(Some(&signed_in(USER_ID)), &remove("row-1"))
+        .await
+        .unwrap();
+
+    assert_eq!(ids(&rig), ["row-2"]);
+}
+
 fn gone(credentials: Arc<MemoryCredentials>) -> Racing {
     Racing {
         inner: credentials,
@@ -596,7 +621,14 @@ async fn the_racing_store_delegates_what_the_race_does_not_touch() {
     let credentials = Arc::new(MemoryCredentials::default());
     let racing = nothing_left(Arc::clone(&credentials));
 
-    assert!(racing.save(&stored).await.unwrap());
+    assert_eq!(
+        racing.save_if_password(&stored, "hash").await.unwrap(),
+        user_domain::passkey::GuardedSave::Stored
+    );
+    assert_eq!(
+        racing.save_if_password(&stored, "hash").await.unwrap(),
+        user_domain::passkey::GuardedSave::Taken
+    );
     assert!(
         !racing
             .record_usage(&stored, stored.record.usage())

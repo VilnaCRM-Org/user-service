@@ -891,7 +891,22 @@ async fn an_owner_check_that_fails_after_the_tokens_were_stored_revokes_them() {
     let result = server.grant.respond(&redeem(&code, &json!({}))).await;
 
     assert_eq!(result, Err(TokenError::Unavailable));
-    assert!(everything_revoked(&server));
+    assert!(
+        server
+            .refresh_tokens
+            .stored
+            .lock()
+            .unwrap()
+            .iter()
+            .all(|token| token.revoked)
+    );
+    // The access token is saved again with the mark, after the save that issued it.
+    let saved = server.fixture.tokens.saved.lock().unwrap();
+    assert_eq!(saved.len(), 2);
+    assert!(saved[1].revoked && saved[1].id == saved[0].id);
+    drop(saved);
+    // The pair is revoked by its own identifiers, so the code is not marked as replayed.
+    assert!(server.credentials.replayed.lock().unwrap().is_empty());
 }
 
 #[tokio::test]

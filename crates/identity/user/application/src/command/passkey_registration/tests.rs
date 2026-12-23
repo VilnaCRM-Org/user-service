@@ -611,6 +611,25 @@ async fn a_credential_that_does_not_verify_stores_nothing_and_burns_the_challeng
 }
 
 #[tokio::test]
+async fn a_password_that_changes_during_the_registration_stores_nothing() {
+    let mut parts = Parts::default();
+    parts.credentials.password_changed = true;
+    let rig = parts.rig().with_challenge(USER_ID);
+
+    let error = rig
+        .handler
+        .complete(Some(&signed_in(USER_ID)), &complete(""))
+        .await
+        .unwrap_err();
+
+    assert!(
+        matches!(error, PasskeyRegistrationError::Unauthenticated),
+        "{error:?}"
+    );
+    assert_eq!(rig.credentials.all(), []);
+}
+
+#[tokio::test]
 async fn a_credential_that_is_stored_already_is_a_conflict() {
     let parts = Parts::default();
     parts

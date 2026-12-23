@@ -1,6 +1,6 @@
 # Recorded gate runs
 
-The runs of the gates that the other files of this folder name and that a test name alone does not prove. Each row says what ran, on which commit, and what came out. All runs are local runs in the development sandbox on 2026-12-20 (UTC); CI does not record them. A gate that was not run in this pass is listed as such and has no number.
+The runs of the gates that the other files of this folder name and that a test name alone does not prove. Each row says what ran, on which commit, and what came out. All runs are local runs in the development sandbox, on 2026-12-20 (UTC) unless a section or a row names a later date; CI does not record them. A gate that was not run in this pass is listed as such and has no number.
 
 Source of the numbers: the run logs of the gate worker (`make` output, kept outside the repository), copied here without rounding.
 
@@ -19,6 +19,8 @@ After the merge of the security and CI speed work (merge commit `f58213b4`, whic
 This is the evidence of FR-3 and NFR-22 (matrix).
 
 ## `make soak-load-tests`, the passing run
+
+The guards of the account writes (commits `2e6167e` and `a366e83`, 2026-12-23) came after the soak runs and reruns of this file and after the mutation runs of `security-guards.md`; none of them measured or mutated that code.
 
 | Date (UTC) | HEAD | Command | Duration | Flows | Result |
 | --- | --- | --- | --- | --- | --- |

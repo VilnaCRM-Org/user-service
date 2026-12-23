@@ -5,7 +5,8 @@ use std::process::{Child, Stdio};
 use std::time::{Duration, UNIX_EPOCH};
 
 use krafka::admin::{
-    CreateTopicsOptions, ListOffsetsOptions, NewTopic, OffsetSpec, TopicPartition,
+    CreateTopicsOptions, ListConsumerGroupOffsetsOptions, ListOffsetsOptions, NewTopic, OffsetSpec,
+    TopicPartition,
 };
 use shared_domain::Clock as _;
 use shared_domain::port::messaging::{MessagePublisher as _, OutgoingRecord};
@@ -119,6 +120,26 @@ async fn a_redrive_runs_right_after_its_dry_run_and_asks_before_it_reads_from_th
     assert!(stdout(&continued).contains("redriven 0 message(s)"));
 }
 
+/// The offset that `group` committed for the one partition of `topic`.
+async fn committed(group: &str, topic: &str) -> Option<i64> {
+    let kafka = krafka::Kafka::builder(bootstrap_servers())
+        .connect()
+        .await
+        .unwrap();
+    let partition = TopicPartition::new(topic, 0);
+    let listed = kafka
+        .admin()
+        .list_consumer_group_offsets(
+            group,
+            ListConsumerGroupOffsetsOptions::default().partitions(vec![partition.clone()]),
+        )
+        .await
+        .unwrap();
+    let offset = listed[&partition].as_ref().unwrap().offset;
+    drop(kafka);
+    offset
+}
+
 /// Waits until the one partition of `topic` holds `records` records.
 async fn wait_for_records(topic: &str, records: i64) {
     let kafka = krafka::Kafka::builder(bootstrap_servers())
@@ -148,6 +169,7 @@ async fn wait_for_records(topic: &str, records: i64) {
 #[sqlx::test(migrations = false)]
 async fn what_a_redrive_published_stays_published_once_when_it_is_disturbed(pool: PgPool) {
     let group = fresh_group("disturbed");
+    let redrive_group = format!("{group}.redrive");
     let topic = format!("{group}.events");
     let topic = topic.as_str();
     create_with_dead_letters(topic).await;
@@ -197,24 +219,11 @@ async fn what_a_redrive_published_stays_published_once_when_it_is_disturbed(pool
         !interrupted.wait().unwrap().success(),
         "it had ended already"
     );
-    // The killed member keeps the partition until its session ends; the run says so meanwhile.
-    let killed = tokio::time::Instant::now();
-    let after = loop {
-        let after = scratch.run(&arguments, &variables);
-        if after.status.success() || killed.elapsed() > Duration::from_secs(90) {
-            break after;
-        }
-        assert!(
-            stderr(&after).contains("got no partition"),
-            "{}",
-            stderr(&after)
-        );
-    };
-    assert_eq!(after.status.code(), Some(0), "{}", stderr(&after));
-    assert!(
-        stdout(&after).contains("redriven 0 message(s)"),
-        "{}",
-        stdout(&after)
+    // What it published is committed, so no later run starts before it. Another run cannot be asked
+    // at once: the killed member keeps the partition until its session ends.
+    assert_eq!(
+        committed(&redrive_group, &format!("{topic}.dlq")).await,
+        Some(2)
     );
     wait_for_records(topic, 2).await;
 }

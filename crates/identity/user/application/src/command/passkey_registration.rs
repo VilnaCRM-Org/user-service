@@ -22,14 +22,14 @@ use std::sync::Arc;
 use serde_json::Value;
 use user_domain::access_token::Principal;
 use user_domain::passkey::{
-    ChallengeContext, PasskeyChallenge, PasskeyChallengeStore, PasskeyCredential,
+    ChallengeContext, GuardedSave, PasskeyChallenge, PasskeyChallengeStore, PasskeyCredential,
     PasskeyCredentialStore, PasskeyEventSink, PasskeyEventsFailed, PasskeyPurpose, PasskeyRecord,
     PasskeyStoreError, PasskeyVerifier,
 };
 use user_domain::user::{User, UserRepository, normalize_email};
 
 use crate::query::get_user::access::user_role;
-use crate::step_up::StepUp;
+use crate::step_up::{StepUp, StepUpError};
 pub use error::{PasskeyRegistrationError, PasskeyRegistrationFailure};
 use event::PasskeyRegistered;
 use shared_domain::{AuditEvent, AuditKind, AuditLog, AuditSubject, Clock, Uuid, UuidGenerator};
@@ -167,8 +167,8 @@ impl PasskeyRegistrationHandler {
     /// # Errors
     ///
     /// [`PasskeyRegistrationError::Forbidden`] for a caller without `ROLE_USER`,
-    /// [`PasskeyRegistrationError::Unauthenticated`] for a token without a subject or an account
-    /// that is gone,
+    /// [`PasskeyRegistrationError::Unauthenticated`] for a token without a subject, an account
+    /// that is gone or a password that changed while the registration ran,
     /// [`PasskeyRegistrationError::AccountUnconfirmed`] when the address is not confirmed (the
     /// challenge stays unclaimed),
     /// [`PasskeyRegistrationError::InvalidChallenge`] for a challenge that is unknown, claimed,
@@ -191,6 +191,7 @@ impl PasskeyRegistrationHandler {
         if !account.is_confirmed() {
             return Err(PasskeyRegistrationError::AccountUnconfirmed);
         }
+        self.still_signed_in(caller).await?;
         let now = self.ports.clock.now();
         let challenge = self
             .ports
@@ -214,10 +215,23 @@ impl PasskeyRegistrationHandler {
             &request.label,
             now,
         );
-        self.store(&credential).await?;
+        self.store(&credential, account.password_hash()).await?;
         self.forget(&challenge).await;
         self.announce(account.id(), now).await?;
         Ok(credential.record.credential_id)
+    }
+
+    /// Refuses a caller whose session ended since the head of the request was checked. Call it
+    /// after the account was read (see [`crate::session_guard`]).
+    async fn still_signed_in(
+        &self,
+        caller: Option<&Principal>,
+    ) -> Result<(), PasskeyRegistrationError> {
+        let guard = self.ports.step_up.session();
+        match caller {
+            Some(caller) if guard.holds(caller).await.map_err(StepUpError::from)? => Ok(()),
+            _ => Err(PasskeyRegistrationError::Unauthenticated),
+        }
     }
 
     /// Audits the registration and appends its event; the credential is stored already, so a
@@ -254,12 +268,22 @@ impl PasskeyRegistrationHandler {
         }
     }
 
-    /// Stores `credential`; a credential id that is stored already is a conflict.
-    async fn store(&self, credential: &PasskeyCredential) -> Result<(), PasskeyRegistrationError> {
-        if self.ports.credentials.save(credential).await? {
-            Ok(())
-        } else {
-            Err(PasskeyRegistrationError::CredentialTaken)
+    /// Stores `credential` while the password of the account is the one read before; a credential
+    /// id that is stored already is a conflict.
+    async fn store(
+        &self,
+        credential: &PasskeyCredential,
+        password_hash: &str,
+    ) -> Result<(), PasskeyRegistrationError> {
+        let saved = self
+            .ports
+            .credentials
+            .save_if_password(credential, password_hash)
+            .await?;
+        match saved {
+            GuardedSave::Stored => Ok(()),
+            GuardedSave::Taken => Err(PasskeyRegistrationError::CredentialTaken),
+            GuardedSave::PasswordChanged => Err(PasskeyRegistrationError::Unauthenticated),
         }
     }
 

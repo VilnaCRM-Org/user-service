@@ -120,3 +120,11 @@ fn a_busy_hasher_is_a_retryable_error_and_a_failed_one_is_not() {
         TwoFactorError::Failed(TwoFactorFailure::Hashing(_))
     ));
 }
+
+#[test]
+fn a_reset_that_runs_beside_an_enrolment_asks_to_sign_in_again() {
+    assert!(matches!(
+        TwoFactorError::from(EnrollmentError::CredentialsChanged),
+        TwoFactorError::AuthenticationRequired
+    ));
+}

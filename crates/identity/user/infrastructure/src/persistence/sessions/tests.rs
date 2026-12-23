@@ -100,7 +100,7 @@ async fn every_operation_reports_a_failed_database_as_the_store_error() {
         Err(SessionStoreError)
     );
     assert_eq!(
-        store.open_session(&session, &token, "hash").await,
+        store.open_session(&session, &token, "hash", false).await,
         Err(SessionStoreError)
     );
     assert_eq!(

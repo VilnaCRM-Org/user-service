@@ -1,0 +1,118 @@
+# Settings of the Qlty check on pull requests: what `qlty init` generates for this repository, with the
+# toolchain below. The gates of this repository are the targets of `make ci-list`.
+config_version = "0"
+
+exclude_patterns = [
+    "*_min.*",
+    "*-min.*",
+    "*.min.*",
+    "**/.yarn/**",
+    "**/*.d.ts",
+    "**/assets/**",
+    "**/bower_components/**",
+    "**/build/**",
+    "**/cache/**",
+    "**/config/**",
+    "**/db/**",
+    "**/deps/**",
+    "**/dist/**",
+    "**/extern/**",
+    "**/external/**",
+    "**/generated/**",
+    "**/Godeps/**",
+    "**/gradlew/**",
+    "**/mvnw/**",
+    "**/node_modules/**",
+    "**/protos/**",
+    "**/seed/**",
+    "**/target/**",
+    "**/templates/**",
+    "**/testdata/**",
+    "**/vendor/**",
+]
+
+test_patterns = [
+    "**/test/**",
+    "**/spec/**",
+    "**/*.test.*",
+    "**/*.spec.*",
+    "**/*_test.*",
+    "**/*_spec.*",
+    "**/test_*.*",
+    "**/spec_*.*",
+]
+
+# The toolchain of rust-toolchain.toml; change both together. The Rust version that Qlty would pick
+# does not know the style edition of rustfmt.toml and reports files that `make format-check` accepts.
+[runtimes.enabled]
+rust = "1.100.1"
+
+[smells]
+mode = "comment"
+
+[[source]]
+name = "default"
+default = true
+
+[[plugin]]
+name = "actionlint"
+
+[[plugin]]
+name = "bandit"
+
+[[plugin]]
+name = "clippy"
+
+[[plugin]]
+name = "editorconfig-checker"
+mode = "comment"
+
+[[plugin]]
+name = "eslint"
+package_file = "tests/Load/package.json"
+package_filters = ["eslint", "prettier"]
+
+[[plugin]]
+name = "gitleaks"
+
+[[plugin]]
+name = "hadolint"
+
+[[plugin]]
+name = "osv-scanner"
+
+[[plugin]]
+name = "prettier"
+package_file = "tests/Load/package.json"
+package_filters = ["prettier"]
+
+[[plugin]]
+name = "radarlint-iac"
+mode = "monitor"
+
+[[plugin]]
+name = "radarlint-python"
+mode = "comment"
+
+[[plugin]]
+name = "ripgrep"
+mode = "comment"
+
+[[plugin]]
+name = "ruff"
+drivers = ["lint"]
+
+[[plugin]]
+name = "rustfmt"
+
+[[plugin]]
+name = "shellcheck"
+
+[[plugin]]
+name = "trufflehog"
+
+[[plugin]]
+name = "yamllint"
+
+[[plugin]]
+name = "zizmor"

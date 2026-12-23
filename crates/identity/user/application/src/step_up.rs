@@ -14,6 +14,7 @@ use user_domain::user::User;
 
 use crate::command::regenerate_recovery_codes::has_recent_session;
 use crate::command::two_factor::{CodeChecker, TwoFactorError};
+use crate::session_guard::SessionGuard;
 
 /// Why a step-up check refused a change. The messages are the PHP ones.
 #[derive(Debug, thiserror::Error)]
@@ -94,8 +95,30 @@ impl StepUp {
         Self { ports }
     }
 
-    /// The session of the access token must exist and be no older than the sudo-mode window; a
-    /// revoked session still counts, as it did in PHP.
+    /// The guard of the session of a caller, for a change that needs no recent sign-in.
+    #[must_use]
+    pub fn session(&self) -> SessionGuard {
+        SessionGuard::new(
+            Arc::clone(&self.ports.sessions),
+            Arc::clone(&self.ports.clock),
+        )
+    }
+
+    /// The session of the access token must be active.
+    ///
+    /// # Errors
+    ///
+    /// [`StepUpError::ReauthenticationRequired`] for an ended or missing session and
+    /// [`StepUpError::Failed`] when the session store fails.
+    pub async fn assert_signed_in(&self, caller: &Principal) -> Result<(), StepUpError> {
+        if self.session().holds(caller).await? {
+            Ok(())
+        } else {
+            Err(StepUpError::ReauthenticationRequired)
+        }
+    }
+
+    /// The session of the access token must be active and no older than the sudo-mode window.
     ///
     /// # Errors
     ///

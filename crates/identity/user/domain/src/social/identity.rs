@@ -69,6 +69,17 @@ pub struct UnlinkedSocialIdentity {
     pub unlinked_at: SystemTime,
 }
 
+/// What has to be unchanged on the account for a link to be stored.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LinkGuard<'a> {
+    /// The password hash: a link that a signed-in user asked for, or one that is put back, must
+    /// not outlive a password reset.
+    Password(&'a str),
+    /// The address: a link made because the provider verified the same address is wrong once the
+    /// account has another one. A password reset alone proves control of that address too.
+    Address(&'a str),
+}
+
 /// Why a link or an unlink was refused or failed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 pub enum SocialIdentityError {
@@ -125,21 +136,29 @@ impl Classified for SocialIdentityError {
 /// The linked provider accounts.
 #[async_trait::async_trait]
 pub trait SocialIdentityRepository: std::fmt::Debug + Send + Sync {
-    /// Stores a new link.
+    /// Stores a new link, and deletes the record `forgotten` of an earlier unlink with it, only
+    /// while the account still has what `guard` names, in one transaction that keeps a change of
+    /// the account waiting. Answers `false`, and stores nothing, when it differs or the account is
+    /// gone.
     ///
     /// # Errors
     ///
     /// [`SocialIdentityError::ProviderAccountAlreadyLinked`] when the provider account is linked,
     /// [`SocialIdentityError::ProviderAlreadyLinked`] when the user has the provider,
     /// [`SocialIdentityError::Unavailable`] when the store fails.
-    async fn insert(&self, identity: &SocialIdentity) -> Result<(), SocialIdentityError>;
+    async fn link_if_unchanged(
+        &self,
+        identity: &SocialIdentity,
+        forgotten: Option<&UnlinkedSocialIdentity>,
+        guard: LinkGuard<'_>,
+    ) -> Result<bool, SocialIdentityError>;
 
-    /// Records a sign-in with the link `id` at `at`.
+    /// Records a sign-in with the link `id` at `at`, and answers whether the link is still there.
     ///
     /// # Errors
     ///
     /// [`SocialIdentityError::Unavailable`] when the store fails.
-    async fn touch_last_used(&self, id: &str, at: SystemTime) -> Result<(), SocialIdentityError>;
+    async fn touch_last_used(&self, id: &str, at: SystemTime) -> Result<bool, SocialIdentityError>;
 
     /// The link of a provider account.
     ///
@@ -187,22 +206,6 @@ pub trait SocialIdentityRepository: std::fmt::Debug + Send + Sync {
     /// [`SocialIdentityError::NotFound`] when the link is gone already,
     /// [`SocialIdentityError::Unavailable`] when the store fails.
     async fn remove_and_record_unlink(
-        &self,
-        identity: &SocialIdentity,
-        record: &UnlinkedSocialIdentity,
-    ) -> Result<(), SocialIdentityError>;
-
-    /// In one transaction: stores the link and deletes the record of an earlier unlink, so a crash
-    /// can never leave a stale record behind. It undoes
-    /// [`remove_and_record_unlink`](Self::remove_and_record_unlink) and also serves an explicit
-    /// re-link.
-    ///
-    /// # Errors
-    ///
-    /// [`SocialIdentityError::ProviderAccountAlreadyLinked`],
-    /// [`SocialIdentityError::ProviderAlreadyLinked`] and [`SocialIdentityError::Unavailable`] as
-    /// [`insert`](Self::insert) does.
-    async fn save_and_forget_unlink(
         &self,
         identity: &SocialIdentity,
         record: &UnlinkedSocialIdentity,

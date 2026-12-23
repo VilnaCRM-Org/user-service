@@ -1,4 +1,5 @@
 {{- if .Values.workers.outbox.enabled }}
+{{- include "user-service.validateDeploymentNames" . }}
 {{- $component := "worker-outbox" }}
 {{- $ctx := dict "root" . "component" $component }}
 apiVersion: apps/v1

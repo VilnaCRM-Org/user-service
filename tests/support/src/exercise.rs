@@ -15,7 +15,7 @@ use user_domain::session::{
     PendingTwoFactor, RefreshToken, RevocationReason, Session, SessionStore,
 };
 use user_domain::social::{
-    SocialIdentity, SocialIdentityRepository, SocialProvider, SocialProviderClient,
+    LinkGuard, SocialIdentity, SocialIdentityRepository, SocialProvider, SocialProviderClient,
     SocialUnlinkRepository, UnlinkedSocialIdentity,
 };
 use user_domain::user::{User, UserColumn, UserRepository};
@@ -151,13 +151,17 @@ pub async fn passkey_credentials(store: &dyn PasskeyCredentialStore) {
     let now = SystemTime::UNIX_EPOCH;
     let credential =
         PasskeyCredential::register("k".to_owned(), "u".to_owned(), record(), "label", now);
-    let _answer = store.save(&credential).await;
+    saves(store, &credential).await;
     let _answer = store.record_usage(&credential, record().usage()).await;
     let _answer = store.delete("k").await;
     let _answer = store.delete_by_user_id("u").await;
     let _answer = store.find_by_credential_id("Y3JlZA").await;
     let _answer = store.find_by_user_id("u").await;
     let _answer = store.exists_by_credential_id("k").await;
+}
+
+async fn saves(store: &dyn PasskeyCredentialStore, credential: &PasskeyCredential) {
+    let _answer = store.save_if_password(credential, "hash").await;
 }
 
 /// Starts and verifies a ceremony of `verifier` once each and drops the answers.
@@ -206,13 +210,11 @@ pub async fn social_identities(store: &dyn SocialIdentityRepository) {
 }
 
 async fn writes(store: &dyn SocialIdentityRepository, link: &SocialIdentity) {
-    let _answer = store.insert(link).await;
     let _answer = store.touch_last_used("i", SystemTime::UNIX_EPOCH).await;
     let _answer = store.delete(link).await;
 }
 
 async fn finders(store: &dyn SocialIdentityRepository) {
-    let _answer = store.insert(&social_link()).await;
     let _answer = store.find_by_account(SocialProvider::Github, "p").await;
     let _answer = store
         .find_by_user_and_provider("u", SocialProvider::Github)
@@ -222,7 +224,9 @@ async fn finders(store: &dyn SocialIdentityRepository) {
 
 async fn unlinking(store: &dyn SocialIdentityRepository, link: &SocialIdentity) {
     let _answer = store.remove_and_record_unlink(link, &social_unlink()).await;
-    let _answer = store.save_and_forget_unlink(link, &social_unlink()).await;
+    let _answer = store
+        .link_if_unchanged(link, None, LinkGuard::Password("hash"))
+        .await;
 }
 
 /// Calls every operation of `store` once and drops the answers.

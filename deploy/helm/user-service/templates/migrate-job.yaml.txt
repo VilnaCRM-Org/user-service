@@ -27,6 +27,14 @@ spec:
   backoffLimit: {{ .Values.migrate.backoffLimit }}
   activeDeadlineSeconds: {{ .Values.migrate.activeDeadlineSeconds }}
   ttlSecondsAfterFinished: {{ .Values.migrate.ttlSecondsAfterFinished }}
+  # An invalid index stays until somebody repairs it (exit status 3), so no retry is spent on it.
+  podFailurePolicy:
+    rules:
+      - action: FailJob
+        onExitCodes:
+          containerName: migrate
+          operator: In
+          values: [3]
   template:
     metadata:
       labels:
@@ -78,6 +86,10 @@ spec:
               value: {{ .Values.migrate.waitTimeout | quote }}
             - name: DATABASE_STATEMENT_TIMEOUT
               value: {{ .Values.migrate.statementTimeout | quote }}
+            # A migration that waits for its lock makes every later query on the table wait behind it, so it gives up
+            # early and the Job retries.
+            - name: DATABASE_LOCK_TIMEOUT
+              value: {{ .Values.migrate.lockTimeout | quote }}
             - name: LOG_LEVEL
               value: {{ default "info" (get (.Values.config | default dict) "LOG_LEVEL") | quote }}
           resources:

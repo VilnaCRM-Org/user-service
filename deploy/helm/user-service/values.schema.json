@@ -321,6 +321,7 @@
         },
         "waitTimeout": { "type": "string", "pattern": "^[0-9]+(ms|s|m|h)$" },
         "statementTimeout": { "type": "string", "pattern": "^[0-9]+(ms|s|m|h)$" },
+        "lockTimeout": { "type": "string", "pattern": "^[0-9]+(ms|s|m|h)$" },
         "backoffLimit": { "type": "integer", "minimum": 0 },
         "activeDeadlineSeconds": { "type": "integer", "minimum": 1 },
         "ttlSecondsAfterFinished": { "type": "integer", "minimum": 0 },

@@ -8,9 +8,9 @@ use test_support::clock::FakeClock;
 use test_support::id::SequenceUuidGenerator;
 use test_support::users::{InMemoryUsers, record};
 use user_domain::passkey::{
-    Backup, ChallengeContext, PasskeyChallenge, PasskeyChallengeStore, PasskeyCredential,
-    PasskeyCredentialStore, PasskeyError, PasskeyPurpose, PasskeyRecord, PasskeyStoreError,
-    PasskeyUsage, PasskeyVerifier, StartedCeremony,
+    Backup, ChallengeContext, GuardedSave, PasskeyChallenge, PasskeyChallengeStore,
+    PasskeyCredential, PasskeyCredentialStore, PasskeyError, PasskeyPurpose, PasskeyRecord,
+    PasskeyStoreError, PasskeyUsage, PasskeyVerifier, StartedCeremony,
 };
 use user_domain::session::ClientContext;
 use user_domain::user::UserRecord;
@@ -277,10 +277,14 @@ impl MemoryCredentials {
 
 #[async_trait]
 impl PasskeyCredentialStore for MemoryCredentials {
-    async fn save(&self, credential: &PasskeyCredential) -> Result<bool, PasskeyStoreError> {
+    async fn save_if_password(
+        &self,
+        credential: &PasskeyCredential,
+        _expected_password_hash: &str,
+    ) -> Result<GuardedSave, PasskeyStoreError> {
         self.check()?;
         locked(&self.rows).push(credential.clone());
-        Ok(true)
+        Ok(GuardedSave::Stored)
     }
 
     async fn record_usage(

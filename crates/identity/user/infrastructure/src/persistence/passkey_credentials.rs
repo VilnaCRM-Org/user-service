@@ -9,17 +9,19 @@ use std::time::SystemTime;
 
 use async_trait::async_trait;
 use shared_domain::BoxError;
+use shared_infrastructure::persistence::UnitOfWork;
 use sqlx::postgres::PgRow;
 use sqlx::{PgPool, Row as _};
 use time::OffsetDateTime;
 use user_domain::deletion::{DeletionTransaction, UserDeletionCleanup};
 use user_domain::passkey::{
-    Backup, PasskeyCredential, PasskeyCredentialStore, PasskeyRecord, PasskeyStoreError,
-    PasskeyUsage,
+    Backup, GuardedSave, PasskeyCredential, PasskeyCredentialStore, PasskeyRecord,
+    PasskeyStoreError, PasskeyUsage,
 };
 use user_domain::password_reset::{CredentialResetHook, ResetTransaction};
 use user_domain::user::User;
 
+use super::sessions::password_is_unchanged;
 use super::{PgDeletionTransaction, PgResetTransaction};
 
 /// The columns of a row, as one literal so that the statements stay literals.
@@ -78,8 +80,37 @@ impl PgPasskeyCredentials {
         Self { pool }
     }
 
+    /// Stores `credential` whatever the account holds by now; answers `false` when its credential
+    /// id is stored already. The service registers with `save_if_password`: this is for fixtures.
+    ///
+    /// # Errors
+    ///
+    /// [`PasskeyStoreError`] when the store fails.
+    pub async fn save(&self, credential: &PasskeyCredential) -> Result<bool, PasskeyStoreError> {
+        self.insert(credential)
+            .await
+            .map_err(|error| unavailable(&error))
+    }
+
     async fn insert(&self, credential: &PasskeyCredential) -> Result<bool, sqlx::Error> {
         insert_on(&self.pool, credential).await
+    }
+
+    async fn insert_guarded(
+        &self,
+        credential: &PasskeyCredential,
+        expected_password_hash: &str,
+    ) -> Result<GuardedSave, sqlx::Error> {
+        let mut work = UnitOfWork::begin(&self.pool).await?;
+        let user_id = &credential.user_id;
+        if !password_is_unchanged(work.connection(), user_id, expected_password_hash).await? {
+            return Ok(GuardedSave::PasswordChanged);
+        }
+        if !insert_on(work.connection(), credential).await? {
+            return Ok(GuardedSave::Taken);
+        }
+        work.commit().await?;
+        Ok(GuardedSave::Stored)
     }
 
     async fn advance(
@@ -199,8 +230,12 @@ fn unavailable(error: &sqlx::Error) -> PasskeyStoreError {
 
 #[async_trait]
 impl PasskeyCredentialStore for PgPasskeyCredentials {
-    async fn save(&self, credential: &PasskeyCredential) -> Result<bool, PasskeyStoreError> {
-        self.insert(credential)
+    async fn save_if_password(
+        &self,
+        credential: &PasskeyCredential,
+        expected_password_hash: &str,
+    ) -> Result<GuardedSave, PasskeyStoreError> {
+        self.insert_guarded(credential, expected_password_hash)
             .await
             .map_err(|error| unavailable(&error))
     }

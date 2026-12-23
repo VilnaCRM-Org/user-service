@@ -22,18 +22,23 @@ use tokio::sync::Notify;
 use user_domain::deletion::{
     AccountRemoval, AccountRemover as _, DeletionTransaction, UserDeletionCleanup,
 };
-use user_domain::email_change::EmailChangeWrite;
+use user_domain::email_change::{
+    Applied, Claim, EmailChangeRequest, EmailChangeStore as _, EmailChangeWrite, RequestKind,
+    RequestedChange, Writes,
+};
 use user_domain::password_reset::{
     CredentialResetHook, PasswordResetConfirmation, PasswordResetConfirmer as _,
     PasswordResetToken, ResetTransaction,
 };
 use user_domain::profile::{OtherSessions, ProfileChange, ProfileStore as _};
 use user_domain::session::{RevocationReason, SessionSignOut as _};
-use user_domain::user::User;
+use user_domain::user::{EventContext, User};
 use user_infrastructure::cache::CachedUserRepository;
+use user_infrastructure::persistence::email_change_requests::replace_on;
 use user_infrastructure::persistence::password_reset_tokens::insert;
 use user_infrastructure::persistence::{
-    PgAccountRemover, PgPasswordResetConfirmer, PgProfileStore, PgSessionSignOut, PgUserRepository,
+    PgAccountRemover, PgEmailChangeRequests, PgPasswordResetConfirmer, PgProfileStore,
+    PgSessionSignOut, PgUserRepository,
 };
 
 /// Holds the first access token that the grant issues until the test lets it go, so that the
@@ -159,6 +164,7 @@ pub(crate) enum Ending {
     SignOutAll,
     PasswordChange,
     PasswordReset,
+    EmailChange,
 }
 
 impl Ending {
@@ -168,6 +174,7 @@ impl Ending {
             Self::SignOutAll => sign_out_all(pool, owner).await,
             Self::PasswordChange => change_password(pool, owner).await,
             Self::PasswordReset => reset_password(pool, owner, Vec::new()).await,
+            Self::EmailChange => confirm_email_change(pool, owner).await,
         }
     }
 }
@@ -185,13 +192,18 @@ async fn sign_out_all(pool: &PgPool, owner: &User) {
         .unwrap();
 }
 
+pub(crate) fn profile_store(pool: &PgPool) -> PgProfileStore {
+    PgProfileStore::new(pool.clone(), cache(pool), mail_outbox(), clock())
+        .with_credentials_revocation(account_revocation())
+}
+
 async fn change_password(pool: &PgPool, owner: &User) {
     let mut changed = User::restore(owner.record().clone());
     changed.set_password_hash("$2y$12$changed".to_owned());
-    PgProfileStore::new(pool.clone(), cache(pool), mail_outbox(), clock())
-        .with_credentials_revocation(account_revocation())
+    profile_store(pool)
         .store(
             &ProfileChange {
+                checked: None,
                 user: &changed,
                 revoke_others: Some(OtherSessions {
                     keep_session_id: None,
@@ -205,8 +217,55 @@ async fn change_password(pool: &PgPool, owner: &User) {
         .unwrap();
 }
 
+/// Asks for another address for `owner` and confirms it with the token of the request.
+async fn confirm_email_change(pool: &PgPool, owner: &User) {
+    let token = format!("{:f>64}", owner.id().to_string().replace('-', ""));
+    sqlx::query("UPDATE users SET email_change_seq = 1, pending_email = $2 WHERE id = $1")
+        .bind(owner.id().as_uuid())
+        .bind(format!("new-{}", owner.email()))
+        .execute(pool)
+        .await
+        .unwrap();
+    let request = EmailChangeRequest {
+        sequence: 1,
+        ..EmailChangeRequest::issue(
+            RequestedChange {
+                confirmation_token_hash: token.clone(),
+                cancellation_token_hash: token.replace('f', "e"),
+                user_id: owner.id(),
+                old_email: owner.email().to_owned(),
+                new_email: format!("new-{}", owner.email()),
+            },
+            instant(),
+        )
+    };
+    let mut connection = pool.acquire().await.unwrap();
+    assert!(replace_on(&mut connection, &request).await.unwrap());
+    drop(connection);
+    PgEmailChangeRequests::new(pool.clone(), mail_outbox(), cache(pool))
+        .with_credentials_revocation(account_revocation())
+        .settle(
+            &Claim {
+                kind: RequestKind::Confirm,
+                token_hash: &token,
+                now: instant(),
+                context: EventContext {
+                    event_id: owner.id(),
+                    occurred_at: instant(),
+                },
+            },
+            &|_: Applied<'_>| Ok(Writes::default()),
+        )
+        .await
+        .unwrap();
+}
+
 /// Confirms a password reset; `then` runs in its transaction after the OAuth revocation.
-async fn reset_password(pool: &PgPool, owner: &User, then: Vec<Arc<dyn CredentialResetHook>>) {
+pub(crate) async fn reset_password(
+    pool: &PgPool,
+    owner: &User,
+    then: Vec<Arc<dyn CredentialResetHook>>,
+) {
     // The hash is unique for each account.
     let hash = format!("{:0>64}", owner.id().to_string().replace('-', ""));
     let mut work = UnitOfWork::begin(pool).await.unwrap();

@@ -12,6 +12,7 @@ use super::doubles::{
 use super::{SocialDenial, SocialOutcome, SocialSignInError};
 use crate::command::sign_in::SignedIn;
 use crate::command::sign_in::doubles::{CountingLockout, Failing};
+use crate::command::social_sign_in::doubles::Overtaken;
 use crate::command::two_factor::doubles::caller;
 
 const SUBJECT: &str = "gh-1";
@@ -144,6 +145,19 @@ async fn a_confirmed_account_with_the_address_is_linked_and_signed_in() {
 }
 
 #[tokio::test]
+async fn an_account_that_changed_before_the_link_was_stored_gets_no_link_and_no_session() {
+    let mut parts = with_known_user(github(EMAIL, true));
+    parts.identities.overtaken = Some(Overtaken::Account);
+    let rig = parts.rig();
+
+    let error = rig.handler.callback(&callback("github")).await.unwrap_err();
+
+    assert!(matches!(error, SocialSignInError::LinkRefused), "{error:?}");
+    assert!(rig.identities.identities.lock().unwrap().is_empty());
+    assert!(rig.sessions.sessions.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
 async fn an_unconfirmed_account_is_never_linked_or_confirmed() {
     let mut parts = github(EMAIL, true);
     parts.users = parts.users.with(user_domain::user::UserRecord {
@@ -220,6 +234,28 @@ fn linked_known_user(lockout: CountingLockout) -> Parts {
         .unwrap()
         .push(stored_identity(USER_ID));
     parts
+}
+
+#[rstest::rstest]
+#[case::the_link_is_removed(true, None)]
+#[case::the_credentials_change(false, Some(Failing::PasswordChanged))]
+#[tokio::test]
+async fn a_sign_in_that_a_change_of_the_account_overtakes_opens_no_session(
+    #[case] removed_before_touch: bool,
+    #[case] failing: Option<Failing>,
+) {
+    let mut parts = linked_known_user(CountingLockout::new(5));
+    parts.identities.overtaken = removed_before_touch.then_some(Overtaken::LinkRemoved);
+    parts.sessions.failing = failing;
+    let rig = parts.rig();
+
+    let error = rig.handler.callback(&callback("github")).await.unwrap_err();
+
+    assert!(
+        matches!(error, SocialSignInError::AccountChanged),
+        "{error:?}"
+    );
+    assert!(rig.sessions.sessions.lock().unwrap().is_empty());
 }
 
 #[tokio::test]

@@ -8,7 +8,7 @@ use sqlx::Row as _;
 use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
 use user_domain::deletion::{AccountRemoval, AccountRemover as _, UserDeletionCleanup};
 use user_domain::social::{
-    EventsFailed, SocialEventSink as _, SocialIdentity, SocialIdentityError,
+    EventsFailed, LinkGuard, SocialEventSink as _, SocialIdentity, SocialIdentityError,
     SocialIdentityRepository as _, SocialProvider, SocialUnlinkRepository as _,
     UnlinkedSocialIdentity,
 };
@@ -44,6 +44,26 @@ fn tombstone(number: u32, of: &SocialIdentity, seconds: u64) -> UnlinkedSocialId
         user_id: of.user_id.clone(),
         unlinked_at: at(seconds),
     }
+}
+
+/// A stored user, whose links the guarded write accepts.
+async fn stored_owner(pool: &PgPool) -> String {
+    let owner = user(1, "relink@example.com");
+    PgUserRepository::new(pool.clone())
+        .save(&owner)
+        .await
+        .unwrap();
+    owner.id().to_string()
+}
+
+/// The link that undoes an unlink, guarded by the address of [`stored_owner`].
+async fn relink(
+    links: &PgSocialIdentities,
+    link: &SocialIdentity,
+    record: &UnlinkedSocialIdentity,
+) -> Result<bool, SocialIdentityError> {
+    let guard = LinkGuard::Address("relink@example.com");
+    links.link_if_unchanged(link, Some(record), guard).await
 }
 
 async fn count(pool: &PgPool, table: &str) -> i64 {
@@ -145,7 +165,9 @@ async fn a_sign_in_touches_the_link_and_a_delete_removes_it(pool: PgPool) {
     let link = identity(1, SocialProvider::Twitter, "tw-1", "user-1");
     repository.insert(&link).await.unwrap();
 
-    repository.touch_last_used(&link.id, at(500)).await.unwrap();
+    assert!(repository.touch_last_used(&link.id, at(500)).await.unwrap());
+    let missing = repository.touch_last_used("missing", at(500)).await;
+    assert_eq!(missing, Ok(false));
     let touched = repository
         .find_by_account(SocialProvider::Twitter, "tw-1")
         .await
@@ -246,19 +268,20 @@ async fn of_eight_parallel_unlinks_of_one_link_exactly_one_wins(
 
 #[sqlx::test(migrator = "MIGRATOR")]
 async fn a_relink_stores_the_link_and_forgets_the_tombstone_together(pool: PgPool) {
+    let owner = stored_owner(&pool).await;
     let repository = PgSocialIdentities::new(pool.clone());
     let unlinks = PgSocialUnlinks::new(pool.clone());
-    let old = identity(1, SocialProvider::Github, "gh-1", "user-1");
+    let old = identity(1, SocialProvider::Github, "gh-1", &owner);
     let record = tombstone(1, &old, 100);
     unlinks.save(&record).await.unwrap();
 
-    repository
-        .save_and_forget_unlink(
-            &identity(2, SocialProvider::Github, "gh-1", "user-1"),
-            &record,
-        )
-        .await
-        .unwrap();
+    relink(
+        &repository,
+        &identity(2, SocialProvider::Github, "gh-1", &owner),
+        &record,
+    )
+    .await
+    .unwrap();
 
     assert_eq!(count(&pool, "social_identities").await, 1);
     assert_eq!(count(&pool, "social_identity_unlinks").await, 0);
@@ -266,38 +289,39 @@ async fn a_relink_stores_the_link_and_forgets_the_tombstone_together(pool: PgPoo
 
 #[sqlx::test(migrator = "MIGRATOR")]
 async fn a_relink_that_conflicts_keeps_the_tombstone(pool: PgPool) {
+    let account = stored_owner(&pool).await;
     let repository = PgSocialIdentities::new(pool.clone());
     let unlinks = PgSocialUnlinks::new(pool.clone());
     let owner = identity(1, SocialProvider::Github, "gh-1", "user-2");
     repository.insert(&owner).await.unwrap();
     let record = tombstone(
         1,
-        &identity(9, SocialProvider::Github, "gh-1", "user-1"),
+        &identity(9, SocialProvider::Github, "gh-1", &account),
         100,
     );
     unlinks.save(&record).await.unwrap();
 
-    let account_taken = repository
-        .save_and_forget_unlink(
-            &identity(2, SocialProvider::Github, "gh-1", "user-1"),
-            &record,
-        )
-        .await;
+    let account_taken = relink(
+        &repository,
+        &identity(2, SocialProvider::Github, "gh-1", &account),
+        &record,
+    )
+    .await;
     assert_eq!(
         account_taken,
         Err(SocialIdentityError::ProviderAccountAlreadyLinked)
     );
 
     repository
-        .insert(&identity(3, SocialProvider::Github, "gh-9", "user-1"))
+        .insert(&identity(3, SocialProvider::Github, "gh-9", &account))
         .await
         .unwrap();
-    let provider_taken = repository
-        .save_and_forget_unlink(
-            &identity(4, SocialProvider::Github, "gh-1b", "user-1"),
-            &record,
-        )
-        .await;
+    let provider_taken = relink(
+        &repository,
+        &identity(4, SocialProvider::Github, "gh-1b", &account),
+        &record,
+    )
+    .await;
     assert_eq!(
         provider_taken,
         Err(SocialIdentityError::ProviderAlreadyLinked)
@@ -432,8 +456,14 @@ async fn a_closed_pool_is_an_unavailable_store(pool: PgPool) {
 
     assert_eq!(links.insert(&link).await, unavailable);
     assert_eq!(
+        links
+            .link_if_unchanged(&link, None, LinkGuard::Password("hash"))
+            .await,
+        Err(SocialIdentityError::Unavailable)
+    );
+    assert_eq!(
         links.touch_last_used("identity-1", at(2)).await,
-        unavailable
+        Err(SocialIdentityError::Unavailable)
     );
     assert_eq!(
         links.find_by_account(SocialProvider::Github, "gh-1").await,
@@ -443,10 +473,6 @@ async fn a_closed_pool_is_an_unavailable_store(pool: PgPool) {
     assert_eq!(links.delete(&link).await, unavailable);
     assert_eq!(
         links.remove_and_record_unlink(&link, &record).await,
-        unavailable
-    );
-    assert_eq!(
-        links.save_and_forget_unlink(&link, &record).await,
         unavailable
     );
     assert_eq!(unlinks.save(&record).await, unavailable);
@@ -492,14 +518,13 @@ async fn an_unlink_whose_link_table_fails_is_unavailable(pool: PgPool) {
 
 #[sqlx::test(migrator = "MIGRATOR")]
 async fn a_relink_whose_tombstone_table_fails_is_unavailable(pool: PgPool) {
+    let owner = stored_owner(&pool).await;
     let links = PgSocialIdentities::new(pool.clone());
-    let link = identity(1, SocialProvider::Github, "gh-1", "user-1");
+    let link = identity(1, SocialProvider::Github, "gh-1", &owner);
     crate::support::drop_table(&pool, "social_identity_unlinks").await;
 
     assert_eq!(
-        links
-            .save_and_forget_unlink(&link, &tombstone(1, &link, 1))
-            .await,
+        relink(&links, &link, &tombstone(1, &link, 1)).await,
         Err(SocialIdentityError::Unavailable)
     );
 }
@@ -615,5 +640,110 @@ async fn a_link_of_a_provider_the_service_does_not_know_fails_the_unlinking_of_a
         "{result:?}"
     );
     transaction.rollback().await.unwrap();
+    assert_eq!(count(&pool, "social_identity_unlinks").await, 0);
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn a_guarded_link_stores_only_for_the_password_that_was_read(pool: PgPool) {
+    let users = PgUserRepository::new(pool.clone());
+    let owner = user(1, "ann@example.com");
+    users.save(&owner).await.unwrap();
+    let user_id = owner.id().to_string();
+    let links = PgSocialIdentities::new(pool.clone());
+    let first = identity(1, SocialProvider::Github, "gh-1", &user_id);
+    let record = tombstone(1, &first, 1);
+    PgSocialUnlinks::new(pool.clone())
+        .save(&record)
+        .await
+        .unwrap();
+
+    assert_eq!(
+        links
+            .link_if_unchanged(&first, Some(&record), LinkGuard::Password("another"))
+            .await,
+        Ok(false)
+    );
+    assert_eq!(
+        links
+            .link_if_unchanged(
+                &first,
+                Some(&record),
+                LinkGuard::Password(owner.password_hash())
+            )
+            .await,
+        Ok(true)
+    );
+    assert_eq!(
+        links
+            .link_if_unchanged(
+                &identity(2, SocialProvider::Github, "gh-1", &user_id),
+                None,
+                LinkGuard::Password(owner.password_hash())
+            )
+            .await,
+        Err(SocialIdentityError::ProviderAccountAlreadyLinked)
+    );
+    assert_eq!(count(&pool, "social_identity_unlinks").await, 0);
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn a_guarded_relink_whose_tombstone_table_fails_stores_no_link(pool: PgPool) {
+    let users = PgUserRepository::new(pool.clone());
+    let owner = user(1, "ann@example.com");
+    users.save(&owner).await.unwrap();
+    let links = PgSocialIdentities::new(pool.clone());
+    let link = identity(1, SocialProvider::Github, "gh-1", &owner.id().to_string());
+    crate::support::drop_table(&pool, "social_identity_unlinks").await;
+
+    assert_eq!(
+        links
+            .link_if_unchanged(
+                &link,
+                Some(&tombstone(1, &link, 1)),
+                LinkGuard::Password(owner.password_hash())
+            )
+            .await,
+        Err(SocialIdentityError::Unavailable)
+    );
+    assert_eq!(count(&pool, "social_identities").await, 0);
+}
+
+/// A password reset locks the row of the account and then removes the links. An unlink takes the
+/// same row first, so the two cannot wait for each other.
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn an_unlink_waits_for_the_change_that_holds_the_account(pool: PgPool) {
+    let owner = stored_owner(&pool).await;
+    let links = PgSocialIdentities::new(pool.clone());
+    let link = identity(1, SocialProvider::Github, "gh-1", &owner);
+    links.insert(&link).await.unwrap();
+    let mut change = pool.begin().await.unwrap();
+    sqlx::query("SELECT 1 FROM users FOR UPDATE")
+        .execute(&mut *change)
+        .await
+        .unwrap();
+    let record = tombstone(1, &link, 100);
+
+    let (unlinked, ()) = tokio::join!(links.remove_and_record_unlink(&link, &record), async {
+        for _ in 0..80 {
+            let waiting: i64 = sqlx::query_scalar(
+                "SELECT count(*) FROM pg_stat_activity \
+                 WHERE datname = current_database() AND wait_event_type = 'Lock'",
+            )
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+            if waiting > 0 {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+        }
+        sqlx::query("DELETE FROM social_identities")
+            .execute(&mut *change)
+            .await
+            .unwrap();
+        change.commit().await.unwrap();
+    });
+
+    assert_eq!(unlinked, Err(SocialIdentityError::NotFound));
     assert_eq!(count(&pool, "social_identity_unlinks").await, 0);
 }

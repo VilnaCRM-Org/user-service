@@ -30,18 +30,39 @@ tests:
           path: spec.template.spec.containers[0].args
           value: [migrate]
 
+  - it: ends the Job at once when an index is invalid, which no retry repairs
+    template: migrate-job.yaml.txt
+    asserts:
+      - equal:
+          path: spec.podFailurePolicy.rules
+          value:
+            - action: FailJob
+              onExitCodes:
+                containerName: migrate
+                operator: In
+                values: [3]
+
   - it: retries with a backoff limit and stops at a deadline
     template: migrate-job.yaml.txt
     asserts:
       - equal:
           path: spec.backoffLimit
-          value: 3
+          value: 4
       - equal:
           path: spec.activeDeadlineSeconds
           value: 600
       - equal:
           path: spec.template.spec.restartPolicy
           value: Never
+
+  - it: gives up a lock early, so that the queries behind a waiting migration are not held for long
+    template: migrate-job.yaml.txt
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: DATABASE_LOCK_TIMEOUT
+            value: 2s
 
   - it: connects to the -rw service of the cluster
     template: migrate-job.yaml.txt
@@ -228,3 +249,30 @@ tests:
       - matchRegex:
           path: spec.template.spec.containers[0].env[2].value
           pattern: sslmode=disable$
+
+  - it: cuts the reaper's name at the 52 characters that Kubernetes allows a CronJob
+    template: reap-cronjob.yaml.txt
+    release:
+      name: users-production-eu-central-accounts-01
+    asserts:
+      - equal:
+          path: metadata.name
+          value: users-production-eu-central-accounts-01-user-service
+
+  - it: keeps the reaper's name of the longest release that could install before the cut
+    template: reap-cronjob.yaml.txt
+    release:
+      name: users-production-eu-central-acct-a
+    asserts:
+      - equal:
+          path: metadata.name
+          value: users-production-eu-central-acct-a-user-service-reap
+
+  - it: keeps the reaper's name of a release named after the service
+    template: reap-cronjob.yaml.txt
+    release:
+      name: user-service
+    asserts:
+      - equal:
+          path: metadata.name
+          value: user-service-reap

@@ -13,9 +13,11 @@ use shared_domain::{Command, CommandHandler, UuidGenerator};
 use tokio::sync::Semaphore;
 use user_domain::access_token::Principal;
 use user_domain::avatar::{AvatarError, AvatarProcessingError, AvatarProcessor, generate_key};
-use user_domain::user::{AvatarKey, UserColumn, UserRepository, UserRepositoryError};
+use user_domain::user::{AvatarKey, User, UserColumn, UserRepository, UserRepositoryError};
 
 use crate::query::get_user::access::{owns, user_role};
+use crate::session_guard::SessionGuard;
+use user_domain::session::SessionStoreError;
 
 /// The content type every stored avatar has.
 pub const CONTENT_TYPE: &str = "image/webp";
@@ -43,6 +45,12 @@ pub enum UploadAvatarError {
     /// No user has the identifier.
     #[error("user not found")]
     NotFound,
+    /// The session of the caller ended while the request was on its way.
+    #[error("authentication required")]
+    Unauthenticated,
+    /// The session store could not answer.
+    #[error("the session store is unavailable")]
+    Sessions(#[source] SessionStoreError),
     /// The caller is anonymous, lacks the role or is not the owner.
     #[error("access denied")]
     Forbidden,
@@ -69,6 +77,8 @@ pub struct UploadAvatarPorts {
     pub processor: Arc<dyn AvatarProcessor>,
     /// Keeps the images.
     pub store: Arc<dyn ObjectStore>,
+    /// The session of the caller.
+    pub session: SessionGuard,
     /// Generates the keys.
     pub ids: Arc<dyn UuidGenerator>,
     /// Bounds the uploads that decode at once, each of which holds a decoded image (up to 16
@@ -113,10 +123,11 @@ impl UploadAvatarHandler {
         })
     }
 
-    async fn upload(&self, command: UploadAvatar) -> Result<(), UploadAvatarError> {
+    /// The record of the request, once the caller is its owner and still signed in.
+    async fn owned(&self, command: &UploadAvatar) -> Result<User, UploadAvatarError> {
         let caller = command.caller.as_ref();
         user_role(caller).ok_or(UploadAvatarError::Forbidden)?;
-        let mut user = self
+        let user = self
             .ports
             .users
             .find_by_id(&command.id)
@@ -126,6 +137,22 @@ impl UploadAvatarHandler {
         if !owns(caller, &user) {
             return Err(UploadAvatarError::Forbidden);
         }
+        // An anonymous caller was refused above, by the role.
+        if let Some(caller) = caller
+            && !self
+                .ports
+                .session
+                .holds(caller)
+                .await
+                .map_err(UploadAvatarError::Sessions)?
+        {
+            return Err(UploadAvatarError::Unauthenticated);
+        }
+        Ok(user)
+    }
+
+    async fn upload(&self, command: UploadAvatar) -> Result<(), UploadAvatarError> {
+        let mut user = self.owned(&command).await?;
         let contents = command.upload.map_err(UploadAvatarError::Invalid)?;
         let image = self.normalise(contents).await?;
         let key = generate_key(self.ports.ids.as_ref());

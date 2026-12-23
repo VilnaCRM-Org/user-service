@@ -615,7 +615,9 @@ async fn an_address_change_of_an_account_with_two_factor_needs_a_code() {
 #[tokio::test]
 async fn the_own_address_in_another_case_needs_no_step_up_and_withdraws_a_pending_change() {
     let mut setup = setup();
-    setup.step_up = step_up(None, MemoryStore::default(), false);
+    // Active, and too old to count as a recent sign-in.
+    let age = Duration::from_secs(600);
+    setup.step_up = step_up(Some(age), MemoryStore::default(), false);
     setup.users = InMemoryUsers::new().with(UserRecord {
         pending_email: Some("pending@example.com".to_owned()),
         ..owner_record()
@@ -1046,4 +1048,12 @@ async fn a_password_change_needs_a_recent_sign_in_and_the_second_factor() {
     let rig = with_code.rig();
     rig.handler.handle(change(Some(CODE))).await.unwrap();
     assert!(rig.store.only().revoked);
+}
+
+#[test]
+fn a_change_of_the_account_that_overtook_the_update_asks_for_a_new_sign_in() {
+    assert!(matches!(
+        super::not_stored(ProfileError::CredentialsChanged),
+        UpdateUserError::StepUp(StepUpError::ReauthenticationRequired)
+    ));
 }

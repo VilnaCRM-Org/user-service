@@ -330,3 +330,19 @@ tests:
     asserts:
       - failedTemplate:
           errorPattern: analysis.prometheus.address is required
+
+  - it: refuses a release name whose canary Service is too long to install
+    template: rollout.yaml.txt
+    release:
+      name: users-production-eu-central-accounts-012
+    asserts:
+      - failedTemplate:
+          errorMessage: 'the release name is too long: the canary Service users-production-eu-central-accounts-012-user-service-web-canary is above the 63 characters of a Service name. Use a shorter release name or fullnameOverride'
+
+  - it: accepts the longest release name whose canary Service can be installed
+    template: rollout.yaml.txt
+    release:
+      name: users-production-eu-central-accounts-01
+    asserts:
+      - hasDocuments:
+          count: 2

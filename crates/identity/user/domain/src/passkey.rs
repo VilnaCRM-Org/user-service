@@ -15,7 +15,7 @@ pub mod sign_up;
 pub use challenge::{ChallengeContext, PasskeyChallenge, PasskeyPurpose};
 pub use credential::{Backup, DEFAULT_LABEL, PasskeyCredential, PasskeyRecord, PasskeyUsage};
 pub use ports::{
-    ASSERTION_REQUIRED, ATTESTATION_REQUIRED, INVALID_PAYLOAD, PasskeyChallengeStore,
+    ASSERTION_REQUIRED, ATTESTATION_REQUIRED, GuardedSave, INVALID_PAYLOAD, PasskeyChallengeStore,
     PasskeyCredentialStore, PasskeyError, PasskeyEventSink, PasskeyEventsFailed, PasskeyStoreError,
     PasskeyVerifier, StartedCeremony,
 };

@@ -167,6 +167,23 @@ app.kubernetes.io/managed-by: {{ .root.Release.Service }}
 {{- end -}}
 
 {{/*
+Kubernetes names are cut at 63 characters, so a long release name cuts two Deployments of the chart to one name and the
+second replaces the first. Refused; a release whose names still differ keeps them. Call with the root context.
+*/}}
+{{- define "user-service.validateDeploymentNames" -}}
+{{- $names := list (include "user-service.webName" .) -}}
+{{- if .Values.workers.outbox.enabled -}}
+{{- $names = append $names (include "user-service.roleName" (dict "root" . "component" "worker-outbox")) -}}
+{{- end -}}
+{{- if .Values.workers.events.enabled -}}
+{{- $names = append $names (include "user-service.roleName" (dict "root" . "component" "worker-events")) -}}
+{{- end -}}
+{{- if ne (len $names) (len (uniq $names)) -}}
+{{- fail (printf "the release name is too long: two Deployments would both be cut to one name (%s). Use a shorter release name or fullnameOverride" (join ", " $names)) -}}
+{{- end -}}
+{{- end -}}
+
+{{/*
 The grace period of a worker: it must exceed the drain (lifecycle.shutdownGracePeriodSeconds), because a worker ends its
 loop at the next safe point after SIGTERM. Empty: the drain plus the margin.
 */}}
