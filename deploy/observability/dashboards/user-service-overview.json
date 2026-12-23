@@ -29,7 +29,7 @@
           "uid": "${datasource}"
         },
         "query": {
-          "query": "label_values(user_service_endpoint_operations_total, namespace)",
+          "query": "label_values(user_service_db_pool_max_connections, namespace)",
           "refId": "namespace"
         },
         "refresh": 2,
@@ -45,7 +45,7 @@
           "uid": "${datasource}"
         },
         "query": {
-          "query": "label_values(user_service_endpoint_operations_total{namespace=\"$namespace\"}, service)",
+          "query": "label_values(user_service_db_pool_max_connections{namespace=\"$namespace\", service!=\"\"}, service)",
           "refId": "service"
         },
         "refresh": 2,

@@ -87,6 +87,12 @@ def main(argv):
     with open(argv[1], encoding="utf-8") as file:
         dashboard = json.load(file)
     targets = {p.get("title"): [t["expr"] for t in p.get("targets", [])] for p in panels(dashboard["panels"])}
+    # The variables list what exports the marker: a release is selectable before its first request.
+    for variable in dashboard["templating"]["list"]:
+        query = variable.get("query")
+        if isinstance(query, dict) and MARKER not in query["query"]:
+            print(f"{argv[1]}: the variable {variable['name']} does not list the series of {MARKER}", file=sys.stderr)
+            return 1
     accounts = release("accounts-web", "accounts-worker-outbox", (True, True, False))
     default = release("rel-user-service-web", "rel-user-service-worker-outbox", (True, True, False))
     down = release("accounts-web", "accounts-worker-outbox", (False, False, False))
