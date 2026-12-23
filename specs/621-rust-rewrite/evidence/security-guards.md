@@ -32,6 +32,8 @@ Totals: UR-SEC rows **21, 21 READY, 0 PARTIAL**. Mutation evidence rows **12, 12
 
 ## Mutation evidence of the guards
 
+The guards of the account writes (commits `2e6167e` and `a366e83`, 2026-12-23: the password and address checks on the locked user row) came after every mutation run below and after the soak runs of `gate-runs.md`, so neither covers them; their integration tests do.
+
 Two records exist. The rows that are READY and name no commit in their result keep the record of commit `735e0673` (`cargo mutants` in 8 shards of 747 mutants; shards 0, 1 and 7 have no recorded result). The rows that name `da5cdfd`, `9d94a08d` or `cdd5bbc` were run again on 2026-12-22 on those commits (they differ only in tests and these records), restricted to their files, with the flags of `make mutation-tests` and the repository's `.cargo/mutants.toml`:
 
 ```text

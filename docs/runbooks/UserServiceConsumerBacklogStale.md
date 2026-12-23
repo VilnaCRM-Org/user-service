@@ -19,11 +19,12 @@ NS=users                # the namespace of the release
 REL=user-service        # the release name
 case $REL in *user-service*) FULL=$REL ;; *) FULL=$REL-user-service ;; esac   # the chart does not repeat its name; with fullnameOverride, set FULL to it
 kubectl -n $NS get configmap "$FULL" >/dev/null || { echo "no ConfigMap $FULL: correct NS, REL or FULL" >&2; unset FULL; }
+EVENTS=$(kubectl -n $NS get deploy -l app.kubernetes.io/instance=$REL,app.kubernetes.io/component=worker-events -o name)   # by label: a long release name cuts the name
 ```
 
 ```sh
 kubectl -n $NS get pods -l app.kubernetes.io/component=worker-events
-kubectl -n $NS logs deploy/${FULL:?}-worker-events -c consume --tail=200 | grep -iE 'backlog|kafka'
+kubectl -n $NS logs "${EVENTS:?}" -c consume --tail=200 | grep -iE 'backlog|kafka'
 ```
 
 ## Mitigation

@@ -19,12 +19,13 @@ NS=users                # the namespace of the release
 REL=user-service        # the release name
 case $REL in *user-service*) FULL=$REL ;; *) FULL=$REL-user-service ;; esac   # the chart does not repeat its name; with fullnameOverride, set FULL to it
 kubectl -n $NS get configmap "$FULL" >/dev/null || { echo "no ConfigMap $FULL: correct NS, REL or FULL" >&2; unset FULL; }
+OUTBOX=$(kubectl -n $NS get deploy -l app.kubernetes.io/instance=$REL,app.kubernetes.io/component=worker-outbox -o name)   # by label: a long release name cuts the name
 ```
 
 ```sh
 psql "$DATABASE_URL" -c "select failure_reason, count(*), min(settled_at), max(settled_at) from mail_deliveries where status='failed' group by 1"
 psql "$DATABASE_URL" -c "select id, event_type, subscriber, role, attempts, failure_reason, settled_at from mail_deliveries where status='failed' order by settled_at desc limit 20"
-kubectl -n $NS logs deploy/${FULL:?}-worker-outbox -c mail-relay --since=1h | grep -iE 'failed|rejected|breaker'
+kubectl -n $NS logs "${OUTBOX:?}" -c mail-relay --since=1h | grep -iE 'failed|rejected|breaker'
 ```
 
 The payload is encrypted (`MAIL_PAYLOAD_ENCRYPTION_KEY`): do not try to read it in the database.

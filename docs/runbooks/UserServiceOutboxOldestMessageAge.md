@@ -19,12 +19,13 @@ NS=users                # the namespace of the release
 REL=user-service        # the release name
 case $REL in *user-service*) FULL=$REL ;; *) FULL=$REL-user-service ;; esac   # the chart does not repeat its name; with fullnameOverride, set FULL to it
 kubectl -n $NS get configmap "$FULL" >/dev/null || { echo "no ConfigMap $FULL: correct NS, REL or FULL" >&2; unset FULL; }
+OUTBOX=$(kubectl -n $NS get deploy -l app.kubernetes.io/instance=$REL,app.kubernetes.io/component=worker-outbox -o name)   # by label: a long release name cuts the name
 ```
 
 ```sh
 psql "$DATABASE_URL" -c "select position, id, topic, event_type, occurred_at, now() - occurred_at as age from outbox_messages where published_at is null order by position limit 5"
-kubectl -n $NS logs deploy/${FULL:?}-worker-outbox -c outbox-relay --tail=200 | grep -iE 'error|warn|publish'
-kubectl -n $NS exec deploy/${FULL:?}-worker-outbox -c outbox-relay -- /app/service healthcheck --worker
+kubectl -n $NS logs "${OUTBOX:?}" -c outbox-relay --tail=200 | grep -iE 'error|warn|publish'
+kubectl -n $NS exec "${OUTBOX:?}" -c outbox-relay -- /app/service healthcheck --worker
 kubectl -n $NS get pods -l app.kubernetes.io/component=worker-outbox
 ```
 

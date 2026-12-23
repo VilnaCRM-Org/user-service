@@ -2,6 +2,8 @@
 
 One runbook for each alert of the `PrometheusRule` of the chart (`deploy/helm/user-service/templates/prometheusrule.yaml.txt`). The file is named after the alert and the `runbook_url` annotation of the alert points at it. Each runbook gives the meaning, the impact, the diagnosis commands (`kubectl`, `psql`, `valkey-cli`) and the mitigation. `make observability-lint` fails on an alert without a runbook and on a runbook without an alert.
 
+The alerts need kube-state-metrics. `UserServiceWebNotReady`, `UserServicePodRestarting` and the pod panels of the dashboard find the pods of the service through `kube_pod_owner`, and stay silent or empty without that series.
+
 | Alert                                                                                       | Severity | What it covers                                                                          |
 | ------------------------------------------------------------------------------------------- | -------- | --------------------------------------------------------------------------------------- |
 | [UserServiceSigninErrorBudgetBurnFast](UserServiceSigninErrorBudgetBurnFast.md)             | critical | 99.5 % availability SLO of sign-in, 14.4 times burn over 1 hour and 5 minutes           |

@@ -19,12 +19,14 @@ NS=users                # the namespace of the release
 REL=user-service        # the release name
 case $REL in *user-service*) FULL=$REL ;; *) FULL=$REL-user-service ;; esac   # the chart does not repeat its name; with fullnameOverride, set FULL to it
 kubectl -n $NS get configmap "$FULL" >/dev/null || { echo "no ConfigMap $FULL: correct NS, REL or FULL" >&2; unset FULL; }
+WEB_POD=$(kubectl -n $NS get pods -l app.kubernetes.io/instance=$REL,app.kubernetes.io/component=web --field-selector=status.phase=Running -o name | head -n 1)   # the web workload of prod is an Argo Rollout: name a pod
+OUTBOX=$(kubectl -n $NS get deploy -l app.kubernetes.io/instance=$REL,app.kubernetes.io/component=worker-outbox -o name)   # by label: a long release name cuts the name
 ```
 
 ```sh
-kubectl -n $NS port-forward deploy/${FULL:?}-web 9090:9090 &
+kubectl -n $NS port-forward "${WEB_POD:?}" 9090:9090 &
 curl -s localhost:9090/metrics | grep user_service_outbox_publish_failures_total
-kubectl -n $NS logs deploy/${FULL:?}-worker-outbox -c outbox-relay --tail=200 | grep -iE 'kafka|publish|sasl|timeout'
+kubectl -n $NS logs "${OUTBOX:?}" -c outbox-relay --tail=200 | grep -iE 'kafka|publish|sasl|timeout'
 kubectl -n $NS get cm ${FULL:?} -o yaml | grep KAFKA_
 kubectl -n <kafka-namespace> get pods
 kafka-topics.sh --bootstrap-server <broker>:9092 --describe --topic user.events.v1
