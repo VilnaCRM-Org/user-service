@@ -10,7 +10,6 @@
 //! pass the count; the guard is therefore enforced again after the removal, and the link is put
 //! back when nothing remains.
 
-use crate::audit;
 use shared_domain::AuditLog;
 use std::sync::Arc;
 
@@ -23,6 +22,7 @@ use user_domain::social::{
 };
 use user_domain::user::{User, UserRepository, UserRepositoryError};
 
+use crate::audit;
 use crate::command::social_link::events::{Change, SocialEvents};
 use crate::step_up::{StepUp, StepUpError};
 

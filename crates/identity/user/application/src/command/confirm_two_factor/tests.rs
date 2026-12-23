@@ -1,5 +1,6 @@
 use std::time::{Duration, SystemTime};
 
+use crate::audit::doubles::assert_refused;
 use shared_domain::AuditKind;
 use user_domain::user::{UserRecord, UserRepository as _};
 
@@ -212,4 +213,16 @@ async fn an_event_that_cannot_be_written_stops_the_change() {
     assert!(matches!(result, Err(TwoFactorError::Failed(_))));
     assert!(rig.enrollment.enabled.lock().unwrap().is_empty());
     assert_eq!(rig.audit.events().len(), 0);
+}
+
+#[tokio::test]
+async fn a_confirmation_without_an_open_session_is_audited() {
+    let mut parts = Parts::started();
+    parts.sessions.session = None;
+    let rig = parts.rig();
+
+    let refused = rig.confirm.confirm(&caller(), CODE).await;
+
+    assert!(refused.is_err());
+    assert_refused(&rig.audit, "unauthenticated");
 }

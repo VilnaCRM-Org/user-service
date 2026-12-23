@@ -17,7 +17,6 @@
 pub mod error;
 pub mod event;
 
-use crate::audit;
 use std::sync::Arc;
 
 use serde_json::Value;
@@ -29,6 +28,7 @@ use user_domain::passkey::{
 };
 use user_domain::user::{User, UserRepository, normalize_email};
 
+use crate::audit;
 use crate::query::get_user::access::user_role;
 use crate::step_up::{StepUp, StepUpError};
 pub use error::{PasskeyRegistrationError, PasskeyRegistrationFailure};

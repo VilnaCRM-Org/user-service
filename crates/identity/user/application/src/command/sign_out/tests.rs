@@ -1,3 +1,4 @@
+use crate::audit::doubles::assert_refused;
 use serde_json::{Value, json};
 use shared_domain::{AuditKind, AuditSubject, Uuid};
 use user_domain::access_token::Principal;
@@ -150,5 +151,10 @@ async fn a_caller_whose_session_ended_signs_nothing_out() {
         );
         assert!(refused.is_err());
         assert_eq!(rig.calls(), []);
+        if failing {
+            assert_eq!(rig.audit.events(), []);
+        } else {
+            assert_refused(&rig.audit, "unauthenticated");
+        }
     }
 }

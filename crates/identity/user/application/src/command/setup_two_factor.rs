@@ -5,7 +5,6 @@
 //! the confirmation needs no check of its own, because it only completes a secret that a setup of
 //! a recent sign-in stored.
 
-use crate::audit;
 use shared_domain::AuditLog;
 use std::sync::Arc;
 
@@ -15,6 +14,8 @@ use user_domain::credential::SecretCipher;
 use user_domain::session::SessionStore;
 use user_domain::two_factor::{TotpGenerator, TotpSetup, TwoFactorEnrollment};
 use user_domain::user::UserRepository;
+
+use crate::audit;
 
 use super::regenerate_recovery_codes::has_recent_session;
 use super::two_factor::{TwoFactorError, resolve};

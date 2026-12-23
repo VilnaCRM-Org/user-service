@@ -4,6 +4,7 @@
 //! A user without an avatar is left as it is, so removing twice is a no-op. The object is deleted
 //! after the save; a failed delete is only logged.
 
+use shared_domain::AuditLog;
 use std::sync::Arc;
 
 use shared_domain::port::storage::ObjectStore;
@@ -11,6 +12,7 @@ use shared_domain::{Command, CommandHandler};
 use user_domain::access_token::Principal;
 use user_domain::user::{UserColumn, UserRepository, UserRepositoryError};
 
+use crate::audit;
 use crate::command::upload_avatar::forget;
 use crate::query::get_user::access::{owns, user_role};
 use crate::session_guard::SessionGuard;
@@ -53,6 +55,8 @@ pub enum RemoveAvatarError {
 /// What the handler needs.
 #[derive(Debug, Clone)]
 pub struct RemoveAvatarPorts {
+    /// The `auth_audit` channel.
+    pub audit: Arc<dyn AuditLog>,
     /// Finds and saves the user.
     pub users: Arc<dyn UserRepository>,
     /// Keeps the images.
@@ -114,7 +118,26 @@ impl RemoveAvatarHandler {
 #[async_trait::async_trait]
 impl CommandHandler<RemoveAvatar> for RemoveAvatarHandler {
     async fn handle(&self, command: RemoveAvatar) -> Result<(), RemoveAvatarError> {
-        self.remove(command).await
+        let caller = command.caller.clone();
+        self.remove(command).await.inspect_err(|error| {
+            audit::refused_change(
+                self.ports.audit.as_ref(),
+                caller.as_ref().map(Principal::subject),
+                caller.as_ref().and_then(Principal::session_id),
+                error.refusal(),
+            );
+        })
+    }
+}
+
+impl RemoveAvatarError {
+    /// The reason of the audit line, when the caller may not make the change.
+    pub(crate) const fn refusal(&self) -> Option<&'static str> {
+        match self {
+            Self::Forbidden => Some("forbidden"),
+            Self::Unauthenticated => Some("unauthenticated"),
+            Self::NotFound | Self::Sessions(..) | Self::Users(..) => None,
+        }
     }
 }
 
