@@ -16,20 +16,22 @@ The gateway drops not-ready pods from its endpoints: with no ready pod every req
 
 ```sh
 NS=users                # the namespace of the release
-REL=user-service        # the release name; the objects are <REL>-user-service-web and so on
+REL=user-service        # the release name
+case $REL in *user-service*) FULL=$REL ;; *) FULL=$REL-user-service ;; esac   # the chart does not repeat its name; with fullnameOverride, set FULL to it
+kubectl -n $NS get configmap "$FULL" >/dev/null || { echo "no ConfigMap $FULL: correct NS, REL or FULL" >&2; unset FULL; }
 ```
 
 ```sh
 kubectl -n $NS get pods -l app.kubernetes.io/component=web
-kubectl -n $NS exec deploy/$REL-user-service-web -- /app/service healthcheck
-kubectl -n $NS port-forward deploy/$REL-user-service-web 8080:8080 &
+kubectl -n $NS exec deploy/${FULL:?}-web -- /app/service healthcheck
+kubectl -n $NS port-forward deploy/${FULL:?}-web 8080:8080 &
 curl -s localhost:8080/api/health        # names the failing dependency and its cause
 kubectl -n $NS get cluster,pods -l cnpg.io/cluster              # CloudNativePG cluster and the pooler pods
 psql "$DATABASE_URL" -c "select state, wait_event_type, count(*) from pg_stat_activity group by 1,2 order by 3 desc"
 psql "$DATABASE_URL" -c "show pool_mode" -c "show max_client_conn"   # on the PgBouncer admin console
 valkey-cli -u "$VALKEY_URL" ping
 valkey-cli -u "$VALKEY_URL" info clients | grep -E 'connected_clients|blocked_clients'
-kubectl -n $NS rollout status deploy/$REL-user-service-web
+kubectl -n $NS rollout status deploy/${FULL:?}-web
 ```
 
 ## Mitigation
@@ -37,4 +39,4 @@ kubectl -n $NS rollout status deploy/$REL-user-service-web
 - Database down: fix the CloudNativePG cluster (`kubectl cnpg status <cluster>`); the pool reconnects by itself, no restart is needed.
 - Pool exhausted (`pg_stat_activity` full of `active` or `idle in transaction` sessions, probe cause `timed out`): find the slow statement, cancel it with `select pg_cancel_backend(pid)`, and scale the pooler or lower the web replica count before raising `DATABASE_MAX_CONNECTIONS`.
 - Valkey down: sign-in lockout and rate limiting fail closed or open as designed; restore Valkey (`kubectl -n <platform> get pods -l app.kubernetes.io/name=valkey`). Readiness returns when the ping succeeds.
-- Stuck rollout: `kubectl -n $NS rollout undo deploy/$REL-user-service-web` or abort the Argo Rollouts canary.
+- Stuck rollout: `kubectl -n $NS rollout undo deploy/${FULL:?}-web` or abort the Argo Rollouts canary.
