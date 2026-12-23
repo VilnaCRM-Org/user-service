@@ -134,47 +134,62 @@ async fn run(
         never_committed,
         ..RedriveReport::default()
     };
-    let mut taken: Vec<IncomingRecord> = Vec::new();
-    let outcome = take(source, publisher, request, &mut report, &mut taken).await;
+    let outcome = take(source, publisher, request, &mut report).await;
     let republished = report.republished;
-    let failed = |cause| RedriveError::Broker { republished, cause };
-    if !request.dry_run && !taken.is_empty() {
-        source.commit(&taken).await.map_err(failed)?;
-    }
-    outcome.map_err(failed)?;
+    outcome.map_err(|cause| RedriveError::Broker { republished, cause })?;
     if report.entries.is_empty() && !source.assigned().await {
         return Err(RedriveError::NotAssigned);
     }
     Ok(report)
 }
 
-/// Reads and republishes until the limit is reached or the topic has nothing more.
+/// Reads and republishes until the limit is reached or the topic has nothing more. Each batch is
+/// committed once the broker confirmed its publishes, so a run that is stopped later does not
+/// publish it again.
 async fn take(
     source: &dyn DeadLetterSource,
     publisher: &dyn MessagePublisher,
     request: RedriveRequest,
     report: &mut RedriveReport,
-    taken: &mut Vec<IncomingRecord>,
 ) -> Result<(), MessagingError> {
     let mut empty_polls = 0_usize;
     while report.entries.len() < request.limit && empty_polls < EMPTY_POLLS {
-        let records = source.poll(POLL_WAIT).await?;
+        let mut records = source.poll(POLL_WAIT).await?;
         if records.is_empty() {
             empty_polls = empty_polls.saturating_add(1);
             continue;
         }
         empty_polls = 0;
-        let room = request.limit.saturating_sub(report.entries.len());
-        for record in records.into_iter().take(room) {
-            report.entries.push(RedriveEntry::of(&record));
-            if !request.dry_run {
-                publisher.publish(redriven_record(&record)).await?;
-                report.republished = report.republished.saturating_add(1);
-                taken.push(record);
-            }
+        records.truncate(request.limit.saturating_sub(report.entries.len()));
+        report.entries.extend(records.iter().map(RedriveEntry::of));
+        if !request.dry_run {
+            republish(source, publisher, &records, report).await?;
         }
     }
     Ok(())
+}
+
+/// Republishes `records` and commits those that the broker confirmed, also when a later one fails.
+async fn republish(
+    source: &dyn DeadLetterSource,
+    publisher: &dyn MessagePublisher,
+    records: &[IncomingRecord],
+    report: &mut RedriveReport,
+) -> Result<(), MessagingError> {
+    let mut confirmed = 0_usize;
+    let mut outcome = Ok(());
+    for record in records {
+        outcome = publisher.publish(redriven_record(record)).await;
+        if outcome.is_err() {
+            break;
+        }
+        confirmed = confirmed.saturating_add(1);
+    }
+    report.republished = report.republished.saturating_add(confirmed);
+    if let Some(done) = records.get(..confirmed).filter(|done| !done.is_empty()) {
+        source.commit(done).await?;
+    }
+    outcome
 }
 
 #[cfg(test)]

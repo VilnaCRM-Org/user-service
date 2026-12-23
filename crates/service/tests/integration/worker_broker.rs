@@ -1,9 +1,12 @@
 //! `redrive` and `consume` against the broker of the stack: a dry run can be followed by a redrive
 //! at once, and the consumer exports what waits for it and for the operator.
 
+use std::process::{Child, Stdio};
 use std::time::{Duration, UNIX_EPOCH};
 
-use krafka::admin::{CreateTopicsOptions, NewTopic};
+use krafka::admin::{
+    CreateTopicsOptions, ListOffsetsOptions, NewTopic, OffsetSpec, TopicPartition,
+};
 use shared_domain::Clock as _;
 use shared_domain::port::messaging::{MessagePublisher as _, OutgoingRecord};
 use shared_infrastructure::clock::SystemClock;
@@ -114,6 +117,106 @@ async fn a_redrive_runs_right_after_its_dry_run_and_asks_before_it_reads_from_th
     );
     assert_eq!(continued.status.code(), Some(0), "{}", stderr(&continued));
     assert!(stdout(&continued).contains("redriven 0 message(s)"));
+}
+
+/// Waits until the one partition of `topic` holds `records` records.
+async fn wait_for_records(topic: &str, records: i64) {
+    let kafka = krafka::Kafka::builder(bootstrap_servers())
+        .connect()
+        .await
+        .unwrap();
+    let partition = TopicPartition::new(topic, 0);
+    let started = tokio::time::Instant::now();
+    loop {
+        let listed = kafka
+            .admin()
+            .list_offsets(
+                vec![(partition.clone(), OffsetSpec::Latest)],
+                ListOffsetsOptions::default(),
+            )
+            .await
+            .unwrap();
+        if listed[&partition].as_ref().unwrap().offset >= records {
+            break;
+        }
+        assert!(started.elapsed() < Duration::from_secs(30), "{topic}");
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    drop(kafka);
+}
+
+#[sqlx::test(migrations = false)]
+async fn what_a_redrive_published_stays_published_once_when_it_is_disturbed(pool: PgPool) {
+    let group = fresh_group("disturbed");
+    let topic = format!("{group}.events");
+    let topic = topic.as_str();
+    create_with_dead_letters(topic).await;
+    let url = database_url(&pool).await;
+    let mut variables = stack_with(&url);
+    variables.push(("KAFKA_CONSUMER_GROUP", group));
+    let variables: Vec<(&str, &str)> = variables
+        .iter()
+        .map(|(name, value)| (*name, value.as_str()))
+        .collect();
+    let scratch = Scratch::new();
+    // The limit is above what waits, so the run goes on polling after it published.
+    let arguments = ["redrive", "--topic", topic, "--limit", "5", "--from-oldest"];
+    let start = || -> Child {
+        scratch
+            .service(&arguments, &variables)
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap()
+    };
+
+    // A second redrive while the first one still polls.
+    park(topic).await;
+    let first = start();
+    wait_for_records(topic, 1).await;
+    let second = scratch.run(&arguments, &variables);
+    let first = first.wait_with_output().unwrap();
+    assert!(
+        !stdout(&second).contains("redriven 1"),
+        "{}",
+        stdout(&second)
+    );
+    assert_eq!(first.status.code(), Some(0), "{}", stderr(&first));
+
+    // Ctrl-C while it waits for more.
+    park(topic).await;
+    let mut interrupted = start();
+    wait_for_records(topic, 2).await;
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    let signal = std::process::Command::new("kill")
+        .args(["-INT", &interrupted.id().to_string()])
+        .status()
+        .unwrap();
+    assert!(signal.success());
+    assert!(
+        !interrupted.wait().unwrap().success(),
+        "it had ended already"
+    );
+    // The killed member keeps the partition until its session ends; the run says so meanwhile.
+    let killed = tokio::time::Instant::now();
+    let after = loop {
+        let after = scratch.run(&arguments, &variables);
+        if after.status.success() || killed.elapsed() > Duration::from_secs(90) {
+            break after;
+        }
+        assert!(
+            stderr(&after).contains("got no partition"),
+            "{}",
+            stderr(&after)
+        );
+    };
+    assert_eq!(after.status.code(), Some(0), "{}", stderr(&after));
+    assert!(
+        stdout(&after).contains("redriven 0 message(s)"),
+        "{}",
+        stdout(&after)
+    );
+    wait_for_records(topic, 2).await;
 }
 
 /// The value of the sample `name` in an exposition.

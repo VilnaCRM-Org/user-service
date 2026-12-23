@@ -47,6 +47,8 @@ pub(super) struct ScriptedSource {
     pub(super) commits: Mutex<Vec<Vec<IncomingRecord>>>,
     pub(super) fail_commit: Mutex<bool>,
     pub(super) poll_calls: AtomicUsize,
+    /// How many commits there were when each poll began.
+    pub(super) commits_at_poll: Mutex<Vec<usize>>,
     /// The group of the source committed nothing although the topic holds records.
     pub(super) never_committed: Mutex<bool>,
     /// The offsets of the group cannot be read.
@@ -70,6 +72,8 @@ impl MessageSource for ScriptedSource {
     async fn poll(&self, _wait: Duration) -> Result<Vec<IncomingRecord>, MessagingError> {
         let calls = self.poll_calls.fetch_add(1, Ordering::SeqCst);
         assert!(calls < 1_000, "the loop polls without end");
+        let commits = self.commits.lock().unwrap().len();
+        self.commits_at_poll.lock().unwrap().push(commits);
         let scripted = self.polls.lock().unwrap().pop_front();
         if let Some(answer) = scripted {
             return answer;

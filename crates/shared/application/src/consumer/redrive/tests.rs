@@ -337,3 +337,19 @@ async fn offsets_that_cannot_be_read_publish_nothing() {
     assert!(publisher.published.lock().unwrap().is_empty());
     assert_eq!(source.closed.load(Ordering::SeqCst), 1);
 }
+
+#[tokio::test]
+async fn a_batch_is_committed_before_the_next_poll() {
+    let source = ScriptedSource::with(vec![
+        Ok(vec![dead_letter(4), dead_letter(5)]),
+        Ok(vec![dead_letter(6)]),
+    ]);
+    let publisher = RecordingPublisher::default();
+
+    let report = redrive(&source, &publisher, request(false)).await.unwrap();
+
+    assert_eq!(report.republished, 3);
+    // A run that is stopped while it waits for more has committed all it published.
+    assert_eq!(*source.commits_at_poll.lock().unwrap(), [0, 1, 2, 2, 2]);
+    assert_eq!(source.commits.lock().unwrap().len(), 2);
+}
