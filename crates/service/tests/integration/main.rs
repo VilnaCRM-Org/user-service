@@ -37,6 +37,8 @@ mod oauth_refresh_race;
 #[cfg(test)]
 mod oauth_revocation;
 #[cfg(test)]
+mod oauth_stress;
+#[cfg(test)]
 mod oauth_token;
 #[cfg(test)]
 mod panic;
