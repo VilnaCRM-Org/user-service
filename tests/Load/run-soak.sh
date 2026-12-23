@@ -16,7 +16,7 @@
 #   SOAK_SETTLE_SECONDS (60), SOAK_TARGETS (names of the processes to sample), SOAK_PIDS (name=pid pairs, to sample
 #   processes of the host instead of containers), SOAK_RESULTS_FILE, and what run-soak-flow.sh reads.
 # Targets are the compose services of the isolated project $LOAD_TEST_PROJECT (default targets: app, outbox-relay,
-# mail-relay); their memory is read with `docker stats`.
+# mail-relay, consumer); their memory is read with `docker stats`.
 # Exit status: 0 when every flow passed its thresholds and every target stayed within its tolerances; 1 on growth or
 # a failed run; 2 on usage errors.
 set -euo pipefail

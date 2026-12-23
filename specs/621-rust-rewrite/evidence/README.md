@@ -8,7 +8,7 @@ Status words: READY when the evidence exists and nothing is known to be missing;
 
 | File | What it holds | READY | PARTIAL | GAP | Other |
 | --- | --- | --- | --- | --- | --- |
-| [`fr-nfr-matrix.md`](fr-nfr-matrix.md) | One row per FR (53) and NFR (22) of `prd.md` with its evidence | 70 | 5 | 0 | |
+| [`fr-nfr-matrix.md`](fr-nfr-matrix.md) | One row per FR (53) and NFR (22) of `prd.md` with its evidence | 71 | 4 | 0 | |
 | [`gate-runs.md`](gate-runs.md) | The recorded runs: `make e2e-tests` three times, `make soak-load-tests`, the QA run of 965 cases, coverage and the other gates | | | | |
 | [`php-test-map.md`](php-test-map.md) | Every PHPUnit class under `tests/Unit` and `tests/Integration` of `main` (842: 782 unit, 60 integration) mapped to the Rust tests | 810 mapped (606 MAPPED, 204 REPLACED) | 0 | 0 | 32 NONE, each with its reason |
 | [`security-guards.md`](security-guards.md) | The 21 UR-SEC rows with their tests, and the mutation evidence of the FR-6 guards, the expiry predicate and the owner-only rule | 33 (21 rows, 12 guards) | 0 | 0 | |
@@ -16,12 +16,11 @@ Status words: READY when the evidence exists and nothing is known to be missing;
 
 ## The rows that are not READY
 
-- Matrix: FR-10, FR-28, FR-52, NFR-2, NFR-14 (PARTIAL; each row names what is missing).
+- Matrix: FR-10, FR-28, FR-52, NFR-2 (PARTIAL; each row names what is missing).
 
 ## What is still to do
 
 - Run a full `make mutation-tests` at the final head and record it (NFR-2).
 - Copy the list "To close after merge" of `disposition.md` into the PR description.
 - Run `make ci` at the final head and record the review gate and the CI result on the pull request (FR-52).
-- Explain the memory growth of the app in the avatar and outbox-relay soak flows (the soak run of 2026-12-20 failed on it, `gate-runs.md`), then record one passing `make soak-load-tests` run on a fresh image (NFR-14).
 - Decide whether the 24 text id columns are converted to `uuid` (FR-10).
