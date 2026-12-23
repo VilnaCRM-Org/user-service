@@ -9,6 +9,9 @@
 {{- fail "the last step of rollout.canary.steps must be setWeight: 100, or the new version is never fully promoted" }}
 {{- end }}
 {{- $name := include "user-service.webName" . }}
+{{- if gt (len (printf "%s-canary" $name)) 63 }}
+{{- fail (printf "the release name is too long: the canary Service %s-canary is above the 63 characters of a Service name. Use a shorter release name or fullnameOverride" $name) }}
+{{- end }}
 {{- $analysisOn := .Values.analysis.enabled }}
 # The web workload as an Argo Rollout (story 15.7). The pods are the pods of the plain Deployment (user-service.webPodTemplate),
 # selected by the same labels, so the Service, the HPA and the PDB serve a Rollout unchanged. The ReplicaSet of the new
