@@ -367,10 +367,34 @@ pub(crate) struct FakeEnrollment {
     pub(crate) failing: bool,
     /// The store reports that another confirmation of the account was stored first.
     pub(crate) already_enabled: bool,
+    /// Where a setup stores the secret.
+    pub(crate) users: Option<Arc<GatedUsers>>,
+    /// Where new recovery codes are stored.
+    pub(crate) store: Option<Arc<MemoryStore>>,
 }
 
 #[async_trait]
 impl TwoFactorEnrollment for FakeEnrollment {
+    async fn set_up(&self, user: &User) -> Result<(), EnrollmentError> {
+        let users = self.users.as_ref().ok_or(EnrollmentError::Unavailable)?;
+        users
+            .update_column(user, UserColumn::TwoFactorSecret)
+            .await
+            .map_err(|_failure| EnrollmentError::Unavailable)
+    }
+
+    async fn replace_codes(
+        &self,
+        user: &User,
+        codes: &[RecoveryCode],
+    ) -> Result<(), EnrollmentError> {
+        let store = self.store.as_ref().ok_or(EnrollmentError::Unavailable)?;
+        store
+            .replace_recovery_codes(&user.id().to_string(), codes)
+            .await
+            .map_err(|_failure| EnrollmentError::Unavailable)
+    }
+
     async fn enable(
         &self,
         enabling: &Enabling<'_>,
@@ -767,7 +791,11 @@ impl Parts {
             save_fails: self.save_fails,
         });
         let store = Arc::new(self.store);
-        let enrollment = Arc::new(self.enrollment);
+        let enrollment = Arc::new(FakeEnrollment {
+            users: Some(Arc::clone(&users)),
+            store: Some(Arc::clone(&store)),
+            ..self.enrollment
+        });
         let audit = Arc::new(RecordedAudit::default());
         let clock = Arc::new(FakeClock::at(self.now));
         let cipher = Arc::new(self.cipher);
@@ -791,10 +819,12 @@ impl Parts {
         );
         Rig {
             setup: SetupTwoFactorHandler::new(SetupPorts {
+                audit: Arc::<RecordedAudit>::clone(&audit),
                 users: Arc::<GatedUsers>::clone(&users),
                 totp: Arc::new(FixedTotp),
                 cipher: Arc::<PrefixCipher>::clone(&cipher),
                 sessions: Arc::<FoundSession>::clone(&sessions),
+                enrollment: Arc::<FakeEnrollment>::clone(&enrollment),
                 clock: Arc::<FakeClock>::clone(&clock),
             }),
             confirm: ConfirmTwoFactorHandler::new(
@@ -829,9 +859,10 @@ impl Parts {
                 TOPIC.to_owned(),
             ),
             regenerate: RegenerateRecoveryCodesHandler::new(RegeneratePorts {
+                audit: Arc::<RecordedAudit>::clone(&audit),
                 users: Arc::<GatedUsers>::clone(&users),
                 sessions,
-                store: Arc::<MemoryStore>::clone(&store),
+                enrollment: Arc::<FakeEnrollment>::clone(&enrollment),
                 issuer,
                 clock,
             }),

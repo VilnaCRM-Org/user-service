@@ -68,7 +68,9 @@ impl Scene {
              UNION ALL SELECT p::text FROM passkey_credentials p \
              UNION ALL SELECT c::text FROM passkey_challenges c \
              UNION ALL SELECT r::text FROM recovery_codes r \
-             UNION ALL SELECT s::text FROM social_identities s ORDER BY 1",
+             UNION ALL SELECT s::text FROM social_identities s \
+             UNION ALL SELECT a::text FROM auth_sessions a \
+             UNION ALL SELECT o::text FROM outbox_messages o ORDER BY 1",
         )
         .fetch_all(&self.pool)
         .await
@@ -126,6 +128,15 @@ impl Scene {
 
 const SIGN_IN: &str = "Authentication required.";
 const SIGN_IN_AGAIN: &str = "Re-authentication required.";
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn a_held_sign_out_of_every_session_is_refused(pool: PgPool) {
+    let scene = Scene::new(pool).await;
+
+    scene
+        .refused_json(("POST", "/api/signout/all"), json!({}), SIGN_IN)
+        .await;
+}
 
 #[sqlx::test(migrator = "MIGRATOR")]
 async fn a_held_request_for_passkey_options_stores_no_challenge(pool: PgPool) {

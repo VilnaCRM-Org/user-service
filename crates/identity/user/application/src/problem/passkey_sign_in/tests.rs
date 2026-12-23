@@ -13,6 +13,7 @@ use crate::problem::sign_in::{ACCOUNT_LOCKED, TEMPORARILY_UNAVAILABLE};
 #[rstest]
 #[case(PasskeySignInError::InvalidChallenge, 401, INVALID_CHALLENGE)]
 #[case(PasskeySignInError::InvalidCredential, 401, INVALID_CREDENTIAL)]
+#[case(PasskeySignInError::CredentialsChanged, 401, "Invalid credentials.")]
 #[case(
     PasskeySignInError::Passkey(PasskeyError::Rejected),
     401,

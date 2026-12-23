@@ -77,7 +77,9 @@ fn of_identity(error: SocialIdentityError) -> Response {
             "This provider account is already linked to another user.",
             "provider_account_already_linked",
         ),
-        failure @ (SocialIdentityError::NotFound | SocialIdentityError::Unavailable) => {
+        failure @ (SocialIdentityError::Unlinked
+        | SocialIdentityError::NotFound
+        | SocialIdentityError::Unavailable) => {
             Problem::internal(&SocialSignInError::Identity(failure)).into_response()
         }
     }

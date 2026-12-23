@@ -7,7 +7,7 @@
 //! linked and never confirmed, and an account with a duplicate address is never touched.
 
 use user_domain::social::{
-    LinkGuard, SocialFlowError, SocialIdentity, SocialProfile, SocialProvider,
+    LinkGuard, SocialFlowError, SocialIdentity, SocialIdentityError, SocialProfile, SocialProvider,
 };
 use user_domain::user::{User, UserRecord, normalize_email};
 
@@ -152,7 +152,14 @@ impl<'a> Resolver<'a> {
             .ports
             .identities
             .link_if_unchanged(&identity, None, LinkGuard::Address(user.email()))
-            .await?;
+            .await
+            .map_err(|error| match error {
+                SocialIdentityError::Unlinked => SocialSignInError::SocialIdentityUnlinked,
+                other @ (SocialIdentityError::ProviderAlreadyLinked
+                | SocialIdentityError::ProviderAccountAlreadyLinked
+                | SocialIdentityError::NotFound
+                | SocialIdentityError::Unavailable) => SocialSignInError::Identity(other),
+            })?;
         if linked {
             Ok(())
         } else {

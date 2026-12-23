@@ -36,6 +36,8 @@ fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 /// What a [`PendingSessions`] refuses to do.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Failing {
+    /// The password changed after the account was read: nothing is stored.
+    PasswordChanged,
     Find,
     Consume,
     CountFailure,
@@ -78,6 +80,21 @@ impl PendingSessions {
 
 #[async_trait]
 impl SessionStore for PendingSessions {
+    async fn open_session(
+        &self,
+        session: &Session,
+        refresh_token: &RefreshToken,
+        _expected_password_hash: &str,
+        _second_factor: bool,
+    ) -> Result<bool, SessionStoreError> {
+        if self.failing == Some(Failing::PasswordChanged) {
+            return Ok(false);
+        }
+        self.insert_refresh_token(refresh_token).await?;
+        self.insert_session(session).await?;
+        Ok(true)
+    }
+
     async fn insert_session(&self, session: &Session) -> Result<(), SessionStoreError> {
         self.refuse(Failing::InsertSession)?;
         locked(&self.sessions).push(session.clone());

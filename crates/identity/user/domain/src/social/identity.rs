@@ -89,6 +89,9 @@ pub enum SocialIdentityError {
     /// The provider account belongs to a user already.
     #[error("The provider account is already linked to a user")]
     ProviderAccountAlreadyLinked,
+    /// The account was unlinked from the provider account, so no automatic link is made.
+    #[error("The provider account was unlinked")]
+    Unlinked,
     /// The link is gone: a concurrent unlink won.
     #[error("The provider is not linked to the user")]
     NotFound,
@@ -104,6 +107,7 @@ impl SocialIdentityError {
         match self {
             Self::ProviderAlreadyLinked => "PROVIDER_ALREADY_LINKED",
             Self::ProviderAccountAlreadyLinked => "PROVIDER_ACCOUNT_ALREADY_LINKED",
+            Self::Unlinked => "SOCIAL_IDENTITY_UNLINKED",
             Self::NotFound => "SOCIAL_IDENTITY_NOT_FOUND",
             Self::Unavailable => "SOCIAL_IDENTITY_UNAVAILABLE",
         }
@@ -115,6 +119,7 @@ impl SocialIdentityError {
         match self {
             Self::ProviderAlreadyLinked => "error.provider-already-linked",
             Self::ProviderAccountAlreadyLinked => "error.provider-account-already-linked",
+            Self::Unlinked => "error.social-identity-unlinked",
             Self::NotFound => "error.social-identity-not-found",
             Self::Unavailable => "error.social-identity-unavailable",
         }
@@ -124,7 +129,7 @@ impl SocialIdentityError {
 impl Classified for SocialIdentityError {
     fn class(&self) -> ErrorClass {
         match self {
-            Self::ProviderAlreadyLinked | Self::ProviderAccountAlreadyLinked => {
+            Self::ProviderAlreadyLinked | Self::ProviderAccountAlreadyLinked | Self::Unlinked => {
                 ErrorClass::Conflict
             }
             Self::NotFound => ErrorClass::NotFound,

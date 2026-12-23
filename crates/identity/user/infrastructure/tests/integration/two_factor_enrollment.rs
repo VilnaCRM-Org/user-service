@@ -352,3 +352,37 @@ async fn an_account_that_is_gone_stores_nothing(pool: PgPool) {
     assert_eq!(count(&pool, "SELECT COUNT(*) FROM users").await, 0);
     assert_eq!(count(&pool, "SELECT COUNT(*) FROM recovery_codes").await, 0);
 }
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn a_setup_and_new_codes_are_stored_only_on_an_account_that_still_takes_them(pool: PgPool) {
+    let mut user = stored_user(&pool).await;
+    let store = enrollment(&pool);
+
+    store.set_up(&user).await.unwrap();
+    assert!(matches!(
+        store.replace_codes(&user, &codes()).await,
+        Err(EnrollmentError::NotEnabled)
+    ));
+
+    user.enable_two_factor(context());
+    sqlx::query("UPDATE users SET two_factor_enabled = TRUE")
+        .execute(&pool)
+        .await
+        .unwrap();
+    store.replace_codes(&user, &codes()).await.unwrap();
+    assert_eq!(count(&pool, "SELECT COUNT(*) FROM recovery_codes").await, 8);
+    assert!(matches!(
+        store.set_up(&user).await,
+        Err(EnrollmentError::AlreadyEnabled)
+    ));
+
+    sqlx::query("UPDATE users SET password = 'another'")
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert!(matches!(
+        store.replace_codes(&user, &[]).await,
+        Err(EnrollmentError::CredentialsChanged)
+    ));
+    assert_eq!(count(&pool, "SELECT COUNT(*) FROM recovery_codes").await, 8);
+}

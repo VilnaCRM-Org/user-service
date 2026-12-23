@@ -1,5 +1,6 @@
 use std::time::Duration;
 
+use crate::audit::doubles::assert_refused;
 use test_support::users::InMemoryUsers;
 use user_domain::session::Session;
 use user_domain::social::{
@@ -120,6 +121,7 @@ async fn start_without_a_session_in_the_token_is_refused() {
         .unwrap_err();
 
     assert!(matches!(error, SocialLinkError::SessionMissing));
+    assert_refused(&rig.audit, "unauthenticated");
 }
 
 #[tokio::test]

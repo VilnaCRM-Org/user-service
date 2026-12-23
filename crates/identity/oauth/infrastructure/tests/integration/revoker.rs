@@ -315,6 +315,55 @@ async fn revoking_a_client_revokes_what_was_issued_to_that_client_only(pool: PgP
     assert_eq!(revoked(&store, "b").await, [true, true, true]);
 }
 
+/// More tokens than one batch holds, among them refresh tokens that only their access token, or
+/// only their own client, leads to.
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn revoking_a_client_goes_on_until_nothing_is_left(pool: PgPool) {
+    let store = store(&pool);
+    seed(&store).await;
+    for statement in [
+        "INSERT INTO oauth2_access_tokens (identifier, expiry, revoked, client) \
+         SELECT 'many-' || n, now() + interval '1 hour', n % 5 = 0, 'alpha' \
+         FROM generate_series(1, 12000) n",
+        "INSERT INTO oauth2_refresh_tokens (identifier, expiry, access_token) \
+         SELECT 'by-token-' || n, now() + interval '1 hour', 'many-' || n \
+         FROM generate_series(1, 12000) n",
+        "INSERT INTO oauth2_refresh_tokens (identifier, expiry, client) \
+         SELECT 'by-client-' || n, now() + interval '1 hour', 'alpha' \
+         FROM generate_series(1, 6000) n",
+        "INSERT INTO oauth2_authorization_codes (identifier, expiry, client) \
+         SELECT 'many-' || n, now() + interval '1 hour', 'alpha' \
+         FROM generate_series(1, 6000) n",
+    ] {
+        sqlx::query(statement).execute(&pool).await.unwrap();
+    }
+
+    for _repeat in 0..2 {
+        store
+            .revoker
+            .revoke_for_client(&client_id("alpha"))
+            .await
+            .unwrap();
+    }
+
+    let left: i64 = sqlx::query_scalar(
+        "SELECT (SELECT count(*) FROM oauth2_access_tokens WHERE NOT revoked) \
+         + (SELECT count(*) FROM oauth2_refresh_tokens WHERE NOT revoked) \
+         + (SELECT count(*) FROM oauth2_authorization_codes WHERE NOT revoked)",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    // The three credentials of the second client stay.
+    assert_eq!(left, 3);
+    let active: Vec<bool> =
+        sqlx::query_scalar("SELECT active FROM oauth2_clients ORDER BY identifier")
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+    assert_eq!(active, [false, true]);
+}
+
 #[sqlx::test(migrator = "MIGRATOR")]
 async fn revoking_a_client_that_is_not_registered_changes_nothing(pool: PgPool) {
     let store = store(&pool);

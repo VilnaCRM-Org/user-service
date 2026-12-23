@@ -776,3 +776,18 @@ async fn the_doubles_answer_the_operations_that_the_sign_in_never_uses() {
     let rig = github("a@b.c", true).rig();
     test_support::exercise::social_provider(rig.provider.as_ref()).await;
 }
+
+#[tokio::test]
+async fn a_link_that_finds_an_unlink_when_it_is_stored_opens_no_session() {
+    let mut parts = with_known_user(github(EMAIL, true));
+    parts.identities.insert_refused = Some(SocialIdentityError::Unlinked);
+    let rig = parts.rig();
+
+    let refused = rig.handler.callback(&callback("github")).await;
+
+    assert!(matches!(
+        refused,
+        Err(SocialSignInError::SocialIdentityUnlinked)
+    ));
+    assert!(rig.sessions.sessions.lock().unwrap().is_empty());
+}

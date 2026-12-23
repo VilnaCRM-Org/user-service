@@ -507,6 +507,7 @@ pub fn deletion_cleanups() -> UserDeletionCleanups {
 /// The handler of the deletion of an account.
 fn delete_user_handler(adapters: &Adapters, config: &Config) -> DeleteUserHandler {
     DeleteUserHandler::new(DeleteUserPorts {
+        audit: Arc::clone(&adapters.audit),
         users: Arc::clone(&adapters.users),
         remover: Arc::clone(&adapters.account_remover),
         step_up: profile::step_up(adapters),

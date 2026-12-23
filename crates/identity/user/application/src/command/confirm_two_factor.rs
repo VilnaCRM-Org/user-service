@@ -7,6 +7,7 @@
 //! 30 s window (RFC 6238 section 5.2). The account with its watermark, the codes, the revocation
 //! and the events are stored in one transaction.
 
+use crate::audit;
 use std::sync::Arc;
 use std::time::SystemTime;
 
@@ -81,6 +82,17 @@ impl ConfirmTwoFactorHandler {
         caller: &Principal,
         code: &str,
     ) -> Result<Vec<String>, TwoFactorError> {
+        self.turn_on(caller, code).await.inspect_err(|error| {
+            audit::refused_change(
+                self.ports.audit.as_ref(),
+                Some(caller.subject()),
+                caller.session_id(),
+                error.refusal(),
+            );
+        })
+    }
+
+    async fn turn_on(&self, caller: &Principal, code: &str) -> Result<Vec<String>, TwoFactorError> {
         let mut user =
             resolve_signed_in(self.ports.users.as_ref(), &self.ports.session, caller).await?;
         if user.is_two_factor_enabled() {

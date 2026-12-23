@@ -1,3 +1,5 @@
+use crate::audit::doubles::assert_refused;
+use crate::command::sign_in::doubles::RecordedAudit;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
@@ -82,6 +84,7 @@ fn handler_stepped(
         clock: Arc::new(FakeClock::at(at)),
         ids: Arc::new(SequenceUuidGenerator::starting_at(1)),
         events_topic: TOPIC.to_owned(),
+        audit: Arc::new(RecordedAudit::default()),
     })
 }
 
@@ -329,6 +332,7 @@ async fn an_account_removed_by_another_request_meanwhile_is_not_found() {
         clock: Arc::new(FakeClock::at(now())),
         ids: Arc::new(SequenceUuidGenerator::starting_at(1)),
         events_topic: TOPIC.to_owned(),
+        audit: Arc::new(RecordedAudit::default()),
     });
 
     let error = handler
@@ -553,4 +557,27 @@ fn the_debug_form_names_the_user_and_leaves_the_code_out() {
 
     assert!(text.contains(OWNER), "{text}");
     assert!(!text.contains("123456"), "{text}");
+}
+
+#[tokio::test]
+async fn a_refused_deletion_is_audited() {
+    let audit = Arc::new(RecordedAudit::default());
+    let users = users();
+    let handler = DeleteUserHandler::new(DeleteUserPorts {
+        remover: Arc::new(FakeAccountRemover::new(Arc::clone(&users))),
+        users,
+        step_up: recent(),
+        cleanups: UserDeletionCleanups::new(),
+        store: Arc::new(FakeObjectStore::new()),
+        clock: Arc::new(FakeClock::at(now())),
+        ids: Arc::new(SequenceUuidGenerator::starting_at(1)),
+        events_topic: TOPIC.to_owned(),
+        audit: Arc::<RecordedAudit>::clone(&audit),
+    });
+    let sessionless = Principal::new(OWNER.to_owned(), None, vec![ROLE_USER.to_owned()]);
+
+    let refused = handler.handle(command(OWNER, Some(sessionless))).await;
+
+    assert!(refused.is_err());
+    assert_refused(&audit, "reauthentication_required");
 }

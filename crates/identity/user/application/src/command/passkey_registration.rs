@@ -17,6 +17,7 @@
 pub mod error;
 pub mod event;
 
+use crate::audit;
 use std::sync::Arc;
 
 use serde_json::Value;
@@ -114,6 +115,20 @@ impl PasskeyRegistrationHandler {
         &self,
         caller: Option<&Principal>,
     ) -> Result<StartedPasskeyRegistration, PasskeyRegistrationError> {
+        self.begin(caller).await.inspect_err(|error| {
+            audit::refused_change(
+                self.ports.audit.as_ref(),
+                caller.map(Principal::subject),
+                caller.and_then(Principal::session_id),
+                error.refusal(),
+            );
+        })
+    }
+
+    async fn begin(
+        &self,
+        caller: Option<&Principal>,
+    ) -> Result<StartedPasskeyRegistration, PasskeyRegistrationError> {
         let principal = user_role(caller).ok_or(PasskeyRegistrationError::Forbidden)?;
         let user = self.authenticated(principal).await?;
         if !user.is_confirmed() {
@@ -177,6 +192,21 @@ impl PasskeyRegistrationHandler {
     /// [`PasskeyRegistrationError::CredentialTaken`] when the credential is stored already and
     /// [`PasskeyRegistrationError::Failed`] when a store fails.
     pub async fn complete(
+        &self,
+        caller: Option<&Principal>,
+        request: &CompletePasskeyRegistration,
+    ) -> Result<String, PasskeyRegistrationError> {
+        self.register(caller, request).await.inspect_err(|error| {
+            audit::refused_change(
+                self.ports.audit.as_ref(),
+                caller.map(Principal::subject),
+                caller.and_then(Principal::session_id),
+                error.refusal(),
+            );
+        })
+    }
+
+    async fn register(
         &self,
         caller: Option<&Principal>,
         request: &CompletePasskeyRegistration,

@@ -36,6 +36,9 @@ pub enum EnrollmentError {
     /// reset or another change committed in between, so nothing was stored.
     #[error("the password of the account changed during the two-factor change")]
     CredentialsChanged,
+    /// Two-factor authentication was off when new recovery codes reached the store.
+    #[error("two-factor authentication is not enabled")]
+    NotEnabled,
 }
 
 impl Classified for EnrollmentError {
@@ -43,7 +46,9 @@ impl Classified for EnrollmentError {
         match self {
             Self::Events(_) => ErrorClass::Internal,
             Self::Unavailable => ErrorClass::Transient,
-            Self::AlreadyEnabled | Self::CredentialsChanged => ErrorClass::Conflict,
+            Self::AlreadyEnabled | Self::CredentialsChanged | Self::NotEnabled => {
+                ErrorClass::Conflict
+            }
         }
     }
 }
@@ -68,6 +73,29 @@ pub type EnablingEvents<'a> =
 /// Stores the two-factor changes of an account.
 #[async_trait::async_trait]
 pub trait TwoFactorEnrollment: std::fmt::Debug + Send + Sync {
+    /// Stores the secret of a setup that awaits its confirmation, and no other column of the
+    /// account than those of the second factor.
+    ///
+    /// # Errors
+    ///
+    /// [`EnrollmentError::AlreadyEnabled`] when two-factor authentication is on by now,
+    /// [`EnrollmentError::CredentialsChanged`] when the password changed since the account was
+    /// read and [`EnrollmentError::Unavailable`] when the store fails.
+    async fn set_up(&self, user: &User) -> Result<(), EnrollmentError>;
+
+    /// Replaces every recovery code of the account with `codes`.
+    ///
+    /// # Errors
+    ///
+    /// [`EnrollmentError::NotEnabled`] when two-factor authentication is off by now,
+    /// [`EnrollmentError::CredentialsChanged`] when the password changed since the account was
+    /// read and [`EnrollmentError::Unavailable`] when the store fails.
+    async fn replace_codes(
+        &self,
+        user: &User,
+        codes: &[RecoveryCode],
+    ) -> Result<(), EnrollmentError>;
+
     /// Stores the account, replaces its recovery codes, revokes its other sessions with the reason
     /// `two_factor_enabled` and appends the envelopes that `events` builds from the revocation, in
     /// one transaction.

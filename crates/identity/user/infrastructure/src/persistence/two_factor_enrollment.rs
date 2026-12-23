@@ -12,7 +12,9 @@ use shared_domain::port::outbox::OutboxMessage;
 use shared_infrastructure::persistence::{UnitOfWork, outbox};
 use sqlx::{PgConnection, PgPool};
 use user_domain::session::RevocationReason;
-use user_domain::two_factor::{Enabling, EnablingEvents, EnrollmentError, TwoFactorEnrollment};
+use user_domain::two_factor::{
+    Enabling, EnablingEvents, EnrollmentError, RecoveryCode, TwoFactorEnrollment,
+};
 use user_domain::user::User;
 
 use super::{recovery_codes, sessions};
@@ -77,6 +79,33 @@ impl PgTwoFactorEnrollment {
             .forget(enabling.user, Some(current.email.as_str()))
             .await;
         Ok(())
+    }
+
+    async fn store_secret(&self, user: &User) -> Result<(), EnrollmentError> {
+        let mut work = UnitOfWork::begin(&self.pool).await.map_err(unavailable)?;
+        let current = store_new_factor(work.connection(), user).await?;
+        work.commit().await.map_err(unavailable)?;
+        self.cache.forget(user, Some(current.email.as_str())).await;
+        Ok(())
+    }
+
+    async fn store_codes(
+        &self,
+        user: &User,
+        codes: &[RecoveryCode],
+    ) -> Result<(), EnrollmentError> {
+        let mut work = UnitOfWork::begin(&self.pool).await.map_err(unavailable)?;
+        let current = lock_account(work.connection(), user).await?;
+        if !current.two_factor_enabled {
+            return Err(EnrollmentError::NotEnabled);
+        }
+        if current.password != user.password_hash() {
+            return Err(EnrollmentError::CredentialsChanged);
+        }
+        recovery_codes::replace_on(work.connection(), &user.id().to_string(), codes)
+            .await
+            .map_err(unavailable)?;
+        work.commit().await.map_err(unavailable)
     }
 
     async fn turn_off(&self, user: &User, events: &[OutboxMessage]) -> Result<(), EnrollmentError> {
@@ -157,6 +186,18 @@ fn unavailable(error: sqlx::Error) -> EnrollmentError {
 
 #[async_trait]
 impl TwoFactorEnrollment for PgTwoFactorEnrollment {
+    async fn set_up(&self, user: &User) -> Result<(), EnrollmentError> {
+        self.store_secret(user).await
+    }
+
+    async fn replace_codes(
+        &self,
+        user: &User,
+        codes: &[RecoveryCode],
+    ) -> Result<(), EnrollmentError> {
+        self.store_codes(user, codes).await
+    }
+
     async fn enable(
         &self,
         enabling: &Enabling<'_>,
