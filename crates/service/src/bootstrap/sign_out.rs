@@ -6,6 +6,7 @@ use user_application::command::sign_out::{SignOutHandler, SignOutPorts};
 use user_application::command::sign_out_all::SignOutAllHandler;
 use user_application::http::sign_out::SignOutState;
 use user_application::http::sign_out_all::SignOutAllState;
+use user_application::session_guard::SessionGuard;
 
 use super::Adapters;
 use crate::config::Config;
@@ -35,7 +36,13 @@ pub(super) fn state(adapters: &Adapters, config: &Config) -> SignOutState {
 #[must_use]
 pub(super) fn state_all(adapters: &Adapters, config: &Config) -> SignOutAllState {
     SignOutAllState {
-        handler: Arc::new(SignOutAllHandler::new(ports(adapters, config))),
+        handler: Arc::new(SignOutAllHandler::new(
+            ports(adapters, config),
+            SessionGuard::new(
+                Arc::clone(&adapters.sign_in.sessions),
+                Arc::clone(&adapters.clock),
+            ),
+        )),
         clock: Arc::clone(&adapters.clock),
     }
 }
