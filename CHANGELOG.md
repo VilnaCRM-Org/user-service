@@ -2,6 +2,20 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## v2.10.0 (2026-12-23)
+
+### Features
+
+- **#621:** rewrite user-service in Rust for the Kubernetes stack (#622) (da5cdfd)
+
+### Bug Fixes
+
+- **#621:** order account changes and keep index builds alive (#625) (cb9244e)
+- **#621:** close the follow-up gaps of the Rust rewrite (#624) (74deffa)
+
+
+- - -
+
 
 Releases from v2.9.0 on are documented in [GitHub Releases](https://github.com/VilnaCRM-Org/user-service/releases).
 
