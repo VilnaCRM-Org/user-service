@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Download the library chart of the platform (`vilna-service`) into the charts/ directory of the service chart.
 #
-# Usage: scripts/service/chart-library.sh [chart-dir]        (default deploy/helm/user-service)
+# Usage: scripts/service/chart-library.sh [chart-dir]        (default deploy/chart)
 #
 # Helm renders a chart with a dependency only when charts/ holds it, and git ignores that directory: the publish workflow
 # of the platform refuses a chart whose charts/ is in git. `make helm-test`, `make observability-lint` and the Tiltfile
@@ -18,7 +18,7 @@ if [[ $# -gt 1 || "${1:-}" == -* ]]; then
   echo "usage: scripts/service/chart-library.sh [chart-dir]" >&2
   exit 2
 fi
-chart="${1:-deploy/helm/user-service}"
+chart="${1:-deploy/chart}"
 chart="${chart%/}"
 name="vilna-service"
 digest_file="${chart}/${name}.digest"

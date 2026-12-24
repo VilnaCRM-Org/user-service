@@ -9,7 +9,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = ROOT / "scripts/service/check-gate-lanes.py"
-COPIED = ("Makefile", ".github/workflows", ".github/openapi-spec", "deploy/helm/user-service", "tests/deployed-smoke")
+COPIED = ("Makefile", ".github/workflows", ".github/openapi-spec", "deploy/chart", "tests/deployed-smoke")
 TESTS = ".github/workflows/tests.yml"
 E2E = r"^( +)- run: make e2e-tests$"
 CASES = (

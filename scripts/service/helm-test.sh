@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Check the Helm chart of the web service (story 15.2): `make helm-test`.
 #
-# Usage: scripts/service/helm-test.sh [chart-dir]        (default deploy/helm/user-service)
+# Usage: scripts/service/helm-test.sh [chart-dir]        (default deploy/chart)
 #
 # Steps, all in containers so that no Helm or kubeconform is needed on the host:
 #   1. `helm lint --strict` with each of values-local.yaml, values-test.yaml and values-prod.yaml;
@@ -30,7 +30,7 @@ if [[ $# -gt 1 || ( $# -eq 1 && ( "$1" == "-h" || "$1" == "--help" ) ) ]]; then
   [[ $# -eq 1 && ( "$1" == "-h" || "$1" == "--help" ) ]] && exit 0
   exit 2
 fi
-chart="${1:-deploy/helm/user-service}"
+chart="${1:-deploy/chart}"
 chart="${chart%/}"
 
 docker_cmd="${DOCKER:-docker}"

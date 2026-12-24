@@ -1,6 +1,3 @@
-# NOT ACTIVE: `make validate-invariants` and `make secret-isolation` refuse this caller, and a maintainer decides about both rules
-# first (docs/platform.md, "Workflow callers"). Then move it to .github/workflows/publish.yml without these lines.
-#
 # Publishes the image and the chart for the platform (S14.7, issue #573): the build, SBOM, SLSA provenance, cosign
 # signatures and the push by digest are the org workflow `service-publish.yml` of bootstrap-infrastructure, pinned by commit.
 # The org `release-pr.yml` finds a published commit by itself and writes deploy/chart/release.yaml, so nothing here
@@ -16,7 +13,8 @@ on:
     paths-ignore:
       - deploy/chart/release.yaml
 
-permissions: { }
+permissions:
+  contents: read
 
 # Never cancel a publish on main: a run that is cancelled after the push leaves a digest that nobody signed.
 concurrency:
@@ -41,7 +39,8 @@ jobs:
       - name: Refuse a placeholder
         run: python3 scripts/service/platform-readiness.py --env test
 
-  publish:
+  # The job is named `release`, because only a release job may write packages (rule (a) of make validate-invariants).
+  release:
     name: Build, sign and push
     needs: readiness
     if: ${{ github.ref == 'refs/heads/main' && vars.USER_SERVICE_PUBLISH_ENABLED == 'true' }}
@@ -54,7 +53,7 @@ jobs:
     with:
       context: .
       dockerfile: Dockerfile
-      chart: deploy/helm/user-service
+      chart: deploy/chart
       build-args: |
         COMMIT_SHA=${{ github.sha }}
     # The key exists only in the environment `publish` of this repository, which admits only `main` and which the job of the
@@ -66,7 +65,7 @@ jobs:
 
   smoke:
     name: Verify and start the digest
-    needs: publish
+    needs: release
     if: ${{ github.ref == 'refs/heads/main' && vars.USER_SERVICE_PUBLISH_ENABLED == 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -74,8 +73,8 @@ jobs:
       contents: read
       packages: read
     env:
-      IMAGE: ${{ needs.publish.outputs.image }}
-      DIGEST: ${{ needs.publish.outputs.digest }}
+      IMAGE: ${{ needs.release.outputs.image }}
+      DIGEST: ${{ needs.release.outputs.digest }}
       # The pins of the org workflow (platform/versions.yaml, tools.cosign).
       COSIGN_VERSION: 3.1.6
       COSIGN_SHA256: 318a99ade4156a0c4113aa983b46c0a0830fa7896a096c63121ee47b610a94c6

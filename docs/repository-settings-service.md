@@ -10,6 +10,6 @@ The jobs that this service adds to the workflows of the template. [`repository-s
 
 It is the only check that runs the deployed code against the new schema (FR-9): `migration-lint` reads the SQL and cannot tell whether the old code still works. A red job that is not required does not stop the merge, and the deployment then runs the migration under the old pods. The job reports success on a pull request that does not change `migrations/`, because its steps are skipped, so requiring it does not block other pull requests.
 
-## The callers that wait for a decision
+## The callers of the shared workflows
 
-`deploy/platform-activation/` holds the callers of the org workflows: `publish.yml.txt` (jobs `readiness`, `publish` and `smoke`) and `service-ci.yml.txt` (check name `release / Release shape`). GitHub does not read them there. [platform.md](platform.md#workflow-callers) says which checks refuse them and what a maintainer decides. When they are active, `release / Release shape` becomes a required check.
+`service-ci.yml` gives the check `release / Release shape`. Make it a required check after its first run: it runs from the first pull request after the file is on `main`. `publish.yml` runs on a push to `main` and does nothing until `USER_SERVICE_PUBLISH_ENABLED` is `true`; its secrets belong in the Environment `publish`, never in the repository. See [platform.md](platform.md#workflow-callers).

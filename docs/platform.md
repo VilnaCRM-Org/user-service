@@ -1,6 +1,6 @@
 # The service on the VilnaCRM platform
 
-What the k3s platform of `VilnaCRM-Org/bootstrap-infrastructure` accepts, how the chart in `deploy/helm/user-service/` meets it, and what must exist before the first serve in the test cluster (epic E14, issue 573). The comparison is with bootstrap-infrastructure at commit `caf8b9e9f6796e8dcf684f681eb6f73360b67bdc` and the library chart `vilna-service` 0.8.0.
+What the k3s platform of `VilnaCRM-Org/bootstrap-infrastructure` accepts, how the chart in `deploy/chart/` meets it, and what must exist before the first serve in the test cluster (epic E14, issue 573). The comparison is with bootstrap-infrastructure at commit `caf8b9e9f6796e8dcf684f681eb6f73360b67bdc` and the library chart `vilna-service` 0.8.0.
 
 ## Contents
 
@@ -24,7 +24,7 @@ What the k3s platform of `VilnaCRM-Org/bootstrap-infrastructure` accepts, how th
 | S14.4 Metrics, health, JSON logs | done by the rewrite | nothing; a log line has a `trace_id` only when the request brings `traceparent` |
 | S14.5 SMTP, no AWS | done by the rewrite | nothing |
 | S14.6 Feature flags | done by the rewrite; `make flags-lint` now checks the file of each environment by itself | nothing |
-| S14.7 Chart, routes, CORS, workflows | chart finished here; the workflow callers are written but not active | [Workflow callers](#workflow-callers) |
+| S14.7 Chart, routes, CORS, workflows | done here; publishing waits for the owner to switch it on | [Workflow callers](#workflow-callers) |
 | S14.8 Workers and migrations | done by the rewrite; fitted to the platform here | nothing |
 | S14.9 Test suites on PostgreSQL 19 | done by the rewrite | nothing |
 | S14.10 Sealed application keys | wiring finished here: sealed Secrets, the check that a key file pair belongs together, and the stop on a changed key | the owner seals the keys |
@@ -118,7 +118,7 @@ The user `user-service` of the service `valkey-acl` in `docker-compose.yml` has 
 | Flag relay | `flags.flags-test.svc:1031`, which reads `deploy/flags/test.yaml` |
 | Routes | the entries of `deploy/routes/user-service.json` in the gateway, with the upstream `http://user-service-web.user-service-test.svc:8080` and the origin `https://app.vilnacrmtest.com` in place of the two placeholders of the file |
 | Hosts | `api.vilnacrmtest.com` to the gateway, `app.vilnacrmtest.com` to the frontend, with certificates |
-| Smoke client | an OAuth client for the last gate Job; see step 7 of [Order of the first deploy](#order-of-the-first-deploy) |
+| Smoke client | an OAuth client for the last gate Job; see step 6 of [Order of the first deploy](#order-of-the-first-deploy) |
 
 ### Observability
 
@@ -136,18 +136,21 @@ The service needs 352Mi requested and 960Mi of limits at its peak; its share of 
 
 ## Workflow callers
 
-The two callers of the workflows of bootstrap-infrastructure are written, pinned to v0.53.0 and checked with actionlint and zizmor. They are **not active**: they are in `deploy/platform-activation/`, because two checks of this repository refuse any job that calls a workflow with these properties. An agent may not weaken a check, so a maintainer decides.
+Two workflows call the shared workflows of bootstrap-infrastructure, pinned to the commit of v0.53.0.
 
-| File | Refused by | Why | Change to decide |
-| --- | --- | --- | --- |
-| `service-ci.yml.txt`, `publish.yml.txt` | `make validate-invariants`, rule (a) | every job needs `timeout-minutes`, and GitHub refuses that key in a job that calls a workflow | let the rule pass a job with `uses:` that is pinned to a commit of this organisation (`scripts/check-invariants.sh`, protected) |
-| `publish.yml.txt` | `make secret-isolation`, rule 5 | a job that reads a secret needs `environment:`, and GitHub refuses that key in such a job too; the called job enters the Environment `publish` itself | let the rule pass this one caller, by its full workflow path and commit, with the `main` condition kept |
+| File | What it does | When |
+| --- | --- | --- |
+| `.github/workflows/publish.yml` | builds, signs and pushes the image and the chart, then verifies the signature and starts the image | on a push to `main`, only when the variable `USER_SERVICE_PUBLISH_ENABLED` is `true`; it is not set today, so every job is skipped |
+| `.github/workflows/service-ci.yml` | the check `release / Release shape`: only the release App may change `deploy/chart/release.yaml` | on every pull request, from the first one after this file is on `main` |
 
-`publish.yml.txt` starts with `scripts/service/platform-readiness.py`, which refuses to publish while `values-test.yaml` holds a placeholder. `release-image.yml` publishes on tags today; when `publish.yml` is active, one of the two should go. `release-image.yml` first waits until every required check of the commit is green; `publish.yml.txt`, like the caller of the website, does not. Keep that guard when the two become one.
+GitHub refuses `timeout-minutes` and `environment:` in a job that calls a workflow. The owner allowed one narrow exception for each rule: the workflow is on a list by file name, belongs to `VilnaCRM-Org/bootstrap-infrastructure` and is pinned by a full commit SHA, and the job has no steps. `make validate-invariants` lists `service-ci.yml` and `service-publish.yml` for the timeout; `make secret-isolation` lists only `service-publish.yml` for the Environment, wants every secret by name and keeps the condition on `main`. `tests/CLI/bats/called_workflows.bats` tests what stays refused.
+
+A full SHA does not prove that a commit belongs to the organisation. Who approves a new pin checks that the commit is on `main` or a release tag of bootstrap-infrastructure.
+
+`publish.yml` starts with `scripts/service/platform-readiness.py`, which refuses to publish while `values-test.yaml` holds a placeholder. `release-image.yml` publishes on tags today; when `publish.yml` is switched on, one of the two should go. `release-image.yml` first waits until every required check of the commit is green; `publish.yml`, like the caller of the website, does not. Keep that guard when the two become one.
 
 ## Differences from the texts of the epic
 
-- The chart stays in `deploy/helm/user-service/`; the website has it in `deploy/chart/`. A protected file names the present path. Only `release.yaml` is in `deploy/chart/`. The test environment does not mind. The **promotion to production** does: it reads the chart files from `deploy/chart/`.
 - `release-pr.yml`, `promote.yml` and the release baselines of bootstrap-infrastructure name the service `website`. They need a second service before a release of this one can be recorded or promoted.
 - The release check of bootstrap-infrastructure lets the version bot change only `CHANGELOG.md` and the version in `package.json`. The bot of this repository changes `CHANGELOG.md`, `Cargo.toml` and `Cargo.lock`. Until the check accepts a change of the version lines there, **the first version commit after the baseline blocks every later release**.
 - The sealed values are in the values files, not in a folder of their own as in website, because the chart checks there that none is missing or in plain text.
@@ -159,11 +162,10 @@ The two callers of the workflows of bootstrap-infrastructure are written, pinned
 
 1. The platform provides the prerequisites above.
 2. The owner seals the values and replaces `<account>` ([secrets.md](secrets.md#sealing-a-value)). `python3 scripts/service/platform-readiness.py --env test` must pass.
-3. A maintainer decides about the two rules and activates the callers.
-4. The owner creates the Environment `publish` (only `main`) with `COSIGN_PRIVATE_KEY` and `COSIGN_PASSWORD`, and sets the variable `USER_SERVICE_PUBLISH_ENABLED` to `true`.
-5. The first merge to `main` publishes a digest. The release App records it in `deploy/chart/release.yaml`, and Argo CD deploys it.
-6. The migrate Job runs, the pods start and the gate Jobs run. The first start records the fingerprints of the keys. The Jobs `smoke` and `schemathesis` pass; `k6-smoke` **fails this once**, because its OAuth client cannot exist before the tables do.
-7. A maintainer creates that client in the database of test and syncs again. The identifier has at most 32 characters (a UUID with dashes is too long). The identifier and the secret are the two values sealed under `sealedSecrets.smokeClient`; the table takes the SHA-256 of the secret in lower-case hexadecimal, never the secret:
+3. The owner creates the Environment `publish` (only `main`) with `COSIGN_PRIVATE_KEY` and `COSIGN_PASSWORD`, and only then sets the variable `USER_SERVICE_PUBLISH_ENABLED` to `true`: GitHub creates a missing Environment without protection.
+4. The next merge to `main` publishes a digest. The release App records it in `deploy/chart/release.yaml`, and Argo CD deploys it.
+5. The migrate Job runs, the pods start and the gate Jobs run. The first start records the fingerprints of the keys. The Jobs `smoke` and `schemathesis` pass; `k6-smoke` **fails this once**, because its OAuth client cannot exist before the tables do.
+6. A maintainer creates that client in the database of test and syncs again. The identifier has at most 32 characters (a UUID with dashes is too long). The identifier and the secret are the two values sealed under `sealedSecrets.smokeClient`; the table takes the SHA-256 of the secret in lower-case hexadecimal, never the secret:
 
    ```sql
    INSERT INTO oauth2_clients (identifier, name, secret, redirect_uris, grants, scopes, active, allow_plain_text_pkce)
@@ -172,6 +174,4 @@ The two callers of the workflows of bootstrap-infrastructure are written, pinned
 
 ## Decisions for the owner
 
-1. Do the two rules above get their narrow exception, or does the platform offer another way to publish?
-2. Is the free plan of the mail relay (300 mails a day) enough for production?
-3. Does the chart move to `deploy/chart/`, or does the promotion of bootstrap-infrastructure learn the path of a chart?
+- Is the free plan of the mail relay (300 mails a day) enough for production?

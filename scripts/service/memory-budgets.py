@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Print the memory budget of each process of the soak run, as `name=KiB` pairs (tests/Load/run-soak.sh).
 
-Usage: scripts/service/memory-budgets.py [values-file]        (default deploy/helm/user-service/values-prod.yaml)
+Usage: scripts/service/memory-budgets.py [values-file]        (default deploy/chart/values-prod.yaml)
 A budget is 80 % of the memory limit of the container in production; the name is the compose service that runs the same
 command. Exit status: 0 the budgets are printed; 1 a limit is missing or has no unit of Mi or Gi.
 """
@@ -12,7 +12,7 @@ from pathlib import Path
 import yaml
 
 SHARE = 0.8
-VALUES = Path(__file__).resolve().parents[2] / "deploy/helm/user-service/values-prod.yaml"
+VALUES = Path(__file__).resolve().parents[2] / "deploy/chart/values-prod.yaml"
 LIMITS = {
     "app": ("resources",),
     "outbox-relay": ("workers", "outbox", "resources"),

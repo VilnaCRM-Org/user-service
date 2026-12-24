@@ -1,6 +1,3 @@
-# NOT ACTIVE: `make validate-invariants` wants `timeout-minutes` in every job, and GitHub refuses that key in a job that calls a
-# workflow (docs/platform.md, "Workflow callers"). Then move it to .github/workflows/service-ci.yml without these lines.
-#
 # Only the release App may change deploy/chart/release.yaml, and only by one signed release (S14.7, issue #573). The rules
 # and their code are in bootstrap-infrastructure (docs/service-release.md, "Only the release App changes `release.yaml`").
 # The check is named `release / Release shape`.
@@ -15,7 +12,8 @@ on:
     branches: [main]
     types: [opened, synchronize, reopened, edited]
 
-permissions: { }
+permissions:
+  contents: read
 
 # A new event of the pull request replaces the run of the old one; the check reads the pull request again at its end.
 concurrency:

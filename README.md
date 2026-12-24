@@ -18,7 +18,7 @@ User Service is the VilnaCRM account service: registration and confirmation, sig
 - REST and GraphQL endpoints with generated OpenAPI and GraphQL contract snapshots under `.github/`
 - PostgreSQL (CloudNativePG) behind PgBouncer, with migrations and compile-time checked queries
 - A transactional outbox that publishes domain events to Kafka, an idempotent consumer, Valkey for cache and lockout counters, SMTP for mail, Cloudflare R2 for avatars through `object_store` and GO Feature Flag for feature flags
-- Delivery as a Helm chart (`deploy/helm/user-service/`) with Argo Rollouts canaries; images are published to GHCR and signed with cosign
+- Delivery as a Helm chart (`deploy/chart/`) with Argo Rollouts canaries; images are published to GHCR and signed with cosign
 - An architecture gate (`make architecture`) that keeps domain crates free of frameworks, and a C4 model in `workspace.dsl`
 - Unit, integration, end-to-end and load tests, and on-demand mutation tests
 - A Make command surface that runs natively or in containers

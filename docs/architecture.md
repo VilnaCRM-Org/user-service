@@ -68,7 +68,7 @@ The design relies on the following assumptions about how the service is run. The
 
 ## Deployment on k3s
 
-The service is one image with several roles, started through subcommands of the same binary (`serve`, `outbox-relay`, `mail-relay`, `consume`, `reap`, `migrate`). The Helm chart in `deploy/helm/user-service/` runs the web role as an Argo Rollouts canary, the relays and the consumer as Deployments, `migrate` as a pre-sync job and `reap` as a cron job. The image is built by `make build-prod-image`, published to GHCR and signed with cosign.
+The service is one image with several roles, started through subcommands of the same binary (`serve`, `outbox-relay`, `mail-relay`, `consume`, `reap`, `migrate`). The Helm chart in `deploy/chart/` runs the web role as an Argo Rollouts canary, the relays and the consumer as Deployments, `migrate` as a pre-sync job and `reap` as a cron job. The image is built by `make build-prod-image`, published to GHCR and signed with cosign.
 
 | Dependency | Kind | Used for |
 | --- | --- | --- |

@@ -578,7 +578,7 @@ When an authorization code is redeemed a second time, the token endpoint answers
 
 ## Canary release and post-deploy gate
 
-The Helm chart (`deploy/helm/user-service/`) runs the web workload as an Argo Rollout (`rollout.enabled`, on by default; `values-local.yaml` turns it off and renders the plain Deployment, because a local cluster has no Argo Rollouts). The pod, the Service, the HPA and the PDB are the same for both kinds: the HPA scales the Rollout, and the PDB and the Services select the pods by the same labels. A canary Service (`<release>-user-service-web-canary`) selects the pods of the new ReplicaSet only. The canary never drops capacity (`maxUnavailable: 0`), and the schema is expand-only, so a rollback needs no migration.
+The Helm chart (`deploy/chart/`) runs the web workload as an Argo Rollout (`rollout.enabled`, on by default; `values-local.yaml` turns it off and renders the plain Deployment, because a local cluster has no Argo Rollouts). The pod, the Service, the HPA and the PDB are the same for both kinds: the HPA scales the Rollout, and the PDB and the Services select the pods by the same labels. A canary Service (`<release>-user-service-web-canary`) selects the pods of the new ReplicaSet only. The canary never drops capacity (`maxUnavailable: 0`), and the schema is expand-only, so a rollback needs no migration.
 
 `rollout.canary.steps` are `setWeight`, `pause` and `analysis: <name>` steps and must end at `setWeight: 100`. Two AnalysisTemplates exist, and a failed analysis aborts the Rollout, which returns to the stable version:
 

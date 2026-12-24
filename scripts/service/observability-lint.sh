@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Check the observability pack (story 15.5): `make observability-lint`.
 #
-# Usage: scripts/service/observability-lint.sh [chart-dir]        (default deploy/helm/user-service)
+# Usage: scripts/service/observability-lint.sh [chart-dir]        (default deploy/chart)
 #
 # Steps:
 #   1. render the PrometheusRule of the chart (values-prod.yaml, release `rel`, namespace `users`) with Helm and cut its
@@ -25,7 +25,7 @@ if [[ $# -gt 1 || ( $# -eq 1 && ( "$1" == "-h" || "$1" == "--help" ) ) ]]; then
   [[ $# -eq 1 && ( "$1" == "-h" || "$1" == "--help" ) ]] && exit 0
   exit 2
 fi
-chart="${1:-deploy/helm/user-service}"
+chart="${1:-deploy/chart}"
 chart="${chart%/}"
 
 docker_cmd="${DOCKER:-docker}"

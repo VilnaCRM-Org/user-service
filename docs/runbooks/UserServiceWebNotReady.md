@@ -2,7 +2,7 @@
 
 More than half of the web pods are not ready.
 
-Severity: critical. Alert defined in `deploy/helm/user-service/templates/prometheusrule.yaml.txt`; dashboard `deploy/observability/dashboards/user-service-overview.json`.
+Severity: critical. Alert defined in `deploy/chart/templates/prometheusrule.yaml.txt`; dashboard `deploy/observability/dashboards/user-service-overview.json`.
 
 ## Meaning
 

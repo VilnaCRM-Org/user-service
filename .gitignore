@@ -28,4 +28,4 @@ __pycache__/
 *.pyc
 
 # The library chart that scripts/service/chart-library.sh downloads; its digest is pinned in git
-/deploy/helm/*/charts/
+/deploy/chart/charts/

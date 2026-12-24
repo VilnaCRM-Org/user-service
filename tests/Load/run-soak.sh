@@ -12,7 +12,7 @@
 # held; after an idle minute only retained memory is left. The sample at 5 s is recorded for information.
 #
 # Each target also has a budget: its settled memory may never pass 80 % of the memory limit that its container has in
-# production (deploy/helm/user-service/values-prod.yaml), the warm-up included. A flow that leaves the budget blocks the
+# production (deploy/chart/values-prod.yaml), the warm-up included. A flow that leaves the budget blocks the
 # promotion (S14.13): raise the limit and its quota on purpose, or fix the memory.
 #
 # Usage: run-soak.sh [scenario...]            (default: every script of tests/Load/soak)

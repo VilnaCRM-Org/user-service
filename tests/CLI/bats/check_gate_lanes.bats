@@ -11,8 +11,8 @@ setup() {
   _common_setup
   script="${REPO_ROOT}/scripts/service/check-gate-lanes.py"
   tree="${BATS_TEST_TMPDIR}/tree"
-  mkdir -p "${tree}/deploy/helm" "${tree}/tests" "${tree}/.github"
-  cp -R "${REPO_ROOT}/deploy/helm/user-service" "${tree}/deploy/helm/user-service"
+  mkdir -p "${tree}/deploy" "${tree}/tests" "${tree}/.github"
+  cp -R "${REPO_ROOT}/deploy/chart" "${tree}/deploy/chart"
   cp -R "${REPO_ROOT}/tests/deployed-smoke" "${tree}/tests/deployed-smoke"
   cp -R "${REPO_ROOT}/.github/openapi-spec" "${tree}/.github/openapi-spec"
 }
@@ -42,7 +42,7 @@ setup() {
 
 @test "check-gate-lanes: removing a lane from the values fails" {
   require_command python3
-  python3 - "${tree}/deploy/helm/user-service/values.yaml" <<'PY'
+  python3 - "${tree}/deploy/chart/values.yaml" <<'PY'
 import re, sys
 path = sys.argv[1]
 text = open(path).read()
@@ -56,7 +56,7 @@ PY
 
 @test "check-gate-lanes: an undeclared Job fails" {
   require_command python3
-  python3 - "${tree}/deploy/helm/user-service/values.yaml" <<'PY'
+  python3 - "${tree}/deploy/chart/values.yaml" <<'PY'
 import sys
 path = sys.argv[1]
 text = open(path).read()
@@ -70,7 +70,7 @@ PY
 
 @test "check-gate-lanes: a lane switched off in TEST fails" {
   require_command python3
-  python3 - "${tree}/deploy/helm/user-service/values-test.yaml" <<'PY'
+  python3 - "${tree}/deploy/chart/values-test.yaml" <<'PY'
 import sys
 path = sys.argv[1]
 text = open(path).read()

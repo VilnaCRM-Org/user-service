@@ -2,7 +2,7 @@
 
 Most sign-ins fail.
 
-Severity: warning. Alert defined in `deploy/helm/user-service/templates/prometheusrule.yaml.txt` (group `user-service.authentication`).
+Severity: warning. Alert defined in `deploy/chart/templates/prometheusrule.yaml.txt` (group `user-service.authentication`).
 
 ## Meaning
 

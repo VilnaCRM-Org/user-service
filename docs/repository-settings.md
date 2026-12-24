@@ -267,7 +267,7 @@ A secret that a repository stores for all workflows is readable by any workflow 
 - Set "Deployment branches and tags" to "Selected branches and tags" and add the single rule `main`. Add no tag rule.
 - Required reviewers are optional. Add them to `release` when a person should approve every release; the release then waits for the approval.
 - The jobs keep the condition `github.ref == 'refs/heads/main'` as defence in depth.
-- No job of a pull-request workflow names an Environment, reads a secret, grants a write scope (but `security-events: write` of the SARIF upload jobs) or keeps the credentials of the checkout. `make secret-isolation` (part of `make service-checks`) checks this statically on every workflow, and fails when a job that reads a secret or keeps credentials runs in no Environment or has no `main` condition.
+- No job of a pull-request workflow names an Environment, reads a secret, grants a write scope (but `security-events: write` of the SARIF upload jobs) or keeps the credentials of the checkout. `make secret-isolation` (part of `make service-checks`) checks this statically on every workflow, and fails when a job that reads a secret or keeps credentials runs in no Environment or has no `main` condition. The one job without `environment:` is the call of `service-publish.yml` ([platform.md](platform.md#workflow-callers)): the called job enters the Environment itself.
 
 ## Release identity
 

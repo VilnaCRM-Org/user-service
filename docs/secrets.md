@@ -1,6 +1,6 @@
 # Secrets, network policy and pod security
 
-How the credentials of the service reach the cluster, who owns each one, how often it is rotated, and what the pods may reach. The chart is `deploy/helm/user-service/` (stories 15.2 and 15.4). No plaintext value is ever committed: a credential is sealed with `kubeseal` for one cluster and one namespace, and only the sealed blob is stored in the values of its environment.
+How the credentials of the service reach the cluster, who owns each one, how often it is rotated, and what the pods may reach. The chart is `deploy/chart/` (stories 15.2 and 15.4). No plaintext value is ever committed: a credential is sealed with `kubeseal` for one cluster and one namespace, and only the sealed blob is stored in the values of its environment.
 
 ## Contents
 

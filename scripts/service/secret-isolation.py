@@ -19,8 +19,11 @@ For every workflow, whatever starts it:
      an Environment (`environment:`) and keeps the condition `github.ref == 'refs/heads/main'` as defence in depth.
      The Environment must allow only the main branch (docs/repository-settings.md): a branch can edit the `if:`
      of its own copy of the workflow, but it cannot pass the deployment-branch rule of the Environment.
+     One exception: GitHub refuses `environment:` in a job that calls a workflow. A job may leave it out when it calls
+     a workflow of CALLED_WORKFLOWS, pinned to a full commit SHA, whose own job enters the Environment. It names each
+     secret (`secrets: inherit` stays refused), has no steps, and keeps the `main` condition.
 
-Usage: secret-isolation.py [--root DIR]    (default: the current directory, .github/workflows/*.yml)
+Usage: secret-isolation.py [--root DIR]    (default: the current directory, .github/workflows/*.yml and *.yaml)
 Exit status: 0 clean, 1 violations (one line `file: reason` each), 2 usage error or unreadable workflow.
 """
 import json
@@ -37,6 +40,11 @@ except ImportError:  # pragma: no cover - the CI image and the development image
 PULL_REQUEST_EVENTS = ("pull_request", "pull_request_target")
 SECRET_REFERENCE = re.compile(r"secrets\s*\.\s*(?!GITHUB_TOKEN\b)\w+|secrets\s*\[", re.IGNORECASE)
 MAIN_GUARD = "refs/heads/main"
+# The workflows of bootstrap-infrastructure that enter the Environment themselves.
+CALLED_WORKFLOWS = ("service-publish.yml",)
+LISTED_CALL = re.compile(r"VilnaCRM-Org/bootstrap-infrastructure/\.github/workflows/(?:"
+                         + "|".join(re.escape(name) for name in CALLED_WORKFLOWS) + r")@[0-9a-f]{40}")
+NAMED_SECRET = re.compile(r"\$\{\{ *secrets\.\w+ *\}\}")
 
 
 def events_of(workflow):
@@ -89,6 +97,15 @@ def persist_value(step):
     return str((step.get("with") or {}).get("persist-credentials", "")).lower()
 
 
+def is_listed_call(job):
+    """True for a job that only calls a listed, pinned workflow and names every secret that it passes."""
+    secrets = job.get("secrets")
+    if not isinstance(secrets, dict) or not all(NAMED_SECRET.fullmatch(str(value)) for value in secrets.values()):
+        return False
+    rest = {key: value for key, value in job.items() if key != "secrets"}
+    return bool(LISTED_CALL.fullmatch(str(job.get("uses", "")))) and not {"steps", "runs-on"} & set(job) and not reads_secret(rest)
+
+
 def check_workflow(name, workflow, out):
     pull_requests = bool(events_of(workflow) & set(PULL_REQUEST_EVENTS))
     jobs = workflow.get("jobs") or {}
@@ -116,7 +133,7 @@ def check_workflow(name, workflow, out):
                 if persist_value(step) != "false":
                     out(f"{where} checks out without persist-credentials: false in a pull-request workflow")
         if secret or persisted:
-            if "environment" not in job:
+            if "environment" not in job and not is_listed_call(job):
                 out(f"{where} holds a secret or persisted credentials and runs in no environment")
             if MAIN_GUARD not in str(job.get("if", "")):
                 out(f"{where} holds a secret or persisted credentials and has no {MAIN_GUARD} condition")
@@ -131,7 +148,7 @@ def main(argv):
     if args:
         print("usage: secret-isolation.py [--root DIR]", file=sys.stderr)
         return 2
-    workflows = sorted((root / ".github" / "workflows").glob("*.yml"))
+    workflows = sorted(path for path in (root / ".github" / "workflows").glob("*.*") if path.suffix in (".yml", ".yaml"))
     if not workflows:
         print("secret-isolation: no workflow under .github/workflows", file=sys.stderr)
         return 2

@@ -315,7 +315,7 @@ Every variable a caller may set, except `PROJECT_NAME` (see below the table), is
 | `IMAGE_PROFILE` | empty | `release`: a local `build-prod-image` keeps the production profile of `Cargo.toml` (fat LTO, one codegen unit) instead of thin LTO; `make ci-full` and `make ci-delivery` set it | none |
 | `LOCAL_IMAGE_BUILD_ARGS` | `--build-arg RELEASE_LTO=thin --build-arg RELEASE_CODEGEN_UNITS=16` when `CI` is empty and `IMAGE_PROFILE` is not `release`, else empty | extra `docker build` arguments of `build-prod-image`; GitHub builds the image without them | none |
 | `SECRETS_SCAN_ARGS` | `--since $(base_ref)` when `CI` is empty, else empty | arguments of `scripts/secrets-scan.sh`; a local scan covers the commits since `base_ref` and the working files, CI and `make ci-full` scan the full history | none |
-| `HELM_CHART_DIR` | `deploy/helm/user-service` | the Helm chart that `helm-test`, `observability-lint` and `check-gate-lanes` check | none |
+| `HELM_CHART_DIR` | `deploy/chart` | the Helm chart that `helm-test`, `observability-lint` and `check-gate-lanes` check | none |
 | `BMALPH_PLATFORM` | `claude-code` | parameter of the bmalph targets (`claude-code` or `codex`) | none |
 | `BMALPH_DRY_RUN` | `false` | `true`: the bmalph targets preview without changing files | none |
 | `SCCACHE` | empty | `0` switches off the sccache wrapper below | none |
