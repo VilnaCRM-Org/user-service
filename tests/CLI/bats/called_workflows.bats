@@ -148,3 +148,42 @@ environment_refused() {
   mv "${tree}/.github/workflows/caller.yml" "${tree}/.github/workflows/caller.yaml"
   environment_refused
 }
+
+@test "called workflows: a real call that is hidden behind the text of a listed one is refused" {
+  local listed="${org}/service-publish.yml@${sha}" other="someone/other/.github/workflows/x.yml@${sha}"
+  caller '' '    name: "a' "    uses: ${listed}" 'foo: "' "    uses: ${other}"
+  isolation
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *'calls a workflow that is not on the list'* ]]
+  # A carriage return, U+0085 and U+2028 as bytes, because the shell writes \u escapes by the locale.
+  for break in $'\r' $'\xc2\x85' $'\xe2\x80\xa8'; do
+    caller '' "    name: x #${break}    uses: ${other}"
+    isolation
+    [ "${status}" -eq 2 ]
+    [[ "${output}" == *'a line break that is no newline'* ]]
+  done
+}
+
+@test "called workflows: a call without a secret is still held to the list" {
+  caller "${org}/service-ci.yml@${sha}"
+  isolation
+  [ "${status}" -eq 0 ]
+  for uses in "someone/other/.github/workflows/x.yml@${sha}" "${org}/service-ci.yml@main" "${org}/promote.yml@${sha}"; do
+    caller "${uses}"
+    isolation
+    [ "${status}" -eq 1 ]
+    [[ "${output}" == *'calls a workflow that is not on the list'* ]]
+  done
+}
+
+@test "called workflows: a repeated key is refused" {
+  caller "${org}/service-ci.yml@${sha}" '    name: one' '    name: two'
+  isolation
+  [ "${status}" -eq 2 ]
+  [[ "${output}" == *'is repeated'* ]]
+}
+
+@test "called workflows: a step that reads the whole secrets context is refused" {
+  caller '' '    runs-on: ubuntu-24.04' '    steps:' '      - run: env' '        env:' "          ALL: \${{ toJSON(secrets) }}"
+  environment_refused
+}

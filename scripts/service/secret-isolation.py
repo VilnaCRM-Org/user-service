@@ -22,6 +22,10 @@ For every workflow, whatever starts it:
      One exception: GitHub refuses `environment:` in a job that calls a workflow. A job may leave it out when it calls
      a workflow of CALLED_WORKFLOWS, pinned to a full commit SHA, whose own job enters the Environment. It names each
      secret (`secrets: inherit` stays refused), has no steps, and keeps the `main` condition.
+  6. A job calls only a workflow of this repository or a listed one of bootstrap-infrastructure at a full commit SHA. The
+     rules of check-invariants.sh read the lines of the file; this one reads the parsed YAML, so text that only looks
+     like the listed call does not count. For the same reason a repeated key and a line break that only YAML knows (a
+     bare carriage return, U+0085, U+2028, U+2029) are refused.
 
 Usage: secret-isolation.py [--root DIR]    (default: the current directory, .github/workflows/*.yml and *.yaml)
 Exit status: 0 clean, 1 violations (one line `file: reason` each), 2 usage error or unreadable workflow.
@@ -38,12 +42,15 @@ except ImportError:  # pragma: no cover - the CI image and the development image
     sys.exit(2)
 
 PULL_REQUEST_EVENTS = ("pull_request", "pull_request_target")
-SECRET_REFERENCE = re.compile(r"secrets\s*\.\s*(?!GITHUB_TOKEN\b)\w+|secrets\s*\[", re.IGNORECASE)
+# The last form is the whole context inside an expression, such as toJSON(secrets).
+SECRET_REFERENCE = re.compile(r"secrets\s*\.\s*(?!GITHUB_TOKEN\b)\w+|secrets\s*\["
+                              r"|\$\{\{(?:(?!\}\}).)*\bsecrets\b(?!\s*[.\[\w-])", re.IGNORECASE | re.DOTALL)
+HIDDEN_LINE_BREAK = re.compile("\r(?!\n)|[\x85\u2028\u2029]")
 MAIN_GUARD = "refs/heads/main"
 # The workflows of bootstrap-infrastructure that enter the Environment themselves.
 CALLED_WORKFLOWS = ("service-publish.yml",)
-LISTED_CALL = re.compile(r"VilnaCRM-Org/bootstrap-infrastructure/\.github/workflows/(?:"
-                         + "|".join(re.escape(name) for name in CALLED_WORKFLOWS) + r")@[0-9a-f]{40}")
+# The ones that a job may call at all, with or without a secret; check-invariants.sh has the same list.
+CALLABLE_WORKFLOWS = (*CALLED_WORKFLOWS, "service-ci.yml")
 NAMED_SECRET = re.compile(r"\$\{\{ *secrets\.\w+ *\}\}")
 
 
@@ -97,13 +104,38 @@ def persist_value(step):
     return str((step.get("with") or {}).get("persist-credentials", "")).lower()
 
 
+class UniqueKeyLoader(yaml.SafeLoader):
+    """Refuses a repeated key: the readers of a workflow do not agree on which one counts."""
+
+    def construct_mapping(self, node, deep=False):
+        keys = [self.construct_object(key, deep=True) for key, _ in node.value if key.tag != "tag:yaml.org,2002:merge"]
+        for key in keys:
+            if keys.count(key) > 1:
+                raise yaml.constructor.ConstructorError(None, None, f"the key {key!r} is repeated", node.start_mark)
+        return super().construct_mapping(node, deep)
+
+
+def read_workflow(path):
+    """The parsed workflow; raises ValueError for text that hides a line from the rules that read lines."""
+    text = path.read_bytes().decode("utf-8")
+    if HIDDEN_LINE_BREAK.search(text):
+        raise ValueError("a line break that is no newline")
+    return yaml.load(text, Loader=UniqueKeyLoader)
+
+
+def calls_one_of(names, uses):
+    """True for the call of one of these workflows of bootstrap-infrastructure at a full commit SHA."""
+    call = r"VilnaCRM-Org/bootstrap-infrastructure/\.github/workflows/(?:" + "|".join(map(re.escape, names)) + r")@[0-9a-f]{40}"
+    return re.fullmatch(call, str(uses)) is not None
+
+
 def is_listed_call(job):
     """True for a job that only calls a listed, pinned workflow and names every secret that it passes."""
     secrets = job.get("secrets")
     if not isinstance(secrets, dict) or not all(NAMED_SECRET.fullmatch(str(value)) for value in secrets.values()):
         return False
     rest = {key: value for key, value in job.items() if key != "secrets"}
-    return bool(LISTED_CALL.fullmatch(str(job.get("uses", "")))) and not {"steps", "runs-on"} & set(job) and not reads_secret(rest)
+    return calls_one_of(CALLED_WORKFLOWS, job.get("uses")) and not {"steps", "runs-on"} & set(job) and not reads_secret(rest)
 
 
 def check_workflow(name, workflow, out):
@@ -132,6 +164,8 @@ def check_workflow(name, workflow, out):
             for step in checkout_steps(job):
                 if persist_value(step) != "false":
                     out(f"{where} checks out without persist-credentials: false in a pull-request workflow")
+        if "uses" in job and not str(job["uses"]).startswith("./") and not calls_one_of(CALLABLE_WORKFLOWS, job["uses"]):
+            out(f"{where} calls a workflow that is not on the list or not pinned to a full commit SHA")
         if secret or persisted:
             if "environment" not in job and not is_listed_call(job):
                 out(f"{where} holds a secret or persisted credentials and runs in no environment")
@@ -155,8 +189,8 @@ def main(argv):
     found = []
     for path in workflows:
         try:
-            workflow = yaml.safe_load(path.read_text(encoding="utf-8"))
-        except (OSError, yaml.YAMLError) as error:
+            workflow = read_workflow(path)
+        except (OSError, ValueError, yaml.YAMLError) as error:
             print(f"secret-isolation: {path}: {error}", file=sys.stderr)
             return 2
         if not isinstance(workflow, dict):
