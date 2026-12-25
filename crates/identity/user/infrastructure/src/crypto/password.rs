@@ -10,6 +10,8 @@ use tokio::sync::{Semaphore, TryAcquireError};
 
 use user_domain::credential::{HashingFailed, PasswordHasher};
 
+use super::client_gate::{admit, note_busy};
+
 /// The memory cost of a new hash, in KiB: the OWASP Password Storage Cheat Sheet setting of 19 MiB.
 pub const MEMORY_KIB: u32 = 19_456;
 
@@ -87,6 +89,7 @@ impl Argon2PasswordHasher {
     }
 
     async fn hash_blocking(&self, plain_password: &str) -> Result<String, HashingFailed> {
+        admit()?;
         let plain_password = plain_password.to_owned();
         let hasher = *self;
         // A new hash serves a write of an account (registration, a batch, a password change, a
@@ -106,6 +109,7 @@ impl Argon2PasswordHasher {
         hash: &str,
         plain_password: &str,
     ) -> Result<bool, HashingFailed> {
+        admit()?;
         let hash = hash.to_owned();
         let plain_password = plain_password.to_owned();
         run_queued(self.queue(), move || verify_any(&hash, &plain_password)).await
@@ -204,6 +208,7 @@ impl Limiter {
         let before = self.waiting.fetch_add(1, Ordering::SeqCst);
         let _place = Place(&self.waiting);
         if before >= max_waiters {
+            note_busy();
             return Err(HashingFailed::busy());
         }
         self.permits.acquire().await.map_err(failed)

@@ -4,6 +4,7 @@ use argon2::password_hash::{PasswordHasher as _, PasswordVerifier as _, generate
 use argon2::{Algorithm, Argon2, Params, Version};
 use user_domain::credential::{HashingFailed, RecoveryCodeHasher};
 
+use super::client_gate::admit;
 use super::password::{default_max_waiters, failed, run_blocking, run_queued};
 
 /// The memory cost, in KiB.
@@ -63,6 +64,7 @@ impl Argon2RecoveryCodeHasher {
     }
 
     async fn hash_blocking(&self, code: &str) -> Result<String, HashingFailed> {
+        admit()?;
         let normalised = code.to_lowercase();
         let hasher = *self;
         run_blocking(move || hasher.hash_code(&normalised)).await?
@@ -78,6 +80,7 @@ impl Argon2RecoveryCodeHasher {
     }
 
     async fn matches_blocking(&self, code: &str, hash: &str) -> Result<bool, HashingFailed> {
+        admit()?;
         let normalised = code.to_lowercase();
         let hash = hash.to_owned();
         // The check of a code of sign-in is bounded like the check of a password: up to eight of

@@ -13,7 +13,7 @@ use shared_domain::{Counter, Label, Metrics};
 use std::sync::atomic::{AtomicU32, Ordering};
 use tower::ServiceExt as _;
 
-use super::{ClientAddress, ClientAddressPolicy, contains, resolve_client_address};
+use super::{ClientAddress, ClientAddressPolicy, OwnAddress, contains, resolve_client_address};
 use crate::config::read::Cidr;
 
 #[derive(Debug, Default)]
@@ -259,4 +259,47 @@ fn an_entry_loses_its_port_brackets_and_zone(#[case] entry: &str, #[case] expect
     let found = super::entry_address(entry.as_bytes()).map(|address| address.to_string());
 
     assert_eq!(found.unwrap_or_default(), expected);
+}
+
+/// Whether the request gets an address of its own, behind the trusted network `10.0.0.0/8`.
+async fn own_address(peer: &str, forwarded: Option<&str>) -> Option<IpAddr> {
+    let state = Arc::new(policy(Arc::new(Counting::default())));
+    let router = Router::new()
+        .route(
+            "/",
+            get(async |own: Option<Extension<OwnAddress>>| {
+                own.map_or_else(String::new, |own| own.0.0.to_string())
+            }),
+        )
+        .layer(from_fn_with_state(state, resolve_client_address));
+    let mut request =
+        Request::get("/").extension(ConnectInfo(SocketAddr::new(peer.parse().unwrap(), 4000)));
+    if let Some(forwarded) = forwarded {
+        request = request.header("x-forwarded-for", forwarded);
+    }
+    let response = router
+        .oneshot(request.body(Body::empty()).unwrap())
+        .await
+        .unwrap();
+    let body = response.into_body().collect().await.unwrap().to_bytes();
+    std::str::from_utf8(&body).unwrap().parse().ok()
+}
+
+#[rstest]
+#[case::named_by_the_gateway("10.0.0.1", Some("203.0.113.7"), Some("203.0.113.7"))]
+#[case::direct("203.0.113.7", None, Some("203.0.113.7"))]
+#[case::the_gateway_itself("10.0.0.1", None, None)]
+#[case::every_entry_trusted("10.0.0.1", Some("10.0.0.2"), None)]
+#[case::unusable_header("10.0.0.1", Some("nonsense"), None)]
+#[case::untrusted_gateway("192.0.2.1", Some("203.0.113.7"), None)]
+#[tokio::test]
+async fn only_an_address_of_one_client_is_its_own(
+    #[case] peer: &str,
+    #[case] forwarded: Option<&str>,
+    #[case] own: Option<&str>,
+) {
+    assert_eq!(
+        own_address(peer, forwarded).await,
+        own.map(|address| address.parse().unwrap())
+    );
 }

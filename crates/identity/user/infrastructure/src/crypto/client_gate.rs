@@ -1,0 +1,150 @@
+//! The cap on the password and recovery-code checks of one client at once (defence in depth in
+//! front of the queue of the hashers).
+//!
+//! The adapter of the inbound request names its client and runs the request inside [`scoped`]. The
+//! first hash of the request takes a place of that client, which the request keeps until it ends,
+//! so that a request that hashes many times holds one. Work outside a request, such as a command of
+//! the service, is not counted.
+
+use std::collections::HashMap;
+use std::collections::hash_map::Entry;
+use std::future::Future;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, PoisonError};
+
+use user_domain::credential::HashingFailed;
+
+tokio::task_local! {
+    static WORK: Arc<RequestWork>;
+}
+
+/// The places of each client. A client is forgotten with its last place, so the memory is bounded
+/// by the requests in flight.
+#[derive(Debug)]
+pub struct ClientGate {
+    max: u32,
+    active: Mutex<HashMap<String, u32>>,
+}
+
+impl ClientGate {
+    /// At most `max` hashing requests of one client at once.
+    #[must_use]
+    pub fn new(max: u32) -> Self {
+        Self {
+            max,
+            active: Mutex::default(),
+        }
+    }
+
+    /// The clients that hold a place now.
+    #[must_use]
+    pub fn clients(&self) -> usize {
+        self.active
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .len()
+    }
+
+    fn enter(self: &Arc<Self>, client: &str) -> Option<Place> {
+        let mut active = self.active.lock().unwrap_or_else(PoisonError::into_inner);
+        let held = active.entry(client.to_owned()).or_insert(0);
+        if *held >= self.max {
+            return None;
+        }
+        *held = held.saturating_add(1);
+        drop(active);
+        Some(Place {
+            gate: Arc::clone(self),
+            client: client.to_owned(),
+        })
+    }
+
+    fn leave(&self, client: &str) {
+        let mut active = self.active.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Entry::Occupied(mut held) = active.entry(client.to_owned()) {
+            *held.get_mut() = held.get().saturating_sub(1);
+            if *held.get() == 0 {
+                held.remove();
+            }
+        }
+        drop(active);
+    }
+}
+
+/// The place of one request of a client, given back when it is dropped.
+#[derive(Debug)]
+struct Place {
+    gate: Arc<ClientGate>,
+    client: String,
+}
+
+impl Drop for Place {
+    fn drop(&mut self) {
+        self.gate.leave(&self.client);
+    }
+}
+
+/// The hashing of one request.
+#[derive(Debug)]
+pub struct RequestWork {
+    gate: Arc<ClientGate>,
+    /// `None` is a client that cannot be told from others, which is not capped.
+    client: Option<String>,
+    place: Mutex<Option<Place>>,
+    refused: AtomicBool,
+}
+
+impl RequestWork {
+    /// The hashing of a request of `client`, counted by `gate`.
+    #[must_use]
+    pub fn new(gate: Arc<ClientGate>, client: Option<String>) -> Arc<Self> {
+        Arc::new(Self {
+            gate,
+            client,
+            place: Mutex::default(),
+            refused: AtomicBool::new(false),
+        })
+    }
+
+    /// Whether a hash of the request was refused as busy, by this cap or by the queue.
+    #[must_use]
+    pub fn refused(&self) -> bool {
+        self.refused.load(Ordering::SeqCst)
+    }
+
+    fn admit(&self) -> Result<(), HashingFailed> {
+        let Some(client) = &self.client else {
+            return Ok(());
+        };
+        let mut place = self.place.lock().unwrap_or_else(PoisonError::into_inner);
+        if place.is_none() {
+            *place = self.gate.enter(client);
+        }
+        let admitted = place.is_some();
+        drop(place);
+        if admitted {
+            return Ok(());
+        }
+        self.refused.store(true, Ordering::SeqCst);
+        Err(HashingFailed::busy())
+    }
+}
+
+/// Runs `request` as the request that `work` counts.
+pub async fn scoped<F: Future>(work: Arc<RequestWork>, request: F) -> F::Output {
+    WORK.scope(work, request).await
+}
+
+/// Takes the place of the running request, or refuses it as busy when its client has the most.
+pub(super) fn admit() -> Result<(), HashingFailed> {
+    WORK.try_with(|work| work.admit()).unwrap_or(Ok(()))
+}
+
+/// Records that the queue of a hasher refused the running request.
+pub(super) fn note_busy() {
+    // Outside a request there is nothing to record.
+    let _outside = WORK.try_with(|work| work.refused.store(true, Ordering::SeqCst));
+}
+
+#[cfg(test)]
+mod tests;

@@ -53,6 +53,8 @@ group! {
             "Argon2id lanes of every new password hash (OWASP: 1)";
         password_hash_max_waiters: u32 = "PASSWORD_HASH_MAX_WAITERS" "password-hash-max-waiters", Fallback::Value("0"), read::int(0..=1_000_000),
             "Password hashes that may wait for a free CPU before the next one is refused with a 503 and Retry-After; 0 is 64 times the CPUs (about 1.7 s of waiting at the default cost)";
+        password_hash_max_per_client: u32 = "PASSWORD_HASH_MAX_PER_CLIENT" "password-hash-max-per-client", Fallback::Value("10"), read::int(1..=1_000_000),
+            "Requests of one client address that may hash or check a password or a recovery code at once; the next one is refused with a 503 and Retry-After";
         password_legacy_timing_floor: Duration = "PASSWORD_LEGACY_TIMING_FLOOR_MS" "password-legacy-timing-floor-ms", Fallback::Value("2500"), read::millis(0..=10_000),
             "Milliseconds a refused sign-in takes at least, so that an address without an account (or an account with an Argon2id hash) takes as long as an account that still has a bcrypt hash of the PHP service (about 2.3 s at cost 15); the rest is waited out without a CPU; 0 switches it off once no bcrypt hash is left";
         jwt_private_key_file: String = "JWT_PRIVATE_KEY_FILE" "jwt-private-key-file", Fallback::Value("/run/secrets/jwt/private.pem"), read::non_empty,

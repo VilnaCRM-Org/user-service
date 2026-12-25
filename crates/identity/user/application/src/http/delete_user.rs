@@ -13,6 +13,7 @@ use utoipa_axum::routes;
 use crate::command::delete_user::DeleteUser;
 use crate::http::caller::Caller;
 use crate::http::step_up_body::{StepUpBody, two_factor_code};
+use crate::http::two_factor::RetryAfterSeconds;
 use crate::problem::of_delete;
 
 /// Removes the record of the caller, with its sessions and tokens. The caller needs a recent
@@ -45,6 +46,7 @@ use crate::problem::of_delete;
         (status = 404, description = "User not found", body = Problem, content_type = "application/problem+json"),
         (status = 403, description = "Access denied, re-authentication required or two-factor code required", body = Problem, content_type = "application/problem+json"),
         (status = 500, description = "Internal server error", body = Problem, content_type = "application/problem+json"),
+        (status = 503, description = "The hasher is busy, retry after the delay of Retry-After", body = Problem, content_type = "application/problem+json", headers(("Retry-After" = inline(RetryAfterSeconds), description = "The seconds to wait before a retry"))),
     ),
 )]
 pub async fn delete_user(

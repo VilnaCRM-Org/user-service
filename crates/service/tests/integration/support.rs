@@ -229,6 +229,13 @@ pub(crate) struct Answer {
 }
 
 impl Answer {
+    /// Reads the whole answer of a connection that closes after it.
+    pub(crate) fn read(mut stream: TcpStream) -> Self {
+        let mut raw = String::new();
+        stream.read_to_string(&mut raw).unwrap();
+        Self::parse(&raw)
+    }
+
     fn parse(raw: &str) -> Self {
         let (head, body) = raw.split_once("\r\n\r\n").unwrap();
         let status = head.split(' ').nth(1).unwrap().parse().unwrap();
@@ -358,6 +365,14 @@ fn port_of(address: &Value) -> u16 {
 )]
 fn send(port: u16, method: &str, (path, headers, body): (&str, &[(&str, &str)], &str)) -> Answer {
     let mut stream = TcpStream::connect(("127.0.0.1", port)).unwrap();
+    stream
+        .write_all(message(method, (path, headers, body)).as_bytes())
+        .unwrap();
+    Answer::read(stream)
+}
+
+/// The text of a request that closes its connection after the answer.
+fn message(method: &str, (path, headers, body): (&str, &[(&str, &str)], &str)) -> String {
     let extra = headers
         .iter()
         .map(|(name, value)| format!("{name}: {value}"))
@@ -369,13 +384,9 @@ fn send(port: u16, method: &str, (path, headers, body): (&str, &[(&str, &str)], 
         format!("{extra}\r\n")
     };
     let length = body.len();
-    let head = format!(
+    format!(
         "{method} {path} HTTP/1.1\r\nhost: localhost\r\nconnection: close\r\n{extra}content-length: {length}\r\n\r\n{body}"
-    );
-    stream.write_all(head.as_bytes()).unwrap();
-    let mut raw = String::new();
-    stream.read_to_string(&mut raw).unwrap();
-    Answer::parse(&raw)
+    )
 }
 
 impl Server {
@@ -407,6 +418,20 @@ impl Server {
         body: &str,
     ) -> Answer {
         send(self.port, method, (path, headers, body))
+    }
+
+    /// Sends one request and returns its connection without waiting for the answer, so that
+    /// several requests run at once; [`Answer::read`] reads it.
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "integration tests open the sockets their subject talks to"
+    )]
+    pub(crate) fn send_only(&self, path: &str, headers: &[(&str, &str)], body: &str) -> TcpStream {
+        let mut stream = TcpStream::connect(("127.0.0.1", self.port)).unwrap();
+        stream
+            .write_all(message("POST", (path, headers, body)).as_bytes())
+            .unwrap();
+        stream
     }
 
     /// Sends a `GET` to the management listener.

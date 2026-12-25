@@ -13,6 +13,12 @@ use crate::config::read::Cidr;
 
 pub use shared_application::http::ClientAddress;
 
+/// The address of a request when it stands for one client alone. It is absent for a request of a
+/// trusted network (the gateway itself) and for a forwarded header that is not believed, which is
+/// how a gateway that is not trusted shows: a limit on such an address would hit every client.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct OwnAddress(pub(crate) IpAddr);
+
 /// Which peers may name the client, and in which header.
 #[derive(Debug, Clone)]
 pub struct ClientAddressPolicy {
@@ -34,6 +40,11 @@ impl ClientAddressPolicy {
 
     fn trusts(&self, peer: IpAddr) -> bool {
         self.trusted.iter().any(|network| contains(network, peer))
+    }
+
+    /// Whether `address`, resolved for `peer`, is the address of one client alone.
+    fn is_own(&self, address: IpAddr, peer: IpAddr, forwarded: bool) -> bool {
+        !self.trusts(address) && (!forwarded || self.trusts(peer.to_canonical()))
     }
 
     /// The client behind `peer` when the peer is trusted, otherwise the peer itself, counting the
@@ -140,6 +151,9 @@ pub async fn resolve_client_address(
         let forwarded = forwarded_lines(request.headers(), &policy.header);
         let address = policy.resolve(peer, forwarded.as_deref());
         request.extensions_mut().insert(ClientAddress(address));
+        if policy.is_own(address, peer, forwarded.is_some()) {
+            request.extensions_mut().insert(OwnAddress(address));
+        }
     }
     next.run(request).await
 }
