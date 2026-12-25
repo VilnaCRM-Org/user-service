@@ -2,6 +2,15 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## v2.11.0 (2026-12-25)
+
+### Features
+
+- **#573:** make the service ready for the test cluster (#627) (5669d25)
+
+
+- - -
+
 ## v2.10.2 (2026-12-23)
 
 ### Bug Fixes
