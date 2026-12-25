@@ -53,6 +53,8 @@ mod panic;
 #[cfg(test)]
 mod rate_limit;
 #[cfg(test)]
+mod request_limits;
+#[cfg(test)]
 mod seed_oauth_client;
 #[cfg(test)]
 mod seed_schemathesis;
