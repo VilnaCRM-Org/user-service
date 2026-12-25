@@ -1,5 +1,7 @@
 use rstest::rstest;
 
+use test_support::keys::AUTHORITY_PEM;
+
 use super::*;
 
 fn settings(url: &str, lockout: &str, ssl_ca_file: &str) -> ValkeySettings {
@@ -31,7 +33,7 @@ fn file(name: &str, content: &str) -> String {
 #[case("rediss+sentinel://a:26379,b:26379/valkey", "")]
 #[case("redis://cache:6379/0", "rediss://lockout:6379/0")]
 fn a_tls_url_takes_the_named_authority(#[case] url: &str, #[case] lockout: &str) {
-    let pem = "-----BEGIN CERTIFICATE-----\n";
+    let pem = AUTHORITY_PEM;
     let path = file(&format!("valid-{}", url.len()), pem);
 
     assert_eq!(

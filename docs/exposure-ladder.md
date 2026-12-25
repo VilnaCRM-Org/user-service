@@ -16,16 +16,25 @@ The flag is in `deploy/flags/test.yaml`. It is off by default, and the cohort `q
 
 ## Steps
 
-Each step is one pull request that changes `deploy/flags/test.yaml`. `make flags-lint` must pass, and the relay reads the file from `main` every 30 seconds.
+Each step is one pull request that changes `deploy/flags/test.yaml`. `make flags-lint` must pass, and the relay reads the file from `main` every 30 seconds (its setting in pull request 904 of bootstrap-infrastructure).
+
+The default rule stays off in every step, as the lint demands. The share is a `scheduledRollout` beside it, with a date in the past, and each step replaces the entry of the step before:
+
+```yaml
+  scheduledRollout:
+    - date: 2026-12-24T09:00:00Z
+      defaultRule:
+        percentage: {enabled: 1, disabled: 99}
+```
 
 | Step | Change | Must be seen |
 | --- | --- | --- |
 | 1 QA | nothing, this is the file as it is | the QA account reaches the Kubernetes route, the other account never does |
-| 2 One percent | the default rule serves `percentage: {enabled: 1, disabled: 99}` | of 1,000 keys about 10 get `true` (14 in the check above); the same key gets the same answer every time |
+| 2 One percent | add the `scheduledRollout` with `percentage: {enabled: 1, disabled: 99}` | of 1,000 keys about 10 get `true` (14 in the check above); the same key gets the same answer every time |
 | 3 Five percent | `{enabled: 5, disabled: 95}` | everybody who had `true` at 1 % still has it |
 | 4 Refusal | `{enabled: 25, disabled: 75}` without a record, **not merged** | `make flags-lint` fails and names the availability record |
-| 5 Above five percent | add the signed `deploy/flags/availability-record.yaml` (S36.44), then 25, 50 and 100 % in three pull requests | the lint passes; the error rate and the p95 of the dashboard stay within the budgets for 30 minutes at each step |
-| 6 Back to zero | the default rule serves `variation: disabled`, and the rule `qa-cohort` serves `disabled` too | within a minute every evaluation answers `false`, also for the QA account, and the request rate of the route falls to the probes. **The default rule alone is not enough:** a targeting rule wins over it, so the cohort `qa` would keep the route |
+| 5 Above five percent | add the signed `availability-record.yaml` (S36.44) beside the flag files, then 25, 50 and 100 % in three pull requests | the lint passes; the error rate and the p95 of the dashboard stay within the budgets for 30 minutes at each step |
+| 6 Back to zero | remove `scheduledRollout`, and let the rule `qa-cohort` serve `disabled` | within a minute every evaluation answers `false`, also for the QA account, and the request rate of the route falls to the probes. **The removal alone is not enough:** a targeting rule wins over the default rule, so the cohort `qa` would keep the route |
 
 Ask the relay directly to check a step without a caller:
 

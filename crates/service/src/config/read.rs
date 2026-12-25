@@ -12,6 +12,8 @@ use std::str::FromStr;
 use std::time::Duration;
 
 use axum::http::{HeaderName, Uri};
+use base64::Engine as _;
+use base64::engine::general_purpose::STANDARD;
 use shared_infrastructure::valkey::ValkeyEndpoint;
 
 use super::ConfigProblem;
@@ -363,12 +365,38 @@ pub fn commit_sha(value: &str) -> Parsed<String> {
     }
 }
 
+/// Whether `pem` holds at least one certificate and only whole ones: a file that was cut off would
+/// otherwise be found by the first connection.
+fn holds_certificates(pem: &str) -> bool {
+    let mut blocks = pem.split("-----BEGIN CERTIFICATE-----").skip(1).peekable();
+    blocks.peek().is_some()
+        && blocks.all(|block| {
+            block
+                .split_once("-----END CERTIFICATE-----")
+                .and_then(|(body, _after)| {
+                    let text: String = body.split_whitespace().collect();
+                    STANDARD.decode(text).ok()
+                })
+                .is_some_and(|der| is_whole_sequence(&der))
+        })
+}
+
+/// Whether `der` is one ASN.1 sequence of the length that it names, as a certificate is.
+fn is_whole_sequence(der: &[u8]) -> bool {
+    match der {
+        [0x30, 0x82, high, low, content @ ..] => {
+            content.len() == usize::from(u16::from_be_bytes([*high, *low]))
+        }
+        _ => false,
+    }
+}
+
 /// The content of the PEM file `path` of a private certificate authority, or nothing when `path` is
 /// empty. Read at the start, so that a missing mount stops the service and not its first request.
 ///
 /// # Errors
 ///
-/// `variable` and the reason, without the path, when the file holds no certificate.
+/// `variable` and the reason, without the path, when the file holds no certificate or a damaged one.
 pub fn ca_file(
     variable: &'static str,
     path: &str,
@@ -378,7 +406,7 @@ pub fn ca_file(
     }
     std::fs::read_to_string(path)
         .ok()
-        .filter(|pem| pem.contains("-----BEGIN CERTIFICATE-----"))
+        .filter(|pem| holds_certificates(pem))
         .map(|pem| Some(pem.into_bytes()))
         .ok_or_else(|| {
             (

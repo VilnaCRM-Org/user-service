@@ -112,7 +112,7 @@ fn a_malformed_valkey_url_is_named_without_its_value() {
     assert_eq!(output.status.code(), Some(2));
     assert_eq!(stdout(&output), "");
     let errors = stderr(&output);
-    assert_eq!(errors, "VALKEY_URL: must be a redis:// or rediss:// URL\n");
+    assert_eq!(errors, MALFORMED_VALKEY_URL);
     assert!(!errors.contains("exa mple"));
 }
 
@@ -500,12 +500,12 @@ fn a_failed_write_of_the_help_exits_1() {
 #[case::cleartext_valkey(
     "VALKEY_URL",
     "redis://127.0.0.1:6379/0",
-    "must be a rediss:// URL in prod"
+    "must be a rediss:// or rediss+sentinel:// URL in prod"
 )]
 #[case::cleartext_lockout_valkey(
     "VALKEY_LOCKOUT_URL",
     "redis://127.0.0.1:6379/1",
-    "must be a rediss:// URL in prod"
+    "must be a rediss:// or rediss+sentinel:// URL in prod"
 )]
 #[case::cleartext_smtp(
     "SMTP_ENCRYPTION",
@@ -614,3 +614,6 @@ fn the_report_names_how_the_pooler_setting_was_decided() {
         "configuration OK\nDATABASE_POOLED: false (declared)\n"
     );
 }
+
+const MALFORMED_VALKEY_URL: &str =
+    "VALKEY_URL: must be a redis://, rediss://, redis+sentinel:// or rediss+sentinel:// URL\n";

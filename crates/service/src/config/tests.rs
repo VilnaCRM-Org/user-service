@@ -2003,6 +2003,24 @@ fn every_environment_refuses_two_jwt_files_that_are_not_one_pair(#[case] app_env
     assert_eq!(variables, ["JWT_PUBLIC_KEY_FILE"]);
 }
 
+#[rstest]
+#[case("prod")]
+#[case("test")]
+fn every_environment_refuses_a_missing_authority_of_valkey(#[case] app_env: &str) {
+    let mut args = with(&[
+        ("VALKEY_URL", "rediss://cache:6379/0"),
+        ("VALKEY_SSL_CA_FILE", "/nonexistent/ca.crt"),
+    ]);
+    args.app_env = some(app_env);
+
+    let errors = Config::from_args(args).unwrap_err();
+
+    let found = errors.problems();
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert_eq!(found[0].variable, "VALKEY_SSL_CA_FILE");
+    assert!(!errors.to_string().contains("/nonexistent"), "{errors}");
+}
+
 #[test]
 fn a_matching_jwt_pair_is_accepted() {
     let mut args = with(&[

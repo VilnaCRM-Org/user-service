@@ -1,6 +1,7 @@
 // Write smoke of a TEST deploy (story 15.7): the run creates its own account, confirms it with the token from the mail
-// catcher, signs in, stores and removes a picture (object store), resets the password with the token of the second mail, signs in again and deletes the account, so
-// that nothing is left behind. It never touches an account it did not create, and the account is deleted even when a step fails (the `finally` block). Never run it against production.
+// catcher, signs in, stores and removes a picture (object store), resets the password with the token of the second mail,
+// signs in again and deletes the account, so that nothing is left behind. It never touches an account it did not create, and
+// the account is deleted even when a step fails (the `finally` block). Never run it against production.
 //   k6 run -e BASE_URL=... -e MAIL_CATCHER_URL=http://mailpit.mail.svc:8025 tests/deployed-smoke/account-lifecycle.js
 import { check, fail } from 'k6';
 import { Counter } from 'k6/metrics';
@@ -18,7 +19,7 @@ import {
   resetToken,
   signIn,
 } from './account.js';
-import { expectStatus, requireBaseUrl } from './common.js';
+import { expectStatus, get, requireBaseUrl } from './common.js';
 
 export const options = {
   vus: 1,
@@ -35,6 +36,8 @@ export function setup() {
 }
 
 export default function accountLifecycle() {
+  // Database, Valkey and Kafka answer: the network policies let the pods reach all three.
+  expectStatus(get('/api/health'), 204, 'GET /api/health');
   const account = newAccount();
   let mayExist = true;
   try {

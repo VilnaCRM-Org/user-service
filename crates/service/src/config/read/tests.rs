@@ -2,11 +2,12 @@ use std::net::IpAddr;
 use std::time::Duration;
 
 use rstest::rstest;
+use test_support::keys::AUTHORITY_PEM;
 
 use super::{
-    Cidr, Collector, Secret, cidrs, commit_sha, flag, header_name, hours, http_url, humantime, int,
-    interval, iso_duration, list, millis, non_empty, one_of, optional_http_url, origin, origins,
-    path, seconds, secret, text, valkey_url,
+    Cidr, Collector, Secret, cidrs, commit_sha, flag, header_name, holds_certificates, hours,
+    http_url, humantime, int, interval, iso_duration, list, millis, non_empty, one_of,
+    optional_http_url, origin, origins, path, seconds, secret, text, valkey_url,
 };
 use crate::config::catalogue::Raw;
 
@@ -362,4 +363,26 @@ fn a_refused_sentinel_url_does_not_print_its_password() {
     let reason = valkey_url("rediss+sentinel://user:hunter2@a:26379").unwrap_err();
 
     assert!(!reason.contains("hunter2"), "{reason}");
+}
+
+#[rstest]
+#[case::one(AUTHORITY_PEM.to_owned(), true)]
+#[case::a_bundle(AUTHORITY_PEM.repeat(2), true)]
+#[case::none(String::new(), false)]
+#[case::cut_off(first_lines(AUTHORITY_PEM, 4), false)]
+#[case::a_line_is_missing(without_a_line(AUTHORITY_PEM), false)]
+#[case::the_second_is_cut_off(format!("{AUTHORITY_PEM}{}", first_lines(AUTHORITY_PEM, 2)), false)]
+#[case::no_base64("-----BEGIN CERTIFICATE-----\n?\n-----END CERTIFICATE-----\n".to_owned(), false)]
+#[case::no_sequence("-----BEGIN CERTIFICATE-----\nAAAA\n-----END CERTIFICATE-----\n".to_owned(), false)]
+fn an_authority_file_holds_whole_certificates_only(#[case] pem: String, #[case] valid: bool) {
+    assert_eq!(holds_certificates(&pem), valid);
+}
+
+fn first_lines(pem: &str, count: usize) -> String {
+    pem.lines().take(count).collect::<Vec<_>>().join("\n")
+}
+
+fn without_a_line(pem: &str) -> String {
+    let lines: Vec<&str> = pem.lines().collect();
+    [&lines[..3], &lines[4..]].concat().join("\n")
 }

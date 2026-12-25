@@ -153,6 +153,23 @@ def case_step_25_signed_record(tree):
     return run_tree(tree, 0)
 
 
+def case_every_step_of_the_ladder(tree):
+    """The steps of docs/exposure-ladder.md: 1 and 5 % without a record, the others with a signed one."""
+    for percent in (1, 5, 25, 50, 100):
+        if percent == 25:
+            tree.sign_record()
+        tree.add_step(percent)
+        reason = run_tree(tree, 0)
+        if reason:
+            return f"{percent} %: {reason}"
+    return None
+
+
+def case_back_to_zero(tree):
+    tree.edit("test.yaml", lambda d: d[FLAG]["targeting"][0].__setitem__("variation", "disabled"))
+    return run_tree(tree, 0)
+
+
 def case_missing_file(tree):
     code, output = lint("--root", str(tree.path), str(tree.flags("missing.yaml")))
     return expect(code, output, 2)
@@ -172,6 +189,8 @@ CASES = [
     ("a step above 5 per cent fails without a signed record", case_step_25_without_record),
     ("a step above 5 per cent fails with an unsigned record", case_step_25_unsigned_record),
     ("a step above 5 per cent passes with a signed record", case_step_25_signed_record),
+    ("every step of the exposure ladder passes", case_every_step_of_the_ladder),
+    ("the way back to zero passes", case_back_to_zero),
     ("a missing file is a usage error", case_missing_file),
 ]
 

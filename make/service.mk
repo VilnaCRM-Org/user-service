@@ -86,31 +86,22 @@ integration-tests-pooler: ensure-deps setup-test-db ## Run the integration tests
 	scripts/compose/check-isolation.sh --pooler
 
 # The suites of the deployed site (S14.14). The reusable workflow deployed-verify.yml of bootstrap-infrastructure runs each
-# target as a job of its own with SITE_URL, and in production the target with the end `-prod-safe`, which only reads.
-# ALLOW_HTTP=1 admits a plain address, for a local service.
-SITE_URL ?=
-ALLOW_HTTP ?=
-REQUIRE_SITE_URL = @case '$(SITE_URL)' in https://*) ;; http://*) [ '$(ALLOW_HTTP)' = 1 ] || { echo 'SITE_URL must be an https address' >&2; exit 2; } ;; *) echo 'SITE_URL is required, for example https://api.vilnacrmtest.com' >&2; exit 2 ;; esac
-DEPLOYED_K6 = docker run --rm --network host -v '$(CURDIR)/tests/deployed-smoke:/scripts:ro' -e BASE_URL='$(SITE_URL)' -e ALLOW_HTTP='$(ALLOW_HTTP)'
-# The operations and checks of the gate Job (gate.lanes.schemathesis of the chart), slower than the limit of 100 anonymous
-# requests a minute.
-DEPLOYED_SCHEMATHESIS = docker run --rm --network host -v '$(CURDIR)/.github/openapi-spec:/data:ro' $(SCHEMATHESIS_IMAGE) run /data/spec.yaml --url '$(SITE_URL)' --include-method=GET --max-examples=20 --checks=not_a_server_error,status_code_conformance --rate-limit=80/m
+# target as a job of its own with SITE_URL, and in production the target with the end `-prod-safe`, which only reads. The
+# script reads SITE_URL and ALLOW_HTTP from the environment, so no value becomes part of a command here.
+export SITE_URL ?=
+export ALLOW_HTTP ?=
 
 test-deployed-smoke: ## Smoke the deployed site at SITE_URL from outside: readiness, sign-in and token endpoints, p95 and error budget
-	$(REQUIRE_SITE_URL)
-	$(DEPLOYED_K6) $(K6_IMAGE) run /scripts/public.js
+	@scripts/service/deployed-suite.sh smoke
 
 test-deployed-smoke-prod-safe: ## The GET requests of test-deployed-smoke only
-	$(REQUIRE_SITE_URL)
-	$(DEPLOYED_K6) -e READ_ONLY=1 $(K6_IMAGE) run /scripts/public.js
+	@scripts/service/deployed-suite.sh smoke --prod-safe
 
 test-deployed-schemathesis: ## Test the GET operations of the deployed site at SITE_URL against the OpenAPI snapshot
-	$(REQUIRE_SITE_URL)
-	$(DEPLOYED_SCHEMATHESIS)
+	@scripts/service/deployed-suite.sh schemathesis
 
 test-deployed-schemathesis-prod-safe: ## The same without the operations that start a social sign-in or an OAuth authorization
-	$(REQUIRE_SITE_URL)
-	$(DEPLOYED_SCHEMATHESIS) --exclude-path-regex='^/api/(auth/social|oauth/authorize)'
+	@scripts/service/deployed-suite.sh schemathesis --prod-safe
 
 HELM_CHART_DIR ?= deploy/chart
 

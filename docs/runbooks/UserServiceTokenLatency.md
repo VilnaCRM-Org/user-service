@@ -22,7 +22,7 @@ WEB_POD=$(kubectl -n $NS get pods -l app.kubernetes.io/instance=$REL,app.kuberne
 
 ```sh
 kubectl -n $NS top pods -l app.kubernetes.io/instance=$REL                           # CPU at the limit
-kubectl -n $NS exec "${WEB_POD:?}" -- /app/service healthcheck                       # database, Valkey, Kafka
+kubectl -n $NS logs "${WEB_POD:?}" --since=15m | grep 'health probe failed' | tail    # names the dependency that fails
 kubectl -n $NS logs "${WEB_POD:?}" --since=15m | grep -iE 'timed out|slow|pool' | tail
 ```
 

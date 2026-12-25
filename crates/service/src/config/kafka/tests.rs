@@ -1,5 +1,7 @@
 use rstest::rstest;
 
+use test_support::keys::AUTHORITY_PEM;
+
 use super::*;
 use crate::config::catalogue::Raw as _;
 use crate::config::read;
@@ -65,7 +67,7 @@ fn file(name: &str, content: &str) -> String {
 
 #[test]
 fn the_authority_of_the_brokers_reaches_a_tls_client() {
-    let path = file("valid", "-----BEGIN CERTIFICATE-----\n");
+    let path = file("valid", AUTHORITY_PEM);
     let client = settings(&[
         ("KAFKA_SECURITY_PROTOCOL", "ssl"),
         ("KAFKA_SSL_CA_FILE", &path),

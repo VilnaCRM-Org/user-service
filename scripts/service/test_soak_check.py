@@ -27,6 +27,8 @@ def soak(number, day, jobs=None, conclusion="success", **other):
         "head_sha": "0" * 40,
         "html_url": f"run/{number}",
         "created_at": f"2027-01-{day:02}T00:00:00Z",
+        "status": "completed",
+        "run_attempt": 1,
         "conclusion": conclusion,
         **other,
     }
@@ -37,7 +39,10 @@ def verdict(*runs):
     def api(*command):
         path = command[2]
         if "/workflows/" in path:
+            assert "status=" not in path, "a run that is repeated would be left out"
             return json.dumps({"workflow_runs": [row for row, _ in runs]})
+        if "/compare/" in path:
+            return json.dumps({"status": "diverged" if "f" * 40 in path else "behind"})
         jobs = next(jobs for row, jobs in runs if f"/runs/{row['id']}/" in path)
         named = [{"name": f"Soak {name}", "conclusion": result} for name, result in jobs.items()]
         return json.dumps({"jobs": [{"name": "Plan the soak", "conclusion": "success"}, *named]})
@@ -76,6 +81,18 @@ class Gate(unittest.TestCase):
     def test_a_run_of_another_event_or_branch_does_not_count(self):
         self.assertEqual(verdict(soak(1, 10, event="pull_request")), 1)
         self.assertEqual(verdict(soak(1, 10, head_branch="topic")), 1)
+
+    def test_a_red_run_still_counts_while_it_is_repeated(self):
+        repeated = soak(2, 12, {}, None, status="in_progress", run_attempt=2)
+        self.assertEqual(verdict(soak(1, 10), repeated), 1)
+
+    def test_a_first_attempt_that_still_runs_leaves_the_decision_to_the_run_before(self):
+        running = soak(2, 12, {}, None, status="in_progress")
+        self.assertEqual(verdict(running), 1)
+        self.assertEqual(verdict(soak(1, 10), running), 0)
+
+    def test_a_commit_that_is_not_on_main_does_not_count(self):
+        self.assertEqual(verdict(soak(1, 10, head_sha="f" * 40)), 1)
 
     def test_an_answer_that_cannot_be_read_stops_the_publish(self):
         def refused(*command):

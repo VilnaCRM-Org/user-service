@@ -11,6 +11,9 @@ pub const JWT_PUBLIC_PEM: &[u8] = include_bytes!("../fixtures/jwt/public.pem");
 /// The PEM private key of a stranger: a token it signs does not verify.
 pub const OTHER_PRIVATE_PEM: &[u8] = include_bytes!("../fixtures/jwt/other-private.pem");
 
+/// The certificate, as PEM, of an authority that signed nothing; its key was thrown away.
+pub const AUTHORITY_PEM: &str = include_str!("../fixtures/tls/authority.pem");
+
 fn fixture(name: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("fixtures")

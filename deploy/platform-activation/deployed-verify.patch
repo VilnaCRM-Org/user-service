@@ -70,7 +70,7 @@ index 00000000..dcdac7c0
 +      correlation-id: ${{ inputs.correlation-id || '' }}
 +      rollout: ${{ inputs.rollout || '' }}
 +
-+  alert:
++  deployed-verify-alert:
 +    name: Report a failed run
 +    needs: [guard, verify]
 +    if: ${{ failure() && needs.guard.result == 'success' && github.event_name != 'workflow_dispatch' }}
@@ -106,7 +106,7 @@ index acfb40e6..d4e0b87a 100755
    awk -v exempt_list='release sync' -v scanning_list='codeql clippy-sarif-upload code-scanning' \
 -    -v reporting_list='image-findings-issue' \
 -    -v called_list='service-ci.yml service-publish.yml' \
-+    -v reporting_list='image-findings-issue alert' \
++    -v reporting_list='image-findings-issue deployed-verify-alert' \
 +    -v called_list='service-ci.yml service-publish.yml deployed-verify.yml dispatch-guard.yml' \
      -v pull_requests="${pull_requests}" '
      function out(msg) { print "(a) " FILENAME ": " msg }

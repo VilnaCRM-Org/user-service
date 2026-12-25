@@ -5,7 +5,8 @@ Usage: soak-check.py --repo <owner/name> [--max-age-days 14]
 
 The newest finished run of soak.yml on main that ran every scenario of tests/Load/soak decides. A run with a part of the
 scenarios proves nothing about the others, so it is passed over, unless one of its scenarios failed: a failure always
-counts. A red, cancelled or old run, and an answer that cannot be read, stop the publish, so an image never reaches the
+counts, also while the failed run is started again. A run of a commit that is not on main (a tag may be called main too)
+never counts. A red, cancelled or old run, and an answer that cannot be read, stop the publish, so an image never reaches the
 cluster after a soak that found memory above its budget. The way out is a green run: `gh workflow run soak.yml`.
 
 Exit status: 0 the soak is green and recent; 1 it is not; 2 usage error or an answer that cannot be read.
@@ -39,16 +40,27 @@ def job_results(repo, run_id, run=output_of):
     return {words[1]: conclusion for words, conclusion in names if len(words) == 2 and words[0] == "Soak"}
 
 
+def on_main(repo, sha, run=output_of):
+    answer = json.loads(run("gh", "api", f"repos/{repo}/compare/main...{sha}?per_page=1"))
+    return answer["status"] in ("identical", "behind")
+
+
 def problem(repo, wanted, now, max_age, run=output_of):
     """Why nothing may be published, or None."""
-    query = f"repos/{repo}/actions/workflows/{WORKFLOW}/runs?branch=main&status=completed&per_page={RUNS_READ}"
-    # A fork or a branch may be called main too.
+    query = f"repos/{repo}/actions/workflows/{WORKFLOW}/runs?branch=main&per_page={RUNS_READ}"
     runs = [
         row
         for row in json.loads(run("gh", "api", query))["workflow_runs"]
         if row["event"] in ("schedule", "workflow_dispatch") and row["head_branch"] == "main"
     ]
     for row in sorted(runs, key=lambda entry: entry["created_at"], reverse=True):
+        if not on_main(repo, row["head_sha"], run):
+            continue
+        if row["status"] != "completed":
+            # Only the first attempt has no result of its own yet; a later one repeats a run that somebody did not accept.
+            if row["run_attempt"] > 1:
+                return f"the soak {row['html_url']} is being repeated"
+            continue
         results = job_results(repo, row["id"], run)
         failed = sorted(name for name, conclusion in results.items() if conclusion != "success")
         if failed or row["conclusion"] != "success":
