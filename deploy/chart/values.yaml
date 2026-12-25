@@ -228,6 +228,13 @@ kafkaCa:
   key: ca.crt
   mountPath: /run/config/kafka
 
+# The certificate authority of Valkey and its Sentinels, the same way: the web role mounts it and VALKEY_SSL_CA_FILE names
+# the file. Empty: the public authorities are trusted.
+valkeyCa:
+  configMap: ''
+  key: ca.crt
+  mountPath: /run/config/valkey
+
 # What each role may reach beyond DNS and its own namespace, as the pod labels that the network policies of the platform
 # select (`vilna.io/egress-<class>`, and `vilna.io/egress: external` for public addresses on 443 and 587). Labels alone
 # open nothing: the tenant entry of the platform must allow the class too. Least privilege: name only what the role calls.
@@ -646,3 +653,5 @@ observability:
     # Within 15 minutes.
     signinFailures: 100
     accountLockouts: 10
+    # 95th percentile of the requests that issue a token, in seconds: a bucket of the histogram (docs/metrics.md).
+    tokenLatencySeconds: 0.5

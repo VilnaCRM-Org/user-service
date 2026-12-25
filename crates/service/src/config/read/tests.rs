@@ -4,9 +4,9 @@ use std::time::Duration;
 use rstest::rstest;
 
 use super::{
-    Cidr, Collector, Secret, cidrs, flag, header_name, hours, http_url, humantime, int, interval,
-    iso_duration, list, millis, non_empty, one_of, optional_http_url, origin, origins, path,
-    seconds, secret, text, valkey_url,
+    Cidr, Collector, Secret, cidrs, commit_sha, flag, header_name, hours, http_url, humantime, int,
+    interval, iso_duration, list, millis, non_empty, one_of, optional_http_url, origin, origins,
+    path, seconds, secret, text, valkey_url,
 };
 use crate::config::catalogue::Raw;
 
@@ -229,6 +229,11 @@ fn an_http_url_has_a_scheme_a_host_and_a_valid_port(#[case] raw: &str, #[case] v
 #[case("http://valkey", false)]
 #[case("redis://", false)]
 #[case("valkey", false)]
+#[case("rediss+sentinel://user:pw@a:26379,b/valkey", true)]
+#[case("redis+sentinel://a/valkey", true)]
+#[case("rediss+sentinel://a:26379", false)]
+#[case("rediss+sentinel:///valkey", false)]
+#[case("http+sentinel://a/valkey", false)]
 fn a_valkey_url_uses_the_redis_scheme(#[case] raw: &str, #[case] valid: bool) {
     assert_eq!(valkey_url(raw).is_ok(), valid);
 }
@@ -340,4 +345,21 @@ fn one_of_accepts_only_the_listed_words() {
         one_of(&["a", "b"])("c"),
         Err("must be one of a, b".to_owned())
     );
+}
+
+#[rstest]
+#[case("", true)]
+#[case("0123456789abcdef0123456789abcdef01234567", true)]
+#[case("0123456789ABCDEF0123456789abcdef01234567", false)]
+#[case("0123456789abcdef0123456789abcdef0123456", false)]
+#[case("0123456789abcdef0123456789abcdef0123456g", false)]
+fn a_commit_is_a_full_sha(#[case] raw: &str, #[case] valid: bool) {
+    assert_eq!(commit_sha(raw).is_ok(), valid);
+}
+
+#[test]
+fn a_refused_sentinel_url_does_not_print_its_password() {
+    let reason = valkey_url("rediss+sentinel://user:hunter2@a:26379").unwrap_err();
+
+    assert!(!reason.contains("hunter2"), "{reason}");
 }

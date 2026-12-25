@@ -1,3 +1,4 @@
+{{- if not (include "user-service.inKafka" .) }}
 {{- if .Values.observability.enabled }}
 # Story 15.5: the management port (/metrics) of the web pods. The API Service routes the gateway only to the API port,
 # so the metrics get a headless Service of their own, which no gateway route names. The workers serve no API port and
@@ -115,5 +116,6 @@ spec:
       scrapeTimeout: {{ $.Values.observability.serviceMonitor.scrapeTimeout }}
     {{- end }}
     {{- end }}
+{{- end }}
 {{- end }}
 {{- end }}

@@ -32,6 +32,10 @@ egress:
 kafkaCa:
   configMap: kafka-ca
 
+# The ConfigMap `valkey-ca`, copied the same way: Valkey speaks TLS only, with a certificate of its own authority.
+valkeyCa:
+  configMap: valkey-ca
+
 resources:
   requests:
     cpu: 100m
@@ -66,7 +70,7 @@ config:
   KAFKA_SASL_MECHANISM: SCRAM-SHA-512
   KAFKA_SASL_USERNAME: user-service
   SMTP_HOST: mailpit.mail-test.svc
-  FEATURE_FLAGS_OFREP_URL: http://flags.flags-test.svc:1031
+  FEATURE_FLAGS_OFREP_URL: http://flags.flags.svc:1031
   # The pod network of the k3s cluster (its default is 10.42.0.0/16), where the gateway pods of the `gateway` namespace run. Only
   # they may reach the API port (the `ingress` of the tenant entry). The chart refuses to render without a value. Replace it
   # with the pod CIDR of the gateway when the cluster uses another network, and narrow it where the CNI allows (docs/operations.md).

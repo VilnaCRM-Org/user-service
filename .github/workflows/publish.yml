@@ -23,12 +23,15 @@ concurrency:
 
 jobs:
   readiness:
-    name: The values of test are complete
+    name: The commit may be published
     if: ${{ github.ref == 'refs/heads/main' && vars.USER_SERVICE_PUBLISH_ENABLED == 'true' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 45
     permissions:
       contents: read
+      # The check runs of the commit and the runs of soak.yml.
+      actions: read
+      checks: read
     steps:
       - name: Check out the commit
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -38,6 +41,18 @@ jobs:
       # A release with a placeholder for a sealed key would only crash in the cluster.
       - name: Refuse a placeholder
         run: python3 scripts/service/platform-readiness.py --env test
+
+      # S14.13: memory above its budget blocks the promotion.
+      - name: Refuse without a recent green soak
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/service/soak-check.py --repo "$GITHUB_REPOSITORY"
+
+      # CI of the same push still runs, so a missing or pending check is waited for; a red one ends the run at once.
+      - name: Wait for the required checks of the commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/service/release-ci-check.py --repo "$GITHUB_REPOSITORY" --commit "$GITHUB_SHA" --timeout 2400
 
   # The job is named `release`, because only a release job may write packages (rule (a) of make validate-invariants).
   release:

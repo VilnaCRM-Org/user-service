@@ -104,7 +104,7 @@ The scenario script `execute-load-test.sh` in `tests/Load` is the single entry p
 
 ## Soak
 
-`make soak-load-tests` runs every script of `tests/Load/soak` (except `restartUnderLoad`) in rounds and fails when a flow crosses its thresholds or the memory of the app or of a worker keeps growing; the rounds and tolerances are described at the top of `tests/Load/run-soak.sh`. `make soak-load-tests scenarios="socialLink setPassword"` runs some of them. It is not a gate of a pull request; the workflow `Soak` runs it on demand (`workflow_dispatch`).
+`make soak-load-tests` runs every script of `tests/Load/soak` (except `restartUnderLoad`) in rounds and fails when a flow crosses its thresholds or the memory of the app or of a worker keeps growing; the rounds and tolerances are described at the top of `tests/Load/run-soak.sh`. `make soak-load-tests scenarios="socialLink setPassword"` runs some of them. It is not a gate of a pull request; the workflow `Soak` runs it every Sunday and on demand (`workflow_dispatch`). `publish.yml` publishes nothing without a green run of every scenario on `main` in the last 14 days. The memory budget of a process is 80 % of its smaller limit in test and production (`scripts/service/memory-budgets.py`).
 
 | Scenario | The flow of one iteration |
 | --- | --- |

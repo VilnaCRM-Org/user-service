@@ -1,3 +1,4 @@
+{{- if not (include "user-service.inKafka" .) }}
 {{- if .Values.observability.enabled }}
 {{- $o := .Values.observability }}
 {{- $ns := .Release.Namespace }}
@@ -234,4 +235,18 @@ spec:
             summary: "Many accounts are being locked"
             description: "More than {{ $o.thresholds.accountLockouts }} accounts were locked within 15 minutes after too many failed sign-ins."
             runbook_url: {{ $base }}/UserServiceAccountLockouts.md
+        - alert: UserServiceTokenLatency
+          # The two endpoints that issue a token without hashing a password. Below 20 requests in the window one slow
+          # request alone would be the 95th percentile.
+          expr: >-
+            histogram_quantile(0.95, sum by (endpoint, le) (rate(user_service_http_request_duration_seconds_bucket{ {{ $sel }}, endpoint=~"/api/token|/api/oauth/token" }[10m]))) > {{ $o.thresholds.tokenLatencySeconds }}
+            and on (endpoint) sum by (endpoint) (increase(user_service_http_request_duration_seconds_count{ {{ $sel }}, endpoint=~"/api/token|/api/oauth/token" }[10m])) >= 20
+          for: 10m
+          labels:
+            severity: warning
+          annotations:
+            summary: "Tokens are issued slowly"
+            description: "The 95th percentile of {{ `{{ $labels.endpoint }}` }} was above {{ $o.thresholds.tokenLatencySeconds }} seconds for 10 minutes."
+            runbook_url: {{ $base }}/UserServiceTokenLatency.md
+{{- end }}
 {{- end }}

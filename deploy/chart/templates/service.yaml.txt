@@ -1,3 +1,4 @@
+{{- if not (include "user-service.inKafka" .) }}
 apiVersion: v1
 kind: Service
 metadata:
@@ -18,3 +19,4 @@ spec:
       protocol: TCP
   selector:
     {{- include "user-service.selectorLabels" . | nindent 4 }}
+{{- end }}

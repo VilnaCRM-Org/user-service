@@ -1,0 +1,18 @@
+suite: the declaration for Kafka
+templates:
+  - templates/kafka.yaml.txt
+values:
+  - ../values-test.yaml
+tests:
+  - it: is absent in the namespace of the service
+    release:
+      namespace: user-service-test
+    asserts:
+      - hasDocuments:
+          count: 0
+  - it: refuses the namespace of Kafka while the library knows no declaration
+    release:
+      namespace: kafka-test
+    asserts:
+      - failedTemplate:
+          errorPattern: the namespace kafka-test belongs to Kafka

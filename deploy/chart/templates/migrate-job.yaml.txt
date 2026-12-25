@@ -1,3 +1,4 @@
+{{- if not (include "user-service.inKafka" .) }}
 {{- if .Values.migrate.enabled }}
 {{- $component := "migrate" }}
 {{- $ctx := dict "root" . "component" $component }}
@@ -108,4 +109,5 @@ spec:
       tolerations:
         {{- toYaml . | nindent 8 }}
       {{- end }}
+{{- end }}
 {{- end }}

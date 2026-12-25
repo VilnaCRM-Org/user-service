@@ -12,6 +12,7 @@ use std::str::FromStr;
 use std::time::Duration;
 
 use axum::http::{HeaderName, Uri};
+use shared_infrastructure::valkey::ValkeyEndpoint;
 
 use super::ConfigProblem;
 use super::catalogue::{self, Fallback, Raw};
@@ -329,6 +330,14 @@ fn is_empty_or_port(rest: &str) -> bool {
 ///
 /// Returns the reason the value is not valid, without the value.
 pub fn valkey_url(value: &str) -> Parsed<String> {
+    let sentinel = value
+        .split_once("://")
+        .is_some_and(|(scheme, _rest)| scheme.ends_with("+sentinel"));
+    if sentinel {
+        return ValkeyEndpoint::parse(value)
+            .map(|_endpoint| value.to_owned())
+            .map_err(|error| error.to_string());
+    }
     let valid = Uri::from_str(value).is_ok_and(|uri| {
         matches!(uri.scheme_str(), Some("redis" | "rediss"))
             && uri.authority().is_some_and(has_host_and_valid_port)
@@ -336,8 +345,47 @@ pub fn valkey_url(value: &str) -> Parsed<String> {
     if valid {
         Ok(value.to_owned())
     } else {
-        Err("must be a redis:// or rediss:// URL".to_owned())
+        Err("must be a redis://, rediss://, redis+sentinel:// or rediss+sentinel:// URL".to_owned())
     }
+}
+
+/// The full SHA of a commit in lower case, or nothing.
+///
+/// # Errors
+///
+/// Returns the reason the value is not valid, without the value.
+pub fn commit_sha(value: &str) -> Parsed<String> {
+    let hexadecimal = |byte: u8| byte.is_ascii_digit() || matches!(byte, b'a'..=b'f');
+    if value.is_empty() || (value.len() == 40 && value.bytes().all(hexadecimal)) {
+        Ok(value.to_owned())
+    } else {
+        Err("must be a full commit SHA of 40 lower-case hexadecimal digits".to_owned())
+    }
+}
+
+/// The content of the PEM file `path` of a private certificate authority, or nothing when `path` is
+/// empty. Read at the start, so that a missing mount stops the service and not its first request.
+///
+/// # Errors
+///
+/// `variable` and the reason, without the path, when the file holds no certificate.
+pub fn ca_file(
+    variable: &'static str,
+    path: &str,
+) -> Result<Option<Vec<u8>>, (&'static str, String)> {
+    if path.is_empty() {
+        return Ok(None);
+    }
+    std::fs::read_to_string(path)
+        .ok()
+        .filter(|pem| pem.contains("-----BEGIN CERTIFICATE-----"))
+        .map(|pem| Some(pem.into_bytes()))
+        .ok_or_else(|| {
+            (
+                variable,
+                "must name a readable PEM file with a certificate".to_owned(),
+            )
+        })
 }
 
 /// An absolute URL path such as `/settings`.

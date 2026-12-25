@@ -170,6 +170,38 @@ tests:
             mountPath: /run/config/kafka
             readOnly: true
 
+  - it: mounts the certificate authority of Valkey in the web pods where the setting names it
+    template: rollout.yaml.txt
+    documentIndex: 0
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].volumeMounts
+          content:
+            name: valkey-ca
+            mountPath: /run/config/valkey
+            readOnly: true
+      - contains:
+          path: spec.template.spec.volumes
+          content:
+            name: valkey-ca
+            configMap:
+              name: valkey-ca
+              items:
+                - key: ca.crt
+                  path: ca.crt
+
+  - it: trusts the public authorities without a ConfigMap of Valkey
+    template: rollout.yaml.txt
+    documentIndex: 0
+    set:
+      valkeyCa.configMap: ''
+    asserts:
+      - notContains:
+          path: spec.template.spec.containers[0].volumeMounts
+          any: true
+          content:
+            name: valkey-ca
+
   - it: gives the mail relay, which never talks to Kafka, no authority
     template: worker-outbox.yaml.txt
     asserts:

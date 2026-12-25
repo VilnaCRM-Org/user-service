@@ -2298,6 +2298,7 @@ fn production_sasl_ssl_needs_the_mechanism_the_user_and_the_password(
 #[rstest]
 #[case("VALKEY_URL", "redis://valkey:6379/0")]
 #[case("VALKEY_LOCKOUT_URL", "redis://lockout:6379/0")]
+#[case("VALKEY_URL", "redis+sentinel://a:26379/valkey")]
 fn production_refuses_a_cleartext_valkey_url(#[case] variable: &str, #[case] url: &str) {
     let found = problems_with(&[(variable, url)]);
 
@@ -2306,10 +2307,15 @@ fn production_refuses_a_cleartext_valkey_url(#[case] variable: &str, #[case] url
         [variable]
     );
     assert!(!found[0].1.contains(url), "{found:?}");
-    assert!(
-        Config::from_args(with(&[(variable, "rediss://valkey:6380/0")])).is_ok(),
-        "{variable}"
-    );
+    for encrypted in [
+        "rediss://valkey:6380/0",
+        "rediss+sentinel://user:secret@a:26379,b:26379/valkey",
+    ] {
+        assert!(
+            Config::from_args(with(&[(variable, encrypted)])).is_ok(),
+            "{variable}"
+        );
+    }
 }
 
 #[test]

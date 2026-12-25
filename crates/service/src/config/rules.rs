@@ -114,6 +114,9 @@ pub(super) fn check(collector: &mut Collector, config: &mut Config) {
         fixture_keys(collector, config);
         cors_origin(collector, &config.app.cors_allow_origin);
     }
+    if let Err((variable, reason)) = config.valkey.ca_pem() {
+        collector.reject(variable, reason);
+    }
     signing_pair(collector, config);
     timeouts(collector, config);
     outbox_lease(collector, &config.kafka);
@@ -479,14 +482,20 @@ fn kafka_transport(collector: &mut Collector, kafka: &KafkaSettings) {
     }
 }
 
-/// Valkey is reached over TLS in prod: `rediss://`, for the cache and for the lockout counters.
+/// Valkey is reached over TLS in prod: `rediss://` or `rediss+sentinel://`, for the cache and for the lockout counters.
 fn valkey_transport(collector: &mut Collector, valkey: &ValkeySettings) {
     for (variable, url) in [
         ("VALKEY_URL", valkey.url.as_str()),
         ("VALKEY_LOCKOUT_URL", valkey.lockout_url.as_str()),
     ] {
-        if !url.is_empty() && !has_scheme(url, "rediss://") {
-            collector.reject(variable, "must be a rediss:// URL in prod");
+        if !url.is_empty()
+            && !has_scheme(url, "rediss://")
+            && !has_scheme(url, "rediss+sentinel://")
+        {
+            collector.reject(
+                variable,
+                "must be a rediss:// or rediss+sentinel:// URL in prod",
+            );
         }
     }
 }

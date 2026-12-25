@@ -436,3 +436,74 @@ tests:
       - eval_time: 30m
         alertname: UserServiceAccountLockouts
         exp_alerts: []
+
+  - interval: 1m
+    name: one token endpoint is slow and the other is not
+    input_series:
+      - series: 'user_service_http_request_duration_seconds_bucket{namespace="users",service="rel-user-service-metrics",endpoint="/api/oauth/token",operation="post",status="2xx",le="0.25"}'
+        values: '0+18x60'
+      - series: 'user_service_http_request_duration_seconds_bucket{namespace="users",service="rel-user-service-metrics",endpoint="/api/oauth/token",operation="post",status="2xx",le="0.5"}'
+        values: '0+18x60'
+      - series: 'user_service_http_request_duration_seconds_bucket{namespace="users",service="rel-user-service-metrics",endpoint="/api/oauth/token",operation="post",status="2xx",le="1"}'
+        values: '0+20x60'
+      - series: 'user_service_http_request_duration_seconds_bucket{namespace="users",service="rel-user-service-metrics",endpoint="/api/oauth/token",operation="post",status="2xx",le="+Inf"}'
+        values: '0+20x60'
+      - series: 'user_service_http_request_duration_seconds_count{namespace="users",service="rel-user-service-metrics",endpoint="/api/oauth/token",operation="post",status="2xx"}'
+        values: '0+20x60'
+      - series: 'user_service_http_request_duration_seconds_bucket{namespace="users",service="rel-user-service-metrics",endpoint="/api/token",operation="post",status="2xx",le="0.25"}'
+        values: '0+20x60'
+      - series: 'user_service_http_request_duration_seconds_bucket{namespace="users",service="rel-user-service-metrics",endpoint="/api/token",operation="post",status="2xx",le="0.5"}'
+        values: '0+20x60'
+      - series: 'user_service_http_request_duration_seconds_bucket{namespace="users",service="rel-user-service-metrics",endpoint="/api/token",operation="post",status="2xx",le="1"}'
+        values: '0+20x60'
+      - series: 'user_service_http_request_duration_seconds_bucket{namespace="users",service="rel-user-service-metrics",endpoint="/api/token",operation="post",status="2xx",le="+Inf"}'
+        values: '0+20x60'
+      - series: 'user_service_http_request_duration_seconds_count{namespace="users",service="rel-user-service-metrics",endpoint="/api/token",operation="post",status="2xx"}'
+        values: '0+20x60'
+    alert_rule_test:
+      - eval_time: 40m
+        alertname: UserServiceTokenLatency
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              endpoint: /api/oauth/token
+            exp_annotations:
+              summary: Tokens are issued slowly
+              description: 'The 95th percentile of /api/oauth/token was above 0.5 seconds for 10 minutes.'
+              runbook_url: https://github.com/VilnaCRM-Org/user-service/blob/main/docs/runbooks/UserServiceTokenLatency.md
+
+  - interval: 1m
+    name: a slow request among very few
+    input_series:
+      - series: 'user_service_http_request_duration_seconds_bucket{namespace="users",service="rel-user-service-metrics",endpoint="/api/oauth/token",operation="post",status="2xx",le="0.25"}'
+        values: '0+0x60'
+      - series: 'user_service_http_request_duration_seconds_bucket{namespace="users",service="rel-user-service-metrics",endpoint="/api/oauth/token",operation="post",status="2xx",le="0.5"}'
+        values: '0+0x60'
+      - series: 'user_service_http_request_duration_seconds_bucket{namespace="users",service="rel-user-service-metrics",endpoint="/api/oauth/token",operation="post",status="2xx",le="1"}'
+        values: '0+1x60'
+      - series: 'user_service_http_request_duration_seconds_bucket{namespace="users",service="rel-user-service-metrics",endpoint="/api/oauth/token",operation="post",status="2xx",le="+Inf"}'
+        values: '0+1x60'
+      - series: 'user_service_http_request_duration_seconds_count{namespace="users",service="rel-user-service-metrics",endpoint="/api/oauth/token",operation="post",status="2xx"}'
+        values: '0+1x60'
+    alert_rule_test:
+      - eval_time: 40m
+        alertname: UserServiceTokenLatency
+        exp_alerts: []
+
+  - interval: 1m
+    name: the sign-in, which hashes a password, is slow
+    input_series:
+      - series: 'user_service_http_request_duration_seconds_bucket{namespace="users",service="rel-user-service-metrics",endpoint="/api/signin",operation="post",status="2xx",le="0.25"}'
+        values: '0+10x60'
+      - series: 'user_service_http_request_duration_seconds_bucket{namespace="users",service="rel-user-service-metrics",endpoint="/api/signin",operation="post",status="2xx",le="0.5"}'
+        values: '0+10x60'
+      - series: 'user_service_http_request_duration_seconds_bucket{namespace="users",service="rel-user-service-metrics",endpoint="/api/signin",operation="post",status="2xx",le="1"}'
+        values: '0+20x60'
+      - series: 'user_service_http_request_duration_seconds_bucket{namespace="users",service="rel-user-service-metrics",endpoint="/api/signin",operation="post",status="2xx",le="+Inf"}'
+        values: '0+20x60'
+      - series: 'user_service_http_request_duration_seconds_count{namespace="users",service="rel-user-service-metrics",endpoint="/api/signin",operation="post",status="2xx"}'
+        values: '0+20x60'
+    alert_rule_test:
+      - eval_time: 40m
+        alertname: UserServiceTokenLatency
+        exp_alerts: []

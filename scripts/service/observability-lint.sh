@@ -9,7 +9,7 @@
 #   2. `promtool check rules` on it, and `promtool test rules` on deploy/observability/tests/*.test.yaml;
 #   3. every alert has a case in the tests, a runbook_url, and the runbook file in docs/runbooks/ named after the alert;
 #   4. every `user_service_*` metric that a rule or a dashboard uses is in the metric catalogue of the code
-#      (crates/shared/domain/src/metrics.rs);
+#      (crates/shared/domain/src/metrics.rs), a histogram by its `_bucket`, `_sum` and `_count` series (metric-names.py);
 #   5. every dashboard under deploy/observability/dashboards/ is valid JSON with the panels the story names, and the
 #      chart renders it: files/dashboards/ of the chart is the same set of files, byte for byte, and each is in the
 #      dashboard ConfigMap;
@@ -119,13 +119,8 @@ for runbook in "${runbooks}"/*.md; do
 done
 
 echo "observability-lint: every metric is in the catalogue of the code"
-known="$(grep -oE '"user_service_[a-z_]+"' "${catalogue}" | tr -d '"' | sort -u)"
-[[ -n "${known}" ]] || fail "no metric name found in ${catalogue}"
-used="$({ cat "${work_dir}/user-service.rules.yaml" "${obs}"/dashboards/*.json; } | grep -oE 'user_service_[a-z_]+' | sort -u)"
-while read -r metric; do
-  [[ -z "${metric}" ]] && continue
-  grep -qx "${metric}" <<< "${known}" || fail "${metric} is used by a rule or a dashboard and is not exported by the service"
-done <<< "${used}"
+python3 scripts/service/test_metric_names.py > /dev/null 2>&1 || fail "the self-test of metric-names.py fails"
+python3 scripts/service/metric-names.py "${catalogue}" "${work_dir}/user-service.rules.yaml" "${obs}"/dashboards/*.json || status=1
 
 echo "observability-lint: the dashboards"
 python3 - "${obs}/dashboards" << 'PY' || status=1

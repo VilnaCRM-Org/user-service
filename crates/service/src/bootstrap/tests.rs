@@ -246,6 +246,14 @@ async fn an_unreadable_key_material_fails_readiness_but_not_liveness() {
 }
 
 #[tokio::test]
+async fn the_running_commit_is_answered_to_anyone_and_never_cached() {
+    let answer = send(&app(adapters()), get("/version.json")).await;
+
+    assert_eq!(answer.status, StatusCode::OK);
+    assert_eq!(answer.body, r#"{"commit":null}"#);
+}
+
+#[tokio::test]
 async fn with_probe_keeps_the_order_and_the_other_probes() {
     let adapters = adapters().with_probe(Arc::new(StubProbe::failing(Dependency::Cache)));
 

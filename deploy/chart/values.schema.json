@@ -738,7 +738,8 @@
             "mailBacklog": { "type": "integer", "minimum": 1 },
             "consumerLag": { "type": "integer", "minimum": 1 },
             "signinFailures": { "type": "integer", "minimum": 1 },
-            "accountLockouts": { "type": "integer", "minimum": 1 }
+            "accountLockouts": { "type": "integer", "minimum": 1 },
+            "tokenLatencySeconds": { "type": "number", "enum": [0.1, 0.25, 0.5, 1, 2.5, 5] }
           }
         }
       }
@@ -750,6 +751,16 @@
     },
     "jobPriorityClassName": { "type": "string" },
     "kafkaCa": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["configMap", "key", "mountPath"],
+      "properties": {
+        "configMap": { "type": "string" },
+        "key": { "type": "string", "minLength": 1 },
+        "mountPath": { "type": "string", "pattern": "^/[a-z0-9/_-]*[a-z0-9]$" }
+      }
+    },
+    "valkeyCa": {
       "type": "object",
       "additionalProperties": false,
       "required": ["configMap", "key", "mountPath"],

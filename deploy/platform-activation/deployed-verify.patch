@@ -1,0 +1,126 @@
+diff --git a/.github/workflows/deployed-verify.yml b/.github/workflows/deployed-verify.yml
+new file mode 100644
+index 00000000..dcdac7c0
+--- /dev/null
++++ b/.github/workflows/deployed-verify.yml
+@@ -0,0 +1,92 @@
++# The suites against the deployed site (S14.14, issue #573), run by the reusable workflow of bootstrap-infrastructure. It
++# waits until the site serves the release, runs the make targets below with SITE_URL and, for prod, the targets with the
++# end `-prod-safe`, which only read. The file name matters: the promotion asks for the runs of this file.
++#
++# The repository variable DEPLOYED_VERIFY_ENABLED is the switch: with any value but `true`, every job is skipped.
++name: deployed verify
++run-name: ${{ inputs.correlation-id || format('deployed verify, {0}', github.event_name) }}
++
++on:
++  # A release. The promotion to prod counts only this run.
++  push:
++    branches: [main]
++    paths: [deploy/chart/release.yaml]
++  schedule:
++    - cron: '37 2 * * *'
++  workflow_dispatch:
++    inputs:
++      correlation-id:
++        description: Unique name of this run, so that the caller finds it again
++        type: string
++        default: ''
++      profile:
++        description: prod runs only the suites that read
++        type: choice
++        options: [test, prod]
++        default: test
++      digest:
++        description: Image digest that the site must serve
++        type: string
++        default: ''
++      rollout:
++        description: Rollout that waits for this run
++        type: string
++        default: ''
++
++permissions:
++  contents: read
++
++# A newer release replaces the run of the older one; other runs never stop each other.
++concurrency:
++  group: deployed-verify-${{ github.event_name == 'push' && 'push' || github.run_id }}
++  cancel-in-progress: true
++
++jobs:
++  guard:
++    if: ${{ github.ref == 'refs/heads/main' && vars.DEPLOYED_VERIFY_ENABLED == 'true' }}
++    permissions:
++      contents: read
++    uses: VilnaCRM-Org/bootstrap-infrastructure/.github/workflows/dispatch-guard.yml@<COMMIT>
++    with:
++      allowlist: Kravalg,dmytrocraft
++
++  verify:
++    needs: guard
++    if: ${{ github.event_name != 'workflow_dispatch' || github.triggering_actor == github.actor }}
++    permissions:
++      contents: read
++    uses: VilnaCRM-Org/bootstrap-infrastructure/.github/workflows/deployed-verify.yml@<COMMIT>
++    with:
++      suites: '["test-deployed-smoke", "test-deployed-schemathesis"]'
++      profile: ${{ inputs.profile || 'test' }}
++      digest: ${{ inputs.digest || '' }}
++      wait-minutes: ${{ github.event_name == 'push' && 75 || 0 }}
++      correlation-id: ${{ inputs.correlation-id || '' }}
++      rollout: ${{ inputs.rollout || '' }}
++
++  alert:
++    name: Report a failed run
++    needs: [guard, verify]
++    if: ${{ failure() && needs.guard.result == 'success' && github.event_name != 'workflow_dispatch' }}
++    runs-on: ubuntu-24.04
++    timeout-minutes: 5
++    permissions:
++      contents: read
++      issues: write
++    steps:
++      - name: Open or update one issue
++        env:
++          GH_TOKEN: ${{ github.token }}
++          GH_REPO: ${{ github.repository }}
++          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
++        run: |
++          set -euo pipefail
++          title='The suites against the deployed site failed'
++          body="The run: ${RUN_URL}"
++          number="$(gh issue list --state open --author app/github-actions --limit 100 --json number,title |
++            jq -r --arg title "$title" '[.[] | select(.title == $title)] | sort_by(.number) | .[0].number // empty')"
++          if [[ -n "$number" ]]; then
++            gh issue comment "$number" --body "$body"
++          else
++            gh issue create --title "$title" --body "$body"
++          fi
+diff --git a/scripts/check-invariants.sh b/scripts/check-invariants.sh
+index acfb40e6..d4e0b87a 100755
+--- a/scripts/check-invariants.sh
++++ b/scripts/check-invariants.sh
+@@ -198,8 +198,8 @@ check_workflow_hygiene() {
+   local file=$1 pull_requests=0
+   runs_on_pull_requests "${file}" && pull_requests=1
+   awk -v exempt_list='release sync' -v scanning_list='codeql clippy-sarif-upload code-scanning' \
+-    -v reporting_list='image-findings-issue' \
+-    -v called_list='service-ci.yml service-publish.yml' \
++    -v reporting_list='image-findings-issue alert' \
++    -v called_list='service-ci.yml service-publish.yml deployed-verify.yml dispatch-guard.yml' \
+     -v pull_requests="${pull_requests}" '
+     function out(msg) { print "(a) " FILENAME ": " msg }
+     # The line with the quotes (single or double) of a key at its start removed: "lint": reads as lint:.
+diff --git a/scripts/service/secret-isolation.py b/scripts/service/secret-isolation.py
+index 2c6a1ae3..a55d282e 100644
+--- a/scripts/service/secret-isolation.py
++++ b/scripts/service/secret-isolation.py
+@@ -50,7 +50,7 @@ MAIN_GUARD = "refs/heads/main"
+ # The workflows of bootstrap-infrastructure that enter the Environment themselves.
+ CALLED_WORKFLOWS = ("service-publish.yml",)
+ # The ones that a job may call at all, with or without a secret; check-invariants.sh has the same list.
+-CALLABLE_WORKFLOWS = (*CALLED_WORKFLOWS, "service-ci.yml")
++CALLABLE_WORKFLOWS = (*CALLED_WORKFLOWS, "service-ci.yml", "deployed-verify.yml", "dispatch-guard.yml")
+ NAMED_SECRET = re.compile(r"\$\{\{ *secrets\.\w+ *\}\}")
+ 
+ 

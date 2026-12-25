@@ -19,6 +19,10 @@ networkPolicy:
 kafkaCa:
   configMap: kafka-ca
 
+# The ConfigMap `valkey-ca`, copied the same way: Valkey speaks TLS only, with a certificate of its own authority.
+valkeyCa:
+  configMap: valkey-ca
+
 # All sizes fit the quota of the tenant size `small` in production: 1 CPU and 1Gi memory requested, 2Gi memory limit, with
 # the canary pod on top of the largest replica count. More replicas need a larger tenant size first.
 resources:

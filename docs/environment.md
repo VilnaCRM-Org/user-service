@@ -47,8 +47,10 @@ Every variable below is optional: an unset or blank value takes the default of t
 | `API_BASE_URL` | `https://localhost` | Public base URL of this service, which the social sign-in callbacks are built on |
 | `FRONTEND_BASE_URL` | empty | Origin of the frontend, which every link in a mail is built on; an https origin without a path, required in prod (dev and test fall back to `http://localhost:3000`) |
 | `CORS_ALLOW_ORIGIN` | `(?!)` | Regular expression of the origins that CORS allows; the default matches nothing |
-| `VALKEY_URL` | `redis://valkey:6379/0` | redis:// or rediss:// URL of Valkey (PHP REDIS_URL) |
-| `VALKEY_LOCKOUT_URL` | empty | redis:// or rediss:// URL of the Valkey that holds the sign-in lockout counters; VALKEY_URL when empty (PHP REDIS_LOCKOUT_URL) |
+| `COMMIT_SHA` | empty | Commit that the image was built from, which /version.json answers; the build sets it |
+| `VALKEY_URL` | `redis://valkey:6379/0` | redis:// or rediss:// URL of Valkey, or redis+sentinel:// or rediss+sentinel:// with the name of the primary as the path (PHP REDIS_URL) |
+| `VALKEY_LOCKOUT_URL` | empty | URL, as VALKEY_URL, of the Valkey that holds the sign-in lockout counters; VALKEY_URL when empty (PHP REDIS_LOCKOUT_URL) |
+| `VALKEY_SSL_CA_FILE` | empty | PEM file of the certificate authority of Valkey and its Sentinels, trusted in place of the public ones; the public ones when empty |
 | `VALKEY_CONNECT_TIMEOUT` | `500ms` | Timeout of opening a Valkey connection |
 | `VALKEY_COMMAND_TIMEOUT` | `250ms` | Timeout of one Valkey command |
 | `USER_CACHE_TTL_SECONDS` | `600` | Seconds a user stays in the read cache by id |
@@ -292,6 +294,8 @@ Every variable a caller may set, except `PROJECT_NAME` (see below the table), is
 | `LOAD_TEST_PROJECT` | `$(PROJECT_NAME)-load` | exported; compose project of the isolated production-image environment | none |
 | `LOAD_TEST_APP_PORT` | `18081` | exported; host port of the service in that environment | none |
 | `LOAD_TEST_MAILPIT_PORT` | `18025` | exported; host port of the web API of Mailpit in that environment, read by the mail scenarios of `tests/Load` | none |
+| `SITE_URL` | empty | the deployed site that the `test-deployed-*` targets test, an `https` address | `SITE_URL` |
+| `ALLOW_HTTP` | empty | `1` admits an `http` address in `SITE_URL`, for a local service | none |
 | `SCHEMATHESIS_URL` | `http://localhost:$(LOAD_TEST_APP_PORT)` | target of Schemathesis; when the caller sets it nothing is started | `SCHEMATHESIS_URL` |
 | `scenario` | empty | parameter of `execute-load-tests-script` | `scenario` |
 | `runSmoke` | `true` | parameter of `execute-load-tests-script` | `runSmoke` |

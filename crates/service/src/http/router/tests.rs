@@ -406,7 +406,16 @@ fn every_path() -> Vec<String> {
                 .join("/")
         })
         .collect();
-    paths.extend(["/api/graphql", "/ping", "/healthz", "/api/docs"].map(str::to_owned));
+    paths.extend(
+        [
+            "/api/graphql",
+            "/ping",
+            "/healthz",
+            "/version.json",
+            "/api/docs",
+        ]
+        .map(str::to_owned),
+    );
     paths
 }
 
@@ -654,13 +663,14 @@ const ALLOWED_EXTRACTORS: [&str; 8] = [
 
 /// The handler sources of the crate: every file under `src/http` and `src/graphql` with a
 /// `pub async fn`, except the request id middleware, whose parameters are not extractors.
-const HANDLER_SOURCES: [(&str, &str); 3] = [
+const HANDLER_SOURCES: [(&str, &str); 4] = [
     ("http/docs.rs", include_str!("../docs.rs")),
     ("http/ping.rs", include_str!("../ping.rs")),
     (
         "graphql/handler.rs",
         include_str!("../../graphql/handler.rs"),
     ),
+    ("http/version.rs", include_str!("../version.rs")),
 ];
 
 /// Returns `name: parameter` for every parameter of a `pub async fn` of `source` whose type is not

@@ -1,3 +1,4 @@
+{{- if not (include "user-service.inKafka" .) }}
 {{- if .Values.gate.enabled }}
 {{- $g := .Values.gate }}
 {{- $web := include "user-service.webName" . }}
@@ -58,6 +59,7 @@ spec:
   ttlSecondsAfterFinished: {{ $g.ttlSecondsAfterFinished | default 3600 }}
   template:
     {{- include "user-service.gatePod" (dict "root" $ "component" "gate" "name" $lane "image" $image "args" $args "env" $env "secretEnv" $secretEnv "resources" $g.resources) | nindent 4 }}
+{{- end }}
 {{- end }}
 {{- end }}
 {{- end }}

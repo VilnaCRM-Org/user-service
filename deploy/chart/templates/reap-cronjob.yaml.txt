@@ -1,3 +1,4 @@
+{{- if not (include "user-service.inKafka" .) }}
 {{- if .Values.reap.enabled }}
 {{- $component := "reap" }}
 {{- $ctx := dict "root" . "component" $component }}
@@ -74,4 +75,5 @@ spec:
           tolerations:
             {{- toYaml . | nindent 12 }}
           {{- end }}
+{{- end }}
 {{- end }}
