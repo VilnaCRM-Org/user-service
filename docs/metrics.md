@@ -62,6 +62,7 @@ health check and unmatched routes are not observed. A p95 is
 
 | Name | Process | Meaning |
 | --- | --- | --- |
+| `user_service_http_open_connections` | web | open connections of the API listener; at `HTTP_MAX_CONNECTIONS` no new one is accepted |
 | `user_service_outbox_pending` | web | outbox messages not yet published |
 | `user_service_outbox_oldest_age_seconds` | web | age of the oldest unpublished outbox message, 0 when none waits |
 | `user_service_mail_delivery_backlog` | web | mail deliveries with status `pending` |

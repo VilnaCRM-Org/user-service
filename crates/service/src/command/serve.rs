@@ -10,6 +10,7 @@ use std::time::Duration;
 use axum::extract::ConnectInfo;
 use axum::middleware::AddExtension;
 use axum::serve::Listener;
+use connections::{ConnectionLimit, OpenConnection};
 use hyper_util::rt::{TokioExecutor, TokioIo, TokioTimer};
 use hyper_util::server::conn::auto::Builder;
 use hyper_util::server::graceful::GracefulShutdown;
@@ -21,7 +22,7 @@ use shared_domain::BoxError;
 use shared_infrastructure::persistence::backlog::PgBacklogProbe;
 use shared_infrastructure::persistence::pool::PgPoolProbe;
 use shared_infrastructure::telemetry::PrometheusMetrics;
-use tokio::net::TcpListener;
+use tokio::net::{TcpListener, TcpStream};
 use tokio::signal::unix::{Signal, SignalKind, signal};
 use tokio::sync::watch;
 use tokio::task::JoinHandle;
@@ -30,6 +31,8 @@ use crate::bootstrap::{self, Adapters};
 use crate::config::{AppEnv, Config, ConfigErrors, ConfigProblem};
 use crate::key_guard::{KeyChanged, KeyGuard};
 use crate::telemetry;
+
+mod connections;
 
 /// Time the runtime gets to drop what is left after a forced shutdown.
 const FORCED_EXIT_LIMIT: Duration = Duration::from_secs(1);
@@ -125,25 +128,43 @@ pub(crate) const MANAGEMENT_HEADER_READ_TIMEOUT: Duration = Duration::from_secs(
 
 /// Serves `router` on `listener` until the stop flag is set, then lets the open connections
 /// finish. A connection that has not sent a complete request head within `header_read_timeout` is
-/// closed, so a client that trickles header lines cannot hold it open.
+/// closed, so a client that trickles header lines cannot hold it open. With a `limit`, no
+/// connection is accepted while it is reached.
 pub(crate) fn spawn_server(
     listener: TcpListener,
     router: axum::Router,
     header_read_timeout: Duration,
+    limit: Option<ConnectionLimit>,
     stopping: watch::Receiver<bool>,
 ) -> JoinHandle<std::io::Result<()>> {
     tokio::spawn(accept_until_stopped(
         listener,
         router,
         header_read_timeout,
+        limit,
         stopping,
     ))
+}
+
+/// The next connection, once the limit has a place for it.
+async fn next_connection(
+    listener: &mut TcpListener,
+    limit: Option<&ConnectionLimit>,
+) -> (Option<OpenConnection>, TcpStream, SocketAddr) {
+    let place = match limit {
+        Some(limit) => limit.place().await.map(|place| (limit, place)),
+        None => None,
+    };
+    let (stream, peer) = Listener::accept(listener).await;
+    let open = place.map(|(limit, place)| limit.opened(place));
+    (open, stream, peer)
 }
 
 async fn accept_until_stopped(
     mut listener: TcpListener,
     router: axum::Router,
     header_read_timeout: Duration,
+    limit: Option<ConnectionLimit>,
     stopping: watch::Receiver<bool>,
 ) -> std::io::Result<()> {
     // HTTP/1 only: the gateway speaks HTTP/1.1 to the service, and sniffing for the HTTP/2 preface
@@ -158,10 +179,15 @@ async fn accept_until_stopped(
     tokio::pin!(stop);
     loop {
         tokio::select! {
-            (stream, peer) = Listener::accept(&mut listener) => {
+            (open, stream, peer) = next_connection(&mut listener, limit.as_ref()) => {
                 let service = TowerToHyperService::new(with_peer(router.clone(), peer));
                 let connection = builder.serve_connection_with_upgrades(TokioIo::new(stream), service);
-                drop(tokio::spawn(graceful.watch(connection.into_owned())));
+                let watched = graceful.watch(connection.into_owned());
+                drop(tokio::spawn(async move {
+                    let outcome = watched.await;
+                    drop(open);
+                    outcome
+                }));
             }
             () = &mut stop => break,
         }
@@ -239,12 +265,14 @@ async fn serve(config: &Config) -> Result<Shutdown, BoxError> {
         listener,
         router,
         config.header_read_timeout,
+        Some(ConnectionLimit::of_api(config, &registry)),
         stopping.clone(),
     );
     let managed = spawn_server(
         management,
         telemetry::management_router(registry),
         MANAGEMENT_HEADER_READ_TIMEOUT,
+        None,
         stopping,
     );
     let stopped_by = stop_cause(signals, guard).await;

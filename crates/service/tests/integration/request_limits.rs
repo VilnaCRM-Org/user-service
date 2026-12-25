@@ -1,4 +1,9 @@
-//! The limits on what one client can ask of a running service: mutations per GraphQL document.
+//! The limits on what clients can ask of a running service: mutations per GraphQL document and open
+//! connections.
+
+use std::io::{Read as _, Write as _};
+use std::net::TcpStream;
+use std::time::Duration;
 
 use serde_json::{Value, json};
 use sqlx::PgPool;
@@ -63,4 +68,58 @@ async fn the_mutation_limit_is_configurable(pool: PgPool) {
         refused["errors"][0]["extensions"]["code"],
         "TOO_MANY_MUTATIONS"
     );
+}
+
+/// Whether the service answered anything on `stream` within `wait`.
+fn answered(stream: &mut TcpStream, wait: Duration) -> bool {
+    stream.set_read_timeout(Some(wait)).unwrap();
+    let mut first = [0_u8; 1];
+    matches!(stream.read(&mut first), Ok(1))
+}
+
+#[sqlx::test(migrator = "shared_infrastructure::persistence::MIGRATOR")]
+async fn a_full_api_listener_accepts_again_when_a_connection_closes(pool: PgPool) {
+    let scratch = Scratch::new();
+    let server = server(&scratch, &pool, &[("HTTP_MAX_CONNECTIONS", "2")]).await;
+    let mut first = server.begin("/ping");
+    let _second = server.begin("/ping");
+    let mut third = server.begin("/ping");
+    write!(third, "\r\n").unwrap();
+
+    let while_full = answered(&mut third, Duration::from_millis(500));
+    let alive = server.management_get("/healthz");
+    let gauge = server.management_get("/metrics").body;
+    write!(first, "\r\n").unwrap();
+    let held_one_answers = answered(&mut first, Duration::from_secs(20));
+    let after_one_closed = answered(&mut third, Duration::from_secs(20));
+
+    assert!(!while_full);
+    assert_eq!((alive.status, alive.body.as_str()), (200, "pong"));
+    assert!(
+        gauge.contains("\nuser_service_http_open_connections 2\n"),
+        "{gauge}"
+    );
+    assert!(held_one_answers);
+    assert!(after_one_closed);
+}
+
+#[sqlx::test(migrator = "shared_infrastructure::persistence::MIGRATOR")]
+async fn an_idle_connection_gives_its_place_back(pool: PgPool) {
+    let scratch = Scratch::new();
+    let server = server(
+        &scratch,
+        &pool,
+        &[
+            ("HTTP_MAX_CONNECTIONS", "1"),
+            ("HTTP_HEADER_READ_TIMEOUT", "1s"),
+        ],
+    )
+    .await;
+    // A request without `connection: close`: the connection stays open after its answer.
+    let mut idle = server.begin_kept_alive("/ping");
+    assert!(answered(&mut idle, Duration::from_secs(20)));
+
+    let next = server.get("/ping");
+
+    assert_eq!(next.status, 200);
 }

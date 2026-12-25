@@ -31,8 +31,14 @@ tests:
           path: spec.template.spec.containers[0].startupProbe.httpGet.path
           value: /healthz
       - equal:
+          path: spec.template.spec.containers[0].startupProbe.httpGet.port
+          value: management
+      - equal:
           path: spec.template.spec.containers[0].livenessProbe.httpGet.path
           value: /healthz
+      - equal:
+          path: spec.template.spec.containers[0].livenessProbe.httpGet.port
+          value: management
       - equal:
           path: spec.template.spec.containers[0].readinessProbe.httpGet.path
           value: /api/health

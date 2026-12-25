@@ -16,6 +16,8 @@ group! {
             "Number of users written to the database in one statement of a batch";
         graphql_max_root_mutations: u32 = "GRAPHQL_MAX_ROOT_MUTATIONS" "graphql-max-root-mutations", Fallback::Value("10"), read::int(1..=1_000),
             "Mutations (root fields, aliases and fragments counted) that one GraphQL document may ask for";
+        http_max_connections: u32 = "HTTP_MAX_CONNECTIONS" "http-max-connections", Fallback::Value("2048"), read::int(1..=1_000_000),
+            "Open connections of the API listener; at the cap none is accepted until one closes";
     }
 }
 

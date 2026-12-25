@@ -91,7 +91,7 @@ mod connections {
         let address = listener.local_addr().unwrap();
         let (stop, stopping) = watch::channel(false);
         let router = axum::Router::new().route("/peer", get(peer));
-        let server = spawn_server(listener, router, HEADER_READ_TIMEOUT, stopping);
+        let server = spawn_server(listener, router, HEADER_READ_TIMEOUT, None, stopping);
         (address, stop, server)
     }
 
