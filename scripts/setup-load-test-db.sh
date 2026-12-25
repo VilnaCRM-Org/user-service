@@ -39,7 +39,7 @@ compose run --rm --no-deps migrate || exit 1
 
 # As the login of the service, the only one that the pooler knows besides the test login.
 for _ in $(seq 30); do
-  if compose exec -T database sh -c "PGPASSWORD=\"\$DB_PASSWORD\" psql -X -q -h pooler -p 6432 -U \"\$DB_USER\" -d \"\$DB_NAME\" -c 'SELECT 1'" >/dev/null 2>&1; then
+  if compose exec -T database sh -c "PGCONNECT_TIMEOUT=3 PGPASSWORD=\"\$DB_PASSWORD\" psql -X -q -h pooler -p 6432 -U \"\$DB_USER\" -d \"\$DB_NAME\" -c 'SELECT 1'" >/dev/null 2>&1; then
     exit 0
   fi
   sleep 1
