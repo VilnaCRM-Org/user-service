@@ -7,6 +7,7 @@ use super::{Fallback, GROUPS, find};
 /// defaults were development values or derived from `API_BASE_URL`, are empty here and derived or
 /// refused in prod by the rules.
 const EXPECTED_DEFAULTS: &[(&str, &str)] = &[
+    ("ACCEPTED_KEY_CHANGES", ""),
     ("ACCESS_TOKEN_TTL", "PT1H"),
     ("ACCOUNT_NOTIFICATIONS_ENABLED", "false"),
     ("API_BASE_URL", "https://localhost"),
@@ -59,6 +60,7 @@ const EXPECTED_DEFAULTS: &[(&str, &str)] = &[
     ("KAFKA_SASL_PASSWORD", ""),
     ("KAFKA_SASL_USERNAME", ""),
     ("KAFKA_SECURITY_PROTOCOL", "plaintext"),
+    ("KAFKA_SSL_CA_FILE", ""),
     ("MAIL_PAYLOAD_ENCRYPTION_KEY", ""),
     ("MAIL_SENDER", "vilnaCRM@example.com"),
     ("OAUTH_AUTHORIZE_IMPLICIT_CONSENT", "0"),

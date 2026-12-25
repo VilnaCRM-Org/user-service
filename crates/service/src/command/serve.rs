@@ -28,6 +28,7 @@ use tokio::task::JoinHandle;
 
 use crate::bootstrap::{self, Adapters};
 use crate::config::{AppEnv, Config, ConfigErrors, ConfigProblem};
+use crate::key_guard::{KeyChanged, KeyGuard};
 use crate::telemetry;
 
 /// Time the runtime gets to drop what is left after a forced shutdown.
@@ -84,6 +85,10 @@ fn log_listening(addr: SocketAddr, management_addr: SocketAddr, env: &str) {
 
 pub(crate) fn log_signal(name: &str) {
     tracing::info!(signal = name, "shutdown signal received");
+}
+
+fn log_key_changed(changed: KeyChanged) {
+    tracing::error!(key = changed.0, "a key changed, shutting down");
 }
 
 fn log_forced(grace_period: Duration) {
@@ -204,6 +209,14 @@ async fn sample_until(sampler: Sampler, stopping: watch::Receiver<bool>) {
     sampler.run(stopped(stopping)).await;
 }
 
+/// Waits for the reason to stop: a signal, or a key that has changed.
+async fn stop_cause(signals: Signals, guard: KeyGuard) -> Result<(), KeyChanged> {
+    tokio::select! {
+        name = signals.received() => { log_signal(name); Ok(()) }
+        changed = guard.changed() => { log_key_changed(changed); Err(changed) }
+    }
+}
+
 /// Wires the application, binds both listeners, serves and drains. Nothing here contacts a
 /// dependency.
 async fn serve(config: &Config) -> Result<Shutdown, BoxError> {
@@ -211,6 +224,7 @@ async fn serve(config: &Config) -> Result<Shutdown, BoxError> {
     let adapters = Adapters::connect(config)?;
     let registry = Arc::clone(&adapters.metrics);
     let sampler = sampler(&adapters);
+    let guard = KeyGuard::new(adapters.pool.clone(), config);
     let (router, pending_stores) = bootstrap::draining_router(adapters, config)?;
     let listener = bind(config.host, config.port).await?;
     let management = bind(config.host, config.management_port).await?;
@@ -233,7 +247,7 @@ async fn serve(config: &Config) -> Result<Shutdown, BoxError> {
         MANAGEMENT_HEADER_READ_TIMEOUT,
         stopping,
     );
-    log_signal(signals.received().await);
+    let stopped_by = stop_cause(signals, guard).await;
     stop.send_replace(true);
     // The stores of the password-reset requests that were answered are drained after the
     // connections, within the same grace period.
@@ -246,6 +260,7 @@ async fn serve(config: &Config) -> Result<Shutdown, BoxError> {
         Ok(drained) => {
             drained?;
             log_stopped();
+            stopped_by?;
             Ok(Shutdown::Drained)
         }
         Err(_elapsed) => {

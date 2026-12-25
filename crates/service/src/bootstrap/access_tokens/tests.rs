@@ -50,6 +50,29 @@ fn readable_keys_give_a_working_issuer_and_verifier() {
 }
 
 #[test]
+fn two_instances_with_the_same_sealed_keys_accept_the_tokens_of_each_other() {
+    let (clock, ids) = ports();
+    let config = config(
+        jwt_private_key_file().to_str().unwrap(),
+        jwt_public_key_file().to_str().unwrap(),
+    );
+    let (first_issuer, first_verifier) = access_tokens(&config, &clock, &ids);
+    let (second_issuer, second_verifier) = access_tokens(&config, &clock, &ids);
+
+    let of_first = first_issuer.issue("user-1", "session-1").unwrap();
+    let of_second = second_issuer.issue("user-2", "session-2").unwrap();
+
+    assert_eq!(
+        second_verifier.verify(&of_first).unwrap().subject(),
+        "user-1"
+    );
+    assert_eq!(
+        first_verifier.verify(&of_second).unwrap().subject(),
+        "user-2"
+    );
+}
+
+#[test]
 fn missing_key_files_give_an_issuer_and_a_verifier_that_refuse_everything() {
     let (clock, ids) = ports();
     let config = config("/nonexistent/private.pem", "/nonexistent/public.pem");

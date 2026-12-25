@@ -1,0 +1,119 @@
+{{- if .Values.observability.enabled }}
+# Story 15.5: the management port (/metrics) of the web pods. The API Service routes the gateway only to the API port,
+# so the metrics get a headless Service of their own, which no gateway route names. The workers serve no API port and
+# their liveness is a heartbeat file, but each container runs a management listener of its own, which the headless
+# Services at the end of this file give to a second ServiceMonitor: the outbox and mail relay gauges and failure
+# counters live there.
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "user-service.metricsName" . }}
+  labels:
+    {{- include "user-service.labels" . | nindent 4 }}
+    app.kubernetes.io/part-of: observability
+spec:
+  clusterIP: None
+  ports:
+    - name: management
+      port: {{ .Values.managementPort }}
+      targetPort: management
+      protocol: TCP
+  selector:
+    {{- include "user-service.selectorLabels" . | nindent 4 }}
+---
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: {{ include "user-service.metricsName" . }}
+  labels:
+    {{- include "user-service.labels" . | nindent 4 }}
+    {{- with .Values.observability.serviceMonitor.labels }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+spec:
+  selector:
+    matchLabels:
+      {{- include "user-service.selectorLabels" . | nindent 6 }}
+      app.kubernetes.io/part-of: observability
+  namespaceSelector:
+    matchNames:
+      - {{ .Release.Namespace }}
+  endpoints:
+    - port: management
+      path: /metrics
+      scheme: http
+      interval: {{ .Values.observability.serviceMonitor.interval }}
+      scrapeTimeout: {{ .Values.observability.serviceMonitor.scrapeTimeout }}
+{{- /* One management port per container: outbox-relay and mail-relay share a pod, so the second takes the next port. */}}
+{{- $workers := list }}
+{{- if .Values.workers.outbox.enabled }}
+{{- $workers = append $workers (dict "component" "worker-outbox" "ports" (dict "outbox-metrics" (int .Values.managementPort) "mail-metrics" (add (int .Values.managementPort) 1 | int))) }}
+{{- end }}
+{{- if .Values.workers.events.enabled }}
+{{- $workers = append $workers (dict "component" "worker-events" "ports" (dict "events-metrics" (int .Values.managementPort))) }}
+{{- end }}
+{{- range $worker := $workers }}
+{{- $ctx := dict "root" $ "component" $worker.component }}
+---
+# The management ports of {{ $worker.component }}, for the scrape only: no route and no other workload names this Service.
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ printf "%s-metrics" (include "user-service.roleName" $ctx) | trunc 63 | trimSuffix "-" }}
+  labels:
+    {{- include "user-service.roleLabels" $ctx | nindent 4 }}
+    app.kubernetes.io/part-of: observability
+spec:
+  clusterIP: None
+  ports:
+    {{- range $name, $port := $worker.ports }}
+    - name: {{ $name }}
+      port: {{ $port }}
+      targetPort: {{ $name }}
+      protocol: TCP
+    {{- end }}
+  selector:
+    {{- include "user-service.roleSelectorLabels" $ctx | nindent 4 }}
+{{- end }}
+{{- if $workers }}
+---
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: {{ include "user-service.fullname" . }}-workers
+  labels:
+    {{- include "user-service.labels" . | nindent 4 }}
+    {{- with .Values.observability.serviceMonitor.labels }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: {{ include "user-service.name" . }}
+      app.kubernetes.io/instance: {{ .Release.Name }}
+      app.kubernetes.io/part-of: observability
+    matchExpressions:
+      - key: app.kubernetes.io/component
+        operator: In
+        values:
+          - worker-outbox
+          - worker-events
+  namespaceSelector:
+    matchNames:
+      - {{ .Release.Namespace }}
+  # The alerts and the dashboard pick the event consumer by these, whatever Kubernetes cuts its pod names to.
+  targetLabels:
+    - app.kubernetes.io/instance
+    - app.kubernetes.io/component
+  endpoints:
+    {{- range $worker := $workers }}
+    {{- range $name, $_ := $worker.ports }}
+    - port: {{ $name }}
+      path: /metrics
+      scheme: http
+      interval: {{ $.Values.observability.serviceMonitor.interval }}
+      scrapeTimeout: {{ $.Values.observability.serviceMonitor.scrapeTimeout }}
+    {{- end }}
+    {{- end }}
+{{- end }}
+{{- end }}

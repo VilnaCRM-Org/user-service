@@ -2,7 +2,7 @@
 
 A web pod does not answer its metrics scrape.
 
-Severity: critical. Alert defined in `deploy/helm/user-service/templates/prometheusrule.yaml.txt`; dashboard `deploy/observability/dashboards/user-service-overview.json`.
+Severity: critical. Alert defined in `deploy/chart/templates/prometheusrule.yaml.txt`; dashboard `deploy/observability/dashboards/user-service-overview.json`.
 
 ## Meaning
 

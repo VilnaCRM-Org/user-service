@@ -2,7 +2,7 @@
 
 The oldest unpublished outbox message is too old.
 
-Severity: critical. Alert defined in `deploy/helm/user-service/templates/prometheusrule.yaml.txt`; dashboard `deploy/observability/dashboards/user-service-overview.json`.
+Severity: critical. Alert defined in `deploy/chart/templates/prometheusrule.yaml.txt`; dashboard `deploy/observability/dashboards/user-service-overview.json`.
 
 ## Meaning
 

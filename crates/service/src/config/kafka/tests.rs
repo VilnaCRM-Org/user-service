@@ -12,6 +12,7 @@ fn settings(arguments: &[(&'static str, &str)]) -> KafkaSettings {
             "KAFKA_SASL_MECHANISM" => args.sasl_mechanism = Some((*value).to_owned()),
             "KAFKA_SASL_USERNAME" => args.sasl_username = Some((*value).to_owned()),
             "KAFKA_SASL_PASSWORD" => args.sasl_password = Some((*value).to_owned()),
+            "KAFKA_SSL_CA_FILE" => args.ssl_ca_file = Some((*value).to_owned()),
             other => panic!("unexpected {other}"),
         }
     }
@@ -52,6 +53,61 @@ fn ssl_needs_no_credentials() {
         .unwrap();
 
     assert_eq!(client.security, KafkaSecurity::Ssl);
+}
+
+/// The path of a new file with `content`; `name` keeps the files of the tests apart.
+fn file(name: &str, content: &str) -> String {
+    let path =
+        std::env::temp_dir().join(format!("kafka-authority-{}-{name}.crt", std::process::id()));
+    std::fs::write(&path, content).unwrap();
+    path.to_str().unwrap().to_owned()
+}
+
+#[test]
+fn the_authority_of_the_brokers_reaches_a_tls_client() {
+    let path = file("valid", "-----BEGIN CERTIFICATE-----\n");
+    let client = settings(&[
+        ("KAFKA_SECURITY_PROTOCOL", "ssl"),
+        ("KAFKA_SSL_CA_FILE", &path),
+    ])
+    .client()
+    .unwrap();
+
+    assert_eq!(client.ca_file, Some(path));
+}
+
+#[test]
+fn a_tls_client_without_an_authority_keeps_the_public_ones() {
+    let client = settings(&[("KAFKA_SECURITY_PROTOCOL", "ssl")])
+        .client()
+        .unwrap();
+
+    assert_eq!(client.ca_file, None);
+}
+
+#[test]
+fn an_authority_file_without_a_certificate_names_the_variable_and_not_the_path() {
+    let empty = file("empty", "no certificate");
+    for path in [empty.as_str(), "/nonexistent/ca.crt"] {
+        let problem = settings(&[
+            ("KAFKA_SECURITY_PROTOCOL", "ssl"),
+            ("KAFKA_SSL_CA_FILE", path),
+        ])
+        .client()
+        .unwrap_err();
+
+        assert_eq!(problem.0, "KAFKA_SSL_CA_FILE");
+        assert!(!problem.1.contains(path));
+    }
+}
+
+#[test]
+fn a_protocol_without_tls_does_not_read_the_authority() {
+    let client = settings(&[("KAFKA_SSL_CA_FILE", "/nonexistent/ca.crt")])
+        .client()
+        .unwrap();
+
+    assert_eq!(client.ca_file, None);
 }
 
 type Wrap = fn(SaslCredentials) -> KafkaSecurity;

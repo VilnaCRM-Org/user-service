@@ -18,10 +18,10 @@ specs/passkey-authentication/run-summary.md:generic-api-key:163
 .github/openapi-spec/spec.yaml:generic-api-key:1565
 .github/openapi-spec/spec.yaml:generic-api-key:1665
 .github/openapi-spec/spec.yaml:generic-api-key:1668
-deploy/helm/user-service/files/openapi-spec.txt:generic-api-key:1564
-deploy/helm/user-service/files/openapi-spec.txt:generic-api-key:1565
-deploy/helm/user-service/files/openapi-spec.txt:generic-api-key:1665
-deploy/helm/user-service/files/openapi-spec.txt:generic-api-key:1668
+deploy/chart/files/openapi-spec.txt:generic-api-key:1564
+deploy/chart/files/openapi-spec.txt:generic-api-key:1565
+deploy/chart/files/openapi-spec.txt:generic-api-key:1665
+deploy/chart/files/openapi-spec.txt:generic-api-key:1668
 # 2026-12-19: test-fixture, example and development-default values from the history of the rewrite (the legacy PHP service committed dotenv defaults, test constants, OpenAPI examples, a test JWT key, a minified bundle and commit hashes). Each was checked and none is a deployed credential. Review by 2027-03-19.
 0f67191630a4e792ea84070da4cc66f30c114ea3:Makefile:generic-api-key:16
 2c88e2b61a2c77b4af8f6025c68957853dc1457c:docs/security.md:generic-api-key:49

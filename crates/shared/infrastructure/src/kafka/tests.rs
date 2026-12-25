@@ -24,6 +24,7 @@ pub(crate) fn settings(security: KafkaSecurity) -> KafkaSettings {
         bootstrap_servers: "localhost:9092".to_owned(),
         client_id: "user-service".to_owned(),
         security,
+        ca_file: None,
         request_timeout: REQUEST_TIMEOUT,
     }
 }
@@ -112,7 +113,7 @@ fn every_security_protocol_has_the_client_configuration_of_its_mechanism(
     #[case] security: KafkaSecurity,
     #[case] expected: &str,
 ) {
-    let shown = format!("{:?}", auth_config(&security));
+    let shown = format!("{:?}", auth_config(&security, None));
 
     assert!(shown.contains(expected), "{shown}");
     assert_eq!(
@@ -160,6 +161,29 @@ async fn a_connection_to_the_test_broker_is_made_with_the_settings() {
 
     assert!(connected.is_ok());
     drop(connected);
+}
+
+#[rstest]
+#[case::ssl(KafkaSecurity::Ssl)]
+#[case::sasl_ssl(KafkaSecurity::SaslSsl(credentials(SaslMechanism::ScramSha512)))]
+fn tls_verifies_the_brokers_against_the_configured_authority(#[case] security: KafkaSecurity) {
+    let own = auth_config(&security, Some("/run/config/kafka/ca.crt"));
+    let public = auth_config(&security, None);
+
+    let trusted = own.tls_config().unwrap();
+    assert_eq!(trusted.ca_cert_path(), Some("/run/config/kafka/ca.crt"));
+    assert!(trusted.verify_server_cert());
+    assert!(!trusted.use_native_roots());
+    let default = public.tls_config().unwrap();
+    assert_eq!(default.ca_cert_path(), None);
+    assert!(default.verify_server_cert());
+}
+
+#[test]
+fn a_protocol_without_tls_ignores_the_authority() {
+    let config = auth_config(&KafkaSecurity::Plaintext, Some("/run/config/kafka/ca.crt"));
+
+    assert!(config.tls_config().is_none());
 }
 
 #[tokio::test(start_paused = true)]

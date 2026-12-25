@@ -30,7 +30,7 @@ from pathlib import Path
 import yaml
 
 REQUIRED = {("gate", "smoke"), ("gate", "schemathesis"), ("gate", "k6-smoke"), ("analysis", "canary-smoke")}
-CHART = Path("deploy/helm/user-service")
+CHART = Path("deploy/chart")
 LANES = Path("tests/deployed-smoke/lanes.txt")
 SCRIPTS = Path("tests/deployed-smoke")
 SPEC = Path(".github/openapi-spec/spec.yaml")

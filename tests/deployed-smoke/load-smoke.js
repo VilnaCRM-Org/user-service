@@ -4,7 +4,7 @@
 // service (5 sign-ins per address and minute, 10 token requests per client and minute, 100 anonymous requests).
 //   k6 run -e BASE_URL=http://user-service-web.users.svc:8080 -e MAIL_CATCHER_URL=http://mailpit.mail.svc:8025 \
 //     -e OAUTH_CLIENT_ID=... -e OAUTH_CLIENT_SECRET=... tests/deployed-smoke/load-smoke.js
-import http from 'k6/http';
+import http, { expectedStatuses, setResponseCallback } from 'k6/http';
 import encoding from 'k6/encoding';
 import { check, fail, sleep } from 'k6';
 import { Counter } from 'k6/metrics';
@@ -25,6 +25,9 @@ const clientSecret = __ENV.OAUTH_CLIENT_SECRET || '';
 
 const completed = new Counter('completed_account_iterations');
 
+// The one refusal that a scenario asks for (`GET /api/users` without a token) is no failed request.
+setResponseCallback(expectedStatuses({ min: 200, max: 399 }, 401));
+
 export const options = {
   setupTimeout: '2m',
   teardownTimeout: '2m',
@@ -43,6 +46,9 @@ export const options = {
     checks: ['rate==1'],
     // An iteration that throws or returns early fails no check by itself: all three must reach their end.
     completed_account_iterations: ['count==3'],
+    // The error budget: no request of a scenario may fail. Setup and teardown may repeat a request.
+    'http_req_failed{scenario:health}': ['rate==0'],
+    'http_req_failed{scenario:account}': ['rate==0'],
     'http_req_duration{scenario:health}': ['p(95)<500'],
     'http_req_duration{scenario:account}': ['p(95)<500'],
   },

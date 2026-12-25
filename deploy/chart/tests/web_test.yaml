@@ -1,0 +1,368 @@
+suite: web workload
+templates:
+  - web.yaml.txt
+  - web-serviceaccount.yaml.txt
+  - service.yaml.txt
+  - hpa.yaml.txt
+  - pdb.yaml.txt
+  - configmap.yaml.txt
+values:
+  - ../values-prod.yaml
+# The plain Deployment (rollout.yaml of story 15.7 covers the Rollout).
+set:
+  rollout.enabled: false
+release:
+  name: rel
+  namespace: users
+tests:
+  - it: renders the three environments (this suite runs on prod; the others are rendered by make helm-test)
+    template: web.yaml.txt
+    asserts:
+      - isKind:
+          of: Deployment
+      - equal:
+          path: metadata.name
+          value: rel-user-service-web
+
+  - it: has startup and liveness on /healthz and readiness on /api/health
+    template: web.yaml.txt
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].startupProbe.httpGet.path
+          value: /healthz
+      - equal:
+          path: spec.template.spec.containers[0].livenessProbe.httpGet.path
+          value: /healthz
+      - equal:
+          path: spec.template.spec.containers[0].readinessProbe.httpGet.path
+          value: /api/health
+      - equal:
+          path: spec.template.spec.containers[0].readinessProbe.httpGet.port
+          value: http
+
+  - it: sleeps in preStop and keeps a grace period longer than preStop plus the drain
+    template: web.yaml.txt
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].lifecycle.preStop.sleep.seconds
+          value: 10
+      - equal:
+          path: spec.template.spec.terminationGracePeriodSeconds
+          value: 30
+
+  - it: drains for the grace period that the pods are given time for
+    template: configmap.yaml.txt
+    asserts:
+      - equal:
+          path: data.SHUTDOWN_GRACE_PERIOD
+          value: 15s
+
+  - it: refuses a grace period that does not exceed preStop plus the drain
+    template: web.yaml.txt
+    set:
+      lifecycle.terminationGracePeriodSeconds: 25
+    asserts:
+      - failedTemplate:
+          errorPattern: must exceed preStopSleepSeconds
+
+  - it: accepts a longer explicit grace period
+    template: web.yaml.txt
+    set:
+      lifecycle.terminationGracePeriodSeconds: 60
+    asserts:
+      - equal:
+          path: spec.template.spec.terminationGracePeriodSeconds
+          value: 60
+
+  - it: never takes a pod away before its replacement is ready
+    template: web.yaml.txt
+    asserts:
+      - equal:
+          path: spec.strategy.rollingUpdate.maxUnavailable
+          value: 0
+      - equal:
+          path: spec.strategy.type
+          value: RollingUpdate
+
+  - it: spreads the pods over the nodes
+    template: web.yaml.txt
+    asserts:
+      - equal:
+          path: spec.template.spec.topologySpreadConstraints[0].topologyKey
+          value: kubernetes.io/hostname
+      - equal:
+          path: spec.template.spec.topologySpreadConstraints[0].labelSelector.matchLabels["app.kubernetes.io/component"]
+          value: web
+
+  - it: asks for small requests
+    template: web.yaml.txt
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].resources.requests.cpu
+          value: 100m
+      - equal:
+          path: spec.template.spec.containers[0].resources.requests.memory
+          value: 128Mi
+
+  - it: runs as uid 10001 with a read-only root and an in-memory /tmp
+    template: web.yaml.txt
+    asserts:
+      - equal:
+          path: spec.template.spec.securityContext.runAsUser
+          value: 10001
+      - equal:
+          path: spec.template.spec.securityContext.runAsNonRoot
+          value: true
+      - equal:
+          path: spec.template.spec.containers[0].securityContext.readOnlyRootFilesystem
+          value: true
+      - equal:
+          path: spec.template.spec.containers[0].securityContext.allowPrivilegeEscalation
+          value: false
+      - contains:
+          path: spec.template.spec.containers[0].volumeMounts
+          content:
+            name: tmp
+            mountPath: /tmp
+      - equal:
+          path: spec.template.spec.volumes[0].emptyDir.medium
+          value: Memory
+
+  - it: exposes the API port 8080 and the management port 9090
+    template: web.yaml.txt
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].ports
+          content:
+            name: http
+            containerPort: 8080
+            protocol: TCP
+      - contains:
+          path: spec.template.spec.containers[0].ports
+          content:
+            name: management
+            containerPort: 9090
+            protocol: TCP
+
+  - it: injects the credentials from the Secret and the settings from the ConfigMap
+    template: web.yaml.txt
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: APP_SECRET
+            valueFrom:
+              secretKeyRef:
+                name: user-service
+                key: APP_SECRET
+                optional: true
+      - notContains:
+          path: spec.template.spec.containers[0].envFrom
+          content:
+            secretRef:
+              name: user-service
+      - contains:
+          path: spec.template.spec.containers[0].envFrom
+          content:
+            configMapRef:
+              name: rel-user-service
+      - matchRegex:
+          path: spec.template.spec.containers[0].image
+          pattern: '^ghcr\.io/vilnacrm-org/user-service@sha256:[0-9a-f]{64}$'
+
+  - it: mounts the key pairs read-only
+    template: web.yaml.txt
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].volumeMounts
+          content:
+            name: jwt-keys
+            mountPath: /run/secrets/jwt
+            readOnly: true
+      - equal:
+          path: spec.template.spec.volumes[1].secret.secretName
+          value: user-service-jwt-keys
+
+  - it: refuses an image without a digest
+    template: web.yaml.txt
+    set:
+      vilna-service.image.digest: ''
+    asserts:
+      - failedTemplate:
+          errorPattern: "at '/image/digest'"
+
+  - it: ignores a tag unless unpinned images are allowed
+    template: web.yaml.txt
+    set:
+      image.tag: dev
+    asserts:
+      - matchRegex:
+          path: spec.template.spec.containers[0].image
+          pattern: '^ghcr\.io/vilnacrm-org/user-service@sha256:[0-9a-f]{64}$'
+
+  - it: accepts an unpinned tag for a local cluster
+    template: web.yaml.txt
+    set:
+      image.tag: dev
+      image.allowUnpinned: true
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].image
+          value: ghcr.io/vilnacrm-org/user-service:dev
+
+  - it: puts the typed settings and the config entries in the ConfigMap
+    template: configmap.yaml.txt
+    set:
+      config:
+        USER_BATCH_MAX_SIZE: 50
+        PASSWORD_HASH_ITERATIONS: 3
+        PASSKEY_PRODUCTION_TRAFFIC_ENABLED: true
+    asserts:
+      - equal:
+          path: data.FRONTEND_BASE_URL
+          value: https://app.vilnacrm.com
+      - equal:
+          path: data.API_BASE_URL
+          value: https://api.vilnacrm.com
+      - equal:
+          path: data.APP_ENV
+          value: prod
+      - equal:
+          path: data.APP_PORT
+          value: '8080'
+      - equal:
+          path: data.APP_MANAGEMENT_PORT
+          value: '9090'
+      - equal:
+          path: data.USER_BATCH_MAX_SIZE
+          value: '50'
+      - equal:
+          path: data.PASSWORD_HASH_ITERATIONS
+          value: '3'
+      - equal:
+          path: data.PASSKEY_PRODUCTION_TRAFFIC_ENABLED
+          value: 'true'
+
+  - it: refuses a config entry that the chart sets itself
+    template: web.yaml.txt
+    set:
+      config:
+        APP_PORT: 9999
+    asserts:
+      - failedTemplate:
+          errorPattern: config.APP_PORT is set by the chart
+
+  - it: refuses a credential in the ConfigMap
+    template: web.yaml.txt
+    set:
+      config:
+        DATABASE_URL: postgres://user:pw@host/db
+    asserts:
+      - failedTemplate:
+          errorPattern: config.DATABASE_URL holds a credential
+
+  - it: puts a ConfigMap checksum on the pods so that a change rolls them
+    template: web.yaml.txt
+    asserts:
+      - exists:
+          path: spec.template.metadata.annotations["checksum/config"]
+
+  - it: routes the API port only
+    template: service.yaml.txt
+    asserts:
+      - isKind:
+          of: Service
+      - equal:
+          path: spec.ports[0].port
+          value: 8080
+      - lengthEqual:
+          path: spec.ports
+          count: 1
+      - equal:
+          path: spec.selector["app.kubernetes.io/component"]
+          value: web
+
+  - it: scales the web Deployment with the HPA in production and drops the replica count
+    template: hpa.yaml.txt
+    asserts:
+      - isKind:
+          of: HorizontalPodAutoscaler
+      - equal:
+          path: spec.scaleTargetRef.name
+          value: rel-user-service-web
+      - equal:
+          path: spec.minReplicas
+          value: 2
+
+  - it: leaves the replica count to the HPA
+    template: web.yaml.txt
+    asserts:
+      - notExists:
+          path: spec.replicas
+
+  - it: renders no HPA when autoscaling is off
+    template: hpa.yaml.txt
+    set:
+      autoscaling.enabled: false
+    asserts:
+      - hasDocuments:
+          count: 0
+
+  - it: sets the replicas when autoscaling is off
+    template: web.yaml.txt
+    set:
+      autoscaling.enabled: false
+      replicaCount: 3
+    asserts:
+      - equal:
+          path: spec.replicas
+          value: 3
+
+  - it: refuses an HPA whose maximum is below its minimum
+    template: hpa.yaml.txt
+    set:
+      autoscaling.minReplicas: 4
+      autoscaling.maxReplicas: 3
+    asserts:
+      - failedTemplate:
+          errorPattern: maxReplicas must not be below
+
+  - it: keeps one pod available during a node drain and lets unready pods go
+    template: pdb.yaml.txt
+    asserts:
+      - isKind:
+          of: PodDisruptionBudget
+      - equal:
+          path: spec.maxUnavailable
+          value: 1
+      - equal:
+          path: spec.unhealthyPodEvictionPolicy
+          value: AlwaysAllow
+---
+# Every template of the chart, also the ones that later stories add: the database is a CloudNativePG cluster that the
+# platform runs, so the chart owns no state.
+suite: no state in the chart
+values:
+  - ../values-prod.yaml
+release:
+  name: rel
+  namespace: users
+tests:
+  - it: renders no StatefulSet
+    asserts:
+      - containsDocument:
+          kind: StatefulSet
+          apiVersion: apps/v1
+        not: true
+  - it: renders no PersistentVolumeClaim
+    asserts:
+      - containsDocument:
+          kind: PersistentVolumeClaim
+          apiVersion: v1
+        not: true
+  - it: renders no CloudNativePG Cluster
+    asserts:
+      - containsDocument:
+          kind: Cluster
+          apiVersion: postgresql.cnpg.io/v1
+        not: true

@@ -1,6 +1,6 @@
 # Tilt fragment of the user service (story 15.8).
 #
-# Builds the production image and deploys the chart in deploy/helm/user-service with
+# Builds the production image and deploys the chart in deploy/chart with
 # values-local.yaml on the local cluster (k3d). The platform Tiltfile loads this file with
 # `include('user-service/deploy/Tiltfile')`; it also runs on its own with `tilt up -f deploy/Tiltfile`.
 # The database, Valkey and Kafka come from the platform; the Secret named by values-local.yaml
@@ -16,11 +16,14 @@ docker_build(
     ignore=['../target', '../.git'],
 )
 
+# The library chart of the platform, pinned by digest, that the chart is built on (kept when it is already there).
+local(['../scripts/service/chart-library.sh', 'chart'], quiet=True)
+
 k8s_yaml(helm(
-    'helm/user-service',
+    'chart',
     name='user-service',
     namespace='user-service',
-    values=['helm/user-service/values-local.yaml'],
+    values=['chart/values-local.yaml'],
 ))
 
 # 8080 serves the API, 9090 serves /metrics (the management listener, never routed by the gateway).

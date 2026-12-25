@@ -14,6 +14,7 @@ pub mod config;
 pub mod consumers;
 pub mod graphql;
 pub mod http;
+pub mod key_guard;
 pub mod oauth_deletion;
 pub mod oauth_resource_owner;
 pub mod oauth_revocation;

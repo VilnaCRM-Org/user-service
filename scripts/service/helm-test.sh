@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Check the Helm chart of the web service (story 15.2): `make helm-test`.
 #
-# Usage: scripts/service/helm-test.sh [chart-dir]        (default deploy/helm/user-service)
+# Usage: scripts/service/helm-test.sh [chart-dir]        (default deploy/chart)
 #
 # Steps, all in containers so that no Helm or kubeconform is needed on the host:
 #   1. `helm lint --strict` with each of values-local.yaml, values-test.yaml and values-prod.yaml;
@@ -12,9 +12,12 @@
 #      rendered kinds for StatefulSet, PersistentVolumeClaim and the CloudNativePG Cluster;
 #   5. every variable of the "Service settings" and "Application settings" tables of docs/environment.md can be set:
 #      a name outside the chart-managed and credential lists reaches the ConfigMap through `config`, and those two lists
-#      name documented variables only.
+#      name documented variables only;
+#   6. the renders for test and production pass the offline admission checker of the platform (bootstrap-infrastructure,
+#      pinned by commit and sha256) and the limits of the platform that it does not cover (platform-chart-check.py).
+# The chart depends on the library chart of the platform: run scripts/service/chart-library.sh first (the target does).
 # Environment, each with the default below (HELM_TEST_DOCKER_ARGS has none): HELM_UNITTEST_IMAGE (helm-unittest ships Helm itself, so one image lints,
-# tests and renders the chart), KUBECONFORM_IMAGE, KUBERNETES_SCHEMA_VERSION and DOCKER (default docker). Images carry a
+# tests and renders the chart), KUBECONFORM_IMAGE, KUBERNETES_SCHEMA_VERSION, PLATFORM_ADMISSION_CHECKER (a local copy of the checker, which must have the pinned sha256) and DOCKER (default docker). Images carry a
 # tag and a digest. kubeconform downloads the schemas, so the step needs network access.
 # The templates of the chart end in .yaml.txt (Go-template text is no YAML for yamllint and prettier, whose
 # configuration is protected). helm-unittest reads rendered text as structured YAML only for a template that ends in
@@ -27,7 +30,7 @@ if [[ $# -gt 1 || ( $# -eq 1 && ( "$1" == "-h" || "$1" == "--help" ) ) ]]; then
   [[ $# -eq 1 && ( "$1" == "-h" || "$1" == "--help" ) ]] && exit 0
   exit 2
 fi
-chart="${1:-deploy/helm/user-service}"
+chart="${1:-deploy/chart}"
 chart="${chart%/}"
 
 docker_cmd="${DOCKER:-docker}"
@@ -38,6 +41,10 @@ if ! command -v "${docker_cmd}" > /dev/null 2>&1; then
   echo "helm-test: ${docker_cmd} is not available" >&2
   exit 2
 fi
+
+# The checker of the commit that docs/platform.md compares the chart with; raise both values together.
+ADMISSION_CHECKER_COMMIT=caf8b9e9f6796e8dcf684f681eb6f73360b67bdc
+ADMISSION_CHECKER_SHA256=59fcbc0a9343501ab35fa8edddcdf98c26cfd0b305230a62021fa41a4fb1b107
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "${root}"
@@ -89,7 +96,7 @@ done
 
 echo "helm-test: a render without values fails"
 if "${helm[@]}" template release "${chart}" > /dev/null 2>&1; then
-  fail "the chart rendered without values: frontendBaseUrl, secret.existingSecret and image.digest are required"
+  fail "the chart rendered without values: frontendBaseUrl, secret.existingSecret and vilna-service.image.digest are required"
 fi
 prod_values="${chart}/values-prod.yaml"
 echo "helm-test: a render without frontendBaseUrl fails and names the key"
@@ -148,6 +155,33 @@ while read -r name; do
   fi
   grep -q "^  ${name}: \"probe\"\$" "${work_dir}/probe.out" || fail "${name} did not reach the ConfigMap"
 done <<< "${documented}"
+
+echo "helm-test: the limits of the platform"
+python3 scripts/service/test_platform_chart_check.py || status=1
+python3 scripts/service/test_platform_readiness.py || status=1
+checker="${work_dir}/platform_chart_admission.py"
+if [[ -n "${PLATFORM_ADMISSION_CHECKER:-}" ]]; then
+  cp -- "${PLATFORM_ADMISSION_CHECKER}" "${checker}"
+elif ! curl --fail --silent --show-error --location --proto '=https' --retry 3 --max-time 60 --output "${checker}" \
+  "https://raw.githubusercontent.com/VilnaCRM-Org/bootstrap-infrastructure/${ADMISSION_CHECKER_COMMIT}/scripts/platform_chart_admission.py"; then
+  echo "helm-test: could not download the admission checker of the platform" >&2
+  exit 2
+fi
+if ! sha256sum --check --strict --status <<< "${ADMISSION_CHECKER_SHA256}  ${checker}"; then
+  echo "helm-test: the admission checker of the platform does not have the pinned sha256" >&2
+  exit 1
+fi
+# Rendered as Argo CD renders them: the release name and the namespaces of the tenant.
+for target in test:user-service-test prod:user-service; do
+  env="${target%%:*}"
+  rendered="${work_dir}/platform-${env}.yaml"
+  if ! "${helm[@]}" template user-service "${chart}" --namespace "${target#*:}" --values "${chart}/values-${env}.yaml" > "${rendered}"; then
+    fail "helm template failed for ${target}"
+    continue
+  fi
+  python3 -I "${checker}" check - --namespace "${target#*:}" < "${rendered}" > "${work_dir}/findings" 2>&1 || true
+  python3 scripts/service/platform-chart-check.py --env "${env}" --findings "${work_dir}/findings" < "${rendered}" || fail "the platform would refuse the render for ${env}"
+done
 
 if [[ "${status}" -eq 0 ]]; then
   echo "helm-test: the chart is valid"

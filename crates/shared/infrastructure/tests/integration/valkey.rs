@@ -3,7 +3,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
 use shared_domain::port::kv::{FailureLimits, KeyValueError, KeyValueStore as _};
-use shared_infrastructure::valkey::{ValkeySettings, ValkeyStore};
+use shared_infrastructure::valkey::{KEY_NAMESPACE, ValkeySettings, ValkeyStore};
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 use tokio::net::TcpListener;
 
@@ -68,7 +68,7 @@ async fn persist(key: &str) {
     let client = redis::Client::open(super::support::valkey_url()).unwrap();
     let mut connection = client.get_multiplexed_async_connection().await.unwrap();
     let persisted: i64 = redis::cmd("PERSIST")
-        .arg(key)
+        .arg(format!("{KEY_NAMESPACE}{key}"))
         .query_async(&mut connection)
         .await
         .unwrap();

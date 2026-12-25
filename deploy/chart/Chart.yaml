@@ -1,0 +1,24 @@
+apiVersion: v2
+name: user-service
+description: 'Accounts, sessions and OAuth for VilnaCRM: the web workload of the Rust user service.'
+type: application
+# The base version of the platform's publish workflow, which appends the commit (`0.1.0-main.<sha>`), as in the website
+# chart. The release workflow of this repository overrides both with the version of the release.
+version: 0.1.0
+appVersion: 0.1.0
+# The preStop sleep action of the web Deployment needs Kubernetes 1.30 (the image has no shell for an exec hook).
+kubeVersion: '>=1.30.0-0'
+# The library chart of the platform. The publish workflow accepts this one dependency only, checks its signature and
+# compares its digest with vilna-service.digest. `make helm-test` downloads it to charts/, which git ignores.
+dependencies:
+  - name: vilna-service
+    version: 0.8.0
+    repository: oci://ghcr.io/vilnacrm-org/charts
+keywords:
+  - user
+  - accounts
+  - oauth
+  - rust
+home: https://github.com/VilnaCRM-Org/user-service
+sources:
+  - https://github.com/VilnaCRM-Org/user-service

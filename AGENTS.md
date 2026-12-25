@@ -4,7 +4,7 @@ This file tells AI coding assistants how to work in this repository: the VilnaCR
 
 ## Service Snapshot
 
-- Runtime: axum REST under `/api` and GraphQL at `/api/graphql`, on the k3s stack, delivered as a Helm chart (`deploy/helm/user-service/`) with Argo Rollouts canaries and an image published to GHCR and signed with cosign.
+- Runtime: axum REST under `/api` and GraphQL at `/api/graphql`, on the k3s stack, delivered as a Helm chart (`deploy/chart/`) with Argo Rollouts canaries and an image published to GHCR and signed with cosign.
 - Data: PostgreSQL (CloudNativePG) reached through PgBouncer in transaction mode with sqlx; Valkey for cache, rate-limit fallbacks and lockout counters; Kafka for domain events through a transactional outbox (`outbox_messages`), with an idempotent consumer (`processed_messages`).
 - Integrations: SMTP for mail (`mail_deliveries` under a lease), Cloudflare R2 for avatars through `object_store`, GO Feature Flag through OpenFeature, the social providers over HTTPS.
 - Rate limiting belongs to the API gateway; the service keeps only the sign-in lockout and the in-process fallbacks.

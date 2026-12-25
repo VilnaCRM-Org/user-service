@@ -14,6 +14,9 @@
 //! command reached the server) they are retried once on a fresh connection. A command that timed
 //! out is not retried: a slow server stays slow, and one call stays within one connect and one
 //! command timeout plus that single fast retry, which keeps the health probe inside its budget.
+//!
+//! Every key starts with [`KEY_NAMESPACE`]: the Valkey of the platform is shared, and the ACL user of
+//! this service may touch no other key.
 
 use std::sync::LazyLock;
 use std::time::Duration;
@@ -33,6 +36,14 @@ static INCREMENT: LazyLock<Script> =
     LazyLock::new(|| Script::new(include_str!("valkey/script.lua")));
 static FAILURE: LazyLock<Script> =
     LazyLock::new(|| Script::new(include_str!("valkey/failure.lua")));
+
+/// The start of every key of this service in the shared Valkey.
+pub const KEY_NAMESPACE: &str = "us:";
+
+/// The key that Valkey stores for `key`.
+fn namespaced(key: &str) -> String {
+    format!("{KEY_NAMESPACE}{key}")
+}
 
 /// How long a connection may sit unused before it is checked with `PING` on its next use.
 const IDLE_PROBE: Duration = Duration::from_secs(1);
@@ -244,7 +255,7 @@ impl ValkeyStore {
     ) -> Result<T, KeyValueError> {
         let mut invocation = script.prepare_invoke();
         for key in keys {
-            invocation.key(key.as_str());
+            invocation.key(namespaced(key));
         }
         for argument in arguments {
             invocation.arg(argument.as_str());
@@ -261,7 +272,7 @@ impl ValkeyStore {
     }
 
     async fn increment(&self, key: &str, window: Duration) -> Result<Window, KeyValueError> {
-        let mut invocation = INCREMENT.key(key);
+        let mut invocation = INCREMENT.key(namespaced(key));
         invocation.arg(millis(window));
         let reply: (i64, i64) = self.run(Repeat::Never, Call::Script(&invocation)).await?;
         Ok(window_of(reply))
@@ -273,9 +284,9 @@ impl ValkeyStore {
         lock: &str,
         limits: FailureLimits,
     ) -> Result<bool, KeyValueError> {
-        let mut invocation = FAILURE.key(counter);
+        let mut invocation = FAILURE.key(namespaced(counter));
         invocation
-            .key(lock)
+            .key(namespaced(lock))
             .arg(millis(limits.window))
             .arg(i64::try_from(limits.max_attempts).unwrap_or(i64::MAX))
             .arg(millis(limits.lock_ttl));
@@ -291,7 +302,7 @@ impl ValkeyStore {
     ) -> Result<bool, KeyValueError> {
         let mut command = redis::cmd("SET");
         command
-            .arg(key)
+            .arg(namespaced(key))
             .arg(value)
             .arg("PX")
             .arg(millis(ttl))
@@ -302,26 +313,30 @@ impl ValkeyStore {
 
     async fn read(&self, key: &str) -> Result<Option<String>, KeyValueError> {
         let mut command = redis::cmd("GET");
-        command.arg(key);
+        command.arg(namespaced(key));
         self.query(Repeat::Idempotent, command).await
     }
 
     async fn remaining(&self, key: &str) -> Result<Option<Duration>, KeyValueError> {
         let mut command = redis::cmd("PTTL");
-        command.arg(key);
+        command.arg(namespaced(key));
         let left: i64 = self.query(Repeat::Idempotent, command).await?;
         Ok(left_of(left))
     }
 
     async fn write(&self, key: &str, value: &str, ttl: Duration) -> Result<(), KeyValueError> {
         let mut command = redis::cmd("SET");
-        command.arg(key).arg(value).arg("PX").arg(millis(ttl));
+        command
+            .arg(namespaced(key))
+            .arg(value)
+            .arg("PX")
+            .arg(millis(ttl));
         self.query::<()>(Repeat::Idempotent, command).await
     }
 
     async fn take(&self, key: &str) -> Result<Option<String>, KeyValueError> {
         let mut command = redis::cmd("GETDEL");
-        command.arg(key);
+        command.arg(namespaced(key));
         self.query(Repeat::Never, command).await
     }
 
@@ -337,7 +352,7 @@ impl ValkeyStore {
     async fn remove_all(&self, keys: &[String], repeat: Repeat) -> Result<u64, KeyValueError> {
         let mut command = redis::cmd("DEL");
         for key in keys {
-            command.arg(key.as_str());
+            command.arg(namespaced(key));
         }
         self.query(repeat, command).await
     }

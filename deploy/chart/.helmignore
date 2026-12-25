@@ -1,0 +1,9 @@
+# Files of the chart directory that do not belong in the packaged chart.
+.git/
+.gitignore
+.helmignore
+# The unit tests of the chart.
+/tests/
+# The pinned digest of the library chart and the release record: read from git, never from the package.
+/vilna-service.digest
+/release.yaml

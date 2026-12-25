@@ -3,7 +3,16 @@
 use std::time::Duration;
 
 use super::catalogue::{Fallback, group};
-use super::read::{self, Secret};
+use super::read::{self, Parsed, Secret};
+
+/// The key pair of the access tokens, in `ACCEPTED_KEY_CHANGES`.
+pub const KEY_JWT: &str = "jwt";
+/// The key pair of the OAuth authorization server.
+pub const KEY_OAUTH: &str = "oauth";
+/// `OAUTH_ENCRYPTION_KEY`.
+pub const KEY_OAUTH_ENCRYPTION: &str = "oauth-encryption";
+/// `TWO_FACTOR_ENCRYPTION_KEY`.
+pub const KEY_TWO_FACTOR_ENCRYPTION: &str = "two-factor-encryption";
 
 group! {
     /// The arguments of the authentication group.
@@ -66,5 +75,23 @@ group! {
             "Whether issued access tokens are stored";
         two_factor_encryption_key: Secret = "TWO_FACTOR_ENCRYPTION_KEY" "two-factor-encryption-key", Fallback::Value(""), read::secret,
             "Key that encrypts the two-factor secrets; a non-development value is required in prod";
+        accepted_key_changes: Vec<String> = "ACCEPTED_KEY_CHANGES" "accepted-key-changes", Fallback::Value(""), key_names,
+            "Names of the keys that a planned rotation may change, separated by commas: jwt, oauth, oauth-encryption, two-factor-encryption; another changed key stops the service";
+    }
+}
+
+/// The names of the keys in a comma-separated list.
+fn key_names(value: &str) -> Parsed<Vec<String>> {
+    let names = read::list(value);
+    let known = [
+        KEY_JWT,
+        KEY_OAUTH,
+        KEY_OAUTH_ENCRYPTION,
+        KEY_TWO_FACTOR_ENCRYPTION,
+    ];
+    if names.iter().all(|name| known.contains(&name.as_str())) {
+        Ok(names)
+    } else {
+        Err(format!("must name only the keys {}", known.join(", ")))
     }
 }

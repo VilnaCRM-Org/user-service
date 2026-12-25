@@ -1,0 +1,40 @@
+{{- if .Values.rollout.enabled }}
+{{- $r := .Values.rollout }}
+{{- $c := $r.canary }}
+{{- if lt (len $c.steps) 1 }}
+{{- fail "rollout.canary.steps must hold at least one step: a canary without steps promotes at once" }}
+{{- end }}
+{{- $last := last $c.steps }}
+{{- if not (and (hasKey $last "setWeight") (eq (int $last.setWeight) 100)) }}
+{{- fail "the last step of rollout.canary.steps must be setWeight: 100, or the new version is never fully promoted" }}
+{{- end }}
+{{- $name := include "user-service.webName" . }}
+{{- if gt (len (printf "%s-canary" $name)) 63 }}
+{{- fail (printf "the release name is too long: the canary Service %s-canary is above the 63 characters of a Service name. Use a shorter release name or fullnameOverride" $name) }}
+{{- end }}
+{{- /* The strategy is text first, so that a wrong step fails with its own message, and an object of the Rollout after. */}}
+# The web workload as an Argo Rollout (story 15.7), built on the Rollout of the library chart of the platform
+# (user-service.webRollout). Its pods are selected by the labels that the Service, the HPA and the PDB use. The ReplicaSet
+# of the new version grows with the steps; an AnalysisRun at a step (a smoke against the canary Service and the metrics
+# of the canary pods) aborts the Rollout, which returns to the stable version. The schema is expand-only (N and N-1 run
+# together), so a rollback needs no migration.
+{{ include "user-service.webRollout" (dict "root" . "strategy" (include "user-service.canaryStrategy" . | fromYaml)) }}
+---
+# The canary Service: it selects the pods of the new ReplicaSet only (the controller adds the pod-template-hash). The
+# smoke of an analysis step and of the gate calls it; it is no route of the gateway.
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}-canary
+  labels:
+    {{- include "user-service.labels" . | nindent 4 }}
+spec:
+  type: ClusterIP
+  ports:
+    - name: http
+      port: {{ .Values.service.port }}
+      targetPort: http
+      protocol: TCP
+  selector:
+    {{- include "user-service.selectorLabels" . | nindent 4 }}
+{{- end }}

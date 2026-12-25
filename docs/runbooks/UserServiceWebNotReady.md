@@ -2,7 +2,7 @@
 
 More than half of the web pods are not ready.
 
-Severity: critical. Alert defined in `deploy/helm/user-service/templates/prometheusrule.yaml.txt`; dashboard `deploy/observability/dashboards/user-service-overview.json`.
+Severity: critical. Alert defined in `deploy/chart/templates/prometheusrule.yaml.txt`; dashboard `deploy/observability/dashboards/user-service-overview.json`.
 
 ## Meaning
 
@@ -33,7 +33,7 @@ kubectl -n $NS get pods -l cnpg.io/poolerName                     # the pooler
 psql "$DATABASE_URL" -c "select state, wait_event_type, count(*) from pg_stat_activity group by 1,2 order by 3 desc"
 psql "$PGBOUNCER_ADMIN_URL" -c "show config"   # the console (database pgbouncer, an admin user): pool_mode, max_client_conn
 valkey-cli -u "$VALKEY_URL" ping
-valkey-cli -u "$VALKEY_URL" info clients | grep -E 'connected_clients|blocked_clients'
+valkey-cli -u "$VALKEY_URL" info clients | grep -E 'connected_clients|blocked_clients'   # needs an admin login; NOPERM is no fault
 kubectl argo rollouts status ${FULL:?}-web -n $NS   # where rollout.enabled is false: kubectl -n $NS rollout status deploy/${FULL:?}-web
 ```
 

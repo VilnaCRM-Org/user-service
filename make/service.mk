@@ -76,7 +76,7 @@ integration-tests-pooler: ensure-deps setup-test-db ## Run the integration tests
 	$(DOCKER_COMPOSE) --profile pooler up --detach --wait --no-recreate pooler
 	$(EXEC) $(TEST_ENV) sh -c 'DATABASE_URL="postgres://$$DB_TEST_USER:$$DB_TEST_PASSWORD@$$DB_HOST:$$POOLER_PORT/$${DB_NAME}_test" exec $(INTEGRATION_CMD)'
 
-HELM_CHART_DIR ?= deploy/helm/user-service
+HELM_CHART_DIR ?= deploy/chart
 
 NO_EMF_PATTERN := cloudwatch|\bemf\b|embedded[ -]metric[ -]format|"_aws"|aws_emf
 
@@ -134,3 +134,14 @@ service-checks: ## Run the checks of this service: pooler safety, migration lint
 		echo "== make $$target"; \
 		$(MAKE) --no-print-directory $$target || exit $$?; \
 	done
+
+# The library chart of the platform (deploy/chart/Chart.yaml). Every target that renders the chart needs it in
+# charts/, which git ignores. No target of its own: the archive is a file that the targets below depend on.
+
+HELM_LIBRARY_VERSION := $(shell sed -n '/^dependencies:/,/^[a-z]/s/^ *version: *//p' "$(HELM_CHART_DIR)/Chart.yaml" 2>/dev/null)
+HELM_LIBRARY := $(HELM_CHART_DIR)/charts/vilna-service-$(HELM_LIBRARY_VERSION).tgz
+
+$(HELM_LIBRARY): $(HELM_CHART_DIR)/vilna-service.digest $(HELM_CHART_DIR)/Chart.yaml
+	scripts/service/chart-library.sh "$(HELM_CHART_DIR)"
+
+helm-test observability-lint: $(HELM_LIBRARY)

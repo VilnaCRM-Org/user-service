@@ -1,0 +1,49 @@
+# A local cluster (k3d or kind, with Tilt): the image is loaded into the cluster, not pulled and not signed.
+appEnv: dev
+frontendBaseUrl: http://localhost:3000
+apiBaseUrl: https://localhost
+
+replicaCount: 1
+
+# The schema of the library chart wants a digest; `image` below decides what a local pod runs.
+vilna-service:
+  image:
+    digest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+
+image:
+  repository: user-service-app
+  tag: dev
+  pullPolicy: IfNotPresent
+  allowUnpinned: true
+
+secret:
+  existingSecret: user-service-local
+
+config:
+  LOG_LEVEL: debug
+
+topologySpread:
+  whenUnsatisfiable: ScheduleAnyway
+
+podDisruptionBudget:
+  enabled: false
+
+autoscaling:
+  enabled: false
+
+# Story 15.3: the schema migration reaches the database over the read-write service of the CloudNativePG cluster.
+migrate:
+  database:
+    host: user-service-db-rw
+    credentialsSecret: user-service-db-app
+
+# Story 15.5: a local cluster has no Prometheus Operator CRDs.
+observability:
+  enabled: false
+
+# Story 15.7: a local cluster has no Argo Rollouts; the plain Deployment runs the web workload.
+rollout:
+  enabled: false
+
+analysis:
+  enabled: false

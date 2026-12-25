@@ -125,6 +125,12 @@ def case_code_reads_defined_flag(tree):
     return run_tree(tree, 0)
 
 
+def case_code_reads_flag_of_one_environment(tree):
+    tree.write("crates/x/src/lib.rs", 'const K: Flag = Flag::off("user-service.half");\n')
+    tree.edit("test.yaml", lambda d: d.__setitem__("user-service.half", {"variations": {"on": True, "off": False}, "defaultRule": {"variation": "off"}}))
+    return run_tree(tree, 1, "flag user-service.half is read by the code but not defined in " + str(tree.flags("prod.yaml")))
+
+
 def case_step_5_without_record(tree):
     tree.add_step(5)
     return run_tree(tree, 0)
@@ -161,6 +167,7 @@ CASES = [
     ("a wrong ladder fails", case_wrong_ladder),
     ("a flag that the code reads and no file defines fails", case_code_reads_undefined_flag),
     ("a flag that the code reads and a file defines passes", case_code_reads_defined_flag),
+    ("a flag that the code reads and only one environment defines fails", case_code_reads_flag_of_one_environment),
     ("a step of 5 per cent passes without a record", case_step_5_without_record),
     ("a step above 5 per cent fails without a signed record", case_step_25_without_record),
     ("a step above 5 per cent fails with an unsigned record", case_step_25_unsigned_record),

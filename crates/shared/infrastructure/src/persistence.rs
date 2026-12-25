@@ -11,6 +11,7 @@
 //!   `PgBouncer` 1.21 and later (`max_prepared_statements`).
 
 pub mod backlog;
+pub mod key_fingerprints;
 pub mod migrator;
 pub mod outbox;
 pub mod pool;

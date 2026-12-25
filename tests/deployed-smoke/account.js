@@ -9,8 +9,9 @@ import { sleep } from 'k6';
 import { baseUrl, jsonHeaders, mergePatchHeaders } from './common.js';
 
 const mailCatcher = (__ENV.MAIL_CATCHER_URL || '').replace(/\/+$/, '');
-const tokenPattern = /confirm-email\?token=([A-Za-z0-9_-]+)/;
-const confirmationWaitSeconds = 30;
+const confirmationLink = /confirm-email\?token=([A-Za-z0-9_-]+)/;
+const resetLink = /password-reset\?token=([A-Za-z0-9_-]+)/;
+const mailWaitSeconds = 30;
 const attempts = 3;
 
 export function requireMailCatcher() {
@@ -42,15 +43,15 @@ export function signIn(account) {
   );
 }
 
-export function confirmationToken(email) {
-  for (let second = 0; second < confirmationWaitSeconds; second += 1) {
+// The token of the newest mail to the address that carries a link of this kind.
+function mailedToken(email, link) {
+  for (let second = 0; second < mailWaitSeconds; second += 1) {
     const found = http.get(
       `${mailCatcher}/api/v1/search?query=${encodeURIComponent(`to:${email}`)}`
     );
-    const messages = found.status === 200 ? found.json('messages') : [];
-    if (messages && messages.length > 0) {
-      const message = http.get(`${mailCatcher}/api/v1/message/${messages[0].ID}`);
-      const match = tokenPattern.exec(message.body);
+    const messages = (found.status === 200 ? found.json('messages') : null) || [];
+    for (const { ID: id } of messages) {
+      const match = link.exec(http.get(`${mailCatcher}/api/v1/message/${id}`).body);
       if (match) {
         return match[1];
       }
@@ -58,6 +59,38 @@ export function confirmationToken(email) {
     sleep(1);
   }
   return null;
+}
+
+export function confirmationToken(email) {
+  return mailedToken(email, confirmationLink);
+}
+
+export function requestPasswordReset(account) {
+  return patient(() =>
+    http.post(
+      `${baseUrl}/api/reset-password`,
+      JSON.stringify({ email: account.email }),
+      jsonHeaders
+    )
+  );
+}
+
+export function resetToken(email) {
+  return mailedToken(email, resetLink);
+}
+
+/** Sets a new password. The account keeps the old one only when the service refused the request. */
+export function resetPassword(account, token) {
+  const password = `New${account.password}`.slice(0, 40);
+  const response = http.post(
+    `${baseUrl}/api/reset-password/confirm`,
+    JSON.stringify({ token, newPassword: password }),
+    jsonHeaders
+  );
+  if (response.status < 400 || response.status >= 500) {
+    account.password = password;
+  }
+  return response;
 }
 
 export function confirm(token) {

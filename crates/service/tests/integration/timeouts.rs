@@ -71,6 +71,7 @@ async fn a_broker_that_does_not_answer_refuses_the_record_within_its_timeout() {
         bootstrap_servers: address,
         client_id: "timeouts".to_owned(),
         security: KafkaSecurity::Plaintext,
+        ca_file: None,
         request_timeout: TIMEOUT,
     });
 

@@ -33,13 +33,17 @@ fn bootstrap_servers() -> String {
         .unwrap()
 }
 
-/// Creates `topic` and its dead-letter topic with one partition each.
+/// Creates `topic` with its retry and dead-letter topics, with one partition each.
 async fn create_with_dead_letters(topic: &str) {
     let kafka = krafka::Kafka::builder(bootstrap_servers())
         .connect()
         .await
         .unwrap();
-    let names = [topic.to_owned(), format!("{topic}.dlq")];
+    let names = [
+        topic.to_owned(),
+        format!("{topic}.retry"),
+        format!("{topic}.dlq"),
+    ];
     let created = kafka
         .admin()
         .create_topics(
@@ -52,18 +56,22 @@ async fn create_with_dead_letters(topic: &str) {
     drop(kafka);
 }
 
+/// The envelope of the parked event, with the identity that its headers name.
+const PARKED: &[u8] = br#"{"id":"00000000-0000-4000-8000-000000000001","type":"user.registered","occurredAt":"2026-12-01T00:00:00Z","data":{}}"#;
+
 async fn park(topic: &str) {
     let publisher = KrafkaPublisher::new(KafkaSettings {
         bootstrap_servers: bootstrap_servers(),
         client_id: "user-service".to_owned(),
         security: KafkaSecurity::Plaintext,
+        ca_file: None,
         request_timeout: Duration::from_secs(10),
     });
     publisher
         .publish(OutgoingRecord {
             topic: format!("{topic}.dlq"),
             key: None,
-            payload: b"{}".to_vec(),
+            payload: PARKED.to_vec(),
             headers: vec![
                 (
                     "x-event-id".to_owned(),
@@ -270,6 +278,71 @@ async fn consume_exports_the_dead_letters_and_when_it_last_read_the_broker(pool:
     // A group that never redrove has every dead letter waiting.
     assert!(sample(&exposition, "user_service_dead_letter_messages") >= 1.0);
     assert!(exposition.contains("\nuser_service_consumer_lag "));
+    server.signal("KILL");
+    drop(server);
+}
+
+/// S14.17: the event was parked twice, as a crash between the publish and the commit of the
+/// consumer leaves it, so the redrive publishes it twice; the consumer applies it once.
+#[sqlx::test(migrator = "shared_infrastructure::persistence::MIGRATOR")]
+async fn a_dead_letter_that_was_redriven_is_applied_once(pool: PgPool) {
+    let group = fresh_group("applied");
+    let topic = format!("{group}.events");
+    create_with_dead_letters(&topic).await;
+    park(&topic).await;
+    park(&topic).await;
+    let url = database_url(&pool).await;
+    let scratch = Scratch::new();
+    let heartbeat = scratch.path().join("heartbeat").display().to_string();
+    let mut variables = stack_with(&url);
+    variables.extend([
+        ("KAFKA_CONSUMER_GROUP", group.clone()),
+        ("KAFKA_EVENTS_TOPIC", topic.clone()),
+        ("WORKER_HEARTBEAT_FILE", heartbeat),
+    ]);
+    let variables: Vec<(&str, &str)> = variables
+        .iter()
+        .map(|(name, value)| (*name, value.as_str()))
+        .collect();
+
+    let redriven = scratch.run(
+        &[
+            "redrive",
+            "--topic",
+            &topic,
+            "--limit",
+            "2",
+            "--from-oldest",
+        ],
+        &variables,
+    );
+    assert!(
+        stdout(&redriven).contains("redriven 2 message(s)"),
+        "{} {}",
+        stdout(&redriven),
+        stderr(&redriven)
+    );
+    let server = worker(&scratch, "consume", &variables);
+    let started = tokio::time::Instant::now();
+    while committed(&group, &topic).await != Some(2) {
+        assert!(started.elapsed() < Duration::from_secs(60), "not consumed");
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    }
+
+    let exposition = server.management_get("/metrics").body;
+    let done: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM processed_messages WHERE status = 'done'")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(
+        (
+            done,
+            sample(&exposition, "user_service_users_registered_total").to_bits()
+        ),
+        (1, 1.0_f64.to_bits()),
+        "{exposition}"
+    );
     server.signal("KILL");
     drop(server);
 }

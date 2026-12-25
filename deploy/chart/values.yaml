@@ -1,0 +1,648 @@
+# Default values of the user-service chart (the web workload). The target is the k3s cluster: the database is a
+# CloudNativePG cluster behind PgBouncer, Valkey and Kafka are run by the platform, images are signed GHCR images and
+# the Secret is a sealed secret. The chart creates no StatefulSet, no PersistentVolumeClaim and no database cluster
+# (the unit tests fail on one). Story 15.3 adds the workers, the migrate Job and the reaper CronJob (the blocks `workers`,
+# `migrate` and `reap` at the end).
+#
+# Required, with no default: frontendBaseUrl, secret.existingSecret and vilna-service.image.digest (or
+# image.allowUnpinned with image.tag). values.schema.json and `helm template` fail with a message that names the missing value.
+# Use one of values-local.yaml, values-test.yaml and values-prod.yaml for the environment.
+
+nameOverride: ''
+fullnameOverride: ''
+
+# The web workload is stateless, so replicas are independent. The value is ignored when autoscaling.enabled is true.
+replicaCount: 2
+
+# The library chart `vilna-service` of the platform (Chart.yaml). The release record sets `image.digest`: Argo CD passes
+# vilna-service.image.repository and vilna-service.image.digest, and every pod of the release runs that image. The other
+# values of the library for the web workload are computed from this file (user-service.libraryValues in
+# templates/_rollout.tpl), so do not set them here. There is no digest here on purpose: a render without one fails.
+vilna-service:
+  name: user-service-web
+  image:
+    repository: ghcr.io/vilnacrm-org/user-service
+
+# A local or throw-away cluster only: allowUnpinned with a tag runs repository:tag instead of the released digest.
+# Never in test or production, where the admission policy refuses an image without a digest.
+image:
+  # Empty: the repository of vilna-service.image.
+  repository: ''
+  tag: ''
+  pullPolicy: IfNotPresent
+  allowUnpinned: false
+
+imagePullSecrets: []
+
+serviceAccount:
+  create: true
+  name: ''
+  annotations:
+
+# APP_ENV: dev, test or prod. prod refuses the development defaults of the secrets (docs/environment.md).
+appEnv: prod
+
+# FRONTEND_BASE_URL (required): the origin of the frontend, which every link in a mail is built on. An https origin
+# without a path in test and production.
+frontendBaseUrl:
+
+# API_BASE_URL: the public base URL of this service, which the social sign-in callbacks are built on. Empty leaves the
+# variable unset, so the service default applies.
+apiBaseUrl: ''
+
+# The ports of the production image (APP_PORT and APP_MANAGEMENT_PORT). 8080 serves the API, 9090 serves /metrics.
+containerPort: 8080
+managementPort: 9090
+
+service:
+  type: ClusterIP
+  # The port the API gateway routes to.
+  port: 8080
+  annotations:
+
+# The Secret that holds the credentials, injected as environment variables one secretKeyRef at a time, each role getting only
+# the names its command reads (docs/secrets.md): DATABASE_URL (the pooler of the CloudNativePG cluster), APP_SECRET, OAUTH_ENCRYPTION_KEY, TWO_FACTOR_ENCRYPTION_KEY,
+# MAIL_PAYLOAD_ENCRYPTION_KEY, OAUTH_PASSPHRASE, SMTP_PASSWORD, KAFKA_SASL_PASSWORD, VALKEY_URL, VALKEY_LOCKOUT_URL, the
+# OAUTH_*_CLIENT_SECRET keys and the AVATAR_S3_* keys. DATABASE_MIGRATION_URL is not one of them: the migrate Job builds it.
+# In the cluster it is the Secret that a SealedSecret unseals
+# (story 15.4). The names above are refused in `config`.
+secret:
+  existingSecret: ''
+
+# The PEM key pairs of the access tokens (JWT_*_KEY_FILE) and of the OAuth authorization server (OAUTH_*_KEY_FILE),
+# mounted read-only from a Secret with the keys private.pem and public.pem. The mount paths are the defaults of the
+# service; change one together with its *_KEY_FILE variable in `config`. An empty existingSecret mounts nothing.
+keys:
+  jwt:
+    existingSecret: ''
+    mountPath: /run/secrets/jwt
+  oauth:
+    existingSecret: ''
+    mountPath: /run/secrets/oauth
+
+# Every other setting of docs/environment.md, by the name of its environment variable. Values are strings, integers or
+# booleans, and an entry overrides the default of the service. Examples: LOG_LEVEL, CORS_ALLOW_ORIGIN,
+# KAFKA_BOOTSTRAP_SERVERS, KAFKA_SECURITY_PROTOCOL, KAFKA_SASL_MECHANISM, KAFKA_SASL_USERNAME, SMTP_HOST, SMTP_PORT,
+# SMTP_ENCRYPTION, MAIL_SENDER, PASSKEY_RP_ID, PASSKEY_ALLOWED_ORIGINS, AVATAR_S3_BUCKET, AVATAR_PUBLIC_BASE_URL,
+# GATEWAY_TRUSTED_CIDRS, FEATURE_FLAGS_OFREP_URL, the *_RATE_LIMIT_* pairs, the pool tuning (DATABASE_MAX_CONNECTIONS,
+# DATABASE_MIN_CONNECTIONS, DATABASE_TEST_BEFORE_ACQUIRE, DATABASE_STATEMENT_CACHE_CAPACITY; the pooler's
+# max_prepared_statements must be at least the capacity, see docs/operations.md). The names the chart sets itself (APP_ENV,
+# APP_PORT, APP_MANAGEMENT_PORT, FRONTEND_BASE_URL, API_BASE_URL, SHUTDOWN_GRACE_PERIOD) and the credentials of
+# `secret` are refused here.
+config:
+
+# The shutdown sequence: the preStop sleep lets the gateway drop the pod from its endpoints, then SIGTERM starts the
+# drain, which ends within shutdownGracePeriodSeconds (SHUTDOWN_GRACE_PERIOD) and is longer than HTTP_REQUEST_TIMEOUT.
+lifecycle:
+  preStopSleepSeconds: 10
+  shutdownGracePeriodSeconds: 15
+  terminationMarginSeconds: 5
+  # Empty: preStop + grace + margin (30 seconds with the defaults). A value must exceed preStop + grace.
+  terminationGracePeriodSeconds: ''
+
+# /healthz is liveness and touches no dependency, /api/health is readiness (it checks the database and Valkey). The
+# startup probe gives a pod two seconds times failureThreshold to start.
+probes:
+  liveness:
+    periodSeconds: 10
+    timeoutSeconds: 3
+    failureThreshold: 3
+  readiness:
+    periodSeconds: 5
+    timeoutSeconds: 5
+    failureThreshold: 3
+  startup:
+    periodSeconds: 2
+    timeoutSeconds: 3
+    failureThreshold: 30
+
+# A request of half a core: a password hash needs a full core for about 20 ms, so with a smaller request a few
+# sign-ins cross the autoscaler's CPU target and add pods for a burst that is already over; 70 percent of 500m
+# scales on sustained use. The memory limit leaves room for a password hash.
+resources:
+  requests:
+    cpu: 500m
+    memory: 128Mi
+  limits:
+    cpu: '1'
+    memory: 512Mi
+
+# The size of the in-memory /tmp (the root file system is read-only).
+tmpSizeLimit: 16Mi
+
+# A rolling update starts a pod before it stops one, so the capacity never drops.
+updateStrategy:
+  type: RollingUpdate
+  rollingUpdate:
+    maxSurge: 1
+    maxUnavailable: 0
+
+# The image runs as uid 10001 (story 15.1).
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 10001
+  runAsGroup: 10001
+  fsGroup: 10001
+  seccompProfile:
+    type: RuntimeDefault
+
+containerSecurityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  capabilities:
+    drop:
+      - ALL
+
+podAnnotations:
+podLabels:
+# The PriorityClass of the pods: vilna-test in test, vilna-prod in production. A Job may take another one (vilna-batch).
+priorityClassName: ''
+jobPriorityClassName: ''
+nodeSelector:
+tolerations: []
+affinity:
+
+# One constraint for each topology key, over the pods of this release: the replicas spread over the nodes.
+topologySpread:
+  enabled: true
+  maxSkew: 1
+  whenUnsatisfiable: ScheduleAnyway
+  topologyKeys:
+    - kubernetes.io/hostname
+
+podDisruptionBudget:
+  enabled: true
+  maxUnavailable: 1
+  # Set to use minAvailable instead of maxUnavailable.
+  minAvailable: ''
+
+autoscaling:
+  enabled: false
+  minReplicas: 2
+  maxReplicas: 6
+  targetCPUUtilizationPercentage: 70
+  targetMemoryUtilizationPercentage: ''
+  behavior:
+    scaleDown:
+      stabilizationWindowSeconds: 300
+      policies:
+        - type: Pods
+          value: 1
+          periodSeconds: 60
+
+# Further environment entries (for example a valueFrom of another Secret), volumes and mounts of the web container.
+# The connection budget (docs/operations.md, "PostgreSQL"). Every role opens its own sqlx pool of at most DATABASE_MAX_CONNECTIONS
+# client connections to the PgBouncer pooler, and the chart sets the value per role (it is refused in `config`):
+#   clients = web x (HPA maxReplicas + maxSurge) + outboxRelay x outbox replicas + mailRelay x outbox replicas
+#             + events x events replicas + reap
+# The migrate Job is not a client of the pooler: it runs before the rollout over DATABASE_MIGRATION_URL, straight to the
+# primary (-rw), with one server connection.
+# The sum must stay below the Pooler's max_client_conn (with room for a canary), and the servers behind it
+# (pooler instances x (default_pool_size + reserve_pool_size)) below the cluster's max_connections minus
+# superuser_reserved_connections and the connections of CloudNativePG and monitoring. With the numbers of values-prod.yaml
+# (web 8 x 3 = 24, outbox 3 + mail 10 = 13, events 4 x 2 = 8, reap 2) that is 47 clients in steady state; during a
+# surge (web 8 x (3 + 1) = 32, outbox 2 x 3 + mail 2 x 10 = 26, events 4 x 3 = 12, reap 2) it is 72.
+# The outbox relay and reaper loops are serial, so 2 to 3 connections do not limit them; web needs one per concurrent query.
+# The mail relay settles MAIL_RELAY_CONCURRENCY (default 8) deliveries at once and every one takes a pooled connection for each
+# statement (the claim runs serially in the loop and needs none of its own): its pool is that number plus one of margin, plus
+# one of headroom (10). A smaller pool makes
+# the deliveries wait for a connection until DATABASE_ACQUIRE_TIMEOUT, fail and be retried after 30 s; the relay then lowers
+# its concurrency to pool - 1 and logs a warning, and a MAIL_RELAY_CONCURRENCY above that is refused at start-up.
+database:
+  maxConnections:
+    web: 8
+    outboxRelay: 3
+    mailRelay: 10
+    events: 4
+    reap: 2
+    migrate: 1
+  # Whether DATABASE_URL of the web, worker and reap roles goes through the PgBouncer pooler (DATABASE_POOLED). The chart
+  # sets it explicitly so the service never has to guess it from the host name. The migrate Job always declares false:
+  # its URL is the direct read-write service.
+  pooled: true
+
+# The certificate authority of the Kafka brokers. The platform copies its ConfigMap into the namespace of the service; the
+# roles that talk to Kafka mount it and KAFKA_SSL_CA_FILE names the file. Empty: the public authorities are trusted.
+kafkaCa:
+  configMap: ''
+  key: ca.crt
+  mountPath: /run/config/kafka
+
+# What each role may reach beyond DNS and its own namespace, as the pod labels that the network policies of the platform
+# select (`vilna.io/egress-<class>`, and `vilna.io/egress: external` for public addresses on 443 and 587). Labels alone
+# open nothing: the tenant entry of the platform must allow the class too. Least privilege: name only what the role calls.
+egress:
+  # The pooler, the rate limits and lockouts, the broker probe of the readiness check, the flag relay; object store and
+  # social sign-in providers over public HTTPS.
+  web:
+    classes: [databases, valkey, kafka, flags]
+    external: true
+  # Rows of the outbox to Kafka, mails over SMTP submission.
+  worker-outbox:
+    classes: [databases, kafka]
+    external: true
+  # Events from Kafka, deleted avatars in the object store.
+  worker-events:
+    classes: [databases, kafka]
+    external: true
+  migrate:
+    classes: [databases]
+    external: false
+  reap:
+    classes: [databases]
+    external: false
+  # The post-deploy gate calls the web Service of its own namespace only.
+  gate:
+    classes: []
+    external: false
+
+extraEnv: []
+extraVolumes: []
+extraVolumeMounts: []
+
+# Story 15.3: the background roles. ---------------------------------------------------------------------------------
+
+# The two worker Deployments. `worker-outbox` runs two containers, `outbox-relay` (outbox rows to Kafka) and
+# `mail-relay` (pending mails over SMTP); `worker-events` runs `consume` (the domain-event subscribers). The replica
+# counts are fixed (no HPA). Each loop touches its own heartbeat file once per round, and the liveness probe
+# (`service healthcheck --worker`) fails when the file is older than heartbeatMaxAgeSeconds. Keep that age above the
+# longest handler (docs/operations.md).
+workers:
+  heartbeatMaxAgeSeconds: 60
+  # Empty: the drain (lifecycle.shutdownGracePeriodSeconds) plus lifecycle.terminationMarginSeconds. A value must exceed
+  # the drain.
+  terminationGracePeriodSeconds: ''
+  updateStrategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0
+  # A worker has no HTTP port. The startup probe waits for the first heartbeat (period times failureThreshold).
+  probes:
+    startup:
+      periodSeconds: 5
+      timeoutSeconds: 5
+      failureThreshold: 12
+    liveness:
+      periodSeconds: 20
+      timeoutSeconds: 5
+      failureThreshold: 3
+  outbox:
+    enabled: true
+    replicaCount: 1
+    resources:
+      requests:
+        cpu: 50m
+        memory: 64Mi
+      limits:
+        cpu: 500m
+        memory: 256Mi
+    # The resources of the mail-relay container (it renders and sends mails).
+    mailResources:
+      requests:
+        cpu: 50m
+        memory: 64Mi
+      limits:
+        cpu: 500m
+        memory: 256Mi
+  events:
+    enabled: true
+    replicaCount: 1
+    resources:
+      requests:
+        cpu: 50m
+        memory: 96Mi
+      limits:
+        cpu: '1'
+        memory: 384Mi
+
+# The schema migration: a Job that runs before the release (an Argo CD PreSync hook, a Helm pre-install and
+# pre-upgrade hook). It reaches the database over the read-write service of the CloudNativePG cluster (<cluster>-rw),
+# never over the PgBouncer pooler: the migrator holds an advisory lock that a pooler in transaction mode cannot keep.
+# The URL is built from the host below and the owner's credentials in the Secret of the cluster (CloudNativePG creates
+# `<cluster>-app` with the keys username and password). A hook runs before the release objects exist, so the Job uses
+# neither the ConfigMap nor the Secret of the release. host and credentialsSecret are required.
+migrate:
+  enabled: true
+  database:
+    # The -rw service of the cluster, for example user-service-db-rw. A host that names the pooler is refused.
+    host: ''
+    port: 5432
+    name: users
+    sslMode: require
+    credentialsSecret: ''
+    usernameKey: username
+    passwordKey: password
+  # The wait for the database (DATABASE_WAIT_TIMEOUT) and the statement timeout of a migration step.
+  waitTimeout: 60s
+  statementTimeout: 60s
+  # How long a step waits for a lock (DATABASE_LOCK_TIMEOUT). Queries queue behind a waiting ALTER TABLE, so it is
+  # shorter than the 5s of the service; the retries make up for it. A migration outside a transaction blocks no
+  # query while it waits and gets no lock timeout: statementTimeout alone bounds it.
+  lockTimeout: 2s
+  # A failed attempt is retried backoffLimit times, after 10s, 20s, 40s and 80s: 150s of pauses, half of the 300s
+  # that helm waits for a hook by default. The Job fails after activeDeadlineSeconds in all.
+  backoffLimit: 4
+  activeDeadlineSeconds: 600
+  ttlSecondsAfterFinished: 3600
+  resources:
+    requests:
+      cpu: 50m
+      memory: 64Mi
+    limits:
+      cpu: 500m
+      memory: 256Mi
+
+# The reaper deletes the expired rows and the published outbox rows past their retention (OUTBOX_PUBLISHED_RETENTION_DAYS).
+# It runs every 5 minutes, and a run that is still going makes the next one skip (concurrencyPolicy: Forbid).
+reap:
+  enabled: true
+  schedule: '*/5 * * * *'
+  startingDeadlineSeconds: 120
+  backoffLimit: 1
+  # Shorter than the schedule, so that a stuck run never blocks the next slot for long.
+  activeDeadlineSeconds: 240
+  ttlSecondsAfterFinished: 3600
+  resources:
+    requests:
+      cpu: 25m
+      memory: 32Mi
+    limits:
+      cpu: 250m
+      memory: 128Mi
+# ---------------------------------------------------------------------------------------------------------------------
+# Canary release and post-deploy gate (story 15.7). Argo Rollouts must be installed in the cluster.
+# ---------------------------------------------------------------------------------------------------------------------
+
+# The web workload is an Argo Rollout. With enabled: false the chart renders the plain Deployment of story 15.2 (a local
+# cluster without Argo Rollouts). The pod, the Service, the HPA and the PDB are the same in both cases.
+rollout:
+  enabled: true
+  revisionHistoryLimit: 5
+  canary:
+    # The capacity never drops during a step: a new pod starts before an old one stops.
+    maxSurge: 1
+    maxUnavailable: 0
+    # With trafficRouting only: the seconds the controller keeps the canary pods after an abort, so that a failed
+    # analysis can be inspected. Without trafficRouting the canary pods are scaled down at once.
+    abortScaleDownDelaySeconds: 30
+    # A raw `trafficRouting` block of Argo Rollouts (for example for the gateway). Without it the weights are replica
+    # ratios of the one Service selector, which the canary Service of the chart narrows to the new pods.
+    trafficRouting:
+    # setWeight and pause steps are passed through. `analysis: <name>` runs the AnalysisTemplate of that name (see
+    # `analysis` below) against the canary. The last step must be setWeight: 100.
+    steps:
+      - setWeight: 25
+      - analysis: canary-smoke
+      - setWeight: 50
+      - pause:
+          duration: 60s
+      - analysis: canary-health
+      - setWeight: 100
+
+# The AnalysisTemplates of the canary: `canary-smoke` runs a read-only GET smoke (tests/deployed-smoke/read-only.js, k6)
+# against the canary Service and fails the step when a check fails; `canary-health` queries Prometheus about the pods of
+# the canary only. A failed analysis aborts the Rollout, and the controller returns to the stable version.
+analysis:
+  enabled: true
+  smoke:
+    # `job` runs k6 against the canary Service. `prometheus` reads the metrics of the canary pods instead: the admission
+    # policy of the platform refuses a Job that the Rollouts controller creates.
+    provider: job
+    # How long a `prometheus` smoke waits for the first scrapes of the new pods: discovery of the pods, the scrape
+    # interval of 30 seconds and the delay after which a query sees a sample add up to about 90 seconds at worst.
+    initialDelay: 150s
+    image: grafana/k6:2.3.0@sha256:2dd4756ec6e14e62778916e1eb850108e4b499304c02df56760fa0bdb0fba0b8
+    # The Job fails (and so does the step) after this many seconds, whatever k6 is doing.
+    deadlineSeconds: 120
+    resources:
+      requests:
+        cpu: 50m
+        memory: 64Mi
+      limits:
+        cpu: 500m
+        memory: 256Mi
+  prometheus:
+    # Required for canary-health: the address of the Prometheus that scrapes the pods (the management port).
+    address: ''
+    # The window of the increase() queries and the number and spacing of the measurements.
+    window: 5m
+    interval: 30s
+    count: 4
+    # More metrics, for example the error ratio of the gateway. canary-health already checks the 5xx ratio of the
+    # canary pods and the saturation of their connection pool. Each entry: name, query, successCondition (an Argo Rollouts expression over `result`).
+    # `{{args.rollout}}`, `{{args.namespace}}` and `{{args.canary-hash}}` are arguments of the step.
+    extraMetrics: []
+
+# The post-deploy gate: Jobs that run after the sync (an Argo CD PostSync hook, a Helm post-install and post-upgrade hook)
+# against the stable web Service. Test environment only; production relies on the canary analysis. Each lane has a
+# deadline (activeDeadlineSeconds); a failed or late Job fails the sync. The lanes are declared in
+# tests/deployed-smoke/lanes.txt and `make check-gate-lanes` fails when a lane is removed or a Job is undeclared.
+gate:
+  enabled: false
+  # Empty: the stable web Service of the release.
+  baseUrl: ''
+  ttlSecondsAfterFinished: 3600
+  images:
+    k6: grafana/k6:2.3.0@sha256:2dd4756ec6e14e62778916e1eb850108e4b499304c02df56760fa0bdb0fba0b8
+    schemathesis: schemathesis/schemathesis:4.33.1@sha256:ddf8b3c9e0b3ee7edfa65dad4d0c0e05c53fb5d92f99db379d40da01883474c7
+  resources:
+    requests:
+      cpu: 100m
+      memory: 128Mi
+    limits:
+      cpu: '1'
+      memory: 512Mi
+  # Further egress rules of the gate pods (raw NetworkPolicy egress rules), for example to a mail catcher.
+  additionalEgress: []
+  lanes:
+    # tests/deployed-smoke/account-lifecycle.js: registers its own accounts, confirms them with the token from the mail
+    # catcher, signs in and deletes them again (the account is deleted even when a step fails). Needs mailCatcherUrl.
+    smoke:
+      enabled: true
+      deadlineSeconds: 300
+      # The API of the mail catcher of the environment (Mailpit), for example http://mailpit.mail.svc:8025.
+      mailCatcherUrl: ''
+    # Schemathesis over the OpenAPI snapshot, read-only operations only: it creates nothing, so nothing is left behind.
+    schemathesis:
+      enabled: true
+      deadlineSeconds: 900
+      args:
+        - --include-method=GET
+        - --max-examples=20
+        - --checks=not_a_server_error,status_code_conformance
+    # tests/deployed-smoke/load-smoke.js: the scenarios health, signin, getUser, refreshToken and oauth for a short time.
+    # It signs in with an account that it creates and deletes itself (mailCatcherUrl, as above) and asks tokens for one
+    # OAuth client: oauthClientSecret names a Secret of the release namespace with the keys client-id and client-secret of
+    # a confidential client with the client_credentials grant. Without it the Job cannot start and the sync fails.
+    k6-smoke:
+      enabled: true
+      deadlineSeconds: 300
+      mailCatcherUrl: ''
+      oauthClientSecret: ''
+
+# ---------------------------------------------------------------------------------------------------------------------
+# Network policy (story 15.4). Every pod of the release is denied all traffic by default; one policy per role then
+# opens exactly what the role needs. The roles are the component labels of the chart: web, worker-outbox and
+# worker-events (the workers), migrate (the schema Job) and reap (the reaper CronJob).
+#   web      : in from the gateway (containerPort) and Prometheus (managementPort); out to the pooler, Valkey, Kafka,
+#              the GO Feature Flag relay, DNS and public HTTPS (the object store R2 and the social sign-in providers).
+#   workers  : in from Prometheus; out to the pooler, Kafka, SMTP (587) and DNS.
+#   migrate  : no ingress; out to the read-write service of the database (-rw, never the pooler) and DNS.
+#   reap     : no ingress; out to the pooler and DNS.
+# A peer is a namespaceSelector and/or a podSelector, as in a NetworkPolicy. A peer with neither is refused, because an
+# empty peer would admit every pod. Set the namespaces and labels of the environment in values-*.yaml; the defaults
+# are conventional names. Switched off in values-test.yaml and values-prod.yaml: on the VilnaCRM platform the tenancy owns every
+# NetworkPolicy and the project of the service may not write one, so the `egress` labels above decide there.
+# ---------------------------------------------------------------------------------------------------------------------
+networkPolicy:
+  enabled: true
+  ingress:
+    # The API gateway or the ingress controller that routes to the web Service.
+    gateway:
+      namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: gateway
+      podSelector:
+    # Prometheus scrapes /metrics on managementPort.
+    prometheus:
+      enabled: true
+      namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: monitoring
+      podSelector:
+    # Further peers that may reach the API port (for example a smoke-test runner), raw NetworkPolicy peers.
+    additionalFrom: []
+  egress:
+    # The PgBouncer pooler of the CloudNativePG cluster (DATABASE_URL), used by web, the workers and the reaper.
+    pooler:
+      namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: database
+      podSelector:
+        matchLabels:
+          cnpg.io/poolerName: user-service-pooler
+      ports: [5432]
+    # The -rw service of the CloudNativePG cluster: the primary. Only the migrate Job reaches it (DATABASE_MIGRATION_URL).
+    readWrite:
+      namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: database
+      podSelector:
+        matchLabels:
+          cnpg.io/cluster: user-service
+          cnpg.io/instanceRole: primary
+      ports: [5432]
+    # Valkey (VALKEY_URL and VALKEY_LOCKOUT_URL); web only.
+    valkey:
+      namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: valkey
+      podSelector:
+      ports: [6379]
+    # Kafka (KAFKA_BOOTSTRAP_SERVERS); web and the workers.
+    kafka:
+      namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: kafka
+      podSelector:
+      ports: [9092]
+    # The GO Feature Flag relay (FEATURE_FLAGS_OFREP_URL); web only.
+    flagRelay:
+      namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: flags
+      podSelector:
+      ports: [1031]
+    # The cluster DNS, for every role.
+    dns:
+      namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: kube-system
+      podSelector:
+        matchLabels:
+          k8s-app: kube-dns
+    # The SMTP relay (SMTP_HOST), for the workers. With `to` empty the relay is any public address, on `ports`; set
+    # `to` (raw peers) when it is inside the cluster or behind a fixed address.
+    smtp:
+      ports: [587]
+      to: []
+    # Public HTTPS for web: the object store (R2) and the social sign-in providers. With `to` empty it is any public
+    # address on 443; RFC 1918, link-local, loopback, CGNAT and unique-local ranges are always excluded (the cluster,
+    # the nodes and the cloud metadata service are never reachable this way). Set `to` (raw peers) to narrow it to an
+    # egress gateway or to fixed addresses.
+    https:
+      ports: [443]
+      to: []
+    # Address ranges never reached through a public rule. Add a range, never remove one (the unit tests check these).
+    privateRanges:
+      ipv4:
+        - 10.0.0.0/8
+        - 172.16.0.0/12
+        - 192.168.0.0/16
+        - 169.254.0.0/16
+        - 100.64.0.0/10
+        - 127.0.0.0/8
+      ipv6:
+        - fc00::/7
+        - fe80::/10
+        - ::1/128
+    # Further egress rules appended to the web policy, raw NetworkPolicy egress rules.
+    additionalWebEgress: []
+
+# ---------------------------------------------------------------------------------------------------------------------
+# Sealed secrets (story 15.4). With enabled, the chart renders a SealedSecret for secret.existingSecret and one for each
+# keys.*.existingSecret that is set; the controller unseals each into a Secret of the same name, which the pods read as
+# before. encryptedData holds the output of kubeseal for one environment and nothing else: never a plaintext value
+# (docs/secrets.md shows how to produce it). A name outside the credential list of the chart, a missing required name and a
+# value that is no kubeseal blob are refused at render time.
+# ---------------------------------------------------------------------------------------------------------------------
+sealedSecrets:
+  enabled: false
+  # Annotations of the SealedSecrets; set sealedsecrets.bitnami.com/cluster-wide: 'true' only for a cluster-wide scope.
+  annotations:
+  # The credentials of secret.existingSecret, by the name of the environment variable.
+  secret:
+    encryptedData:
+  keys:
+    # private.pem and public.pem of the access-token key pair (keys.jwt.existingSecret).
+    jwt:
+      encryptedData:
+    # private.pem and public.pem of the OAuth authorization server (keys.oauth.existingSecret).
+    oauth:
+      encryptedData:
+  # client-id and client-secret of the OAuth client of the gate (gate.lanes.k6-smoke.oauthClientSecret). Empty: the Secret
+  # exists outside the chart.
+  smokeClient:
+    encryptedData:
+
+# Story 15.5: the observability pack. The ServiceMonitor scrapes /metrics on the management port of the web pods (the
+# workers serve no HTTP port, so their health comes from kube-state-metrics alerts). The PrometheusRule holds the SLO
+# burn-rate alerts and the background alerts; each alert links its runbook under runbookBaseUrl. The dashboards are in
+# deploy/observability/dashboards/. Both objects need the Prometheus Operator CRDs: turn it off on a cluster without them.
+observability:
+  enabled: true
+  serviceMonitor:
+    interval: 30s
+    scrapeTimeout: 10s
+    # Labels the Prometheus of the platform selects ServiceMonitors by (for example release: kube-prometheus-stack).
+    labels:
+  prometheusRule:
+    labels:
+    runbookBaseUrl: https://github.com/VilnaCRM-Org/user-service/blob/main/docs/runbooks
+  dashboards:
+    enabled: true
+    # Labels the dashboard loader of the platform selects ConfigMaps by (the Grafana sidecar default).
+    labels:
+      grafana_dashboard: '1'
+  slo:
+    # The error budget of the 99.5 % availability SLO of sign-in and registration (NFR-21): 1 - 0.995.
+    errorBudget: 0.005
+  thresholds:
+    outboxPending: 1000
+    outboxOldestAgeSeconds: 300
+    mailBacklog: 500
+    consumerLag: 1000
+    # Within 15 minutes.
+    signinFailures: 100
+    accountLockouts: 10

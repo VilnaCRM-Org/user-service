@@ -1,0 +1,146 @@
+//! S14.10: a key that was generated again stops the service; two processes with the same sealed
+//! keys accept the tokens of each other.
+
+use std::time::Duration;
+
+use sqlx::PgPool;
+
+use service::cli::ServeArgs;
+use service::config::Config;
+use service::key_guard::{KeyChanged, KeyGuard};
+use shared_infrastructure::persistence::MIGRATOR;
+use test_support::log::LogRecorder;
+
+use crate::support::{Scratch, database_url, serve, stack_with};
+
+const QUICK: Duration = Duration::from_millis(20);
+const PATIENCE: Duration = Duration::from_secs(10);
+
+fn as_pairs<'a>(owned: &'a [(&'static str, String)]) -> Vec<(&'static str, &'a str)> {
+    owned
+        .iter()
+        .map(|(name, value)| (*name, value.as_str()))
+        .collect()
+}
+
+fn config(two_factor_key: &str, accepted: &str) -> Config {
+    let mut args = ServeArgs {
+        app_env: Some("test".to_owned()),
+        ..ServeArgs::default()
+    };
+    args.database.url = Some("postgres://app:unused@127.0.0.1:1/app".to_owned());
+    args.auth.oauth_encryption_key = Some("oauth-key".to_owned());
+    args.auth.two_factor_encryption_key = Some(two_factor_key.to_owned());
+    args.auth.accepted_key_changes = Some(accepted.to_owned());
+    Config::from_args(args).unwrap()
+}
+
+/// Whether the guard found a changed key before a run that finds none has long ended.
+async fn outcome(pool: &PgPool, config: &Config) -> Option<KeyChanged> {
+    let guard = KeyGuard::new(pool.clone(), config).with_interval(QUICK);
+    tokio::time::timeout(Duration::from_secs(1), guard.changed())
+        .await
+        .ok()
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn a_key_that_was_generated_again_is_found(pool: PgPool) {
+    let first = outcome(&pool, &config("first", "")).await;
+    let same = outcome(&pool, &config("first", "")).await;
+    let other = outcome(&pool, &config("second", "")).await;
+
+    assert_eq!(
+        (first, same, other),
+        (None, None, Some(KeyChanged("two-factor-encryption")))
+    );
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn a_planned_rotation_is_accepted_and_the_new_key_is_known_from_then_on(pool: PgPool) {
+    outcome(&pool, &config("first", "")).await;
+    let (recorder, _guard) = LogRecorder::install();
+
+    let accepted = outcome(&pool, &config("second", "two-factor-encryption")).await;
+    let afterwards = outcome(&pool, &config("second", "")).await;
+
+    assert_eq!((accepted, afterwards), (None, None));
+    assert!(
+        recorder
+            .lines()
+            .iter()
+            .any(|line| line.message == "accepted the change of a key"
+                && line.field("key") == Some("two-factor-encryption"))
+    );
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn the_guard_waits_for_the_migration_and_says_so_once(pool: PgPool) {
+    outcome(&pool, &config("first", "")).await;
+    sqlx::query("ALTER TABLE key_fingerprints RENAME TO key_fingerprints_away")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let (recorder, _guard) = LogRecorder::install();
+    let settings = config("second", "");
+    let guard = KeyGuard::new(pool.clone(), &settings).with_interval(QUICK);
+    let mut changed = Box::pin(guard.changed());
+
+    let waited = tokio::time::timeout(Duration::from_millis(500), &mut changed).await;
+    sqlx::query("ALTER TABLE key_fingerprints_away RENAME TO key_fingerprints")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let found = tokio::time::timeout(PATIENCE, changed).await;
+
+    assert!(waited.is_err());
+    assert_eq!(found, Ok(KeyChanged("two-factor-encryption")));
+    let warnings = recorder
+        .lines()
+        .iter()
+        .filter(|line| line.level == tracing::Level::WARN)
+        .count();
+    assert_eq!(warnings, 1);
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn the_service_stops_with_a_failure_on_a_changed_key(pool: PgPool) {
+    let scratch = Scratch::new();
+    let url = database_url(&pool).await;
+    let mut variables = stack_with(&url);
+    let first = serve(&scratch, &as_pairs(&variables));
+    // The first process has recorded its keys once the row is there.
+    tokio::time::timeout(PATIENCE, async {
+        loop {
+            let rows: i64 = sqlx::query_scalar("SELECT count(*) FROM key_fingerprints")
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+            if rows == 4 {
+                break;
+            }
+            tokio::time::sleep(QUICK).await;
+        }
+    })
+    .await
+    .unwrap();
+    let first = first.terminate();
+
+    variables.push((
+        "OAUTH_ENCRYPTION_KEY",
+        "another-oauth-encryption-key-of-32-bytes".to_owned(),
+    ));
+    let second = serve(&scratch, &as_pairs(&variables)).finish();
+
+    assert_eq!(first.code, Some(0));
+    assert_eq!(second.code, Some(1));
+    assert!(
+        second
+            .lines
+            .iter()
+            .any(|line| line["message"] == "a key changed, shutting down"
+                && line["key"] == "oauth-encryption"),
+        "{:?}",
+        second.lines
+    );
+    assert_eq!(second.messages().last(), Some(&"serve failed"));
+}
