@@ -26,6 +26,7 @@ WEB_POD=$(kubectl -n $NS get pods -l app.kubernetes.io/instance=$REL,app.kuberne
 kubectl -n $NS get pods -l app.kubernetes.io/component=web
 kubectl -n $NS exec "${WEB_POD:?}" -- /app/service healthcheck
 kubectl -n $NS port-forward "${WEB_POD:?}" 8080:8080 &
+# --max-time must exceed HEALTH_PROBE_TIMEOUT (default 3s): raise it with that setting
 for i in $(seq 10); do curl -s --max-time 5 localhost:8080/api/health && break; sleep 1; false; done ||
   { echo 'no answer from /api/health after 10 tries' >&2; false; }   # the answer names the failing dependency and its cause
 kubectl -n $NS get clusters.postgresql.cnpg.io                   # the CloudNativePG cluster

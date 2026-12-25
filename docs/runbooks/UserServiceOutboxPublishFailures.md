@@ -25,7 +25,7 @@ OUTBOX=$(kubectl -n $NS get deploy -l app.kubernetes.io/instance=$REL,app.kubern
 
 ```sh
 kubectl -n $NS port-forward "${WEB_POD:?}" 9090:9090 &
-curl -s --retry 10 --retry-delay 1 --retry-connrefused --max-time 5 localhost:9090/metrics | grep user_service_outbox_publish_failures_total
+curl -sS --retry 10 --retry-delay 1 --retry-connrefused --max-time 5 localhost:9090/metrics | grep user_service_outbox_publish_failures_total
 kubectl -n $NS logs "${OUTBOX:?}" -c outbox-relay --tail=200 | grep -iE 'kafka|publish|sasl|timeout'
 kubectl -n $NS get cm ${FULL:?} -o yaml | grep KAFKA_
 kubectl -n <kafka-namespace> get pods

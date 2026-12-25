@@ -45,10 +45,10 @@ def pod_series(name, ready, scraped, marked, listening=True):
     return series
 
 
-def release(web, worker, ready, listening=True, working=True, instance=None):
-    """The names and series of a release whose web pods are ready as `ready` says; `instance` is its Helm name."""
+def release(web, worker, ready, listening=True, working=True):
+    """The names and series of a release whose web pods are ready as `ready` says."""
     names = [f"{web}-{suffix}" for suffix in PODS[:3]] + [f"{worker}-{PODS[3]}"]
-    worker_labels = {"app_kubernetes_io_instance": instance or web.removesuffix("-web"),
+    worker_labels = {"app_kubernetes_io_instance": web.removesuffix("-web").removesuffix("-user-service"),
                      "app_kubernetes_io_component": "worker-outbox"}
     scraped = [{"service": f"{web}-metrics"}] * 3 + [worker_labels]
     series = []
@@ -111,7 +111,7 @@ def main(argv):
             return 1
     accounts = release("accounts-web", "accounts-worker-outbox", (True, True, False))
     # The chart adds its own name to a release whose name lacks it, so the Deployment is not `<release>-<role>`.
-    default = release("rel-user-service-web", "rel-user-service-worker-outbox", (True, True, False), instance="rel")
+    default = release("rel-user-service-web", "rel-user-service-worker-outbox", (True, True, False))
     down = release("accounts-web", "accounts-worker-outbox", (False, False, False))
     crashed = release("accounts-web", "accounts-worker-outbox", (False, False, False), listening=False)
     ledger = release("ledger-web", "ledger-worker-outbox", (True, False, False))
