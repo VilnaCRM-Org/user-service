@@ -79,7 +79,7 @@ Every variable below is optional: an unset or blank value takes the default of t
 | `OAUTH_PASSPHRASE` | empty | Passphrase of the OAuth private key; empty when the key has none |
 | `OAUTH_ENCRYPTION_KEY` | empty | Key that encrypts authorization codes and refresh tokens; a non-development value is required in prod |
 | `OAUTH_AUTHORIZE_IMPLICIT_CONSENT` | `0` | Whether the authorization endpoint grants every request of a signed-in user without a consent screen; off refuses them all |
-| `OAUTH_ENABLE_IMPLICIT_GRANT` | `0` | Has no effect: the server has no implicit grant |
+| `OAUTH_ENABLE_IMPLICIT_GRANT` | `0` | Ignored: the server has no implicit grant; `serve` warns when it is switched on |
 | `OAUTH_PERSIST_ACCESS_TOKEN` | `1` | Whether issued access tokens are stored. Keep it on: a service token whose record is not stored is refused (401), as a revoked one is |
 | `TWO_FACTOR_ENCRYPTION_KEY` | empty | Key that encrypts the two-factor secrets: 32 bytes in base64. A non-development value is required in prod, where a key of another shape stops the start; elsewhere an unusable key leaves the service running and the two-factor setup answering 500 |
 | `ACCEPTED_KEY_CHANGES` | empty | Names of the keys that a planned rotation may change, separated by commas: `jwt`, `oauth`, `oauth-encryption`, `two-factor-encryption`. `service serve` stops when another key is not the one that the database was used with (`docs/secrets.md`, Key change detection) |
