@@ -20,7 +20,7 @@ impl Classified for TwoFactorStoreError {
     }
 }
 
-/// Stores recovery codes and advances the accepted TOTP time step of a user.
+/// Reads and spends recovery codes and advances the accepted TOTP time step of a user.
 #[async_trait::async_trait]
 pub trait TwoFactorStore: std::fmt::Debug + Send + Sync {
     /// Every recovery code of `user_id`, spent or not.

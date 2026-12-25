@@ -45,10 +45,10 @@ def pod_series(name, ready, scraped, marked, listening=True):
     return series
 
 
-def release(web, worker, ready, listening=True, working=True):
-    """The names and series of a release whose web pods are ready as `ready` says."""
+def release(web, worker, ready, listening=True, working=True, instance=None):
+    """The names and series of a release whose web pods are ready as `ready` says; `instance` is its Helm name."""
     names = [f"{web}-{suffix}" for suffix in PODS[:3]] + [f"{worker}-{PODS[3]}"]
-    worker_labels = {"app_kubernetes_io_instance": web.removesuffix("-web"),
+    worker_labels = {"app_kubernetes_io_instance": instance or web.removesuffix("-web"),
                      "app_kubernetes_io_component": "worker-outbox"}
     scraped = [{"service": f"{web}-metrics"}] * 3 + [worker_labels]
     series = []
@@ -110,7 +110,8 @@ def main(argv):
             print(f"{argv[1]}: the variable {variable['name']} does not list the series of {MARKER}", file=sys.stderr)
             return 1
     accounts = release("accounts-web", "accounts-worker-outbox", (True, True, False))
-    default = release("rel-user-service-web", "rel-user-service-worker-outbox", (True, True, False))
+    # The chart adds its own name to a release whose name lacks it, so the Deployment is not `<release>-<role>`.
+    default = release("rel-user-service-web", "rel-user-service-worker-outbox", (True, True, False), instance="rel")
     down = release("accounts-web", "accounts-worker-outbox", (False, False, False))
     crashed = release("accounts-web", "accounts-worker-outbox", (False, False, False), listening=False)
     ledger = release("ledger-web", "ledger-worker-outbox", (True, False, False))
@@ -122,7 +123,7 @@ def main(argv):
     tests = [
         scenario(targets, "a worker pod without an owner series", [unowned], ".*", default[0][:3], (2, 1), [named]),
         scenario(targets, "pod owners without Deployment availability", [uncounted], ".*", default[0], (2, 1),
-                 [scraped("rel-user-service-worker-outbox", 1)]),
+                 [scraped("rel-worker-outbox", 1)]),
         scenario(targets, "a renamed release, all services", [accounts], ".*", accounts[0], (2, 1), [renamed]),
         scenario(targets, "a renamed release, its service", [accounts], "accounts-web-metrics", accounts[0], (2, 1),
                  [renamed]),
