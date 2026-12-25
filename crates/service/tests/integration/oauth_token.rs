@@ -386,3 +386,48 @@ async fn a_store_that_fails_answers_503_to_a_service_token(pool: PgPool) {
 
     assert_eq!(batch(router, &token).await, StatusCode::SERVICE_UNAVAILABLE);
 }
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn a_request_authenticates_its_client_in_one_way_only(pool: PgPool) {
+    seed(&pool).await;
+    let both = post(
+        app(pool.clone()),
+        "application/x-www-form-urlencoded",
+        Some(BASIC),
+        "grant_type=client_credentials&client_secret=ClientCredSecret",
+    )
+    .await;
+    let other_client = post(
+        app(pool.clone()),
+        "application/x-www-form-urlencoded",
+        Some(BASIC),
+        "grant_type=client_credentials&client_id=another",
+    )
+    .await;
+    let same_client = post(
+        app(pool.clone()),
+        "application/x-www-form-urlencoded",
+        Some(BASIC),
+        "grant_type=client_credentials&client_id=ClientCredId",
+    )
+    .await;
+
+    for (status, body) in [&both, &other_client] {
+        assert_eq!(*status, StatusCode::BAD_REQUEST);
+        assert_eq!(body["error"], "invalid_request");
+    }
+    assert_eq!(same_client.0, StatusCode::OK);
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn a_missing_secret_answers_alike_for_a_known_and_an_unknown_client(pool: PgPool) {
+    seed(&pool).await;
+    let ask = |id: &str| format!(r#"{{"grant_type":"client_credentials","client_id":"{id}"}}"#);
+
+    let known = post(app(pool.clone()), "application/json", None, &ask(CLIENT_ID)).await;
+    let unknown = post(app(pool.clone()), "application/json", None, &ask("nobody")).await;
+
+    assert_eq!(known.0, StatusCode::UNAUTHORIZED);
+    assert_eq!(known.1["error"], "invalid_client");
+    assert_eq!(known, unknown);
+}

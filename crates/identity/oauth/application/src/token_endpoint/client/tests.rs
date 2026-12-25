@@ -1,5 +1,9 @@
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
+
 use oauth_domain::grant::Grant;
 use oauth_domain::scope::Scope;
+use oauth_domain::secret::{ClientSecretHash, ClientSecretHasher};
 
 use super::*;
 use crate::fakes::{Fault, SETTINGS, fixture, public, restricted, working};
@@ -54,19 +58,60 @@ async fn body_credentials_authenticate() {
     assert_eq!(client.id.as_str(), "ClientCredId");
 }
 
+fn one_method_only() -> TokenError {
+    OAuthError::invalid_request_hint(ONE_AUTHENTICATION_METHOD).into()
+}
+
 #[tokio::test]
-async fn the_body_wins_over_the_header_for_each_credential() {
-    let body = r#"{"client_secret":"secret"}"#;
+async fn a_secret_in_the_body_next_to_the_header_is_an_invalid_request() {
+    for body in [
+        r#"{"client_secret":"secret"}"#,
+        r#"{"client_id":"ClientCredId","client_secret":"secret"}"#,
+        r#"{"client_id":"invalidId","client_secret":"secret"}"#,
+    ] {
+        for header in [BASIC_OK, BASIC_WRONG] {
+            assert_eq!(
+                authenticate(
+                    vec![crate::fakes::confidential()],
+                    &request(body, Some(header)),
+                    true
+                )
+                .await,
+                Err(one_method_only()),
+                "{body} {header}"
+            );
+        }
+    }
+}
+
+#[tokio::test]
+async fn the_same_client_id_may_stand_next_to_the_header() {
+    let body = r#"{"client_id":" ClientCredId "}"#;
 
     let client = authenticate(
         vec![crate::fakes::confidential()],
-        &request(body, Some(BASIC_WRONG)),
+        &request(body, Some(BASIC_OK)),
         true,
     )
     .await
     .unwrap();
 
     assert_eq!(client.id.as_str(), "ClientCredId");
+}
+
+#[tokio::test]
+async fn another_client_id_next_to_the_header_is_an_invalid_request() {
+    let body = r#"{"client_id":"PublicId"}"#;
+
+    assert_eq!(
+        authenticate(
+            vec![crate::fakes::confidential(), public()],
+            &request(body, Some(BASIC_OK)),
+            false
+        )
+        .await,
+        Err(OAuthError::invalid_request("client_id").into())
+    );
 }
 
 #[tokio::test]
@@ -132,7 +177,7 @@ async fn an_inactive_client_is_an_invalid_client() {
 }
 
 #[tokio::test]
-async fn a_wrong_secret_is_an_invalid_client_and_a_missing_one_an_invalid_request() {
+async fn a_wrong_or_missing_secret_is_an_invalid_client() {
     assert_eq!(
         authenticate(
             vec![crate::fakes::confidential()],
@@ -150,9 +195,48 @@ async fn a_wrong_secret_is_an_invalid_client_and_a_missing_one_an_invalid_reques
                 true
             )
             .await,
-            Err(OAuthError::invalid_request("client_secret").into()),
+            Err(invalid_client()),
             "{authorization:?}"
         );
+    }
+}
+
+/// Counts the comparisons, so a test can tell that every lookup costs one.
+#[derive(Debug, Default)]
+struct CountingSecrets(AtomicUsize);
+
+impl ClientSecretHasher for CountingSecrets {
+    fn hash(&self, _secret: &str) -> ClientSecretHash {
+        ClientSecretHash::from_digest([1; 32])
+    }
+
+    fn matches(&self, _candidate: &str, _stored: &ClientSecretHash) -> bool {
+        self.0.fetch_add(1, Ordering::SeqCst);
+        false
+    }
+}
+
+#[tokio::test]
+async fn an_unknown_client_costs_the_comparison_that_a_known_one_costs() {
+    for id in ["ClientCredId", "unknownId", "PublicId"] {
+        for secret in ["", "secret"] {
+            let hasher = Arc::new(CountingSecrets::default());
+            let registry = crate::fakes::FakeClients {
+                clients: Mutex::new(vec![crate::fakes::confidential(), public()]),
+                failing: false,
+            };
+            let authenticator = ClientAuthenticator::new(
+                Arc::new(registry),
+                Arc::<CountingSecrets>::clone(&hasher),
+            );
+            let body = format!(r#"{{"client_id":"{id}","client_secret":"{secret}"}}"#);
+
+            let _refused = authenticator
+                .authenticate(&request(&body, None), Grant::ClientCredentials, true)
+                .await;
+
+            assert_eq!(hasher.0.load(Ordering::SeqCst), 1, "{id} {secret:?}");
+        }
     }
 }
 
@@ -203,26 +287,46 @@ async fn the_redirect_uri_is_not_checked_where_the_grant_has_none() {
 }
 
 #[tokio::test]
-async fn a_confidential_client_without_a_secret_is_an_invalid_request_before_anything_else() {
-    let body = r#"{"client_id":"ClientCredId","client_secret":"   "}"#;
+async fn a_confidential_client_with_a_blank_secret_answers_as_an_unknown_client() {
     let mut inactive = crate::fakes::confidential();
     inactive.active = false;
 
-    for client in [crate::fakes::confidential(), inactive] {
+    for (client, id) in [
+        (crate::fakes::confidential(), "ClientCredId"),
+        (inactive, "ClientCredId"),
+        (crate::fakes::confidential(), "unknownId"),
+    ] {
+        let body = format!(r#"{{"client_id":"{id}","client_secret":"   "}}"#);
         assert_eq!(
-            authenticate(vec![client], &request(body, None), true).await,
-            Err(OAuthError::invalid_request("client_secret").into())
+            authenticate(vec![client], &request(&body, None), true).await,
+            Err(invalid_client()),
+            "{id}"
         );
     }
 }
 
 #[tokio::test]
-async fn a_blank_parameter_falls_back_to_the_header_and_values_are_trimmed() {
-    let body = r#"{"client_id":"  ","client_secret":"  secret "}"#;
+async fn a_blank_parameter_counts_as_absent_next_to_the_header() {
+    let body = r#"{"client_id":"  ","client_secret":"   "}"#;
 
     let client = authenticate(
         vec![crate::fakes::confidential()],
         &request(body, Some(BASIC_OK)),
+        true,
+    )
+    .await
+    .unwrap();
+
+    assert_eq!(client.id.as_str(), "ClientCredId");
+}
+
+#[tokio::test]
+async fn body_values_are_trimmed() {
+    let body = r#"{"client_id":" ClientCredId ","client_secret":"  secret "}"#;
+
+    let client = authenticate(
+        vec![crate::fakes::confidential()],
+        &request(body, None),
         true,
     )
     .await

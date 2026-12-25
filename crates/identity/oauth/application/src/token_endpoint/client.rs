@@ -5,10 +5,17 @@ use std::sync::Arc;
 use oauth_domain::client::{Client, ClientId};
 use oauth_domain::grant::Grant;
 use oauth_domain::repository::ClientRepository;
-use oauth_domain::secret::ClientSecretHasher;
+use oauth_domain::secret::{ClientSecretHash, ClientSecretHasher};
 
 use super::error::{OAuthError, TokenError};
 use super::request::TokenRequest;
+
+/// The hint of a request that authenticates its client in two ways (RFC 6749 §2.3).
+const ONE_AUTHENTICATION_METHOD: &str =
+    "Authenticate with the `Authorization` header or with `client_secret`, not both";
+
+/// What the secret of an unknown client is compared with.
+const NO_SECRET: [u8; 32] = [0; 32];
 
 /// Finds the client of a request and checks its secret and its grants.
 #[derive(Debug)]
@@ -26,12 +33,12 @@ impl ClientAuthenticator {
 
     /// The client that `request` authenticates as, for `grant`.
     ///
-    /// The credentials are the `client_id` and `client_secret` parameters, each falling back to
-    /// the user and the password of the `Basic` header. A client is refused with the same
-    /// `invalid_client` whether it is unknown, public while `confidential_only` is set, or, for a
-    /// confidential client, given a wrong secret; an inactive client, or one not allowed `grant`, is
-    /// refused the same way, public or not; a confidential client without a secret is
-    /// `invalid_request`, as in League.
+    /// A request authenticates in one way (RFC 6749 §2.3): the `Basic` header, or the
+    /// `client_id` and `client_secret` parameters. A `client_id` next to the header must name
+    /// the client of the header. A client is refused with the same `invalid_client` whether it is
+    /// unknown, public while `confidential_only` is set, or, for a confidential client, given a
+    /// wrong or no secret; an inactive client, or one not allowed `grant`, is refused the same
+    /// way, public or not. Every lookup costs one secret comparison, known client or not.
     ///
     /// League 9.3.0 runs the repository check (active, grant, secret) for a confidential client
     /// only, so a deactivated or grant-restricted public client still got tokens from PHP. This
@@ -41,8 +48,9 @@ impl ClientAuthenticator {
     ///
     /// # Errors
     ///
-    /// Returns `invalid_request` for a missing or non-text credential, `invalid_client` as above
-    /// and [`TokenError::Unavailable`] when the registry fails.
+    /// Returns `invalid_request` for a missing or non-text credential and for two ways of
+    /// authenticating, `invalid_client` as above and [`TokenError::Unavailable`] when the
+    /// registry fails.
     pub async fn authenticate(
         &self,
         request: &TokenRequest,
@@ -50,52 +58,53 @@ impl ClientAuthenticator {
         confidential_only: bool,
     ) -> Result<Client, TokenError> {
         let (id, secret) = credentials(request)?;
-        let client = self.find(&id).await?;
-        if confidential_only && !client.is_confidential() {
+        let found = self.find(&id).await?;
+        let matched = self.secret_matches(found.as_ref(), &secret);
+        let Some(client) = found else {
             return Err(OAuthError::invalid_client().into());
-        }
+        };
         let confidential = client.is_confidential();
-        if confidential && secret.is_empty() {
-            return Err(OAuthError::invalid_request("client_secret").into());
-        }
-        let secret_refused = confidential && !self.secret_matches(&client, &secret);
-        if !client.active || !client.supports_grant(grant) || secret_refused {
+        let secret_refused = confidential && (secret.is_empty() || !matched);
+        let public_refused = confidential_only && !confidential;
+        if public_refused || !client.active || !client.supports_grant(grant) || secret_refused {
             return Err(OAuthError::invalid_client().into());
         }
         Ok(client)
     }
 
-    /// The client `id`, active or not; no such client is `invalid_client`.
-    async fn find(&self, id: &str) -> Result<Client, TokenError> {
+    /// The client `id`, active or not.
+    async fn find(&self, id: &str) -> Result<Option<Client>, TokenError> {
         let Ok(id) = ClientId::parse(id) else {
-            return Err(OAuthError::invalid_client().into());
+            return Ok(None);
         };
-        let found = self.clients.find(&id).await?;
-        found.ok_or_else(|| OAuthError::invalid_client().into())
+        Ok(self.clients.find(&id).await?)
     }
 
-    /// A public client needs no secret; a confidential one needs the one it was registered with.
-    fn secret_matches(&self, client: &Client, secret: &str) -> bool {
-        client
-            .secret
-            .as_ref()
-            .is_none_or(|stored| self.hasher.matches(secret, stored))
+    /// Whether `secret` is the one `client` was registered with; a client that is unknown or
+    /// public is compared with a digest that stands for none.
+    fn secret_matches(&self, client: Option<&Client>, secret: &str) -> bool {
+        let none = ClientSecretHash::from_digest(NO_SECRET);
+        let stored = client.and_then(|client| client.secret.as_ref());
+        self.hasher.matches(secret, stored.unwrap_or(&none))
     }
 }
 
-/// The client id and the secret of the request: the body wins over the `Basic` header, each
-/// parameter on its own, and a blank value counts as absent.
+/// The client id and the secret of the request: from the `Basic` header, or else from the body;
+/// a blank body value counts as absent.
 fn credentials(request: &TokenRequest) -> Result<(String, String), OAuthError> {
-    let basic = request.basic_credentials();
-    let id = request
-        .trimmed("client_id")?
-        .or_else(|| basic.map(|(user, _password)| user))
-        .ok_or_else(|| OAuthError::invalid_request("client_id"))?;
-    let secret = request
-        .trimmed("client_secret")?
-        .or_else(|| basic.map(|(_user, password)| password))
-        .unwrap_or_default();
-    Ok((id.to_owned(), secret.to_owned()))
+    let id = request.trimmed("client_id")?;
+    let secret = request.trimmed("client_secret")?;
+    let Some((user, password)) = request.basic_credentials() else {
+        let id = id.ok_or_else(|| OAuthError::invalid_request("client_id"))?;
+        return Ok((id.to_owned(), secret.unwrap_or_default().to_owned()));
+    };
+    if secret.is_some() {
+        return Err(OAuthError::invalid_request_hint(ONE_AUTHENTICATION_METHOD));
+    }
+    if id.is_some_and(|id| id != user) {
+        return Err(OAuthError::invalid_request("client_id"));
+    }
+    Ok((user.to_owned(), password.to_owned()))
 }
 
 #[cfg(test)]
