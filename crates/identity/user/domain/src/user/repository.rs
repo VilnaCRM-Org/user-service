@@ -58,8 +58,6 @@ pub enum UserColumn<'a> {
         /// The hash the user was read with.
         replacing: &'a str,
     },
-    /// The sealed two-factor secret, while two-factor authentication is still off.
-    TwoFactorSecret,
 }
 
 /// What identifies an account to the credentials of other contexts, which name it by its address:

@@ -100,10 +100,6 @@ impl UserRepository for InMemoryUsers {
                         stored.password_hash = user.password_hash().to_owned();
                     }
                 }
-                UserColumn::TwoFactorSecret => {
-                    stored.two_factor_secret = user.record().two_factor_secret.clone();
-                    stored.last_accepted_totp_timestep = user.record().last_accepted_totp_timestep;
-                }
             }
         }
         Ok(())

@@ -12,16 +12,17 @@ use user_domain::deletion::{
     UserDeletionCleanup,
 };
 use user_domain::session::{PendingTwoFactor, SessionStore as _};
-use user_domain::two_factor::{RecoveryCode, TwoFactorStore as _};
+use user_domain::two_factor::{RecoveryCode, TwoFactorEnrollment as _};
 use user_domain::user::{User, UserRepository as _};
 use user_infrastructure::cache::CachedUserRepository;
 use user_infrastructure::cache::keys::{email_key, id_key};
 use user_infrastructure::persistence::{
-    PgAccountRemover, PgDeletionTransaction, PgSessionStore, PgTwoFactorStore, PgUserRepository,
+    PgAccountRemover, PgDeletionTransaction, PgSessionStore, PgUserRepository,
 };
 
 use crate::sessions::{session, token};
 use crate::support::{at, id, user, valkey_settings};
+use crate::two_factor_enrollment::enrollment;
 
 const EMAIL: &str = "ann@example.com";
 
@@ -108,9 +109,9 @@ async fn populated(pool: &PgPool, number: u128, email: &str) -> User {
         ))
         .await
         .unwrap();
-    PgTwoFactorStore::new(pool.clone())
-        .replace_recovery_codes(
-            &owner_id,
+    enrollment(pool)
+        .replace_codes(
+            &owner,
             &[RecoveryCode::new(
                 format!("c{number}"),
                 owner_id.clone(),
