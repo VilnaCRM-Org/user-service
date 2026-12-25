@@ -11,6 +11,7 @@ Rules, each violation printed as `file: reason`:
   4. Every flag key that the Rust sources read (`Flag::off("key")`) is defined in every deploy file, so a flag
      is removed from no environment while the code still references it. Keys of the local relay file
      (scripts/compose/goff/flags.yaml) are exempt.
+  5. A flag name starts with `user-service.`: the relay merges the files of all services, and the last one wins.
 
 Usage: flags-lint.py [--root DIR] [file ...]
   --root DIR  the repository root (default: the current directory)
@@ -24,6 +25,7 @@ import sys
 import yaml
 
 EXPOSURE_FLAG = "user-service.k8s-exposure"
+PREFIX = "user-service."
 LADDER = ["qa", 1, 5, 25, 50, 100]
 MAX_UNSIGNED_PERCENT = 5
 RECORD = "deploy/flags/availability-record.yaml"
@@ -114,6 +116,8 @@ def lint_file(path, signed):
         return [f"{path}: holds no flags"]
     problems = []
     for name, flag in flags.items():
+        if not str(name).startswith(PREFIX):
+            problems.append(f"{path}: {name}: the name of a flag of this service starts with `{PREFIX}`")
         problems += [f"{path}: {p}" for p in lint_flag(name, flag, signed)]
     exposure = flags.get(EXPOSURE_FLAG)
     if exposure is None:

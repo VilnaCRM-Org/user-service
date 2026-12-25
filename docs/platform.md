@@ -1,6 +1,6 @@
 # The service on the VilnaCRM platform
 
-What the k3s platform of `VilnaCRM-Org/bootstrap-infrastructure` accepts, how the chart in `deploy/chart/` meets it, and what must exist before the first serve in the test cluster (epic E14, issue 573). The comparison is with bootstrap-infrastructure at commit `caf8b9e9f6796e8dcf684f681eb6f73360b67bdc` and the library chart `vilna-service` 0.8.0, and with the open pull requests [902](https://github.com/VilnaCRM-Org/bootstrap-infrastructure/pull/902) (Kafka, Valkey), [904](https://github.com/VilnaCRM-Org/bootstrap-infrastructure/pull/904) (flags), [905](https://github.com/VilnaCRM-Org/bootstrap-infrastructure/pull/905) (databases), [910](https://github.com/VilnaCRM-Org/bootstrap-infrastructure/pull/910) (tenants of the services) and [926](https://github.com/VilnaCRM-Org/bootstrap-infrastructure/pull/926) (suites after a deploy) as of 2026-12-25. Pull request [906](https://github.com/VilnaCRM-Org/bootstrap-infrastructure/pull/906) only updates the documents that the others build on.
+What the k3s platform of `VilnaCRM-Org/bootstrap-infrastructure` accepts, how the chart in `deploy/chart/` meets it, and what must exist before the first serve in the test cluster (epic E14, issue 573). The comparison is with bootstrap-infrastructure at commit `caf8b9e9f6796e8dcf684f681eb6f73360b67bdc` and the library chart `vilna-service` 0.8.0, and with the open pull requests [902](https://github.com/VilnaCRM-Org/bootstrap-infrastructure/pull/902) (Kafka, Valkey), [904](https://github.com/VilnaCRM-Org/bootstrap-infrastructure/pull/904) (flags), [905](https://github.com/VilnaCRM-Org/bootstrap-infrastructure/pull/905) (databases), [910](https://github.com/VilnaCRM-Org/bootstrap-infrastructure/pull/910) (tenants of the services) and [926](https://github.com/VilnaCRM-Org/bootstrap-infrastructure/pull/926) (suites after a deploy) as of 2026-12-25. Pull request [906](https://github.com/VilnaCRM-Org/bootstrap-infrastructure/pull/906) (observability, Argo CD, the tunnel and the edge) comes before the others.
 
 ## Contents
 
@@ -123,7 +123,7 @@ The user `user-service` of the service `valkey-acl` in `docker-compose.yml` has 
 | Flag relay | `flags.flags.svc:1031` in both environments, which reads `deploy/flags/test.yaml` once items 9 and 10 of [the list](#what-the-platform-still-has-to-add) are done. The service itself evaluates no flag today: the callers do ([exposure-ladder.md](exposure-ladder.md)) |
 | Routes | the entries of `deploy/routes/user-service.json` in the gateway, with the upstream `http://user-service-web.user-service-test.svc:8080` and the origin `https://app.vilnacrmtest.com` in place of the two placeholders of the file. `GET /version.json` is not in that file, because it is no operation of the API: the gateway needs one more anonymous route for it, never cached |
 | Hosts | `api.vilnacrmtest.com` to the gateway, `app.vilnacrmtest.com` to the frontend, with certificates |
-| Smoke client | an OAuth client for the last gate Job; see step 6 of [Order of the first deploy](#order-of-the-first-deploy) |
+| Smoke client | an OAuth client for the last gate Job; see step 7 of [Order of the first deploy](#order-of-the-first-deploy) |
 
 ### Observability
 
@@ -163,14 +163,14 @@ This is the whole list, measured against the open pull requests named above. Wha
 | 5 | `kafka: true` and `deploy.test: true` in the tenant entry | tenancy | the first serve |
 | 6 | The first reviewed commit in `BASELINES` and the mergers in `MERGERS` (file `_release_origin.py`) | release scripts | a release record |
 | 7 | `user-service` in `SITES` (file `_site_probe.py`), with `api.vilnacrmtest.com` and `api.vilnacrm.com` | 926 | the suites after a deploy, the promotion |
-| 8 | The metrics of the service: `user-service-test` in `workloads`, `watch`, `victoria-metrics-operator.watchNamespaces` and `targets` (ports 9090 and 9091), and `argo-rollouts-user-service` in `metrics.clients`. `clients` replaces the list of the base values, so it repeats the entries that are there | the add-on `observability`, after 910 | the canary, whose analysis reads the metrics; the alerts |
+| 8 | The metrics of the service: `user-service-test` in `workloads`, `watch`, `victoria-metrics-operator.watchNamespaces` and `targets` (ports 9090 and 9091), and `argo-rollouts-user-service` in `metrics.clients` (and with port 8090 in `targets`, for the metrics of the controller itself). `clients` replaces the list of the base values, so it repeats the entries that are there | the add-on `observability`, after 910 | the canary, whose analysis reads the metrics; the alerts |
 | 9 | Access of a test namespace to the relay: `shared: true` in the class `flags`, in `platform/tenancy/values.yaml` and in `_networkpolicy.tpl` of the library chart, with a release of that chart | described in 904, not in its code | the callers of the flag |
 | 10 | `deploy/flags/<env>.yaml` of this repository in `retriever.sources`, and a token for the relay that reads this repository too | the add-on `flags`, after 904; the token is made by the owner | the exposure ladder |
 | 11 | The routes of `deploy/routes/user-service.json` and an anonymous, uncached `GET /version.json`, on the host `api` | api-gateway-service and the edge | public traffic, item 7 |
 | 12 | A pass at Cloudflare for the runners of GitHub to the host `api`, which answered them with 403 on 2026-12-23 | the edge | the suites after a deploy |
 | 13 | The commit status of the suites (`deploy` / `verify`): the permission "Commit statuses: write" of the release App, then the variable `DEPLOY_STATUS_ENABLED` | 926 and the owner | S14.14 |
 | 14 | `user-service` in the variable `DEPLOYED_VERIFY_REQUIRED`, after a few green runs. Without it a red suite stops no promotion | 926 and the owner | S14.14, production |
-| 15 | `promote.yml`, `release-pr.yml` and `service-rollback.yml` for a second service. The promotion also refuses while the availability record of the service is not signed: nothing checks that today | release scripts | S14.13, production |
+| 15 | `promote.yml` and `service-rollback.yml` for `user-service`; both offer only `website` and `crm`. The promotion also refuses while the availability record of the service is not signed: nothing checks that today | release scripts | S14.13, production |
 | 16 | More than 100 MB for Valkey before a second service uses it | 902 | the second service |
 | 17 | An archive of the audit log for 400 days | planned nowhere | S14.18 in production |
 
@@ -208,8 +208,8 @@ A full SHA does not prove that a commit belongs to the organisation. Who approve
 
 ## Differences from the texts of the epic
 
-- `release-pr.yml`, `promote.yml` and the release baselines of bootstrap-infrastructure name the service `website`. They need a second service before a release of this one can be recorded or promoted.
-- The release check of bootstrap-infrastructure lets the version bot change only `CHANGELOG.md` and the version in `package.json`. The bot of this repository changes `CHANGELOG.md`, `Cargo.toml` and `Cargo.lock`. Until the check accepts a change of the version lines there, **the first version commit after the baseline blocks every later release**.
+- `promote.yml` and `service-rollback.yml` of bootstrap-infrastructure offer only `website` and `crm`. Pull request 910 adds this service to `release-pr.yml`, so a release can be recorded after it, but not promoted yet (item 15 of [the list](#what-the-platform-still-has-to-add)).
+- The release check on `main` of bootstrap-infrastructure lets the version bot change only `CHANGELOG.md` and the version in `package.json`. The bot of this repository changes `CHANGELOG.md`, `Cargo.toml` and `Cargo.lock`, which only pull request 910 accepts: without it **the first version commit after the baseline blocks every later release**.
 - The sealed values are in the values files, not in a folder of their own as in website, because the chart checks there that none is missing or in plain text.
 - The outbox relay and the mail relay share one Deployment with two containers, as the rewrite decided. The consumer has its own.
 - The canary is judged by metrics, because the admission policy refuses a k6 Job of the Rollouts controller. The k6 and Schemathesis Jobs run after the sync.
@@ -220,9 +220,10 @@ A full SHA does not prove that a commit belongs to the organisation. Who approve
 1. The platform provides the prerequisites above.
 2. The owner seals the values and replaces `<account>` ([secrets.md](secrets.md#sealing-a-value)). `python3 scripts/service/platform-readiness.py --env test` must pass.
 3. The owner creates the Environment `publish` (only `main`) with `COSIGN_PRIVATE_KEY` and `COSIGN_PASSWORD`, and only then sets the variable `USER_SERVICE_PUBLISH_ENABLED` to `true`: GitHub creates a missing Environment without protection.
-4. The next merge to `main` publishes a digest. The release App records it in `deploy/chart/release.yaml`, and Argo CD deploys it.
-5. The migrate Job runs, the pods start and the gate Jobs run. The first start records the fingerprints of the keys. The Jobs `smoke` and `schemathesis` pass; `k6-smoke` **fails this once**, because its OAuth client cannot exist before the tables do.
-6. A maintainer creates that client in the database of test and syncs again. The identifier has at most 32 characters (a UUID with dashes is too long). The identifier and the secret are the two values sealed under `sealedSecrets.smokeClient`; the table takes the SHA-256 of the secret in lower-case hexadecimal, never the secret:
+4. The next merge to `main` publishes a digest. The owner makes the two new packages, image and chart, public. Then the owner creates the rulesets that let only the App `vilna-release` change `deploy/chart/release.yaml`, and only after that installs the App on this repository; both steps are in the launch guide that pull request 910 adds to bootstrap-infrastructure (step 6).
+5. The release App records it in `deploy/chart/release.yaml`, and Argo CD deploys it.
+6. The migrate Job runs, the pods start and the gate Jobs run. The first start records the fingerprints of the keys. The Jobs `smoke` and `schemathesis` pass; `k6-smoke` **fails this once**, because its OAuth client cannot exist before the tables do.
+7. A maintainer creates that client in the database of test and syncs again. The identifier has at most 32 characters (a UUID with dashes is too long). The identifier and the secret are the two values sealed under `sealedSecrets.smokeClient`; the table takes the SHA-256 of the secret in lower-case hexadecimal, never the secret:
 
    ```sql
    INSERT INTO oauth2_clients (identifier, name, secret, redirect_uris, grants, scopes, active, allow_plain_text_pkce)

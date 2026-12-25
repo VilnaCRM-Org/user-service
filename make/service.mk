@@ -1,6 +1,6 @@
 # Targets of this service that the template does not have. Documented in docs/make-targets-service.md.
 
-.PHONY: pooler-safety migration-lint integration-tests-pooler no-emf no-legacy no-legacy-selftest secret-isolation service-checks flags-lint image-runtime-test helm-test observability-lint check-gate-lanes routes-drift dlq-retention dlq-retention-selftest release-ci-check-selftest image-findings-issue-selftest test-modules toolchain-copies ensure-secured-valkey schema-compat schema-compat-selftest test-deployed-smoke test-deployed-smoke-prod-safe test-deployed-schemathesis test-deployed-schemathesis-prod-safe soak-check-selftest platform-activation
+.PHONY: pooler-safety migration-lint integration-tests-pooler no-emf no-legacy no-legacy-selftest secret-isolation service-checks flags-lint image-runtime-test helm-test observability-lint check-gate-lanes routes-drift dlq-retention dlq-retention-selftest release-ci-check-selftest image-findings-issue-selftest test-modules toolchain-copies ensure-secured-valkey schema-compat schema-compat-selftest test-deployed-smoke test-deployed-smoke-prod-safe test-deployed-schemathesis test-deployed-schemathesis-prod-safe soak-check-selftest deployed-suite-selftest platform-activation
 
 pooler-safety: ## Fail when SQL in the sources or migrations needs session state behind a transaction pooler, then self-test the exception
 	python3 scripts/service/pooler-safety.py
@@ -51,6 +51,9 @@ release-ci-check-selftest: ## Prove that the publish precondition of release-ima
 platform-activation: ## Fail when a prepared file of deploy/platform-activation no longer fits the repository, then self-test the check
 	python3 scripts/service/platform-activation.py
 	python3 scripts/service/test_platform_activation.py
+
+deployed-suite-selftest: ## Prove which addresses the suites of the deployed site refuse and what they send to production
+	python3 scripts/service/test_deployed_suite.py
 
 soak-check-selftest: ## Prove that the memory gate of publish.yml fails without a recent green soak of every scenario
 	python3 scripts/service/test_soak_check.py
@@ -154,7 +157,7 @@ secret-isolation: ## Fail when a pull-request job has a write token, a secret or
 
 # The gate of the service workflow (story 16.4). helm-test and observability-lint need Docker, routes-drift builds
 # the service. The cheap greps run first.
-SERVICE_CHECKS := pooler-safety migration-lint test-modules toolchain-copies no-emf no-legacy no-legacy-selftest secret-isolation flags-lint check-gate-lanes dlq-retention dlq-retention-selftest schema-compat-selftest release-ci-check-selftest image-findings-issue-selftest soak-check-selftest platform-activation helm-test observability-lint routes-drift
+SERVICE_CHECKS := pooler-safety migration-lint test-modules toolchain-copies no-emf no-legacy no-legacy-selftest secret-isolation flags-lint check-gate-lanes dlq-retention dlq-retention-selftest schema-compat-selftest release-ci-check-selftest image-findings-issue-selftest soak-check-selftest deployed-suite-selftest platform-activation helm-test observability-lint routes-drift
 
 service-checks: ## Run the checks of this service: pooler safety, migration lint, no-EMF, no-legacy, secret isolation, flags, gate lanes, chart tests, promtool, route drift
 	@for target in $(SERVICE_CHECKS); do \

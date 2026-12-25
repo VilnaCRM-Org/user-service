@@ -76,6 +76,12 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: python3 scripts/service/release-ci-check.py --repo "$GITHUB_REPOSITORY" --commit "$GITHUB_SHA" --timeout 2400
 
+      # Once more: a failed job can be started again days after the first one read the soak.
+      - name: Require a recent soak within the memory budgets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/service/soak-check.py --repo "$GITHUB_REPOSITORY"
+
   # The job is named `release`, because only a release job may write packages (rule (a) of make validate-invariants).
   release:
     name: Build, sign and push

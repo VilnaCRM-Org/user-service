@@ -40,8 +40,13 @@ def job_results(repo, run_id, run=output_of):
     return {words[1]: conclusion for words, conclusion in names if len(words) == 2 and words[0] == "Soak"}
 
 
-def on_main(repo, sha, run=output_of):
-    answer = json.loads(run("gh", "api", f"repos/{repo}/compare/main...{sha}?per_page=1"))
+def head_of_main(repo, run=output_of):
+    """The commit of the branch: a comparison with the name `main` could mean a tag."""
+    return json.loads(run("gh", "api", f"repos/{repo}/git/ref/heads/main"))["object"]["sha"]
+
+
+def on_main(repo, head, sha, run=output_of):
+    answer = json.loads(run("gh", "api", f"repos/{repo}/compare/{head}...{sha}?per_page=1"))
     return answer["status"] in ("identical", "behind")
 
 
@@ -53,15 +58,19 @@ def problem(repo, wanted, now, max_age, run=output_of):
         for row in json.loads(run("gh", "api", query))["workflow_runs"]
         if row["event"] in ("schedule", "workflow_dispatch") and row["head_branch"] == "main"
     ]
+    head = head_of_main(repo, run)
     for row in sorted(runs, key=lambda entry: entry["created_at"], reverse=True):
-        if not on_main(repo, row["head_sha"], run):
-            continue
-        if row["status"] != "completed":
-            # Only the first attempt has no result of its own yet; a later one repeats a run that somebody did not accept.
-            if row["run_attempt"] > 1:
-                return f"the soak {row['html_url']} is being repeated"
+        if not on_main(repo, head, row["head_sha"], run):
             continue
         results = job_results(repo, row["id"], run)
+        if row["status"] != "completed":
+            # A first attempt decides nothing yet unless a scenario failed already; a later one repeats a run that
+            # somebody did not accept.
+            if row["run_attempt"] > 1:
+                return f"the soak {row['html_url']} is being repeated"
+            if "failure" in results.values():
+                return f"the soak {row['html_url']} still runs, and a scenario failed"
+            continue
         failed = sorted(name for name, conclusion in results.items() if conclusion != "success")
         if failed or row["conclusion"] != "success":
             return f"the soak {row['html_url']} did not pass ({', '.join(failed) or row['conclusion']})"

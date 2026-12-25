@@ -41,7 +41,10 @@ def verdict(*runs):
         if "/workflows/" in path:
             assert "status=" not in path, "a run that is repeated would be left out"
             return json.dumps({"workflow_runs": [row for row, _ in runs]})
+        if path.endswith("/git/ref/heads/main"):
+            return json.dumps({"object": {"sha": "a" * 40}})
         if "/compare/" in path:
+            assert f"/compare/{'a' * 40}..." in path, "a tag may be called main too"
             return json.dumps({"status": "diverged" if "f" * 40 in path else "behind"})
         jobs = next(jobs for row, jobs in runs if f"/runs/{row['id']}/" in path)
         named = [{"name": f"Soak {name}", "conclusion": result} for name, result in jobs.items()]
@@ -90,6 +93,10 @@ class Gate(unittest.TestCase):
         running = soak(2, 12, {}, None, status="in_progress")
         self.assertEqual(verdict(running), 1)
         self.assertEqual(verdict(soak(1, 10), running), 0)
+
+    def test_a_failed_scenario_counts_while_the_others_still_run(self):
+        running = soak(2, 12, {**dict.fromkeys(ALL), ALL[0]: "failure"}, None, status="in_progress")
+        self.assertEqual(verdict(soak(1, 10), running), 1)
 
     def test_a_commit_that_is_not_on_main_does_not_count(self):
         self.assertEqual(verdict(soak(1, 10, head_sha="f" * 40)), 1)

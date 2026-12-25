@@ -110,6 +110,11 @@ def case_no_exposure_flag(tree):
     return run_tree(tree, 1, f"{FLAG} is not defined")
 
 
+def case_flag_of_another_service(tree):
+    tree.edit("test.yaml", lambda d: d.__setitem__("website.banner", {"variations": {"on": True, "off": False}, "defaultRule": {"variation": "off"}}))
+    return run_tree(tree, 1, "website.banner: the name of a flag of this service starts with `user-service.`")
+
+
 def case_wrong_ladder(tree):
     tree.edit("test.yaml", lambda d: d[FLAG]["metadata"].__setitem__("exposureLadder", ["qa", 1, 10]))
     return run_tree(tree, 1, "must declare metadata.exposureLadder")
@@ -181,6 +186,7 @@ CASES = [
     ("a flag whose default rule serves the on variation fails", case_default_serves_on),
     ("a flag without a default rule fails", case_no_default_rule),
     ("a file without the exposure flag fails", case_no_exposure_flag),
+    ("a flag with the name of another service fails", case_flag_of_another_service),
     ("a wrong ladder fails", case_wrong_ladder),
     ("a flag that the code reads and no file defines fails", case_code_reads_undefined_flag),
     ("a flag that the code reads and a file defines passes", case_code_reads_defined_flag),
