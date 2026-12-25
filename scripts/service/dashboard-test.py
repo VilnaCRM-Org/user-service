@@ -58,6 +58,12 @@ def release(web, worker, ready, listening=True, working=True):
     return names, series
 
 
+def without(entry, *parts):
+    """A release without the series that hold every one of `parts`."""
+    names, series = entry
+    return names, [s for s in series if not all(part in s[0] for part in parts)]
+
+
 def case(expr, service, samples):
     for name, value in (("$namespace", "users"), ("$service", service), ("$__rate_interval", "5m")):
         expr = expr.replace(name, value)
@@ -110,7 +116,13 @@ def main(argv):
     ledger = release("ledger-web", "ledger-worker-outbox", (True, False, False))
     stopped = release("accounts-web", "accounts-worker-outbox", (True, True, False), working=False)
     renamed, named = scraped("accounts-worker-outbox", 1), deployment("rel-user-service-worker-outbox", 1)
+    # kube-state-metrics lacks the owner of the worker pod, or the availability of the Deployments.
+    unowned = without(default, "kube_pod_owner{", f'pod="{default[0][3]}"')
+    uncounted = without(default, DEPLOYMENT)
     tests = [
+        scenario(targets, "a worker pod without an owner series", [unowned], ".*", default[0][:3], (2, 1), [named]),
+        scenario(targets, "pod owners without Deployment availability", [uncounted], ".*", default[0], (2, 1),
+                 [scraped("rel-user-service-worker-outbox", 1)]),
         scenario(targets, "a renamed release, all services", [accounts], ".*", accounts[0], (2, 1), [renamed]),
         scenario(targets, "a renamed release, its service", [accounts], "accounts-web-metrics", accounts[0], (2, 1),
                  [renamed]),
