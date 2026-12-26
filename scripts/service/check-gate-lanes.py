@@ -37,8 +37,10 @@ SPEC = Path(".github/openapi-spec/spec.yaml")
 WORKFLOWS = Path(".github/workflows")
 # The test lanes that must stay listed, per workflow, with the event that has to start it.
 CI_LANES = {
-    "tests.yml": ("pull_request", ("tests-with-coverage", "doc-tests", "e2e-tests", "image-scan", "schemathesis-validate",
-                                   "smoke-load-tests")),
+    "tests.yml": (
+        "pull_request",
+        ("tests-with-coverage", "doc-tests", "e2e-tests", "image-scan", "schemathesis-validate", "smoke-load-tests"),
+    ),
     "quality.yml": ("pull_request", ("service-checks", "validate-contract-snapshots")),
     "repository.yml": ("pull_request", ("lint-load-tests", "validate-openapi-spec")),
     "change-control.yml": ("pull_request", ("openapi-diff", "graphql-diff")),
@@ -50,8 +52,8 @@ PUSHED = "(github.event_name == 'pull_request' || github.event.before != '000000
 RUNS_ON = "!cancelled()"
 CONDITIONS = {"", CHANGED, RUNS_ON}
 # Conditions that only the named lane may have, because each of them can leave a lane out: the contract diffs ask a step
-# of their own job for the change detection; `schemathesis` and the aggregator of the smoke shards run also after a failed need and fail on
-# a draft; the scheduled lanes belong to the weekly or the nightly start of their workflow.
+# of their own job for the change detection; `schemathesis` and the aggregator of the smoke shards run also after a
+# failed need and fail on a draft; the scheduled lanes belong to the weekly or the nightly start of their workflow.
 DIFF = f"{RUNS_ON} && steps.detect.outputs.code == 'true' && {PUSHED}"
 WEEKLY = "github.event.schedule != '30 22 * * *'"
 NIGHTLY = "needs.nightly-plan.outputs.needed == 'true'"
@@ -114,21 +116,21 @@ def binding(node, allowed):
     return node.get("continue-on-error", False) is False and condition(node) in allowed
 
 
+def line_targets(line):
+    """The targets of one `make` command whose exit status reaches the step."""
+    match = MAKE_LINE.match(line.strip())
+    words = match.group(1).split() if match else []
+    if any(word.startswith("-") for word in words):
+        return set()
+    return {word for word in words if "=" not in word}
+
+
 def made_targets(workflow, allowed):
     """The make targets that a step of a binding job runs with their exit status kept."""
-    targets = set()
-    for job in (workflow.get("jobs") or {}).values():
-        if not binding(job, allowed):
-            continue
-        for step in job.get("steps") or []:
-            if not binding(step, allowed):
-                continue
-            for line in str(step.get("run", "")).splitlines():
-                match = MAKE_LINE.match(line.strip())
-                words = match.group(1).split() if match else []
-                if not any(word.startswith("-") for word in words):
-                    targets.update(word for word in words if "=" not in word)
-    return targets
+    jobs = [job for job in (workflow.get("jobs") or {}).values() if binding(job, allowed)]
+    steps = [step for job in jobs for step in job.get("steps") or [] if binding(step, allowed)]
+    lines = [line for step in steps for line in str(step.get("run", "")).splitlines()]
+    return set().union(*map(line_targets, lines))
 
 
 def triggered(workflow, event):
