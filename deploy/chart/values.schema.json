@@ -738,7 +738,8 @@
             "mailBacklog": { "type": "integer", "minimum": 1 },
             "consumerLag": { "type": "integer", "minimum": 1 },
             "signinFailures": { "type": "integer", "minimum": 1 },
-            "accountLockouts": { "type": "integer", "minimum": 1 }
+            "accountLockouts": { "type": "integer", "minimum": 1 },
+            "openConnections": { "type": "integer", "minimum": 1 }
           }
         }
       }

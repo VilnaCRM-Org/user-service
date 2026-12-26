@@ -386,3 +386,46 @@ async fn a_store_that_fails_answers_503_to_a_service_token(pool: PgPool) {
 
     assert_eq!(batch(router, &token).await, StatusCode::SERVICE_UNAVAILABLE);
 }
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn a_request_authenticates_its_client_in_one_way_only(pool: PgPool) {
+    seed(&pool).await;
+    let both = post(
+        app(pool.clone()),
+        "application/x-www-form-urlencoded",
+        Some(BASIC),
+        "grant_type=client_credentials&client_secret=ClientCredSecret",
+    )
+    .await;
+    let other_client = post(
+        app(pool.clone()),
+        "application/x-www-form-urlencoded",
+        Some(BASIC),
+        "grant_type=client_credentials&client_id=another",
+    )
+    .await;
+    let same_client = post(
+        app(pool.clone()),
+        "application/x-www-form-urlencoded",
+        Some(BASIC),
+        "grant_type=client_credentials&client_id=ClientCredId",
+    )
+    .await;
+
+    for (status, body) in [&both, &other_client] {
+        assert_eq!(*status, StatusCode::BAD_REQUEST);
+        assert_eq!(body["error"], "invalid_request");
+    }
+    assert_eq!(same_client.0, StatusCode::OK);
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn a_confidential_client_without_a_secret_is_an_invalid_request(pool: PgPool) {
+    seed(&pool).await;
+    let request = format!(r#"{{"grant_type":"client_credentials","client_id":"{CLIENT_ID}"}}"#);
+
+    let (status, body) = post(app(pool), "application/json", None, &request).await;
+
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(body["error"], "invalid_request");
+}

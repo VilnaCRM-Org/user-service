@@ -87,7 +87,7 @@ async fn pending_steps(store: &dyn SessionStore) {
     let _answer = store.find_pending_two_factor("p", now).await;
     let _answer = store.consume_pending_two_factor("p", now).await;
     let _answer = store.reserve_pending_attempt("p", now, 5).await;
-    let _answer = store.delete_pending_two_factor("p").await;
+    let _answer = store.release_pending_attempt("p").await;
 }
 
 /// Calls every operation of `users` once and drops the answers.

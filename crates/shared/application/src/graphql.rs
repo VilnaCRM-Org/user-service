@@ -8,6 +8,7 @@ pub mod error;
 pub mod finalize;
 pub mod introspection;
 pub mod iterable;
+pub mod mutation_limit;
 
 pub use connection::{CursorConnection, Edge, PageInfo, Resource};
 pub use cursor::{PageArgs, Window};
@@ -15,3 +16,4 @@ pub use error::problem_to_error;
 pub use finalize::{Finalize, MAX_COMPLEXITY, MAX_DEPTH};
 pub use introspection::ForbidIntrospection;
 pub use iterable::Iterable;
+pub use mutation_limit::{MutationLimit, TOO_MANY_MUTATIONS};

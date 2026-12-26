@@ -64,6 +64,7 @@ where
         listener,
         telemetry::management_router(registry),
         serve::MANAGEMENT_HEADER_READ_TIMEOUT,
+        None,
         stopping,
     );
     let outcome = work.await;

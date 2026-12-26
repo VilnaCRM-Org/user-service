@@ -72,12 +72,12 @@ spec:
       startupProbe:
         httpGet:
           path: /healthz
-          port: http
+          port: management
         {{- toYaml .Values.probes.startup | nindent 8 }}
       livenessProbe:
         httpGet:
           path: /healthz
-          port: http
+          port: management
         {{- toYaml .Values.probes.liveness | nindent 8 }}
       readinessProbe:
         httpGet:
@@ -151,6 +151,7 @@ source. The schema of the library checks the static keys under `vilna-service`; 
 {{- define "user-service.libraryValues" -}}
 {{- $v := deepCopy (index .Values "vilna-service") -}}
 {{- $l := .Values.lifecycle -}}
+{{- /* The library only knows the API port; the probes of user-service.webPodTemplate replace these in the Rollout. */ -}}
 {{- $probes := dict -}}
 {{- range $kind, $path := dict "startup" "/healthz" "liveness" "/healthz" "readiness" "/api/health" -}}
 {{- $_ := set $probes $kind (merge (dict "path" $path "port" "http") (deepCopy (index $.Values.probes $kind))) -}}

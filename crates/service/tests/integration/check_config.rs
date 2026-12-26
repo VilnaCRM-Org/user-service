@@ -176,6 +176,11 @@ fn production_refuses_an_empty_or_development_secret_and_never_prints_it(
     "0123456789012345678901234567890",
     "must be at least 32 bytes long in prod"
 )]
+#[case::padded_app_secret(
+    "APP_SECRET",
+    "   012345678901234567890123456789    ",
+    "must be at least 32 bytes long in prod"
+)]
 #[case::two_factor_not_base64(
     "TWO_FACTOR_ENCRYPTION_KEY",
     "integration-test-two-factor-key-not-b64",

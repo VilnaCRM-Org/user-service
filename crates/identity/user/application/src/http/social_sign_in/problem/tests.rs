@@ -197,3 +197,13 @@ async fn an_unavailable_lockout_store_asks_the_client_to_wait() {
     assert_eq!(retry.as_deref(), Some("5"));
     assert_eq!(body["error_code"], "temporarily_unavailable");
 }
+
+#[test]
+fn a_hash_refused_as_busy_is_503_with_retry_after() {
+    let busy = user_domain::credential::HashingFailed::busy();
+
+    let response = of_social(SocialSignInError::Hashing(busy));
+
+    assert_eq!(response.status(), 503);
+    assert_eq!(response.headers()["retry-after"], "1");
+}

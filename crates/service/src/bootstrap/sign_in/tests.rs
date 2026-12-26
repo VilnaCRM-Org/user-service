@@ -217,8 +217,8 @@ impl SessionStore for Steps {
         Ok(None)
     }
 
-    async fn delete_pending_two_factor(&self, _id: &str) -> Result<bool, SessionStoreError> {
-        Ok(false)
+    async fn release_pending_attempt(&self, _id: &str) -> Result<(), SessionStoreError> {
+        Ok(())
     }
 }
 
@@ -343,7 +343,7 @@ async fn the_store_double_answers_empty_to_the_rest() {
             .unwrap()
             .is_none()
     );
-    assert!(!store.delete_pending_two_factor("p").await.unwrap());
+    store.release_pending_attempt("p").await.unwrap();
 }
 
 fn kv() -> Arc<FakeKeyValueStore> {

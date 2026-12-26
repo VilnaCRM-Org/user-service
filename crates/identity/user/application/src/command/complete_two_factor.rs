@@ -204,7 +204,7 @@ impl CompleteTwoFactorHandler {
             .find_pending_two_factor(&request.pending_session_id, now)
             .await?
             .ok_or(CompleteTwoFactorError::SessionExpired)?;
-        let attempts = self.reserve_attempt(&pending, now).await?;
+        self.reserve_attempt(&pending, now).await?;
         let user = self
             .ports
             .users
@@ -212,7 +212,7 @@ impl CompleteTwoFactorHandler {
             .await?
             .filter(User::is_two_factor_enabled)
             .ok_or(CompleteTwoFactorError::SessionExpired)?;
-        let accepted = self.checked(&pending, attempts, &user, request).await?;
+        let accepted = self.checked(&pending, &user, request).await?;
         // Only the request that ends the pending step may spend the code: a parallel request that
         // lost the step must not burn a recovery code and get no session for it.
         if !self
@@ -239,7 +239,6 @@ impl CompleteTwoFactorHandler {
     async fn checked(
         &self,
         pending: &PendingTwoFactor,
-        attempts: u32,
         user: &User,
         request: &CompleteTwoFactorRequest,
     ) -> Result<Accepted, CompleteTwoFactorError> {
@@ -250,13 +249,13 @@ impl CompleteTwoFactorHandler {
             .await
         {
             Ok(accepted) => Ok(accepted),
-            Err(TwoFactorError::CodeInvalid) => {
-                Err(self.rejected(pending, attempts, user, request).await?)
-            }
+            Err(TwoFactorError::CodeInvalid) => Err(self.rejected(user, request)),
             Err(TwoFactorError::TooManyAttempts { retry_after }) => {
                 Err(self.locked_out(user, request, retry_after))
             }
             Err(TwoFactorError::Unavailable { retry_after }) => {
+                // The hasher was busy and no code was looked at: the attempt is not used up.
+                self.release_attempt(&pending.id).await;
                 Err(CompleteTwoFactorError::Unavailable { retry_after })
             }
             Err(other) => Err(CompleteTwoFactorError::Failed(
@@ -265,38 +264,36 @@ impl CompleteTwoFactorHandler {
         }
     }
 
+    /// Gives a reserved attempt back. A failure is logged only: the answer stays the busy one.
+    async fn release_attempt(&self, id: &str) {
+        let released = self.sessions.release_pending_attempt(id).await;
+        released.unwrap_or_else(log_release_failure);
+    }
+
     /// Reserves an attempt before the code is looked at, in one atomic step: of parallel requests
-    /// on one step at most `MAX_FAILED_ATTEMPTS` get one and verify a code. The count includes
-    /// this attempt.
+    /// on one step at most `MAX_FAILED_ATTEMPTS` get one and verify a code. A step without an
+    /// attempt left stays stored until it is looked up no more.
     async fn reserve_attempt(
         &self,
         pending: &PendingTwoFactor,
         now: SystemTime,
-    ) -> Result<u32, CompleteTwoFactorError> {
+    ) -> Result<(), CompleteTwoFactorError> {
         self.sessions
             .reserve_pending_attempt(&pending.id, now, MAX_FAILED_ATTEMPTS)
             .await?
+            .map(|_attempts| ())
             .ok_or(CompleteTwoFactorError::SessionExpired)
     }
 
-    /// Ends the step when the reserved attempt was the last, writes the event and answers the
-    /// error of the request; the wrong code is already counted by the reservation.
-    async fn rejected(
-        &self,
-        pending: &PendingTwoFactor,
-        attempts: u32,
-        user: &User,
-        request: &CompleteTwoFactorRequest,
-    ) -> Result<CompleteTwoFactorError, CompleteTwoFactorError> {
-        if attempts >= MAX_FAILED_ATTEMPTS {
-            self.sessions.delete_pending_two_factor(&pending.id).await?;
-        }
+    /// Writes the event of a wrong code; the reservation has counted it already, and the one that
+    /// took the last attempt ends the step with that count.
+    fn rejected(&self, user: &User, request: &CompleteTwoFactorRequest) -> CompleteTwoFactorError {
         self.ports.audit.record(&with_client(
             AuditEvent::new(AuditKind::TwoFactorFailure, AuditSubject::User(user.id()))
                 .with_reason(REASON_INVALID_CODE),
             request,
         ));
-        Ok(CompleteTwoFactorError::CodeInvalid)
+        CompleteTwoFactorError::CodeInvalid
     }
 
     /// Answers the lock of the second factor, with the event of a refused code: the code of a
@@ -386,6 +383,10 @@ fn warning_for(remaining: u64) -> Option<String> {
 /// The event with the address of the client, when it is one.
 fn with_client(event: AuditEvent, request: &CompleteTwoFactorRequest) -> AuditEvent {
     audit::from_address(event, &request.client.ip_address)
+}
+
+fn log_release_failure(error: SessionStoreError) {
+    tracing::warn!(%error, "a second-factor attempt was not given back");
 }
 
 #[cfg(test)]

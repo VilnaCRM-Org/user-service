@@ -1576,6 +1576,18 @@ fn production_refuses_a_development_database_password() {
     }
 }
 
+#[rstest]
+#[case("APP_SECRET")]
+#[case("OAUTH_ENCRYPTION_KEY")]
+#[case("MAIL_PAYLOAD_ENCRYPTION_KEY")]
+fn production_refuses_a_development_value_with_white_space_around_it(#[case] variable: &str) {
+    let found = problems_with(&[(variable, " local-dev-only-app-secret\n")]);
+
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert_eq!(found[0].0, variable);
+    assert!(found[0].1.contains("development value"), "{found:?}");
+}
+
 #[test]
 fn production_refuses_a_stand_in_for_the_social_providers() {
     let found = problems_with(&[("OAUTH_PROVIDER_BASE_URL", "http://provider-stub:8080")]);
@@ -1899,6 +1911,32 @@ fn production_refuses_a_key_of_fewer_than_32_bytes(#[case] variable: &str) {
     assert!(found[0].1.contains("at least 32 bytes"));
     assert!(!found[0].1.contains(&short));
     config_with(&[(variable, &"x".repeat(32))]);
+}
+
+#[rstest]
+#[case("APP_SECRET")]
+#[case("OAUTH_ENCRYPTION_KEY")]
+#[case("MAIL_PAYLOAD_ENCRYPTION_KEY")]
+fn production_does_not_count_the_white_space_around_a_key(#[case] variable: &str) {
+    let padded = format!("  {}\n", "x".repeat(31));
+
+    let found = problems_with(&[(variable, &padded)]);
+
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert_eq!(found[0].0, variable);
+    assert!(found[0].1.contains("at least 32 bytes"));
+}
+
+#[test]
+fn production_accepts_a_short_credential_that_is_issued_elsewhere() {
+    config_with(&[
+        ("SMTP_USERNAME", "mailer"),
+        ("SMTP_PASSWORD", "x1"),
+        ("OAUTH_GITHUB_CLIENT_ID", "id"),
+        ("OAUTH_GITHUB_CLIENT_SECRET", "x2"),
+        ("AVATAR_S3_ACCESS_KEY_ID", "id"),
+        ("AVATAR_S3_SECRET_ACCESS_KEY", "x3"),
+    ]);
 }
 
 #[rstest]

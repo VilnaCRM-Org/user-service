@@ -283,6 +283,7 @@ fn the_exposed_metric_names_are_this_literal_catalogue() {
         ("user_service_endpoint_invocations_total", "counter"),
         ("user_service_endpoint_operations_total", "counter"),
         ("user_service_event_subscriber_failures_total", "counter"),
+        ("user_service_http_open_connections", "gauge"),
         ("user_service_http_request_duration_seconds", "histogram"),
         (
             "user_service_mail_deliveries_failed_unacknowledged",

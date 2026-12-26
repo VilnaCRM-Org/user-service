@@ -25,6 +25,7 @@ pub mod cors;
 pub mod docs;
 pub mod headers;
 pub mod passkey_gate;
+mod password_cap;
 pub mod ping;
 pub mod pipeline;
 pub mod rate_limit;

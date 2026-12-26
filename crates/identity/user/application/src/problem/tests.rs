@@ -2,12 +2,23 @@ use axum::http::StatusCode;
 use axum::http::header::WWW_AUTHENTICATE;
 use shared_application::outbox::EnvelopeError;
 use shared_domain::BusError;
+use user_domain::credential::HashingFailed;
 use user_domain::deletion::AccountRemovalError;
 use user_domain::user::UserRepositoryError;
 
+use super::confirm_password_reset::of_confirm_password_reset;
+use super::of_create;
+use super::passkey_sign_up::of_passkey_sign_up;
+use super::update_user::of_update;
 use super::{ACCESS_DENIED, access_denied, of_delete, of_read};
+use crate::command::confirm_password_reset::ConfirmPasswordResetError;
+use crate::command::create_user::CreateUserError;
 use crate::command::delete_user::UserDeletionError;
+use crate::command::passkey_sign_up::{PasskeySignUpError, PasskeySignUpFailure};
+use crate::command::set_password::SetPasswordError;
+use crate::command::update_user::UpdateUserError;
 use crate::error::UserReadError;
+use crate::graphql::set_password::of_set_password;
 
 #[test]
 fn a_missing_user_is_the_404_problem() {
@@ -161,4 +172,25 @@ fn the_insufficient_scope_answer_names_the_scope_of_the_batch() {
             .as_str()
         )
     );
+}
+
+#[test]
+fn a_hash_refused_as_busy_is_the_503_problem_of_a_write() {
+    let busy = HashingFailed::busy;
+    let problems = [
+        of_create(BusError::Handler(CreateUserError::Hashing(busy()))),
+        of_confirm_password_reset(BusError::Handler(
+            ConfirmPasswordResetError::Hashing(busy()),
+        )),
+        of_set_password(BusError::Handler(SetPasswordError::Hashing(busy()))),
+        of_update(BusError::Handler(UpdateUserError::Hashing(busy()))).into_problem(),
+        of_passkey_sign_up(PasskeySignUpError::Failed(PasskeySignUpFailure::Hashing(
+            busy(),
+        )))
+        .into_problem(),
+    ];
+
+    for problem in problems {
+        assert_eq!(problem.status, 503);
+    }
 }

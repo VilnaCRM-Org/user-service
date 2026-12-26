@@ -22,6 +22,7 @@ use crate::command::create_user_batch::{BatchOutcome, CreateUserBatch};
 use crate::http::caller::Caller;
 use crate::http::create_user::UserRegisterDto;
 use crate::http::get_user::document::UserOutput;
+use crate::http::two_factor::RetryAfterSeconds;
 use crate::problem::{access_denied, insufficient_scope_users_create, of_create, of_read};
 use crate::query::email_taken::EmailTaken;
 use input::{Entries, check_entries, check_shape};
@@ -124,6 +125,7 @@ pub async fn register(state: &BatchState, users: &[Value]) -> Result<Vec<UserOut
         (status = 403, description = "Access denied", body = Problem, content_type = "application/problem+json"),
         (status = 409, description = "Conflict", body = Problem, content_type = "application/problem+json"),
         (status = 500, description = "Internal server error", body = Problem, content_type = "application/problem+json"),
+        (status = 503, description = "The hasher is busy, retry after the delay of Retry-After", body = Problem, content_type = "application/problem+json", headers(("Retry-After" = inline(RetryAfterSeconds), description = "The seconds to wait before a retry"))),
     ),
 )]
 pub async fn create_batch_http(

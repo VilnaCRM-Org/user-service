@@ -121,6 +121,25 @@ tests:
               runbook_url: https://github.com/VilnaCRM-Org/user-service/blob/main/docs/runbooks/UserServiceTargetDown.md
 
   - interval: 1m
+    name: web pod near its connection limit
+    input_series:
+      - series: 'user_service_http_open_connections{namespace="users",service="rel-user-service-metrics",pod="rel-user-service-web-a"}'
+        values: '700x20'
+      - series: 'user_service_http_open_connections{namespace="users",service="rel-user-service-metrics",pod="rel-user-service-web-b"}'
+        values: '690x20'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: UserServiceConnectionsNearCap
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              pod: rel-user-service-web-a
+            exp_annotations:
+              summary: rel-user-service-web-a is near its connection limit
+              description: The API listener of the pod has held more connections than the alert threshold for 5 minutes.
+              runbook_url: https://github.com/VilnaCRM-Org/user-service/blob/main/docs/runbooks/UserServiceConnectionsNearCap.md
+
+  - interval: 1m
     name: web pods not ready
     input_series:
       - series: 'kube_pod_status_ready{namespace="users",pod="rel-user-service-web-a",condition="true"}'
