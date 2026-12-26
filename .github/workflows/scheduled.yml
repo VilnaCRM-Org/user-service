@@ -201,7 +201,8 @@ jobs:
     needs: mutation-plan
     if: ${{ needs.mutation-plan.outputs.count != '0' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    # Above the 45 minutes of NFR39: a part of 100 mutants at 20 to 70 s each takes up to two hours.
+    timeout-minutes: 120
     strategy:
       fail-fast: false
       matrix:
