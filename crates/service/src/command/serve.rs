@@ -259,7 +259,6 @@ async fn stop_cause(signals: Signals, guard: KeyGuard) -> Result<(), KeyChanged>
 /// dependency.
 async fn serve(config: &Config) -> Result<Shutdown, BoxError> {
     let signals = Signals::install()?;
-    warn_of_ignored_implicit_grant(config.auth.oauth_enable_implicit_grant);
     let adapters = Adapters::connect(config)?;
     let registry = Arc::clone(&adapters.metrics);
     let sampler = sampler(&adapters);
@@ -313,6 +312,7 @@ async fn serve(config: &Config) -> Result<Shutdown, BoxError> {
 
 fn start(config: &Config) -> Result<Shutdown, BoxError> {
     telemetry::init(&config.log_level, std::io::stdout)?;
+    warn_of_ignored_implicit_grant(config.auth.oauth_enable_implicit_grant);
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()?;
