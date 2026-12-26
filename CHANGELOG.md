@@ -2,6 +2,15 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## v2.14.0 (2026-12-26)
+
+### Features
+
+- **#621:** keep the API ready during a Kafka outage (#633) (2f5caea)
+
+
+- - -
+
 ## v2.13.0 (2026-12-26)
 
 ### Features
