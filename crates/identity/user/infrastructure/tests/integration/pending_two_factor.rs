@@ -138,12 +138,16 @@ async fn of_eight_parallel_reservations_on_one_step_exactly_five_succeed(
         .collect();
     counts.sort_unstable();
     assert_eq!(counts, vec![1, 2, 3, 4, 5]);
+    let used_up = store.find_pending_two_factor("p1", at(1_100)).await;
+    assert_eq!(used_up.unwrap(), None);
+    // The stored count is five: one given back leaves four.
+    store.release_pending_attempt("p1").await.unwrap();
     let found = store
         .find_pending_two_factor("p1", at(1_100))
         .await
         .unwrap()
         .unwrap();
-    assert_eq!(found.failed_attempts, 5);
+    assert_eq!(found.failed_attempts, 4);
 }
 
 #[sqlx::test(migrator = "MIGRATOR")]
