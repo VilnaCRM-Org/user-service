@@ -41,6 +41,7 @@ pub(crate) enum Failing {
     Find,
     Consume,
     CountFailure,
+    Release,
     Delete,
     InsertSession,
     InsertToken,
@@ -255,6 +256,7 @@ impl SessionStore for PendingSessions {
     }
 
     async fn release_pending_attempt(&self, id: &str) -> Result<(), SessionStoreError> {
+        self.refuse(Failing::Release)?;
         for pending in locked(&self.pending)
             .iter_mut()
             .filter(|step| step.id == id)

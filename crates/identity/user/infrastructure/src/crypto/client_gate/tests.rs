@@ -3,7 +3,7 @@ use std::sync::{Arc, LazyLock, mpsc};
 use user_domain::credential::{HashingFailed, PasswordHasher as _, RecoveryCodeHasher as _};
 
 use super::{ClientGate, ClientName, Place, RequestWork, admit, note_busy, scoped};
-use crate::crypto::password::limiter_for_tests;
+use crate::crypto::password::{hash_limiter_for_tests, limiter_for_tests};
 use crate::crypto::{Argon2PasswordHasher, Argon2RecoveryCodeHasher};
 
 fn request(gate: &Arc<ClientGate>, client: &str) -> Arc<RequestWork> {
@@ -65,6 +65,22 @@ async fn the_end_of_the_last_hash_frees_the_place_while_the_request_goes_on() {
 }
 
 #[tokio::test]
+async fn a_request_that_had_a_place_gets_one_again_over_the_cap() {
+    let gate = Arc::new(ClientGate::new(1));
+    let (first, second) = (request(&gate, "a"), request(&gate, "a"));
+    drop(admitted(&first).await.unwrap());
+    let taken = admitted(&second).await.unwrap();
+
+    let again = admitted(&first).await.unwrap();
+
+    assert!(taken.is_some() && again.is_some());
+    assert!(!first.refused());
+    assert!(admitted(&request(&gate, "a")).await.is_err());
+    drop((taken, again));
+    assert_eq!(gate.clients(), 0);
+}
+
+#[tokio::test]
 async fn a_client_that_cannot_be_told_from_others_is_not_capped() {
     let gate = Arc::new(ClientGate::new(1));
     let works = [(); 3].map(|()| RequestWork::new(Arc::clone(&gate), None));
@@ -113,7 +129,7 @@ async fn every_hash_and_check_over_the_cap_is_refused() {
 
 /// Starts `hash` inside a request and drops it while its computation is queued behind a blocked
 /// blocking thread: the place of the client stays taken until the computation has run.
-async fn dropped_mid_hash<F: Future>(hash: F) {
+async fn dropped_mid_hash<F: Future>(hash: F, takes_a_hash_share: bool) {
     let (release, waiting) = mpsc::channel::<()>();
     let blocker = tokio::task::spawn_blocking(move || waiting.recv());
     let gate = Arc::new(ClientGate::new(1));
@@ -127,6 +143,7 @@ async fn dropped_mid_hash<F: Future>(hash: F) {
     }
     let while_computing = gate.clients();
     let free = limiter_for_tests().available_permits();
+    let free_share = hash_limiter_for_tests().available_permits();
 
     release.send(()).unwrap();
     blocker.await.unwrap().unwrap();
@@ -136,6 +153,10 @@ async fn dropped_mid_hash<F: Future>(hash: F) {
     assert_eq!(while_computing, 1);
     assert_eq!(gate.clients(), 0);
     assert!(free < limiter_for_tests().available_permits());
+    let held_share = hash_limiter_for_tests()
+        .available_permits()
+        .saturating_sub(free_share);
+    assert_eq!(held_share, usize::from(takes_a_hash_share));
 }
 
 #[test]
@@ -149,9 +170,9 @@ fn a_hash_whose_request_is_gone_keeps_its_places_until_it_ends() {
         .unwrap();
 
     runtime.block_on(async {
-        dropped_mid_hash(passwords.hash("Passw0rd!")).await;
-        dropped_mid_hash(passwords.verify(&hash, "Passw0rd!")).await;
-        dropped_mid_hash(codes.hash("code")).await;
-        dropped_mid_hash(codes.matches("code", &hash)).await;
+        dropped_mid_hash(passwords.hash("Passw0rd!"), true).await;
+        dropped_mid_hash(passwords.verify(&hash, "Passw0rd!"), false).await;
+        dropped_mid_hash(codes.hash("code"), false).await;
+        dropped_mid_hash(codes.matches("code", &hash), false).await;
     });
 }

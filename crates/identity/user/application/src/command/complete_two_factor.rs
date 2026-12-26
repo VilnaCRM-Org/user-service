@@ -258,13 +258,19 @@ impl CompleteTwoFactorHandler {
             }
             Err(TwoFactorError::Unavailable { retry_after }) => {
                 // The hasher was busy and no code was looked at: the attempt is not used up.
-                self.sessions.release_pending_attempt(&pending.id).await?;
+                self.release_attempt(&pending.id).await;
                 Err(CompleteTwoFactorError::Unavailable { retry_after })
             }
             Err(other) => Err(CompleteTwoFactorError::Failed(
                 CompleteTwoFactorFailure::Code(other),
             )),
         }
+    }
+
+    /// Gives a reserved attempt back. A failure is logged only: the answer stays the busy one.
+    async fn release_attempt(&self, id: &str) {
+        let released = self.sessions.release_pending_attempt(id).await;
+        released.unwrap_or_else(log_release_failure);
     }
 
     /// Reserves an attempt before the code is looked at, in one atomic step: of parallel requests
@@ -388,6 +394,10 @@ fn warning_for(remaining: u64) -> Option<String> {
 /// The event with the address of the client, when it is one.
 fn with_client(event: AuditEvent, request: &CompleteTwoFactorRequest) -> AuditEvent {
     audit::from_address(event, &request.client.ip_address)
+}
+
+fn log_release_failure(error: SessionStoreError) {
+    tracing::warn!(%error, "a second-factor attempt was not given back");
 }
 
 #[cfg(test)]

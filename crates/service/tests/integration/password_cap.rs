@@ -6,10 +6,12 @@
 use std::future::Future;
 use std::net::SocketAddr;
 use std::pin::Pin;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, mpsc};
 use std::task::Poll;
 use std::time::{Duration, SystemTime};
 
+use async_trait::async_trait;
 use axum::Router;
 use axum::body::Body;
 use axum::extract::ConnectInfo;
@@ -36,8 +38,12 @@ use test_support::kv::FakeKeyValueStore;
 use test_support::object_store::FakeObjectStore;
 use test_support::probe::StubProbe;
 use test_support::registrations::InMemoryRegistrations;
-use test_support::users::InMemoryUsers;
+use test_support::sessions::InMemorySessions;
+use test_support::users::{InMemoryUsers, record};
+use tokio::sync::Notify;
 use tower::ServiceExt as _;
+use user_domain::credential::{HashingFailed, PasswordHasher};
+use user_domain::user::UserRecord;
 use user_infrastructure::cache::CachedUserRepository;
 use user_infrastructure::crypto::Argon2PasswordHasher;
 use user_infrastructure::jwt::{JwtIssuer, JwtSettings, JwtVerifier};
@@ -47,7 +53,99 @@ const OTHER: &str = "203.0.113.8";
 /// An address of the trusted network of the tests: the gateway itself.
 const GATEWAY: &str = "10.0.0.1";
 
-fn config() -> Config {
+const PHP_EMAIL: &str = "php@example.com";
+const PHP_PASSWORD: &str = "rasmuslerdorf";
+/// A hash of `PHP_PASSWORD` that PHP's `password_hash` produced, from the PHP manual (cost 7).
+const PHP_HASH: &str = "$2y$07$BCryptRequires22Chrcte/VlQH0piJtjXl.0t1XkA8pw9dMXTpOq";
+
+/// A hasher that holds its second computation back until the test lets it go on.
+#[derive(Debug)]
+struct PausedSecond {
+    inner: Argon2PasswordHasher,
+    calls: AtomicUsize,
+    reached: Notify,
+    resume: Notify,
+}
+
+impl PausedSecond {
+    async fn before_computation(&self) {
+        if self.calls.fetch_add(1, Ordering::SeqCst) == 1 {
+            self.reached.notify_one();
+            self.resume.notified().await;
+        }
+    }
+}
+
+#[async_trait]
+impl PasswordHasher for PausedSecond {
+    async fn hash(&self, plain_password: &str) -> Result<String, HashingFailed> {
+        self.before_computation().await;
+        self.inner.hash(plain_password).await
+    }
+
+    async fn verify(&self, hash: &str, plain_password: &str) -> Result<bool, HashingFailed> {
+        self.before_computation().await;
+        self.inner.verify(hash, plain_password).await
+    }
+
+    fn needs_rehash(&self, hash: &str) -> bool {
+        self.inner.needs_rehash(hash)
+    }
+}
+
+/// Signs in to the bcrypt account and, between its two computations, lets another request of the
+/// same client take the only place. Answers the status of the sign-in, then that of a second
+/// wrong password of the account.
+fn overtaken_between_two_hashes(password: &str) -> (StatusCode, StatusCode) {
+    run(async {
+        let hasher = Arc::new(PausedSecond {
+            inner: Argon2PasswordHasher::with_params(8, 1, 1),
+            calls: AtomicUsize::new(0),
+            reached: Notify::new(),
+            resume: Notify::new(),
+        });
+        let app = app_with(Some(Arc::<PausedSecond>::clone(&hasher)));
+        let account = |password: &str| {
+            let body = json!({ "email": PHP_EMAIL, "password": password });
+            post(ONE, "/api/signin", &body)
+        };
+        let overtaken = tokio::spawn(app.clone().oneshot(account(password)));
+        hasher.reached.notified().await;
+        let blocked = Blocked::new();
+        let other = begun(&app, sign_in(ONE)).await;
+        hasher.resume.notify_one();
+        blocked.released().await;
+        let status = overtaken.await.unwrap().unwrap().status();
+        other.await;
+        let next = app.clone().oneshot(account("wrong-again")).await.unwrap();
+        (status, next.status())
+    })
+}
+
+#[test]
+fn a_refused_password_is_answered_and_counted_once_although_the_client_is_at_the_cap() {
+    let (status, next) = overtaken_between_two_hashes("wrong");
+
+    // The account locks at the second failure: the first one was counted, and only once.
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    assert_eq!(next, StatusCode::LOCKED);
+}
+
+#[test]
+fn an_old_hash_is_replaced_although_the_client_is_at_the_cap() {
+    let (status, _) = overtaken_between_two_hashes(PHP_PASSWORD);
+
+    assert_eq!(status, StatusCode::OK);
+}
+
+fn php_account() -> UserRecord {
+    UserRecord {
+        password_hash: PHP_HASH.to_owned(),
+        ..record("018dd6ba-e901-7a8c-b27d-65d122caca6b", PHP_EMAIL)
+    }
+}
+
+fn config(lockout_attempts: &str) -> Config {
     let Command::Serve(mut args) = Cli::parse_from([
         "service",
         "serve",
@@ -59,6 +157,8 @@ fn config() -> Config {
         "0",
         "--gateway-trusted-cidrs",
         "10.0.0.0/8",
+        "--signin-lockout-max-attempts",
+        lockout_attempts,
     ])
     .command
     else {
@@ -70,7 +170,14 @@ fn config() -> Config {
 
 /// The service over in-memory stores; nothing connects to anything.
 fn app() -> Router {
-    let config = config();
+    app_with(None)
+}
+
+/// [`app`] with an account of the PHP service and, when `hasher` is given, that hasher for the
+/// sign-in.
+fn app_with(hasher: Option<Arc<dyn PasswordHasher>>) -> Router {
+    // The tests with a hasher of their own lock the account at its second failure.
+    let config = config(if hasher.is_some() { "2" } else { "20" });
     let clock: Arc<dyn Clock> = Arc::new(FakeClock::at(
         SystemTime::UNIX_EPOCH
             .checked_add(Duration::from_hours(500_000))
@@ -88,7 +195,12 @@ fn app() -> Router {
         ))))
     };
     let pool = || connect_lazy(&config.database).unwrap();
-    let users = Arc::new(InMemoryUsers::new());
+    let users = Arc::new(InMemoryUsers::new().with(php_account()));
+    let mut sign_in = SignInPorts::new(pool(), store(), &config);
+    sign_in.sessions = Arc::new(InMemorySessions::default());
+    if let Some(hasher) = hasher {
+        sign_in.passwords = hasher;
+    }
     let adapters = Adapters {
         probes: vec![Arc::new(StubProbe::healthy(Dependency::Database))],
         event_bus: event_bus(),
@@ -105,7 +217,7 @@ fn app() -> Router {
         registrations: Arc::new(InMemoryRegistrations::new()),
         confirmations: Arc::new(InMemoryConfirmations::new()),
         hasher: Arc::new(Argon2PasswordHasher::with_params(8, 1, 1)),
-        sign_in: SignInPorts::new(pool(), store(), &config),
+        sign_in,
         two_factor: TwoFactorPorts::over_pool(pool(), store(), &config).unwrap(),
         avatars: AvatarPorts::unconnected(&config, Arc::new(FakeObjectStore::new())),
         social: SocialPorts::new(pool(), store(), &config).unwrap(),

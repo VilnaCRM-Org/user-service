@@ -4,7 +4,8 @@
 //! The adapter of the inbound request names its client and runs the request inside [`scoped`]. A
 //! hash takes a place of that client and holds it until the computation ends, on its blocking
 //! thread, whether or not the request still waits for it. The hashes of one request that run at
-//! once share a place. Work outside a request, such as a command of the service, is not counted.
+//! once share a place. A request that had a place is not refused one at a later hash, even over
+//! the cap, so that it is not cut off half-way. Work outside a request, such as a command of the service, is not counted.
 
 use std::collections::HashMap;
 use std::collections::hash_map::Entry;
@@ -48,10 +49,11 @@ impl ClientGate {
             .len()
     }
 
-    fn enter(self: &Arc<Self>, client: &str) -> Option<Place> {
+    /// A place of `client`; `None` at the cap, unless the request had a place before.
+    fn enter(self: &Arc<Self>, client: &str, again: bool) -> Option<Place> {
         let mut active = self.active.lock().unwrap_or_else(PoisonError::into_inner);
         let held = active.entry(client.to_owned()).or_insert(0);
-        if *held >= self.max {
+        if !again && *held >= self.max {
             return None;
         }
         *held = held.saturating_add(1);
@@ -93,7 +95,8 @@ pub struct RequestWork {
     gate: Arc<ClientGate>,
     /// `None` is a client that cannot be told from others, which is not capped.
     client: Option<ClientName>,
-    place: Mutex<Weak<Place>>,
+    /// `None` until the request had a place.
+    place: Mutex<Option<Weak<Place>>>,
     refused: AtomicBool,
 }
 
@@ -120,10 +123,11 @@ impl RequestWork {
             return Ok(None);
         };
         let mut place = self.place.lock().unwrap_or_else(PoisonError::into_inner);
-        let held = place.upgrade().or_else(|| {
-            let entered = self.gate.enter(client).map(Arc::new);
+        let again = place.is_some();
+        let held = place.as_ref().and_then(Weak::upgrade).or_else(|| {
+            let entered = self.gate.enter(client, again).map(Arc::new);
             if let Some(entered) = &entered {
-                *place = Arc::downgrade(entered);
+                *place = Some(Arc::downgrade(entered));
             }
             entered
         });

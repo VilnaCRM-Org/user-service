@@ -40,6 +40,10 @@ const FORCED_EXIT_LIMIT: Duration = Duration::from_secs(1);
 /// Level filter of the report of an invalid configuration: `LOG_LEVEL` is not known then.
 const REPORT_LOG_LEVEL: &str = "info";
 
+/// The most bytes a connection buffers while it reads, which bounds the request head: a longer
+/// one is answered 431.
+const MAX_BUFFERED_BYTES: usize = 64 * 1024;
+
 const IMPLICIT_GRANT_IGNORED: &str =
     "OAUTH_ENABLE_IMPLICIT_GRANT is ignored: the server has no implicit grant";
 
@@ -185,7 +189,8 @@ async fn accept_until_stopped(
     builder
         .http1()
         .timer(TokioTimer::new())
-        .header_read_timeout(header_read_timeout);
+        .header_read_timeout(header_read_timeout)
+        .max_buf_size(MAX_BUFFERED_BYTES);
     let graceful = GracefulShutdown::new();
     let stop = stopped(stopping);
     tokio::pin!(stop);

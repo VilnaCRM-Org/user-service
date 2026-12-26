@@ -241,6 +241,12 @@ pub(super) fn limiter_for_tests() -> &'static Semaphore {
     &limiter().permits
 }
 
+/// The permits of the share of the hashes, for the tests of the module.
+#[cfg(test)]
+pub(super) fn hash_limiter_for_tests() -> &'static Semaphore {
+    &hash_limiter().permits
+}
+
 /// The permits of [`hash_limiter`].
 fn hash_share() -> usize {
     (cpus() / 2).max(1)

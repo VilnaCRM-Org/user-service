@@ -1,5 +1,6 @@
 use std::net::{IpAddr, Ipv4Addr};
 use std::time::Duration;
+use test_support::log::LogRecorder;
 
 use shared_domain::{AuditKind, AuditSubject, Uuid};
 
@@ -617,6 +618,24 @@ async fn a_busy_hasher_is_a_retryable_error_that_keeps_the_step_and_the_code() {
     }
 
     assert_eq!(rig.sessions.step(PENDING_ID).unwrap().failed_attempts, 0);
+}
+
+#[tokio::test]
+async fn a_release_that_fails_is_logged_and_the_answer_stays_busy() {
+    let (log, _guard) = LogRecorder::install();
+    let mut parts = Parts::pending(false);
+    parts.hasher.busy = true;
+    parts.sessions.failing = Some(Failing::Release);
+    let rig = parts.rig();
+    with_codes(&rig, 0);
+
+    let result = complete(&rig, "AAAA-0003").await;
+
+    assert!(matches!(
+        result,
+        Err(CompleteTwoFactorError::Unavailable { .. })
+    ));
+    assert_eq!(log.lines().len(), 1);
 }
 
 #[tokio::test]
