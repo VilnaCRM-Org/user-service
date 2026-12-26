@@ -11,7 +11,7 @@ The flag is in `deploy/flags/test.yaml`. It is off by default, and the cohort `q
 ## Before the rehearsal
 
 1. The relay answers in test, and a caller evaluates the flag with a stable `targetingKey` for each user. Without a stable key a user changes sides between two requests.
-2. The gate Jobs of the last deploy are green, and no alert of `user-service` fires.
+2. The last full sync of the Application `user-service-test` (not one of selected resources) is `Succeeded`, so its gate Jobs passed, and no alert of `user-service` fires. When an earlier sync of the same release failed or was cancelled, only a sync that started after the Jobs of that one were gone (one hour) counts ([Names of the hook Jobs](operations.md#names-of-the-hook-jobs)).
 3. Prepare one account in the cohort `qa` and one outside it.
 
 ## Steps

@@ -19,12 +19,21 @@ docker_build(
 # The library chart of the platform, pinned by digest, that the chart is built on (kept when it is already there).
 local(['../scripts/service/chart-library.sh', 'chart'], quiet=True)
 
-k8s_yaml(helm(
+chart = helm(
     'chart',
     name='user-service',
     namespace='user-service',
     values=['chart/values-local.yaml'],
-))
+)
+k8s_yaml(chart)
+
+# The name of the migrate Job ends in a hash that changes with the chart and its values. In Tilt it is always
+# `user-service-migrate`, which the resources below wait for.
+migrate_job = [
+    item['metadata']['name']
+    for item in decode_yaml_stream(chart)
+    if item['kind'] == 'Job' and item['metadata']['labels']['app.kubernetes.io/component'] == 'migrate'
+][0]
 
 # 8080 serves the API, 9090 serves /metrics (the management listener, never routed by the gateway).
 k8s_resource(
@@ -33,7 +42,7 @@ k8s_resource(
     labels=['user-service'],
     resource_deps=['user-service-migrate'],
 )
-k8s_resource('user-service-migrate', labels=['user-service'])
+k8s_resource(migrate_job, new_name='user-service-migrate', labels=['user-service'])
 k8s_resource('user-service-worker-outbox', labels=['user-service'], resource_deps=['user-service-migrate'])
 k8s_resource('user-service-worker-events', labels=['user-service'], resource_deps=['user-service-migrate'])
 k8s_resource('user-service-reap', labels=['user-service'], resource_deps=['user-service-migrate'])

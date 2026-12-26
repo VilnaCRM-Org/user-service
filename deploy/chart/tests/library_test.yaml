@@ -6,6 +6,7 @@ templates:
   - migrate-job.yaml.txt
   - reap-cronjob.yaml.txt
   - gate-jobs.yaml.txt
+  - gate-jobs-scripts.yaml.txt
   - networkpolicy.yaml.txt
   - configmap.yaml.txt
 values:

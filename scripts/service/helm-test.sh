@@ -10,10 +10,13 @@
 #   3. `helm unittest --strict` of the suites in <chart-dir>/tests/ (it fails on any StatefulSet, PVC or CNPG Cluster);
 #   4. `helm template` with each values file, checked by kubeconform against the committed schemas in chart-schemas/ (no
 #      network; a kind without a schema fails: run `make chart-schemas`), and a grep of the rendered kinds for StatefulSet, PersistentVolumeClaim and the CloudNativePG Cluster;
-#   5. every variable of the "Service settings" and "Application settings" tables of docs/environment.md can be set:
+#   5. the hook Jobs (migrate, gate-client and the lanes of the gate) get new names from another digest, value, chart
+#      version, script or template, the same names from the same input, and five different names when a long release name
+#      is cut;
+#   6. every variable of the "Service settings" and "Application settings" tables of docs/environment.md can be set:
 #      a name outside the chart-managed and credential lists reaches the ConfigMap through `config`, and those two lists
 #      name documented variables only;
-#   6. the renders for test and production pass the offline admission checker of the platform (bootstrap-infrastructure,
+#   7. the renders for test and production pass the offline admission checker of the platform (bootstrap-infrastructure,
 #      pinned by commit and sha256) and the limits of the platform that it does not cover (platform-chart-check.py).
 # The chart depends on the library chart of the platform: run scripts/service/chart-library.sh first (the target does).
 # Environment, each with the default below (HELM_TEST_DOCKER_ARGS has none): HELM_UNITTEST_IMAGE (helm-unittest ships Helm itself, so one image lints,
@@ -145,6 +148,48 @@ for values in "${values_files[@]}"; do
   if grep -E "${forbidden}" "${rendered}"; then
     fail "${values}: the chart renders state (StatefulSet, PersistentVolumeClaim, volume claim or CNPG Cluster)"
   fi
+done
+
+echo "helm-test: every release names its hook Jobs anew, and the same release does not"
+# The names of the hook Jobs in the TEST render of a chart directory; more arguments go to helm.
+hook_jobs() {
+  "${helm[@]}" template release "$1" --values "${chart}/values-test.yaml" "${@:2}" | sed -n '/^kind: Job$/,/^spec:$/s/^  name: //p' | sort
+}
+# expect_renamed <what changed> <names before> <names after>
+expect_renamed() {
+  if [[ -z "$3" || "$(wc -l <<< "$2")" -ne "$(wc -l <<< "$3")" || -n "$(comm -12 <(echo "$2") <(echo "$3"))" ]]; then
+    fail "not every hook Job has a new name after a change of $1: $3"
+  fi
+}
+jobs="$(hook_jobs "${chart}")"
+if [[ "$(sed -E 's/^release-user-service-(.*)-[0-9a-f]{10}$/\1/' <<< "${jobs}" | sort | xargs)" != "gate-client gate-k6-smoke gate-schemathesis gate-smoke migrate" ]]; then
+  fail "expected the Jobs migrate and gate-client and three lanes of the gate, each name with a hash, found: ${jobs}"
+fi
+if [[ "$(hook_jobs "${chart}")" != "${jobs}" ]]; then
+  fail "the same release gives its hook Jobs other names"
+fi
+# The end of a long name is cut. The four Jobs of the gate then have the same beginning, and only the hash tells them apart.
+# Kafka of the platform is off here: its library refuses the long name.
+long_jobs="$(hook_jobs "${chart}" --set vilna-service.kafka.enabled=false --set "fullnameOverride=$(printf 'n%.0s' {1..48})")"
+if [[ "$(sort -u <<< "${long_jobs}" | grep -cE '^.{1,52}-[0-9a-f]{10}$')" -ne 5 ]]; then
+  fail "expected five different names of at most 63 characters for a long release name, found: ${long_jobs}"
+fi
+expect_renamed "the image digest" "${jobs}" "$(hook_jobs "${chart}" --set "vilna-service.image.digest=sha256:$(printf '1%.0s' {1..64})")"
+expect_renamed "a value" "${jobs}" "$(hook_jobs "${chart}" --set config.LOG_LEVEL=debug)"
+# change <file of the chart> <sed command>: the chart in ${work_dir}/changed differs from the one of the repository in this file only.
+change() {
+  rm -rf -- "${work_dir}/changed"
+  cp -R "${chart}" "${work_dir}/changed"
+  sed "$2" "${chart}/$1" > "${work_dir}/changed/$1"
+}
+change Chart.yaml 's/^version: .*/version: 9.9.9/'
+expect_renamed "the chart version" "${jobs}" "$(hook_jobs /work/changed)"
+lanes='gate-(smoke|schemathesis|k6-smoke)'
+change files/deployed-smoke/common.js '1s|$| // changed|'
+expect_renamed "a script" "$(grep -E -- "-${lanes}-" <<< "${jobs}")" "$(hook_jobs /work/changed | grep -E -- "-${lanes}-")"
+for template in migrate-job:migrate gate-client-job:gate-client "gate-jobs:${lanes}"; do
+  change "templates/${template%%:*}.yaml.txt" 's/^  activeDeadlineSeconds: .*/  activeDeadlineSeconds: 7/'
+  expect_renamed "the template ${template%%:*}" "$(grep -E -- "-${template#*:}-" <<< "${jobs}")" "$(hook_jobs /work/changed | grep -E -- "-${template#*:}-")"
 done
 
 echo "helm-test: every variable of docs/environment.md can be set"
