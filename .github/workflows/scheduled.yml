@@ -149,6 +149,8 @@ jobs:
             echo "\`\`\`"
           } >> "$GITHUB_STEP_SUMMARY"
 
+  # The whole scope cannot be mutated in one run: mutation-plan.sh splits it into parts of at most 100 mutants and
+  # picks 8 of them by the calendar week, so consecutive weekly runs cover the scope in rounds.
   mutation-plan:
     name: Mutation plan
     runs-on: ubuntu-24.04
