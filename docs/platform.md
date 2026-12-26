@@ -38,7 +38,7 @@ What the k3s platform of `VilnaCRM-Org/bootstrap-infrastructure` accepts, how th
 | S14.16 Valkey lost | done by the rewrite | nothing |
 | S14.17 Redrive and dead letters | done by the rewrite; a test now proves that a redriven event is applied once | nothing |
 | S14.18 Auth audit events | done by the rewrite | the 400-day archive is work of the platform; the password-reset lines have no source address |
-| S21.5 Prepared statements behind PgBouncer | done for sqlx: `make integration-tests-pooler` proves named statements over several server connections, after the loss of a server connection and in a burst of 32 clients, and that the login opens no other database through the pooler | the same check against the real pooler of the platform |
+| S21.5 Prepared statements behind PgBouncer | done for sqlx: `make integration-tests-pooler` runs every integration test through PgBouncer in transaction mode. It proves named statements over several server connections, after the loss of a server connection and in a burst of 32 clients, and that the login opens no other database through the pooler | the same check against the real pooler of the platform |
 
 ## What the platform accepts and what the chart does
 
@@ -172,7 +172,8 @@ This is the whole list, measured against the open pull requests named above. Wha
 | 14 | `user-service` in the variable `DEPLOYED_VERIFY_REQUIRED`, after a few green runs. Without it a red suite stops no promotion | 926 and the owner | S14.14, production |
 | 15 | `promote.yml` and `service-rollback.yml` for `user-service`; both offer only `website` and `crm`. The promotion also refuses while the availability record of the service is not signed: nothing checks that today | release scripts | S14.13, production |
 | 16 | More than 100 MB for Valkey before a second service uses it | 902 | the second service |
-| 17 | An archive of the audit log for 400 days | planned nowhere | S14.18 in production |
+| 17 | An exception of the policy `vilna-tenancy-load-cronjobs` for the CronJob `user-service-reap` (its name, its schedule, `concurrencyPolicy: Forbid`, only in the two namespaces of the service). Today the policy refuses it, so **the first sync fails** | proposed in the text of 910, waits for the owner | the first serve |
+| 18 | An archive of the audit log for 400 days | planned nowhere | S14.18 in production |
 
 **One version, two contents.** The pull requests 902 and 926 both give the library chart the version 0.9.0, and only the one of 902 knows `kafka`. The second to merge needs a new number.
 
@@ -220,7 +221,7 @@ A full SHA does not prove that a commit belongs to the organisation. Who approve
 1. The platform provides the prerequisites above.
 2. The owner seals the values and replaces `<account>` ([secrets.md](secrets.md#sealing-a-value)). `python3 scripts/service/platform-readiness.py --env test` must pass.
 3. The owner creates the Environment `publish` (only `main`) with `COSIGN_PRIVATE_KEY` and `COSIGN_PASSWORD`, and only then sets the variable `USER_SERVICE_PUBLISH_ENABLED` to `true`: GitHub creates a missing Environment without protection.
-4. The next merge to `main` publishes a digest. The owner makes the two new packages, image and chart, public. Then the owner creates the rulesets that let only the App `vilna-release` change `deploy/chart/release.yaml`, and only after that installs the App on this repository; both steps are in the launch guide that pull request 910 adds to bootstrap-infrastructure (step 6).
+4. The next merge to `main` publishes a digest. Then the owner, in this order: creates the rulesets for the App (its release branches, the branch of the production deploys and the production tags, as its document `service-release.md` lists them) and makes `release / Release shape` a required check of `main`, which guards `deploy/chart/release.yaml`; installs the App `vilna-release` on this repository; makes the two new packages, image and chart, public. The launch guide of pull request 910 has these steps (step 6).
 5. The release App records it in `deploy/chart/release.yaml`, and Argo CD deploys it.
 6. The migrate Job runs, the pods start and the gate Jobs run. The first start records the fingerprints of the keys. The Jobs `smoke` and `schemathesis` pass; `k6-smoke` **fails this once**, because its OAuth client cannot exist before the tables do.
 7. A maintainer creates that client in the database of test and syncs again. The identifier has at most 32 characters (a UUID with dashes is too long). The identifier and the secret are the two values sealed under `sealedSecrets.smokeClient`; the table takes the SHA-256 of the secret in lower-case hexadecimal, never the secret:
@@ -234,6 +235,7 @@ A full SHA does not prove that a commit belongs to the organisation. Who approve
 
 | Decision | Recommendation |
 | --- | --- |
+| May the CronJob `user-service-reap` run (item 17)? | yes, exactly this one. It deletes expired rows every five minutes in one short process; the other way is a loop in one of the workers, which is new code in a pod that must do something else |
 | Does a dark promotion to production need the signed availability record, as S14.13 says? | yes, checked by `promote.yml` (item 15): the service then runs in production, also without traffic. Until that check exists, do not promote |
 | Is the free plan of the mail relay (300 mails a day) enough for production? | yes for the start; take a paid plan before the exposure passes 5 %, because a registration, a reset and every changed address send a mail |
 | Which workflow publishes: `publish.yml` or `release-image.yml`? | `publish.yml`; remove `release-image.yml` after its first green run |
