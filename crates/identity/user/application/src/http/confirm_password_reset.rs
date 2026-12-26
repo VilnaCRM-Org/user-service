@@ -14,6 +14,7 @@ use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 
 use crate::command::confirm_password_reset::ConfirmPasswordReset;
+use crate::http::two_factor::RetryAfterSeconds;
 use crate::problem::confirm_password_reset::of_confirm_password_reset;
 use input::check;
 
@@ -92,6 +93,7 @@ pub async fn confirm(
         (status = 415, description = "Unsupported media type", body = Problem, content_type = "application/problem+json"),
         (status = 422, description = "Validation error"),
         (status = 500, description = "Internal server error", body = Problem, content_type = "application/problem+json"),
+        (status = 503, description = "The hasher is busy, retry after the delay of Retry-After", body = Problem, content_type = "application/problem+json", headers(("Retry-After" = inline(RetryAfterSeconds), description = "The seconds to wait before a retry"))),
     ),
 )]
 pub async fn confirm_password_reset(

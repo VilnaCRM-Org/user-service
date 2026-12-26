@@ -436,6 +436,18 @@ impl Server {
         stream
     }
 
+    /// Sends a whole `GET` that leaves the connection open after the answer.
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "integration tests open the sockets their subject talks to"
+    )]
+    pub(crate) fn begin_kept_alive(&self, path: &str) -> TcpStream {
+        let mut stream = TcpStream::connect(("127.0.0.1", self.port)).unwrap();
+        write!(stream, "GET {path} HTTP/1.1\r\nhost: localhost\r\n\r\n").unwrap();
+        stream.flush().unwrap();
+        stream
+    }
+
     /// Whether a new connection is refused.
     #[expect(
         clippy::disallowed_methods,

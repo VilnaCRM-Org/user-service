@@ -724,7 +724,7 @@ async fn the_store_double_answers_empty_to_what_a_sign_in_does_not_use() {
             .unwrap()
             .is_none()
     );
-    assert!(!store.delete_pending_two_factor("p").await.unwrap());
+    store.release_pending_attempt("p").await.unwrap();
 }
 
 #[test]

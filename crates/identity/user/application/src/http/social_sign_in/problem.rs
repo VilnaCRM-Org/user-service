@@ -13,6 +13,7 @@ use serde_json::json;
 use shared_application::http::Problem;
 use user_domain::social::{SocialFlowError, SocialIdentityError};
 
+use crate::command::sign_in::HASHER_BUSY_RETRY_AFTER;
 use crate::command::social_sign_in::SocialSignInError;
 use crate::http::social_link::problem::of_link;
 use crate::problem::sign_in::{ACCOUNT_LOCKED, TEMPORARILY_UNAVAILABLE};
@@ -128,6 +129,12 @@ pub fn of_social(error: SocialSignInError) -> Response {
         ),
         SocialSignInError::Link(link) => of_link(link),
         SocialSignInError::UserNotFound => Problem::not_found().into_response(),
+        SocialSignInError::Hashing(ref cause) if cause.is_busy() => wait(
+            503,
+            TEMPORARILY_UNAVAILABLE,
+            "temporarily_unavailable",
+            HASHER_BUSY_RETRY_AFTER,
+        ),
         failure @ (SocialSignInError::Users(_)
         | SocialSignInError::Hashing(_)
         | SocialSignInError::Session(_)) => Problem::internal(&failure).into_response(),

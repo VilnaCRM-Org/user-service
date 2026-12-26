@@ -122,16 +122,18 @@ impl SetPasswordHandler {
 
     async fn set(&self, command: SetPassword) -> Result<(), SetPasswordError> {
         let mut user = self.authorized_user(&command).await?;
-        self.ports
-            .step_up
-            .assert_step_up(&command.caller, &user, command.two_factor_code.as_deref())
-            .await?;
+        let step_up = &self.ports.step_up;
+        step_up.assert_recent_sign_in(&command.caller).await?;
+        // Hashed before the second factor: a busy hasher then leaves the code of the owner unspent.
         let hash = self
             .ports
             .hasher
             .hash(&command.new_password)
             .await
             .map_err(SetPasswordError::Hashing)?;
+        step_up
+            .assert_second_factor(&user, command.two_factor_code.as_deref())
+            .await?;
         let now = self.ports.clock.now();
         let context = EventContext {
             event_id: self.ports.ids.generate(),

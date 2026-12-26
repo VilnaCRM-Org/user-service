@@ -10,6 +10,7 @@ use axum::response::{IntoResponse, Response};
 use shared_application::http::Problem;
 
 use crate::command::passkey_sign_up::{PasskeySignUpError, PasskeySignUpFailure};
+use crate::problem::hasher_busy;
 use user_domain::passkey::PasskeyError;
 
 /// The detail of the 409 document of an address that an account owns.
@@ -82,6 +83,9 @@ pub fn of_passkey_sign_up(error: PasskeySignUpError) -> PasskeySignUpRejection {
         }
         PasskeySignUpError::Passkey(PasskeyError::Rejected) => {
             detailed(StatusCode::UNAUTHORIZED, INVALID_CREDENTIAL)
+        }
+        PasskeySignUpError::Failed(PasskeySignUpFailure::Hashing(ref cause)) if cause.is_busy() => {
+            hasher_busy()
         }
         failure @ (PasskeySignUpError::Passkey(PasskeyError::Internal)
         | PasskeySignUpError::Failed(

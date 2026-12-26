@@ -151,7 +151,7 @@ fn redirect(state: &SocialSignInState, location: &str, binding: &str) -> Respons
         (status = 409, description = "RFC 7807 problem response.", body = SocialConflictProblem, content_type = "application/problem+json"),
         (status = 422, description = "RFC 7807 problem response.", body = SocialRejectionProblem, content_type = "application/problem+json"),
         (status = 423, description = "Account temporarily locked after failed sign-ins; `Retry-After` carries the wait.", body = SocialProblem, content_type = "application/problem+json"),
-        (status = 503, description = "RFC 7807 problem response.", body = SocialProblem, content_type = "application/problem+json"),
+        (status = 503, description = "The provider, a store or the password hasher is unavailable; a new sign-in starts the flow again.", body = SocialProblem, content_type = "application/problem+json"),
         (status = 500, description = "Internal server error", body = Problem, content_type = "application/problem+json"),
     ),
 )]

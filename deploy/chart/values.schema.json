@@ -739,7 +739,8 @@
             "consumerLag": { "type": "integer", "minimum": 1 },
             "signinFailures": { "type": "integer", "minimum": 1 },
             "accountLockouts": { "type": "integer", "minimum": 1 },
-            "tokenLatencySeconds": { "type": "number", "enum": [0.1, 0.25, 0.5, 1, 2.5, 5] }
+            "tokenLatencySeconds": { "type": "number", "enum": [0.1, 0.25, 0.5, 1, 2.5, 5] },
+            "openConnections": { "type": "integer", "minimum": 1 }
           }
         }
       }

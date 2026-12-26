@@ -8,7 +8,7 @@ use std::time::SystemTime;
 use sqlx::postgres::PgRow;
 use sqlx::{PgPool, Row as _};
 use time::OffsetDateTime;
-use user_domain::session::PendingTwoFactor;
+use user_domain::session::{MAX_FAILED_ATTEMPTS, PendingTwoFactor};
 
 /// Stores a step or replaces the stored step of the same identifier.
 pub(super) async fn save<'e>(
@@ -41,10 +41,11 @@ pub(super) async fn find(
 ) -> Result<Option<PendingTwoFactor>, sqlx::Error> {
     sqlx::query(
         "SELECT id, user_id, created_at, expires_at, remember_me, failed_attempts \
-         FROM pending_two_factor WHERE id = $1 AND expires_at >= $2",
+         FROM pending_two_factor WHERE id = $1 AND expires_at >= $2 AND failed_attempts < $3",
     )
     .bind(id)
     .bind(OffsetDateTime::from(now))
+    .bind(i32::try_from(MAX_FAILED_ATTEMPTS).unwrap_or(i32::MAX))
     .fetch_optional(pool)
     .await?
     .as_ref()
@@ -83,13 +84,16 @@ pub(super) async fn reserve_attempt(
     .transpose()
 }
 
-/// Removes a step.
-pub(super) async fn delete(pool: &PgPool, id: &str) -> Result<bool, sqlx::Error> {
-    sqlx::query("DELETE FROM pending_two_factor WHERE id = $1")
-        .bind(id)
-        .execute(pool)
-        .await
-        .map(|done| done.rows_affected() > 0)
+/// Gives back one reserved attempt, never below none.
+pub(super) async fn release_attempt(pool: &PgPool, id: &str) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "UPDATE pending_two_factor SET failed_attempts = failed_attempts - 1 \
+         WHERE id = $1 AND failed_attempts > 0",
+    )
+    .bind(id)
+    .execute(pool)
+    .await
+    .map(|_done| ())
 }
 
 fn attempts_of(row: &PgRow, column: &str) -> Result<u32, sqlx::Error> {

@@ -102,6 +102,8 @@ lifecycle:
 
 # /healthz is liveness and touches no dependency, /api/health is readiness (it checks the database and Valkey). The
 # startup probe gives a pod two seconds times failureThreshold to start.
+# Liveness and startup ask the management port, so that an API listener at HTTP_MAX_CONNECTIONS does not get the pod
+# restarted; readiness asks the API port, so such a pod gets no new traffic.
 probes:
   liveness:
     periodSeconds: 10
@@ -655,3 +657,5 @@ observability:
     accountLockouts: 10
     # 95th percentile of the requests that issue a token, in seconds: a bucket of the histogram (docs/metrics.md).
     tokenLatencySeconds: 0.5
+    # Open connections of one web pod; 90 % of the default of HTTP_MAX_CONNECTIONS.
+    openConnections: 690

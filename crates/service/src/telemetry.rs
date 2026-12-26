@@ -13,6 +13,8 @@ use tracing_subscriber::EnvFilter;
 use tracing_subscriber::fmt::MakeWriter;
 use tracing_subscriber::fmt::format::JsonFields;
 
+use crate::http::ping::ping;
+
 /// Media type of the Prometheus text exposition.
 pub const METRICS_CONTENT_TYPE: &str = "text/plain; version=0.0.4; charset=utf-8";
 
@@ -52,13 +54,15 @@ where
     Ok(())
 }
 
-/// The router of the management listener: `GET /metrics`, and nothing else.
+/// The router of the management listener: `GET /metrics` and the liveness check `GET /healthz`,
+/// which answers there also while the API listener takes no more connections.
 ///
 /// It is served on its own port and never merged into the API router, so the metrics are not
 /// reachable through the gateway routes and are not part of the `OpenAPI` contract.
 pub fn management_router(metrics: Arc<PrometheusMetrics>) -> Router {
     Router::new()
         .route("/metrics", get(render_metrics))
+        .route("/healthz", get(ping))
         .with_state(metrics)
 }
 

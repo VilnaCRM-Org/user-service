@@ -56,6 +56,12 @@ pub fn insufficient_scope_users_create() -> axum::response::Response {
     response
 }
 
+/// The problem of a hash that was refused as busy, by the queue of the hashes or by the cap of the
+/// client: the unavailable answer of the lockout, which the client may try again.
+pub(crate) fn hasher_busy() -> Problem {
+    Problem::new(StatusCode::SERVICE_UNAVAILABLE).with_detail(sign_in::TEMPORARILY_UNAVAILABLE)
+}
+
 /// The problem of a failed read: 404, 403, or the 500 problem, whose cause is logged once.
 #[must_use]
 pub fn of_read(error: BusError<UserReadError>) -> Problem {
@@ -78,6 +84,7 @@ pub fn of_create(error: BusError<CreateUserError>) -> Problem {
             Vec::new(),
         )
         .with_code(CreateUserError::DUPLICATE_EMAIL_CODE),
+        BusError::Handler(CreateUserError::Hashing(ref cause)) if cause.is_busy() => hasher_busy(),
         failure @ (BusError::NotRegistered { .. }
         | BusError::Handler(
             CreateUserError::Hashing(_) | CreateUserError::Event(_) | CreateUserError::Store(_),

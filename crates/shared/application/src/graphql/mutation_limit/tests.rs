@@ -1,0 +1,130 @@
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+use async_graphql::{EmptySubscription, Object, Request, Schema, Value};
+use rstest::rstest;
+
+use super::{MutationLimit, TOO_MANY_MUTATIONS};
+
+struct Query;
+
+#[Object]
+impl Query {
+    async fn ping(&self) -> bool {
+        true
+    }
+}
+
+struct Mutation(Arc<AtomicUsize>);
+
+#[Object]
+impl Mutation {
+    async fn change(&self) -> bool {
+        self.0.fetch_add(1, Ordering::SeqCst);
+        true
+    }
+}
+
+fn schema(runs: &Arc<AtomicUsize>) -> Schema<Query, Mutation, EmptySubscription> {
+    Schema::build(Query, Mutation(Arc::clone(runs)), EmptySubscription)
+        .extension(MutationLimit::new(3))
+        .finish()
+}
+
+#[rstest]
+#[case::aliases("mutation { a: change b: change c: change d: change }")]
+#[case::repeated("mutation { change change change change }")]
+#[case::inline("mutation { a: change ... on Mutation { b: change c: change d: change } }")]
+#[case::fragment("mutation { a: change ...F ...F } fragment F on Mutation { b: change c: change }")]
+#[case::other_operation("mutation A { a: change b: change } mutation B { c: change d: change }")]
+#[case::fragments_that_double(
+    "mutation { ...A } fragment A on Mutation { ...B ...B } \
+     fragment B on Mutation { ...C ...C } fragment C on Mutation { change }"
+)]
+#[tokio::test]
+async fn too_many_mutations_run_nothing(#[case] query: &str) {
+    let runs = Arc::new(AtomicUsize::new(0));
+
+    let response = schema(&runs)
+        .execute(Request::new(query).operation_name("A"))
+        .await;
+
+    assert_eq!(response.errors.len(), 1, "{query}");
+    let error = response.errors.first().unwrap();
+    assert_eq!(error.message, "A request may hold at most 3 mutations.");
+    let extensions = error.extensions.as_ref().unwrap();
+    assert_eq!(
+        extensions.get("code"),
+        Some(&Value::from(TOO_MANY_MUTATIONS))
+    );
+    assert_eq!(extensions.get("status"), Some(&Value::from(400)));
+    assert_eq!(runs.load(Ordering::SeqCst), 0);
+}
+
+#[rstest]
+#[case::at_the_limit("mutation { a: change b: change c: change }", 3)]
+#[case::typename("mutation { __typename a: change b: change c: change }", 3)]
+#[case::through_a_fragment(
+    "mutation { ...F a: change } fragment F on Mutation { b: change c: change }",
+    3
+)]
+#[tokio::test]
+async fn mutations_up_to_the_limit_run(#[case] query: &str, #[case] expected: usize) {
+    let runs = Arc::new(AtomicUsize::new(0));
+
+    let response = schema(&runs).execute(Request::new(query)).await;
+
+    assert!(response.errors.is_empty(), "{:?}", response.errors);
+    assert_eq!(runs.load(Ordering::SeqCst), expected);
+}
+
+#[tokio::test]
+async fn a_fragment_that_spreads_itself_runs_nothing() {
+    let runs = Arc::new(AtomicUsize::new(0));
+    let query = "mutation { ...A } fragment A on Mutation { ...A ...A }";
+
+    let response = schema(&runs).execute(Request::new(query)).await;
+
+    assert_ne!(response.errors, Vec::new());
+    assert_eq!(runs.load(Ordering::SeqCst), 0);
+}
+
+#[tokio::test]
+async fn a_query_has_no_limit_of_this_kind() {
+    let runs = Arc::new(AtomicUsize::new(0));
+
+    let response = schema(&runs)
+        .execute(Request::new("{ a: ping b: ping c: ping d: ping }"))
+        .await;
+
+    assert!(response.errors.is_empty(), "{:?}", response.errors);
+}
+
+#[tokio::test]
+async fn a_mutation_with_too_many_selections_runs_nothing_and_says_so() {
+    let runs = Arc::new(AtomicUsize::new(0));
+    let fields = "__typename ".repeat(10_001);
+    let query = format!("mutation {{ change {fields}}}");
+
+    let response = schema(&runs).execute(Request::new(query)).await;
+
+    let error = response.errors.first().unwrap();
+    assert_eq!(
+        error.message,
+        "The mutations of the request hold too many selections."
+    );
+    assert_eq!(runs.load(Ordering::SeqCst), 0);
+}
+
+#[tokio::test]
+async fn a_spread_of_an_unknown_fragment_is_left_to_the_validation() {
+    let runs = Arc::new(AtomicUsize::new(0));
+
+    let response = schema(&runs)
+        .execute(Request::new("mutation { ...Missing }"))
+        .await;
+
+    let error = response.errors.first().unwrap();
+    assert!(error.message.contains("Missing"), "{}", error.message);
+    assert_eq!(runs.load(Ordering::SeqCst), 0);
+}

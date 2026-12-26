@@ -13,6 +13,12 @@ use crate::config::read::Cidr;
 
 pub use shared_application::http::ClientAddress;
 
+/// The address of a request when it is not one of a trusted network: the client that a gateway
+/// names, or the peer itself. It is absent for a request of a trusted network (the gateway
+/// itself), where a limit would hit every client.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct OwnAddress(pub(crate) IpAddr);
+
 /// Which peers may name the client, and in which header.
 #[derive(Debug, Clone)]
 pub struct ClientAddressPolicy {
@@ -140,6 +146,9 @@ pub async fn resolve_client_address(
         let forwarded = forwarded_lines(request.headers(), &policy.header);
         let address = policy.resolve(peer, forwarded.as_deref());
         request.extensions_mut().insert(ClientAddress(address));
+        if !policy.trusts(address) {
+            request.extensions_mut().insert(OwnAddress(address));
+        }
     }
     next.run(request).await
 }

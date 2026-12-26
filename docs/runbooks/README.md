@@ -12,6 +12,7 @@ The alerts need kube-state-metrics. `UserServiceWebNotReady`, `UserServicePodRes
 | [UserServiceRegistrationErrorBudgetBurnSlow](UserServiceRegistrationErrorBudgetBurnSlow.md) | warning  | the same, slow burn                                                                     |
 | [UserServiceTargetDown](UserServiceTargetDown.md)                                           | critical | a web pod does not answer its metrics scrape                                            |
 | [UserServiceWebNotReady](UserServiceWebNotReady.md)                                         | critical | most web pods fail readiness: database pool, pooler, Valkey (rate limiter) or a rollout |
+| [UserServiceConnectionsNearCap](UserServiceConnectionsNearCap.md)                           | warning  | a web pod is near the connection limit of its API listener                              |
 | [UserServiceWorkerUnavailable](UserServiceWorkerUnavailable.md)                             | critical | a worker Deployment has no available pod                                                |
 | [UserServicePodRestarting](UserServicePodRestarting.md)                                     | warning  | a container restarts more than twice in 30 minutes                                      |
 | [UserServiceSigninFailures](UserServiceSigninFailures.md)                                   | warning  | most sign-ins are refused: guessed passwords, a broken client or a rate limit           |
