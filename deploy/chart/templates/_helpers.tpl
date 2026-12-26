@@ -103,7 +103,7 @@ the first two.
 Variables that the chart sets itself from typed values: a config entry of the same name would be a second, conflicting source.
 */}}
 {{- define "user-service.reservedEnv" -}}
-APP_ENV APP_PORT APP_MANAGEMENT_PORT FRONTEND_BASE_URL API_BASE_URL SHUTDOWN_GRACE_PERIOD DATABASE_MAX_CONNECTIONS DATABASE_POOLED KAFKA_SSL_CA_FILE
+APP_ENV APP_PORT APP_MANAGEMENT_PORT FRONTEND_BASE_URL API_BASE_URL SHUTDOWN_GRACE_PERIOD DATABASE_MAX_CONNECTIONS DATABASE_POOLED KAFKA_SSL_CA_FILE VALKEY_SSL_CA_FILE
 {{- end -}}
 
 {{/*
@@ -295,6 +295,28 @@ Mounted by the roles that talk to Kafka, which read it from KAFKA_SSL_CA_FILE.
 {{- end -}}
 
 {{/*
+The certificate authority of Valkey and its Sentinels, as the one of Kafka. Only the web role talks to Valkey.
+*/}}
+{{- define "user-service.valkeyCaMount" -}}
+{{- if .Values.valkeyCa.configMap }}
+- name: valkey-ca
+  mountPath: {{ .Values.valkeyCa.mountPath }}
+  readOnly: true
+{{- end }}
+{{- end -}}
+
+{{- define "user-service.valkeyCaVolume" -}}
+{{- if .Values.valkeyCa.configMap }}
+- name: valkey-ca
+  configMap:
+    name: {{ .Values.valkeyCa.configMap }}
+    items:
+      - key: {{ .Values.valkeyCa.key }}
+        path: ca.crt
+{{- end }}
+{{- end -}}
+
+{{/*
 The pod spec shared by the workers, the migrate Job and the reaper: no service account token, the pod security context,
 an in-memory /tmp and the image pull secrets. Call with (dict "root" .), and with "job" true for
 a Job, which takes jobPriorityClassName when it is set.
@@ -338,4 +360,12 @@ Story 15.5: the headless Service of the management port, which the ServiceMonito
 */}}
 {{- define "user-service.metricsName" -}}
 {{- printf "%s-metrics" (include "user-service.fullname" .) | trunc 63 | trimSuffix "-" -}}
+{{- end -}}
+
+{{- /*
+Whether this release is the second installation of the chart, in the namespace of Kafka. The platform makes it to declare
+the topics, users and rights (templates/kafka.yaml.txt); no other template may render anything there.
+*/ -}}
+{{- define "user-service.inKafka" -}}
+{{- if has .Release.Namespace (list "kafka" "kafka-test") -}}true{{- end -}}
 {{- end -}}

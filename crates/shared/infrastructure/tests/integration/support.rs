@@ -34,15 +34,31 @@ pub(crate) fn postgres_settings() -> PostgresSettings {
     }
 }
 
+/// The same settings over a direct connection to the database, also when `DATABASE_URL` names the
+/// pooler: the port of the database (`DB_PORT`) takes its place.
+pub(crate) fn direct_postgres_settings() -> PostgresSettings {
+    let mut settings = postgres_settings();
+    if behind_the_pooler() {
+        let (pooler, direct) = (pooler_port(), env("DB_PORT"));
+        settings.url = settings
+            .url
+            .replacen(&format!(":{pooler}/"), &format!(":{direct}/"), 1);
+    }
+    settings
+}
+
 /// Whether `DATABASE_URL` names the `PgBouncer` of the compose stack (`make integration-tests-pooler`)
 /// and not the database itself.
+pub(crate) fn behind_the_pooler() -> bool {
+    env("DATABASE_URL").contains(&format!(":{}/", pooler_port()))
+}
+
 #[expect(
     clippy::disallowed_methods,
     reason = "the test stack is described by the environment"
 )]
-pub(crate) fn behind_the_pooler() -> bool {
-    let port = std::env::var("POOLER_PORT").unwrap_or_else(|_| "6432".to_owned());
-    env("DATABASE_URL").contains(&format!(":{port}/"))
+fn pooler_port() -> String {
+    std::env::var("POOLER_PORT").unwrap_or_else(|_| "6432".to_owned())
 }
 
 /// The URL of the Valkey of the test stack.

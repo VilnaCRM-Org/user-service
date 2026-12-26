@@ -1,5 +1,6 @@
 //! What the secured Valkey servers of the stack refuse (story S14.16): a client without the
-//! password of an ACL user, and a plain connection to a server that speaks TLS only.
+//! password of an ACL user, a plain connection to a server that speaks TLS only, and a TLS
+//! connection that does not trust the authority of the server.
 
 use std::time::{Duration, UNIX_EPOCH};
 
@@ -140,4 +141,40 @@ async fn a_server_that_speaks_tls_only_refuses_a_plain_connection() {
         matches!(written, Err(KeyValueError::Unavailable { .. })),
         "{written:?}"
     );
+}
+
+/// The authority of the TLS server, which the stack makes when it starts and leaves in the server with
+/// ACL users.
+async fn stack_authority() -> Vec<u8> {
+    let url = format!("redis://app:local-dev-only@{}/0", valkey_acl_addr());
+    let client = redis::Client::open(url).unwrap();
+    let mut connection = client.get_multiplexed_async_connection().await.unwrap();
+    redis::cmd("GET")
+        .arg("it:valkey-tls:authority")
+        .query_async(&mut connection)
+        .await
+        .unwrap()
+}
+
+/// The platform signs the certificate of its Valkey with an authority of its own, so the service
+/// must be told to trust it (`VALKEY_SSL_CA_FILE`).
+#[tokio::test]
+async fn a_private_authority_is_trusted_only_when_it_is_named() {
+    let addr = valkey_tls_addr();
+    let url = format!("rediss://{addr}/0");
+
+    let public_only = store(url.clone()).set(KEY, "1", MINUTE).await;
+    assert!(
+        matches!(public_only, Err(KeyValueError::Unavailable { .. })),
+        "{public_only:?}"
+    );
+
+    let trusting = ValkeyStore::new(ValkeySettings {
+        url,
+        ca_pem: Some(stack_authority().await),
+        ..valkey_settings()
+    })
+    .unwrap();
+    trusting.set(KEY, "1", MINUTE).await.unwrap();
+    assert_eq!(trusting.get(KEY).await.unwrap().as_deref(), Some("1"));
 }

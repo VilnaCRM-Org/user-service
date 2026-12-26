@@ -363,11 +363,13 @@ async fn a_cached_statement_still_works_after_the_server_connection_was_lost() {
     assert_eq!(echoed, 2);
 }
 
+/// Over a direct connection only: the configuration refuses a capacity of 0 behind the pooler, where
+/// the unnamed statement can be missing on the next server connection (26000).
 #[tokio::test]
-async fn a_pool_without_a_statement_cache_still_works() {
+async fn a_direct_pool_without_a_statement_cache_still_works() {
     let pool = connect_lazy(&PostgresSettings {
         statement_cache_capacity: 0,
-        ..support::postgres_settings()
+        ..support::direct_postgres_settings()
     })
     .unwrap();
 

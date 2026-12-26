@@ -1,0 +1,11 @@
+{{- if include "user-service.inKafka" . }}
+{{- /* An older library knows no declaration and would install the web workload into the namespace of Kafka. */ -}}
+{{- if not (dig "kafka" "enabled" false (index .Values "vilna-service")) -}}
+{{- fail (printf "the namespace %s belongs to Kafka: it needs vilna-service.kafka of the library chart 0.9.0 (docs/platform.md, Prepared files)" .Release.Namespace) -}}
+{{- end }}
+{{- /* The platform knows the service by the name of its release; the library carries the one of the web workload. */ -}}
+{{- $v := mergeOverwrite (deepCopy (index .Values "vilna-service")) (dict "name" .Release.Name) -}}
+{{- $ctx := dict "root" . "v" $v -}}
+{{- include "vilna-service.validate" $ctx }}
+{{ include "vilna-service.kafkaall" $ctx }}
+{{- end }}

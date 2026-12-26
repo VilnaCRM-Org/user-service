@@ -1,3 +1,4 @@
+{{- if not (include "user-service.inKafka" .) }}
 {{- if .Values.podDisruptionBudget.enabled }}
 apiVersion: policy/v1
 kind: PodDisruptionBudget
@@ -31,5 +32,6 @@ spec:
   selector:
     matchLabels:
       {{- include "user-service.roleSelectorLabels" (dict "root" . "component" "worker-events") | nindent 6 }}
+{{- end }}
 {{- end }}
 {{- end }}

@@ -14,5 +14,7 @@ group! {
             "Origin of the frontend, which every link in a mail is built on; an https origin without a path, required in prod (dev and test fall back to `http://localhost:3000`)";
         cors_allow_origin: String = "CORS_ALLOW_ORIGIN" "cors-allow-origin", Fallback::Value("(?!)"), read::text,
             "Regular expression of the origins that CORS allows; the default matches nothing";
+        commit_sha: String = "COMMIT_SHA" "commit-sha", Fallback::Value(""), read::commit_sha,
+            "Commit that the image was built from, which `/version.json` answers; the build sets it";
     }
 }

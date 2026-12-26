@@ -34,6 +34,7 @@ pub mod router;
 pub mod session_gate;
 pub mod slots;
 pub mod trace;
+pub mod version;
 
 /// The state of the whole application: one field per bounded context, each extracted with
 /// [`FromRef`] by the handlers of that context.

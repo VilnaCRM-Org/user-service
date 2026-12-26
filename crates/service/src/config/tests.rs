@@ -2041,6 +2041,24 @@ fn every_environment_refuses_two_jwt_files_that_are_not_one_pair(#[case] app_env
     assert_eq!(variables, ["JWT_PUBLIC_KEY_FILE"]);
 }
 
+#[rstest]
+#[case("prod")]
+#[case("test")]
+fn every_environment_refuses_a_missing_authority_of_valkey(#[case] app_env: &str) {
+    let mut args = with(&[
+        ("VALKEY_URL", "rediss://cache:6379/0"),
+        ("VALKEY_SSL_CA_FILE", "/nonexistent/ca.crt"),
+    ]);
+    args.app_env = some(app_env);
+
+    let errors = Config::from_args(args).unwrap_err();
+
+    let found = errors.problems();
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert_eq!(found[0].variable, "VALKEY_SSL_CA_FILE");
+    assert!(!errors.to_string().contains("/nonexistent"), "{errors}");
+}
+
 #[test]
 fn a_matching_jwt_pair_is_accepted() {
     let mut args = with(&[
@@ -2336,6 +2354,7 @@ fn production_sasl_ssl_needs_the_mechanism_the_user_and_the_password(
 #[rstest]
 #[case("VALKEY_URL", "redis://valkey:6379/0")]
 #[case("VALKEY_LOCKOUT_URL", "redis://lockout:6379/0")]
+#[case("VALKEY_URL", "redis+sentinel://a:26379/valkey")]
 fn production_refuses_a_cleartext_valkey_url(#[case] variable: &str, #[case] url: &str) {
     let found = problems_with(&[(variable, url)]);
 
@@ -2344,10 +2363,15 @@ fn production_refuses_a_cleartext_valkey_url(#[case] variable: &str, #[case] url
         [variable]
     );
     assert!(!found[0].1.contains(url), "{found:?}");
-    assert!(
-        Config::from_args(with(&[(variable, "rediss://valkey:6380/0")])).is_ok(),
-        "{variable}"
-    );
+    for encrypted in [
+        "rediss://valkey:6380/0",
+        "rediss+sentinel://user:secret@a:26379,b:26379/valkey",
+    ] {
+        assert!(
+            Config::from_args(with(&[(variable, encrypted)])).is_ok(),
+            "{variable}"
+        );
+    }
 }
 
 #[test]

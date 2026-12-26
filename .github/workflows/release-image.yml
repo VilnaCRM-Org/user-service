@@ -145,6 +145,7 @@ jobs:
           push: true
           provenance: false
           sbom: false
+          build-args: COMMIT_SHA=${{ needs.verify-ci.outputs.sha }}
           tags: ${{ steps.image.outputs.name }}:${{ inputs.tag }}-${{ matrix.arch }}
 
       # Both architectures build natively in parallel. The run that finds the image of the other architecture

@@ -43,11 +43,14 @@ tests:
           path: data.KAFKA_SSL_CA_FILE
           value: /run/config/kafka/ca.crt
       - equal:
+          path: data.VALKEY_SSL_CA_FILE
+          value: /run/config/valkey/ca.crt
+      - equal:
           path: data.SMTP_HOST
           value: mailpit.mail-test.svc
       - equal:
           path: data.FEATURE_FLAGS_OFREP_URL
-          value: http://flags.flags-test.svc:1031
+          value: http://flags.flags.svc:1031
 
   - it: names no AWS endpoint and holds no credential in the ConfigMap
     template: configmap.yaml.txt
