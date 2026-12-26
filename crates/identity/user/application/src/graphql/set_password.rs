@@ -21,6 +21,7 @@ use crate::graphql::get_user::{User, identifier, missing_item};
 use crate::http::update_user::input::{Mode, Sent, check};
 use crate::http::update_user::read_target;
 use crate::problem::access_denied;
+use crate::problem::hasher_busy;
 use crate::problem::update_user::of_step_up;
 
 /// SetPasswords a User.
@@ -87,6 +88,7 @@ pub fn of_set_password(error: BusError<SetPasswordError>) -> Problem {
         )
         .with_code(PasswordAlreadySet::CODE),
         BusError::Handler(SetPasswordError::StepUp(refused)) => of_step_up(&refused),
+        BusError::Handler(SetPasswordError::Hashing(ref cause)) if cause.is_busy() => hasher_busy(),
         failure @ (BusError::NotRegistered { .. }
         | BusError::Handler(
             SetPasswordError::Hashing(_) | SetPasswordError::Users(_) | SetPasswordError::Store(_),

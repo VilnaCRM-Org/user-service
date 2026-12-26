@@ -58,7 +58,7 @@ pub const FIXTURE_KEY_FINGERPRINTS: &[&str] = &[
 enum Strength {
     /// Nothing more.
     Any,
-    /// At least this many bytes.
+    /// At least this many bytes of key material: white space around the value does not count.
     Bytes(usize),
     /// Base64 of exactly this many bytes.
     Base64Key(usize),
@@ -69,7 +69,7 @@ impl Strength {
     fn weakness(self, value: &str) -> Option<String> {
         match self {
             Self::Any => None,
-            Self::Bytes(least) => (value.len() < least)
+            Self::Bytes(least) => (value.trim().len() < least)
                 .then(|| format!("must be at least {least} bytes long in prod")),
             Self::Base64Key(bytes) => (STANDARD.decode(value).map(|key| key.len()).ok()
                 != Some(bytes))
@@ -219,7 +219,7 @@ fn frontend(collector: &mut Collector, config: &mut Config) {
 fn production_secrets(collector: &mut Collector, secrets: &[Required<'_>]) {
     for required in secrets {
         let value = required.secret.expose();
-        if value.trim().is_empty() || DEVELOPMENT_SECRETS.contains(&value) {
+        if value.trim().is_empty() || DEVELOPMENT_SECRETS.contains(&value.trim()) {
             collector.reject(
                 required.variable,
                 "must be set to a production secret, not an empty or a development value",

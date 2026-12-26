@@ -143,7 +143,10 @@ fn documents_the_deletion_of_a_user_as_the_snapshot_does() {
         .map(String::as_str)
         .collect();
     documented.sort_unstable();
-    assert_eq!(documented, ["204", "401", "403", "404", "423", "500"]);
+    assert_eq!(
+        documented,
+        ["204", "401", "403", "404", "423", "500", "503"]
+    );
 }
 
 #[test]

@@ -41,7 +41,7 @@ pub(crate) enum Failing {
     Find,
     Consume,
     CountFailure,
-    Delete,
+    Release,
     InsertSession,
     InsertToken,
 }
@@ -254,12 +254,15 @@ impl SessionStore for PendingSessions {
             }))
     }
 
-    async fn delete_pending_two_factor(&self, id: &str) -> Result<bool, SessionStoreError> {
-        self.refuse(Failing::Delete)?;
-        let mut steps = locked(&self.pending);
-        let before = steps.len();
-        steps.retain(|pending| pending.id != id);
-        Ok(steps.len() < before)
+    async fn release_pending_attempt(&self, id: &str) -> Result<(), SessionStoreError> {
+        self.refuse(Failing::Release)?;
+        for pending in locked(&self.pending)
+            .iter_mut()
+            .filter(|step| step.id == id)
+        {
+            pending.failed_attempts = pending.failed_attempts.saturating_sub(1);
+        }
+        Ok(())
     }
 }
 

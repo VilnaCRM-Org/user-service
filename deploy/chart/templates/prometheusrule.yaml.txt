@@ -124,6 +124,17 @@ spec:
             summary: "Requests fall back to the peer address as the client address"
             description: "The gateway does not match GATEWAY_TRUSTED_CIDRS, so every client looks like the gateway and the rate limits act on it."
             runbook_url: {{ $base }}/UserServiceClientAddressFallback.md
+        - alert: UserServiceConnectionsNearCap
+          # At HTTP_MAX_CONNECTIONS the API listener accepts nothing more, its readiness probe included.
+          expr: >-
+            max by (pod) (user_service_http_open_connections{ {{ $sel }} }) > {{ $o.thresholds.openConnections }}
+          for: 5m
+          labels:
+            severity: warning
+          annotations:
+            summary: "{{ `{{ $labels.pod }}` }} is near its connection limit"
+            description: "The API listener of the pod has held more connections than the alert threshold for 5 minutes."
+            runbook_url: {{ $base }}/UserServiceConnectionsNearCap.md
     - name: user-service.background
       rules:
         - alert: UserServiceOutboxBacklog

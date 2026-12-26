@@ -474,8 +474,8 @@ impl SessionStore for MemorySessions {
         Ok(None)
     }
 
-    async fn delete_pending_two_factor(&self, _id: &str) -> Result<bool, SessionStoreError> {
-        Ok(false)
+    async fn release_pending_attempt(&self, _id: &str) -> Result<(), SessionStoreError> {
+        Ok(())
     }
 }
 

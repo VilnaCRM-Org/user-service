@@ -383,7 +383,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/Problem'
         '503':
-          description: RFC 7807 problem response.
+          description: The provider, a store or the password hasher is unavailable; a new sign-in starts the flow again.
           content:
             application/problem+json:
               schema:
@@ -1061,7 +1061,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/Problem'
         '503':
-          description: Production passkey traffic disabled until monitoring is ready
+          description: Production passkey traffic disabled until monitoring is ready, or the password hasher is busy; a new attempt starts from the options
           content:
             application/problem+json:
               schema:
@@ -1263,6 +1263,20 @@ paths:
           description: Validation error
         '500':
           description: Internal server error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '503':
+          description: The hasher is busy, retry after the delay of Retry-After
+          headers:
+            Retry-After:
+              schema:
+                type: integer
+                format: int64
+                description: The seconds of the `Retry-After` header of a 503.
+                minimum: 1
+              description: The seconds to wait before a retry
           content:
             application/problem+json:
               schema:
@@ -1718,6 +1732,20 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/Problem'
+        '503':
+          description: The hasher is busy, retry after the delay of Retry-After
+          headers:
+            Retry-After:
+              schema:
+                type: integer
+                format: int64
+                description: The seconds of the `Retry-After` header of a 503.
+                minimum: 1
+              description: The seconds to wait before a retry
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
   /api/users/batch:
     post:
       tags:
@@ -1778,6 +1806,20 @@ paths:
                 $ref: '#/components/schemas/ValidationProblem'
         '500':
           description: Internal server error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '503':
+          description: The hasher is busy, retry after the delay of Retry-After
+          headers:
+            Retry-After:
+              schema:
+                type: integer
+                format: int64
+                description: The seconds of the `Retry-After` header of a 503.
+                minimum: 1
+              description: The seconds to wait before a retry
           content:
             application/problem+json:
               schema:
@@ -2033,6 +2075,20 @@ paths:
                 $ref: '#/components/schemas/Problem'
         '500':
           description: Internal server error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '503':
+          description: The hasher is busy, retry after the delay of Retry-After
+          headers:
+            Retry-After:
+              schema:
+                type: integer
+                format: int64
+                description: The seconds of the `Retry-After` header of a 503.
+                minimum: 1
+              description: The seconds to wait before a retry
           content:
             application/problem+json:
               schema:

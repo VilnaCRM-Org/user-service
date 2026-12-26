@@ -14,6 +14,7 @@ use health_check_application::HealthService;
 use health_check_domain::HealthProbe;
 use health_check_infrastructure::{KeyMaterialProbe, PostgresProbe, ValkeyProbe};
 use oauth_application::authorize_endpoint::consent::AuthorizationConsent;
+use shared_application::graphql::MutationLimit;
 use shared_application::rate_limit::{MissingLimit, PendingSessions};
 use shared_domain::port::kv::KeyValueStore;
 use shared_domain::port::rate_limit::TokenBucketStore;
@@ -813,6 +814,9 @@ fn graphql_schema(
     config: &Config,
 ) -> ApiSchema {
     schema::builder_for(config.app_env != AppEnv::Prod)
+        .extension(MutationLimit::new(
+            usize::try_from(config.limits.graphql_max_root_mutations).unwrap_or(usize::MAX),
+        ))
         .data(Arc::clone(&state.translator))
         .data(Arc::clone(&state.commands))
         .data(Arc::clone(&state.queries))

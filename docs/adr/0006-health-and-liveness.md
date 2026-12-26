@@ -2,6 +2,8 @@
 
 Planning decisions: AD-11 (health check orchestration), AD-12 (liveness).
 
+Amended 2026-12-26: the Kubernetes startup and liveness probes ask `GET /healthz` on the management listener, which answers like `/ping` and has no connection limit, so that an API listener at `HTTP_MAX_CONNECTIONS` does not get its pod restarted. Readiness stays on the API listener, and the container healthcheck still requests `/ping`.
+
 Amended 2026-12-20: the dependency list (four variants) and the broker probe (Kafka metadata) now describe the Rust service.
 
 Amended 2026-12-26: readiness no longer asks the message broker (owner decision); the outbox relay proves the broker at its start instead.

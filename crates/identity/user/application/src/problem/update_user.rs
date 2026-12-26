@@ -8,7 +8,8 @@ use axum::response::{IntoResponse, Response};
 use shared_application::http::Problem;
 use shared_domain::BusError;
 
-use super::access_denied;
+use super::{access_denied, hasher_busy};
+use crate::command::sign_in::HASHER_BUSY_RETRY_AFTER;
 use crate::command::two_factor::TwoFactorError;
 use crate::command::update_user::UpdateUserError;
 use crate::problem::sign_in::{ACCOUNT_LOCKED, TEMPORARILY_UNAVAILABLE, retry_after_seconds};
@@ -118,6 +119,10 @@ pub fn of_update(error: BusError<UpdateUserError>) -> UpdateRejection {
         BusError::Handler(UpdateUserError::StepUp(refused)) => {
             wait = step_up_wait(&refused);
             of_step_up(&refused)
+        }
+        BusError::Handler(UpdateUserError::Hashing(ref cause)) if cause.is_busy() => {
+            wait = Some(HASHER_BUSY_RETRY_AFTER);
+            hasher_busy()
         }
         failure @ (BusError::NotRegistered { .. }
         | BusError::Handler(

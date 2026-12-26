@@ -104,7 +104,7 @@ mod connections {
         let address = listener.local_addr().unwrap();
         let (stop, stopping) = watch::channel(false);
         let router = axum::Router::new().route("/peer", get(peer));
-        let server = spawn_server(listener, router, HEADER_READ_TIMEOUT, stopping);
+        let server = spawn_server(listener, router, HEADER_READ_TIMEOUT, None, stopping);
         (address, stop, server)
     }
 
@@ -124,6 +124,29 @@ mod connections {
                 .expect("the server kept the connection open"),
         );
         String::from_utf8_lossy(&answer).into_owned()
+    }
+
+    async fn status_line_with_a_header_of(bytes: usize) -> String {
+        let (address, stop, server) = started().await;
+        let mut stream = connect(address).await.unwrap();
+        let request = format!(
+            "GET /peer HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\nX-Pad: {}\r\n\r\n",
+            "a".repeat(bytes)
+        );
+        stream.write_all(request.as_bytes()).await.unwrap();
+        let answer = read_to_end(&mut stream).await;
+        stop.send_replace(true);
+        server.await.unwrap().unwrap();
+        answer.lines().next().unwrap_or_default().to_owned()
+    }
+
+    #[tokio::test]
+    async fn a_request_head_is_read_up_to_the_buffer_bound_and_no_further() {
+        let within = status_line_with_a_header_of(MAX_BUFFERED_BYTES - 1024).await;
+        let over = status_line_with_a_header_of(MAX_BUFFERED_BYTES).await;
+
+        assert_eq!(within, "HTTP/1.1 200 OK");
+        assert_eq!(over, "HTTP/1.1 431 Request Header Fields Too Large");
     }
 
     #[tokio::test]

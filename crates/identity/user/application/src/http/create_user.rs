@@ -16,6 +16,7 @@ use utoipa_axum::routes;
 
 use crate::command::create_user::CreateUser;
 use crate::http::get_user::document::{Format, UserOutput};
+use crate::http::two_factor::RetryAfterSeconds;
 use crate::problem::{of_create, of_read};
 use crate::query::email_taken::EmailTaken;
 use crate::query::get_user::UserView;
@@ -106,6 +107,7 @@ pub async fn register(
         (status = 406, description = "Not acceptable", body = Problem, content_type = "application/problem+json"),
         (status = 409, description = "Conflict", body = Problem, content_type = "application/problem+json"),
         (status = 500, description = "Internal server error", body = Problem, content_type = "application/problem+json"),
+        (status = 503, description = "The hasher is busy, retry after the delay of Retry-After", body = Problem, content_type = "application/problem+json", headers(("Retry-After" = inline(RetryAfterSeconds), description = "The seconds to wait before a retry"))),
     ),
 )]
 pub async fn create_user(

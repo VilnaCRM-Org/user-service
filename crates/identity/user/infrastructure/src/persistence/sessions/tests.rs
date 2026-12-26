@@ -126,7 +126,7 @@ async fn every_operation_reports_a_failed_database_as_the_store_error() {
         Err(SessionStoreError)
     );
     assert_eq!(
-        store.delete_pending_two_factor("p").await,
+        store.release_pending_attempt("p").await,
         Err(SessionStoreError)
     );
 }

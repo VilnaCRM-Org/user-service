@@ -335,6 +335,30 @@ async fn two_factor_needs_a_valid_code() {
     assert_eq!(rig.store.only().record.has_password, Some(true));
 }
 
+/// The code is not looked at before the hash, so a hasher that cannot answer leaves it unspent.
+#[tokio::test]
+async fn a_failing_hasher_is_answered_before_the_second_factor_is_looked_at() {
+    let mut parts = setup();
+    parts.users = InMemoryUsers::new().with(UserRecord {
+        two_factor_enabled: true,
+        two_factor_secret: Some(ENCRYPTED.to_owned()),
+        ..social_record()
+    });
+    parts.hasher = PlainHasher { failing: true };
+    let rig = parts.rig();
+
+    let result = rig
+        .handler
+        .handle(SetPassword {
+            two_factor_code: Some("000000".to_owned()),
+            ..command()
+        })
+        .await;
+
+    assert!(matches!(result, Err(SetPasswordError::Hashing(_))));
+    assert_eq!(rig.store.all().len(), 0);
+}
+
 #[tokio::test]
 async fn a_missing_user_a_foreign_record_and_a_token_without_the_role_are_refused() {
     let rig = setup().rig();
