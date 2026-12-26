@@ -109,6 +109,10 @@ fn is_liveness(path: &str) -> bool {
     path.starts_with("/healthz") || path == "/ping"
 }
 
+fn is_version(path: &str) -> bool {
+    path == "/version.json"
+}
+
 fn is_batch(path: &str) -> bool {
     path == "/api/users/batch"
 }
@@ -180,6 +184,11 @@ const UNAUTHENTICATED: &[Rule] = &[
     },
     Rule {
         matches: is_liveness,
+        methods: &[],
+        access: Access::Public,
+    },
+    Rule {
+        matches: is_version,
         methods: &[],
         access: Access::Public,
     },

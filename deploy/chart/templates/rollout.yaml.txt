@@ -1,3 +1,4 @@
+{{- if not (include "user-service.inKafka" .) }}
 {{- if .Values.rollout.enabled }}
 {{- $r := .Values.rollout }}
 {{- $c := $r.canary }}
@@ -37,4 +38,5 @@ spec:
       protocol: TCP
   selector:
     {{- include "user-service.selectorLabels" . | nindent 4 }}
+{{- end }}
 {{- end }}

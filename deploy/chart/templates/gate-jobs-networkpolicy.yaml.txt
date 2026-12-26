@@ -1,3 +1,4 @@
+{{- if not (include "user-service.inKafka" .) }}
 {{- if and .Values.networkPolicy.enabled (or .Values.gate.enabled .Values.analysis.enabled) }}
 {{- $np := .Values.networkPolicy }}
 {{- $dns := list (include "user-service.np.peer" (dict "name" "egress.dns" "target" $np.egress.dns) | fromYaml) }}
@@ -35,4 +36,5 @@ spec:
     {{- with .Values.gate.additionalEgress }}
     {{- toYaml . | nindent 4 }}
     {{- end }}
+{{- end }}
 {{- end }}

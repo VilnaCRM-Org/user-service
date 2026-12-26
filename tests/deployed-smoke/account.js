@@ -13,6 +13,10 @@ const confirmationLink = /confirm-email\?token=([A-Za-z0-9_-]+)/;
 const resetLink = /password-reset\?token=([A-Za-z0-9_-]+)/;
 const mailWaitSeconds = 30;
 const attempts = 3;
+// 64x64 PNG; the service re-encodes it and writes it to the object store.
+const picture = encoding.b64decode(
+  'iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAIAAAAlC+aJAAAACXBIWXMAAA7EAAAOxAGVKw4bAAAAUUlEQVRo3u3PQQkAMAzAwAwqfNKnYo/ChRi4U3dq89PqAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAP73ACKFA3bEofV1AAAAAElFTkSuQmCC'
+);
 
 export function requireMailCatcher() {
   if (mailCatcher === '') {
@@ -97,6 +101,22 @@ export function confirm(token) {
   return patient(() =>
     http.patch(`${baseUrl}/api/users/confirm`, JSON.stringify({ token }), mergePatchHeaders)
   );
+}
+
+/**
+ * Uploads a picture of the account and deletes it again. Both answers need the object store, so they prove that the web
+ * pods may reach it: an upload that cannot be stored is a 5xx.
+ */
+export function cyclePicture(signedIn) {
+  const accessToken = signedIn.json('access_token');
+  const url = `${baseUrl}/api/users/${subject(accessToken)}/avatar`;
+  const headers = { Accept: 'application/json', Authorization: `Bearer ${accessToken}` };
+  const uploaded = http.post(
+    url,
+    { avatar: http.file(picture, 'avatar.png', 'image/png') },
+    { headers }
+  );
+  return { uploaded, removed: http.del(url, null, { headers }) };
 }
 
 export function newAccount() {

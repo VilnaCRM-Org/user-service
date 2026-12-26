@@ -76,7 +76,7 @@ Every variable of `docs/environment.md` that holds a credential, with the team t
 | `TWO_FACTOR_ENCRYPTION_KEY` | Encrypts the two-factor secrets | Service team | 365 days | Re-encrypt the stored secrets first (a data migration); never swap the key alone |
 | `MAIL_PAYLOAD_ENCRYPTION_KEY` | Encrypts the payload of a pending mail | Service team | 180 days | Drain the mail backlog first, or pending mails become unreadable |
 | `OAUTH_PASSPHRASE` | Passphrase of the OAuth private key | Service team | With the OAuth key pair | Empty when the key has none |
-| `VALKEY_URL` | Valkey cache and rate-limit state | Platform | 90 days | The password is in the URL; in prod it must be `rediss://` |
+| `VALKEY_URL` | Valkey cache and rate-limit state | Platform | 90 days | The password is in the URL; in prod it must be `rediss://`, or `rediss+sentinel://` when it names the Sentinels, as on the platform |
 | `VALKEY_LOCKOUT_URL` | Valkey of the sign-in lockout counters | Platform | 90 days | Omit when it equals `VALKEY_URL` |
 | `SMTP_PASSWORD` | Login at the SMTP relay | Platform | 180 days | Rotate at the provider, then reseal |
 | `KAFKA_SASL_PASSWORD` | SASL login to Kafka | Platform | 90 days | The consumer groups reconnect on the rolling restart |

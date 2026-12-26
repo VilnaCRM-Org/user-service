@@ -95,6 +95,18 @@ async fn connect_makes_no_network_access_and_orders_the_probes() {
 }
 
 #[tokio::test]
+async fn a_missing_authority_of_valkey_stops_the_wiring() {
+    let mut config = config();
+    config.valkey.url = "rediss://valkey:6379/0".to_owned();
+    config.valkey.ssl_ca_file = "/nonexistent/ca.crt".to_owned();
+
+    let error = Adapters::connect(&config).unwrap_err().to_string();
+
+    assert!(error.contains("VALKEY_SSL_CA_FILE"), "{error}");
+    assert!(!error.contains("nonexistent"), "{error}");
+}
+
+#[tokio::test]
 async fn a_sasl_protocol_without_a_mechanism_stops_the_wiring() {
     let mut config = config();
     config.kafka.security_protocol = "sasl_ssl".to_owned();

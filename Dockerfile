@@ -97,6 +97,9 @@ ENV APP_ENV=prod \
 # growing to 125 MiB without, 8 MiB flat with).
 ENV MALLOC_ARENA_MAX=2 \
     MALLOC_MMAP_THRESHOLD_=1048576
+# The commit that `/version.json` answers; publish.yml sets it. Late in the stage, so that it invalidates no other layer.
+ARG COMMIT_SHA=
+ENV COMMIT_SHA=${COMMIT_SHA}
 # A numeric uid with no passwd entry: Kubernetes `runAsNonRoot` accepts it, and it matches `runAsUser` of the chart.
 # The root file system is meant to be read-only: a worker keeps its heartbeat file in /tmp, which the platform mounts
 # as an in-memory volume.

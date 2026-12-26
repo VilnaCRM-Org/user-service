@@ -15,6 +15,7 @@ use crate::http::auth::authenticate;
 use crate::http::docs::{docs_asset, docs_page, openapi_json};
 use crate::http::ping::ping;
 use crate::http::session_gate::require_active_session;
+use crate::http::version::version;
 use crate::http::{AppState, pipeline};
 use crate::openapi::api_router;
 
@@ -36,6 +37,10 @@ pub fn assemble(state: &AppState, schema: ApiSchema, config: &Config) -> Router 
         .route("/api/graphql", graphql.with_state(schema))
         .route("/ping", get(ping))
         .route("/healthz", get(ping))
+        .route(
+            "/version.json",
+            get(version).with_state(Arc::from(config.app.commit_sha.as_str())),
+        )
         .route("/api/docs", get(docs_page))
         .route("/api/docs/openapi.json", get(openapi_json))
         .route("/api/docs/{*file}", get(docs_asset))

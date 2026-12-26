@@ -172,6 +172,14 @@ pub enum BootstrapError {
     /// The Valkey URL does not name a server or a Sentinel group.
     #[error(transparent)]
     Valkey(#[from] InvalidValkeyUrl),
+    /// The certificate authority of Valkey cannot be read: the variable and why.
+    #[error("invalid Valkey setting {variable}: {reason}")]
+    ValkeyAuthority {
+        /// The variable of the setting.
+        variable: &'static str,
+        /// What is wrong with it; never holds a value.
+        reason: String,
+    },
     /// The Kafka settings are invalid: the variable and why.
     #[error("invalid Kafka setting {variable}: {reason}")]
     Kafka {
@@ -221,14 +229,18 @@ pub fn argon2_hasher(config: &Config) -> Argon2PasswordHasher {
 }
 
 /// The Valkey client of `url` with the timeouts of the configuration.
-fn valkey_store(config: &Config, url: String) -> Result<ValkeyStore, InvalidValkeyUrl> {
-    ValkeyStore::new(ValkeySettings {
+fn valkey_store(config: &Config, url: String) -> Result<ValkeyStore, BootstrapError> {
+    let ca_pem = config
+        .valkey
+        .ca_pem()
+        .map_err(|(variable, reason)| BootstrapError::ValkeyAuthority { variable, reason })?;
+    Ok(ValkeyStore::new(ValkeySettings {
         url,
         connect_timeout: config.valkey.connect_timeout,
         command_timeout: config.valkey.command_timeout,
         retry_after: VALKEY_RETRY_AFTER,
-        ca_pem: None,
-    })
+        ca_pem,
+    })?)
 }
 
 impl Adapters {

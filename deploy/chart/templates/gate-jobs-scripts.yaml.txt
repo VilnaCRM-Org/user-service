@@ -1,3 +1,4 @@
+{{- if not (include "user-service.inKafka" .) }}
 {{- if or .Values.gate.enabled .Values.analysis.enabled }}
 # The deployed smoke scripts (tests/deployed-smoke) and the OpenAPI snapshot, mounted at /scripts of the gate and
 # analysis pods. The copies under files/ are kept in step with their sources by `make check-gate-lanes`.
@@ -14,4 +15,5 @@ data:
   {{- end }}
   openapi-spec.yaml: |-
     {{- .Files.Get "files/openapi-spec.txt" | nindent 4 }}
+{{- end }}
 {{- end }}

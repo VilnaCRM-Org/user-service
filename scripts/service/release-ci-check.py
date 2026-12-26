@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
-"""The publish precondition of release-image.yml: CI passed on the released commit.
+"""The publish precondition of release-image.yml and publish.yml: CI passed on the released commit.
 
-Usage: release-ci-check.py --repo <owner/name> --tag <vX.Y.Z> [--timeout <seconds>] [--interval <seconds>]
-                             [--defer]
+Usage: release-ci-check.py --repo <owner/name> (--tag <vX.Y.Z> | --commit <sha>) [--timeout <seconds>]
+                             [--interval <seconds>] [--defer]
+
+With --commit the checks of exactly that commit of main count. With --tag:
 
 The commit of a release tag made by release.yml is `chore(release): vX.Y.Z [skip ci]`, on which no workflow runs.
 When the tagged commit is exactly that (one parent; only CHANGELOG.md, Cargo.toml and Cargo.lock changed; in the
@@ -176,19 +178,24 @@ def wait_for_checks(fetch, timeout, interval, clock=time.monotonic, sleep=time.s
 
 
 def main(argv):
-    parser = argparse.ArgumentParser(description="Verify that CI passed on the commit of a release tag.")
+    parser = argparse.ArgumentParser(description="Verify that CI passed on the commit of a release.")
     parser.add_argument("--repo", required=True)
-    parser.add_argument("--tag", required=True)
+    released = parser.add_mutually_exclusive_group(required=True)
+    released.add_argument("--tag")
+    released.add_argument("--commit")
     parser.add_argument("--timeout", type=int, default=2400)
     parser.add_argument("--interval", type=int, default=60)
     parser.add_argument("--defer", action="store_true")
     args = parser.parse_args(argv)
-    if not re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+", args.tag):
+    if args.tag is not None and not re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+", args.tag):
         print(f"::error::The tag must be vX.Y.Z, got: {args.tag!r}")
         return 2
+    if args.commit is not None and not re.fullmatch(r"[0-9a-f]{40}", args.commit):
+        print(f"::error::The commit must be a full SHA, got: {args.commit!r}")
+        return 2
     try:
-        tagged, verified = commit_to_verify(args.tag)
-        print(f"{args.tag} is {tagged}; the checks of {verified} count")
+        tagged, verified = commit_to_verify(args.tag) if args.tag else (args.commit, args.commit)
+        print(f"{args.tag or args.commit} is {tagged}; the checks of {verified} count")
         passed = wait_for_checks(lambda: check_runs(args.repo, verified), args.timeout, args.interval)
     except (subprocess.CalledProcessError, ValueError, KeyError, TypeError) as error:
         detail = getattr(error, "stderr", "") or error

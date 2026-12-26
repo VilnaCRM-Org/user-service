@@ -487,18 +487,49 @@
     },
     {
       "id": 12,
-      "type": "text",
-      "title": "Not exported yet",
+      "type": "timeseries",
+      "title": "Token latency (p95)",
+      "description": "UserServiceTokenLatency fires above 0.5 s on the two token endpoints. The sign-in hashes a password and is slower by design.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
       "gridPos": {
         "x": 16,
         "y": 14,
         "w": 8,
         "h": 8
       },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "custom": {
+            "fillOpacity": 10,
+            "lineWidth": 1
+          }
+        },
+        "overrides": []
+      },
       "options": {
-        "mode": "markdown",
-        "content": "These signals have no metric in the service catalogue (`crates/shared/domain/src/metrics.rs`), so this dashboard has no panel for them: **request latency (p95)**, **lockouts**, **database pool saturation** and **rate-limiter store state**. Use the sign-in 4xx share above for lockouts, the readiness panels for the pool and Valkey. When the catalogue grows, add the panel here and the alert in the chart."
-      }
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "histogram_quantile(0.95, sum by (endpoint, le) (rate(user_service_http_request_duration_seconds_bucket{namespace=\"$namespace\", service=~\"$service\", endpoint=~\"/api/token|/api/oauth/token|/api/signin\"}[$__rate_interval])))",
+          "legendFormat": "{{endpoint}}"
+        }
+      ]
     },
     {
       "id": 13,

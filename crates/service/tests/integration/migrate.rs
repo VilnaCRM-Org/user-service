@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use shared_infrastructure::persistence::migrator::MIGRATOR;
 use sqlx::migrate::Migrate as _;
-use sqlx::{PgPool, Postgres, Transaction};
+use sqlx::{Connection as _, PgConnection, PgPool, Postgres, Transaction};
 use tokio::task::JoinHandle;
 use tokio::time::Instant;
 
@@ -701,7 +701,8 @@ async fn a_retry_after_a_killed_run_does_not_cancel_the_build_it_left_running(po
 #[sqlx::test(migrations = false)]
 async fn a_run_gives_up_on_the_lock_of_another_after_the_statement_timeout(pool: PgPool) {
     let url = direct_database_url(&pool).await;
-    let mut holder = pool.acquire().await.unwrap();
+    // The lock belongs to a session, which a pooler may end while the holder is idle.
+    let mut holder = PgConnection::connect(&url).await.unwrap();
     holder.lock().await.unwrap();
 
     let output = Scratch::new().run(

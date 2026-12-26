@@ -5,7 +5,9 @@ It proves that the publish precondition of release-image.yml fails closed (a mis
 skipped check, a check of another app, an unreadable answer), that the release commit is verified on its parent and
 only then, and that the required set is the one of docs/repository-settings.md.
 """
+import contextlib
 import importlib.util
+import io
 import json
 import pathlib
 import re
@@ -227,6 +229,26 @@ class Deferral(unittest.TestCase):
 class Arguments(unittest.TestCase):
     def test_a_tag_that_is_no_release(self):
         self.assertEqual(CHECK.main(["--repo", "o/r", "--tag", "main"]), 2)
+
+    def test_a_commit_that_is_no_full_sha(self):
+        for commit in ("main", "abc1234", "A" * 40, ""):
+            self.assertEqual(CHECK.main(["--repo", "o/r", "--commit", commit]), 2)
+
+    def test_the_checks_of_exactly_the_named_commit_count(self):
+        seen = []
+        originals = CHECK.check_runs, CHECK.wait_for_checks
+        CHECK.check_runs = lambda repo, sha, *_: seen.append((repo, sha))
+        CHECK.wait_for_checks = lambda fetch, *_: fetch() or True
+        try:
+            self.assertEqual(CHECK.main(["--repo", "o/r", "--commit", "a" * 40]), 0)
+        finally:
+            CHECK.check_runs, CHECK.wait_for_checks = originals
+        self.assertEqual(seen, [("o/r", "a" * 40)])
+
+    def test_a_tag_or_a_commit_but_not_both(self):
+        for extra in ([], ["--tag", "v1.2.3", "--commit", "a" * 40]):
+            with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+                CHECK.main(["--repo", "o/r", *extra])
 
     def test_a_call_that_cannot_run(self):
         def refuse(tag):

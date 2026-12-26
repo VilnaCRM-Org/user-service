@@ -9,8 +9,11 @@ use service::cli::ServeArgs;
 use service::config::Config;
 use service::key_guard::{KeyChanged, KeyGuard};
 use shared_infrastructure::persistence::MIGRATOR;
+use test_support::keys::OTHER_PRIVATE_PEM;
 use test_support::log::LogRecorder;
 
+use crate::account_write_races::owner;
+use crate::in_process::{Call, Stack};
 use crate::support::{Scratch, database_url, serve, stack_with};
 
 const QUICK: Duration = Duration::from_millis(20);
@@ -143,4 +146,37 @@ async fn the_service_stops_with_a_failure_on_a_changed_key(pool: PgPool) {
         second.lines
     );
     assert_eq!(second.messages().last(), Some(&"serve failed"));
+}
+
+/// The status that `verifier` answers to a protected request with a token that `issuer` gave out.
+async fn accepted_by(issuer: &Stack, verifier: &Stack, pool: &PgPool, email: &str) -> u16 {
+    let owner = owner(issuer, pool, email).await;
+    let call = Call {
+        method: "GET",
+        path: "/api/users",
+        bearer: Some(&owner.token),
+        body: None,
+    };
+    verifier.send(call).await.status
+}
+
+/// Two pods mount the same sealed key pair: nothing but the keys and the database is shared.
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn a_second_instance_accepts_the_token_of_the_first_only_with_the_same_keys(pool: PgPool) {
+    let scratch = Scratch::new();
+    let url = database_url(&pool).await;
+    let first = Stack::new(&url);
+    let second = Stack::new(&url);
+    let mut stranger = Stack::new(&url);
+    scratch.write(
+        "stranger.pem",
+        std::str::from_utf8(OTHER_PRIVATE_PEM).unwrap(),
+    );
+    let key = scratch.path().join("stranger.pem");
+    stranger.config.auth.jwt_private_key_file = key.to_str().unwrap().to_owned();
+
+    let same_keys = accepted_by(&first, &second, &pool, "one@example.com").await;
+    let other_keys = accepted_by(&stranger, &second, &pool, "two@example.com").await;
+
+    assert_eq!((same_keys, other_keys), (200, 401));
 }
