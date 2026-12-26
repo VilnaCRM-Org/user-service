@@ -1,7 +1,7 @@
 use shared_infrastructure::persistence::MIGRATOR;
 use sqlx::PgPool;
 use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
-use user_domain::session::{PendingTwoFactor, SessionStore as _};
+use user_domain::session::{MAX_FAILED_ATTEMPTS, PendingTwoFactor, SessionStore as _};
 use user_infrastructure::persistence::PgSessionStore;
 
 use crate::support::{WRITERS, at, busy_pool};
@@ -138,12 +138,16 @@ async fn of_eight_parallel_reservations_on_one_step_exactly_five_succeed(
         .collect();
     counts.sort_unstable();
     assert_eq!(counts, vec![1, 2, 3, 4, 5]);
+    let used_up = store.find_pending_two_factor("p1", at(1_100)).await;
+    assert_eq!(used_up.unwrap(), None);
+    // The stored count is five: one given back leaves four.
+    store.release_pending_attempt("p1").await.unwrap();
     let found = store
         .find_pending_two_factor("p1", at(1_100))
         .await
         .unwrap()
         .unwrap();
-    assert_eq!(found.failed_attempts, 5);
+    assert_eq!(found.failed_attempts, 4);
 }
 
 #[sqlx::test(migrator = "MIGRATOR")]
@@ -172,10 +176,38 @@ async fn a_reservation_is_refused_on_an_exhausted_unknown_or_ended_step(pool: Pg
 }
 
 #[sqlx::test(migrator = "MIGRATOR")]
-async fn a_step_is_deleted_once(pool: PgPool) {
+async fn a_released_attempt_can_be_reserved_again_and_the_count_stays_at_least_zero(pool: PgPool) {
     let store = PgSessionStore::new(pool);
     store.save_pending_two_factor(&pending("p1")).await.unwrap();
+    let reserve = || store.reserve_pending_attempt("p1", at(1_100), 5);
 
-    assert!(store.delete_pending_two_factor("p1").await.unwrap());
-    assert!(!store.delete_pending_two_factor("p1").await.unwrap());
+    let first = reserve().await.unwrap();
+    store.release_pending_attempt("p1").await.unwrap();
+    store.release_pending_attempt("p1").await.unwrap();
+    store.release_pending_attempt("missing").await.unwrap();
+    let again = reserve().await.unwrap();
+
+    assert_eq!((first, again), (Some(1), Some(1)));
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn a_step_without_an_attempt_left_is_found_no_more_until_one_is_given_back(pool: PgPool) {
+    let store = PgSessionStore::new(pool);
+    store.save_pending_two_factor(&pending("p1")).await.unwrap();
+    for _attempt in 0..MAX_FAILED_ATTEMPTS {
+        store
+            .reserve_pending_attempt("p1", at(2), MAX_FAILED_ATTEMPTS)
+            .await
+            .unwrap();
+    }
+
+    let used_up = store.find_pending_two_factor("p1", at(2)).await.unwrap();
+    store.release_pending_attempt("p1").await.unwrap();
+    let given_back = store.find_pending_two_factor("p1", at(2)).await.unwrap();
+
+    assert_eq!(used_up, None);
+    assert_eq!(
+        given_back.map(|step| step.failed_attempts),
+        Some(MAX_FAILED_ATTEMPTS - 1)
+    );
 }

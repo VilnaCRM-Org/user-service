@@ -7,6 +7,7 @@ use shared_domain::BusError;
 use user_domain::password_reset::TokenRefusal;
 
 use crate::command::confirm_password_reset::ConfirmPasswordResetError as Error;
+use crate::problem::hasher_busy;
 
 /// The problem of a failed confirmation.
 ///
@@ -40,6 +41,7 @@ pub fn of_confirm_password_reset(error: BusError<Error>) -> Problem {
             Vec::new(),
         )
         .with_code(Error::USER_NOT_FOUND_CODE),
+        BusError::Handler(Error::Hashing(ref cause)) if cause.is_busy() => hasher_busy(),
         failure @ (BusError::NotRegistered { .. }
         | BusError::Handler(
             Error::Users(_) | Error::Hashing(_) | Error::Event(_) | Error::Store(_),

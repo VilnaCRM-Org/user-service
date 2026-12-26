@@ -10,7 +10,7 @@ Severity: warning. Alert defined in `deploy/chart/templates/prometheusrule.yaml.
 
 ## Impact
 
-Every client looks like the gateway: per-address rate limits and the sign-in lockout by address act on all users at once, so one noisy client can lock out the rest, and the audit log records the wrong address.
+Every client looks like the gateway: per-address rate limits, the cap on concurrent password checks and the sign-in lockout by address act on all users at once, so one noisy client can lock out the rest, and the audit log records the wrong address.
 
 ## Diagnosis
 

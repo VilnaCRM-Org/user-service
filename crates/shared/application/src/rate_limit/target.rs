@@ -4,10 +4,12 @@ use std::net::{IpAddr, Ipv6Addr};
 
 use crate::http::guards::is_uuid;
 
-/// The address a bucket is for: an IPv4-mapped address is its IPv4 address, and an IPv6 address
-/// is its `/64` prefix, the smallest network that one subscriber holds. Text that is no address
-/// is kept as it is.
-fn bucket_address(text: &str) -> String {
+/// The address a bucket is for.
+///
+/// An IPv4-mapped address is its IPv4 address, and an IPv6 address is its `/64` prefix, the
+/// smallest network that one subscriber holds. Text that is no address is kept as it is.
+#[must_use]
+pub fn bucket_address(text: &str) -> String {
     match text.parse::<IpAddr>().map(|address| address.to_canonical()) {
         Ok(IpAddr::V6(address)) => {
             let prefix = Ipv6Addr::from_bits(address.to_bits() & (u128::MAX << 64));

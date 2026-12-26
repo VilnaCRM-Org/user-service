@@ -22,6 +22,7 @@ use tower::ServiceBuilder;
 use tower_http::catch_panic::CatchPanicLayer;
 use tower_http::request_id::{MakeRequestUuid, PropagateRequestIdLayer, SetRequestIdLayer};
 use tower_http::trace::TraceLayer;
+use user_infrastructure::crypto::ClientGate;
 
 use crate::config::{AppEnv, Config};
 use crate::http::AppState;
@@ -29,6 +30,7 @@ use crate::http::client_address::{ClientAddressPolicy, resolve_client_address};
 use crate::http::cors::{Cors, cross_origin};
 use crate::http::headers::secure_response;
 use crate::http::passkey_gate::{PasskeyGate, Readiness, gate_passkeys};
+use crate::http::password_cap::limit_password_checks;
 use crate::http::rate_limit::limit_rate;
 use crate::http::request_id::{REQUEST_ID_HEADER, sanitize_request_id};
 use crate::http::trace;
@@ -85,6 +87,10 @@ pub fn apply(router: Router, state: &AppState, config: &Config) -> Router {
         .layer(from_fn_with_state(
             Arc::new(gateway),
             resolve_client_address,
+        ))
+        .layer(from_fn_with_state(
+            Arc::new(ClientGate::new(config.auth.password_hash_max_per_client)),
+            limit_password_checks,
         ))
         .layer(from_fn_with_state(
             Arc::new(Cors::new(&config.app.cors_allow_origin)),

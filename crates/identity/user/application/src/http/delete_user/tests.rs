@@ -177,7 +177,7 @@ fn the_route_documents_the_operation_of_the_contract() {
         .map(String::as_str)
         .collect();
     statuses.sort_unstable();
-    assert_eq!(statuses, ["204", "401", "403", "404", "423", "500"]);
+    assert_eq!(statuses, ["204", "401", "403", "404", "423", "500", "503"]);
 }
 
 #[tokio::test]

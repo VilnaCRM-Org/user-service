@@ -182,11 +182,13 @@ pub enum Gauge {
     DeadLetterMessages,
     /// Unix time in seconds of the last sample that read both consumer backlogs.
     ConsumerBacklogLastSuccessTimestampSeconds,
+    /// Open connections of the API listener.
+    HttpOpenConnections,
 }
 
 impl Gauge {
     /// Every gauge, in the order of the exposition.
-    pub const ALL: [Self; 13] = [
+    pub const ALL: [Self; 14] = [
         Self::OutboxPending,
         Self::OutboxOldestAgeSeconds,
         Self::MailDeliveryBacklog,
@@ -200,6 +202,7 @@ impl Gauge {
         Self::ConsumerLag,
         Self::DeadLetterMessages,
         Self::ConsumerBacklogLastSuccessTimestampSeconds,
+        Self::HttpOpenConnections,
     ];
 
     /// The metric name in the exposition format.
@@ -227,6 +230,7 @@ impl Gauge {
             Self::ConsumerBacklogLastSuccessTimestampSeconds => {
                 "user_service_consumer_backlog_last_success_timestamp_seconds"
             }
+            Self::HttpOpenConnections => "user_service_http_open_connections",
         }
     }
 
@@ -261,6 +265,7 @@ impl Gauge {
             Self::ConsumerBacklogLastSuccessTimestampSeconds => {
                 "Unix time in seconds of the last sample that read both consumer backlogs."
             }
+            Self::HttpOpenConnections => "Open connections of the API listener.",
         }
     }
 }

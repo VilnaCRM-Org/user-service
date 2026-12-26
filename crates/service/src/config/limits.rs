@@ -1,4 +1,4 @@
-//! Limits: the size of a batch and the in-app rate limiters.
+//! Limits: the size of a batch and of a GraphQL document, and the in-app rate limiters.
 //!
 //! The limiters keep the names, defaults and intervals of the PHP service. A limiter is a
 //! `*_RATE_LIMIT_MAX_REQUESTS` and a `*_RATE_LIMIT_INTERVAL` variable; the engine of story 2.12
@@ -14,6 +14,10 @@ group! {
             "Largest number of users in one batch registration";
         user_insert_batch_size: u32 = "USER_INSERT_BATCH_SIZE" "user-insert-batch-size", Fallback::Value("5000"), read::int(1..=100_000),
             "Number of users written to the database in one statement of a batch";
+        graphql_max_root_mutations: u32 = "GRAPHQL_MAX_ROOT_MUTATIONS" "graphql-max-root-mutations", Fallback::Value("10"), read::int(1..=1_000),
+            "Mutations (root fields, aliases and fragments counted) that one GraphQL document may ask for";
+        http_max_connections: u32 = "HTTP_MAX_CONNECTIONS" "http-max-connections", Fallback::Value("768"), read::int(1..=1_000_000),
+            "Open connections of the API listener; at the cap none is accepted until one closes";
     }
 }
 

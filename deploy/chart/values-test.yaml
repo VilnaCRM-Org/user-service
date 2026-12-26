@@ -37,7 +37,7 @@ resources:
     cpu: 100m
     memory: 96Mi
   limits:
-    memory: 256Mi
+    memory: 320Mi
 
 secret:
   existingSecret: user-service
