@@ -13,9 +13,9 @@ Exit status: 0 the soak is green and recent; 1 it is not; 2 usage error or an an
 """
 import argparse
 import datetime
+import importlib.util
 import json
 import pathlib
-import subprocess
 import sys
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
@@ -24,9 +24,12 @@ NOT_SOAKED = {"restartUnderLoad"}
 WORKFLOW = "soak.yml"
 RUNS_READ = 20
 
-
-def output_of(*command):
-    return subprocess.run(command, check=True, capture_output=True, text=True).stdout
+# The other gate of publish.yml asks GitHub in the same way.
+SPEC = importlib.util.spec_from_file_location("release_ci_check", ROOT / "scripts/service/release-ci-check.py")
+CI_CHECK = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(CI_CHECK)
+output_of = CI_CHECK.output_of
+CallFailed = CI_CHECK.subprocess.CalledProcessError
 
 
 def scenarios(root=ROOT):
@@ -50,31 +53,43 @@ def on_main(repo, head, sha, run=output_of):
     return answer["status"] in ("identical", "behind")
 
 
-def problem(repo, wanted, now, max_age, run=output_of):
-    """Why nothing may be published, or None."""
+def runs_of_main(repo, run=output_of):
+    """The soaks of commits on main, the newest first."""
     query = f"repos/{repo}/actions/workflows/{WORKFLOW}/runs?branch=main&per_page={RUNS_READ}"
-    runs = [
+    rows = [
         row
         for row in json.loads(run("gh", "api", query))["workflow_runs"]
         if row["event"] in ("schedule", "workflow_dispatch") and row["head_branch"] == "main"
     ]
     head = head_of_main(repo, run)
-    for row in sorted(runs, key=lambda entry: entry["created_at"], reverse=True):
-        if not on_main(repo, head, row["head_sha"], run):
-            continue
+    for row in sorted(rows, key=lambda entry: entry["created_at"], reverse=True):
+        if on_main(repo, head, row["head_sha"], run):
+            yield row
+
+
+def failure(row, results):
+    """What is wrong with a run by itself, or None."""
+    link = row["html_url"]
+    if row["status"] != "completed":
+        # A first attempt decides nothing yet unless a scenario failed already; a later one repeats a run that
+        # somebody did not accept.
+        if row["run_attempt"] > 1:
+            return f"the soak {link} is being repeated"
+        return f"the soak {link} still runs, and a scenario failed" if "failure" in results.values() else None
+    failed = sorted(name for name, conclusion in results.items() if conclusion != "success")
+    if failed or row["conclusion"] != "success":
+        return f"the soak {link} did not pass ({', '.join(failed) or row['conclusion']})"
+    return None
+
+
+def problem(repo, wanted, now, max_age, run=output_of):
+    """Why nothing may be published, or None."""
+    for row in runs_of_main(repo, run):
         results = job_results(repo, row["id"], run)
-        if row["status"] != "completed":
-            # A first attempt decides nothing yet unless a scenario failed already; a later one repeats a run that
-            # somebody did not accept.
-            if row["run_attempt"] > 1:
-                return f"the soak {row['html_url']} is being repeated"
-            if "failure" in results.values():
-                return f"the soak {row['html_url']} still runs, and a scenario failed"
-            continue
-        failed = sorted(name for name, conclusion in results.items() if conclusion != "success")
-        if failed or row["conclusion"] != "success":
-            return f"the soak {row['html_url']} did not pass ({', '.join(failed) or row['conclusion']})"
-        if wanted - set(results):
+        found = failure(row, results)
+        if found:
+            return found
+        if row["status"] != "completed" or wanted - set(results):
             continue
         age = now - datetime.datetime.fromisoformat(row["created_at"])
         if age > max_age:
@@ -95,7 +110,7 @@ def main(argv, run=output_of, now=None):
         if not wanted:
             raise ValueError("tests/Load/soak holds no scenario")
         found = problem(args.repo, wanted, now, datetime.timedelta(days=args.max_age_days), run)
-    except (subprocess.CalledProcessError, ValueError, KeyError, TypeError) as error:
+    except (CallFailed, ValueError, KeyError, TypeError) as error:
         detail = getattr(error, "stderr", "") or error
         print(f"::error::The soak could not be read: {str(detail).strip()}")
         return 2

@@ -6,7 +6,6 @@ import importlib.util
 import io
 import json
 import pathlib
-import subprocess
 import unittest
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
@@ -39,12 +38,14 @@ def verdict(*runs):
     def api(*command):
         path = command[2]
         if "/workflows/" in path:
-            assert "status=" not in path, "a run that is repeated would be left out"
+            if "status=" in path:
+                raise AssertionError("a run that is repeated would be left out")
             return json.dumps({"workflow_runs": [row for row, _ in runs]})
         if path.endswith("/git/ref/heads/main"):
             return json.dumps({"object": {"sha": "a" * 40}})
         if "/compare/" in path:
-            assert f"/compare/{'a' * 40}..." in path, "a tag may be called main too"
+            if f"/compare/{'a' * 40}..." not in path:
+                raise AssertionError("a tag may be called main too")
             return json.dumps({"status": "diverged" if "f" * 40 in path else "behind"})
         jobs = next(jobs for row, jobs in runs if f"/runs/{row['id']}/" in path)
         named = [{"name": f"Soak {name}", "conclusion": result} for name, result in jobs.items()]
@@ -103,7 +104,7 @@ class Gate(unittest.TestCase):
 
     def test_an_answer_that_cannot_be_read_stops_the_publish(self):
         def refused(*command):
-            raise subprocess.CalledProcessError(1, command, stderr="HTTP 403")
+            raise SOAK.CallFailed(1, command, stderr="HTTP 403")
 
         with contextlib.redirect_stdout(io.StringIO()):
             self.assertEqual(SOAK.main(["--repo", "o/r"], run=refused, now=NOW), 2)

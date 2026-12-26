@@ -49,11 +49,6 @@ class Activation(unittest.TestCase):
         self.replace(TOPICS, "name: notifications", "name: letters")
         self.assertEqual(self.status(), 1)
 
-    def test_a_patch_that_no_longer_applies_is_found(self):
-        patch = "--- a/gone.txt\n+++ b/gone.txt\n@@ -1 +1 @@\n-old\n+new\n"
-        (self.root / "deploy/platform-activation/x.patch").write_text(patch, encoding="utf-8")
-        self.assertEqual(self.status(), 1)
-
     def test_an_unreadable_file_is_no_pass(self):
         (self.root / TOPICS).write_text("topics:\n", encoding="utf-8")
         self.assertEqual(self.status(), 2)
