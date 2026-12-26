@@ -21,7 +21,7 @@ printf '%s\n' "$*" >>"${CALLS}"
 case "$*" in
   *'/runs?'*) [ "${RUNS_STATUS:-0}" -eq 0 ] || exit "${RUNS_STATUS}"; answer=${RUNS:-'{"workflow_runs":[]}'} ;;
   *'/jobs?'*) answer=${JOBS-} ;;
-  *'/issues?state=open&creator=github-actions%5Bbot%5D&'*) answer=${ISSUES:-[]} ;;
+  'issue list'*) answer=${ISSUES:-[]} ;;
   *) exit 0 ;;
 esac
 # The filter of the script runs for real.
@@ -34,7 +34,7 @@ EOF
   issues='[{"number":3,"title":"Scheduled run failed: Weekly verification"},{"number":12,"title":"Scheduled run failed: Nightly verification"}]'
   export CALLS="${calls}" PATH="${bin}:${PATH}"
   export GITHUB_REPOSITORY=o/r GITHUB_SHA=abc GITHUB_EVENT_NAME=schedule
-  export GH_REPO=o/r RUN_NAME='Nightly verification' RUN_CONCLUSION=failure RUN_URL=https://example.org/run/1
+  export RUN_NAME='Nightly verification' RUN_CONCLUSION=failure RUN_URL=https://example.org/run/1
 }
 
 teardown() {
