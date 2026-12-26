@@ -2,7 +2,7 @@
 import subprocess
 
 from qa_lib import *
-from qa_lib import expect
+from qa_lib import expect, get
 from registry import case
 
 A = "Resilience"
