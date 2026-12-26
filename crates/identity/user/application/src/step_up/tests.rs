@@ -47,6 +47,23 @@ async fn an_older_unknown_or_missing_session_must_sign_in_again() {
 }
 
 #[tokio::test]
+async fn only_an_active_session_counts_as_signed_in() {
+    assert!(recent().assert_signed_in(&caller()).await.is_ok());
+
+    let ended = step_up(None, MemoryStore::default(), false);
+    assert!(matches!(
+        ended.assert_signed_in(&caller()).await,
+        Err(StepUpError::ReauthenticationRequired)
+    ));
+
+    let failing = step_up(None, MemoryStore::default(), true);
+    assert!(matches!(
+        failing.assert_signed_in(&caller()).await,
+        Err(StepUpError::Failed(_))
+    ));
+}
+
+#[tokio::test]
 async fn a_failing_session_store_is_a_failure() {
     let check = step_up(None, MemoryStore::default(), true);
 
