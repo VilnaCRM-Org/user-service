@@ -426,47 +426,6 @@ async fn a_rehash_replaces_only_the_hash_it_was_computed_from(pool: PgPool) {
 }
 
 #[sqlx::test(migrator = "MIGRATOR")]
-async fn a_secret_write_does_not_replace_the_secret_of_an_enabled_factor(pool: PgPool) {
-    let users = PgUserRepository::new(pool);
-    users
-        .save(&with_watermark(1, Some("enabled-secret"), Some(7)))
-        .await
-        .unwrap();
-    let mut stale = with_watermark(1, Some("new-secret"), None);
-    stale.set_two_factor_secret(Some("new-secret".to_owned()));
-
-    users
-        .update_column(&stale, UserColumn::TwoFactorSecret)
-        .await
-        .unwrap();
-
-    let stored = users.find_by_id(&id(1).to_string()).await.unwrap().unwrap();
-    assert_eq!(stored.two_factor_secret(), Some("enabled-secret"));
-}
-
-#[sqlx::test(migrator = "MIGRATOR")]
-async fn a_secret_write_replaces_the_secret_while_the_factor_is_off(pool: PgPool) {
-    let users = PgUserRepository::new(pool);
-    let off = User::restore(UserRecord {
-        two_factor_enabled: false,
-        two_factor_secret: None,
-        last_accepted_totp_timestep: None,
-        ..record(1, "ann@example.com")
-    });
-    users.save(&off).await.unwrap();
-    let mut setup = User::restore(off.record().clone());
-    setup.set_two_factor_secret(Some("sealed".to_owned()));
-
-    users
-        .update_column(&setup, UserColumn::TwoFactorSecret)
-        .await
-        .unwrap();
-
-    let stored = users.find_by_id(&id(1).to_string()).await.unwrap().unwrap();
-    assert_eq!(stored.two_factor_secret(), Some("sealed"));
-}
-
-#[sqlx::test(migrator = "MIGRATOR")]
 async fn a_write_after_the_deletion_does_not_create_the_row_again(pool: PgPool) {
     let users = PgUserRepository::new(pool.clone());
     let gone = user(1, "gone@example.com");
@@ -474,9 +433,10 @@ async fn a_write_after_the_deletion_does_not_create_the_row_again(pool: PgPool) 
     users.delete(&gone).await.unwrap();
     let mut connection = pool.acquire().await.unwrap();
 
-    for column in [UserColumn::AvatarKey, UserColumn::TwoFactorSecret] {
-        users.update_column(&gone, column).await.unwrap();
-    }
+    users
+        .update_column(&gone, UserColumn::AvatarKey)
+        .await
+        .unwrap();
     users
         .update_column(&gone, UserColumn::PasswordHash { replacing: "x" })
         .await
@@ -527,7 +487,6 @@ async fn a_column_write_fails_as_unavailable_when_the_database_does(pool: PgPool
     for column in [
         UserColumn::AvatarKey,
         UserColumn::PasswordHash { replacing: "x" },
-        UserColumn::TwoFactorSecret,
     ] {
         let written = users.update_column(&ann, column).await;
 

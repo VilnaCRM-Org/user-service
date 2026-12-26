@@ -256,6 +256,13 @@ impl MemoryStore {
         locked(&self.codes).clone()
     }
 
+    /// Replaces every stored code by `codes`, as the enrolment does.
+    fn replace(&self, codes: &[RecoveryCode]) -> Result<(), TwoFactorStoreError> {
+        self.check()?;
+        *locked(&self.codes) = codes.to_vec();
+        Ok(())
+    }
+
     /// Stores `code` for the user of the tests.
     pub(crate) fn put(&self, id: &str, code: &str, used: bool) {
         let mut row = RecoveryCode::new(id.to_owned(), USER_ID.to_owned(), format!("hash:{code}"));
@@ -268,16 +275,6 @@ impl MemoryStore {
 
 #[async_trait]
 impl TwoFactorStore for MemoryStore {
-    async fn replace_recovery_codes(
-        &self,
-        _user_id: &str,
-        codes: &[RecoveryCode],
-    ) -> Result<(), TwoFactorStoreError> {
-        self.check()?;
-        *locked(&self.codes) = codes.to_vec();
-        Ok(())
-    }
-
     async fn find_recovery_codes(
         &self,
         _user_id: &str,
@@ -367,20 +364,20 @@ impl TwoFactorEnrollment for FakeEnrollment {
     async fn set_up(&self, user: &User) -> Result<(), EnrollmentError> {
         let users = self.users.as_ref().ok_or(EnrollmentError::Unavailable)?;
         users
-            .update_column(user, UserColumn::TwoFactorSecret)
+            .save(user)
             .await
+            .map(|_saved| ())
             .map_err(|_failure| EnrollmentError::Unavailable)
     }
 
     async fn replace_codes(
         &self,
-        user: &User,
+        _user: &User,
         codes: &[RecoveryCode],
     ) -> Result<(), EnrollmentError> {
         let store = self.store.as_ref().ok_or(EnrollmentError::Unavailable)?;
         store
-            .replace_recovery_codes(&user.id().to_string(), codes)
-            .await
+            .replace(codes)
             .map_err(|_failure| EnrollmentError::Unavailable)
     }
 

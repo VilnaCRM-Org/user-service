@@ -29,7 +29,7 @@ psql "$DATABASE_URL" -c "select topic, count(*) from outbox_messages where publi
 kubectl -n $NS get pods -l app.kubernetes.io/component=worker-outbox
 kubectl -n $NS logs "${OUTBOX:?}" -c outbox-relay --tail=100
 kubectl -n $NS port-forward "${WEB_POD:?}" 9090:9090 &
-curl -s --retry 10 --retry-delay 1 --retry-connrefused localhost:9090/metrics | grep user_service_outbox
+curl -sS --retry 10 --retry-delay 1 --retry-connrefused --max-time 5 localhost:9090/metrics | grep user_service_outbox
 ```
 
 ## Mitigation

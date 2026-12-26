@@ -70,7 +70,7 @@ group! {
         oauth_encryption_key: Secret = "OAUTH_ENCRYPTION_KEY" "oauth-encryption-key", Fallback::Value(""), read::secret,
             "Key that encrypts authorization codes and refresh tokens; a non-development value is required in prod";
         oauth_enable_implicit_grant: bool = "OAUTH_ENABLE_IMPLICIT_GRANT" "oauth-enable-implicit-grant", Fallback::Value("0"), read::flag,
-            "Has no effect: the server has no implicit grant";
+            "Ignored: the server has no implicit grant; `serve` warns when it is switched on";
         oauth_authorize_implicit_consent: bool = "OAUTH_AUTHORIZE_IMPLICIT_CONSENT" "oauth-authorize-implicit-consent", Fallback::Value("0"), read::flag,
             "Whether the authorization endpoint grants every request of a signed-in user without a consent screen; off refuses them all";
         oauth_persist_access_token: bool = "OAUTH_PERSIST_ACCESS_TOKEN" "oauth-persist-access-token", Fallback::Value("1"), read::flag,

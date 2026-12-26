@@ -190,6 +190,20 @@ fn wait_until_accepted(server: &Server) {
 }
 
 #[test]
+fn a_switched_on_implicit_grant_is_warned_about_and_does_not_stop_the_service() {
+    let scratch = Scratch::new();
+    let server = dead_server(&scratch, &[("OAUTH_ENABLE_IMPLICIT_GRANT", "1")]);
+
+    let finished = server.terminate();
+
+    let message = "OAUTH_ENABLE_IMPLICIT_GRANT is ignored: the server has no implicit grant";
+    let warnings = messages_of(&finished.lines, message);
+    assert_eq!(finished.code, Some(0));
+    assert_eq!(warnings.len(), 1);
+    assert_eq!(warnings[0]["level"], "WARN");
+}
+
+#[test]
 fn an_idle_service_stops_on_sigterm_within_two_seconds() {
     let scratch = Scratch::new();
     let server = dead_server(&scratch, &[]);

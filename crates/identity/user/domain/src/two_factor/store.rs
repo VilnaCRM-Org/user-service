@@ -20,21 +20,9 @@ impl Classified for TwoFactorStoreError {
     }
 }
 
-/// Stores recovery codes and advances the accepted TOTP time step of a user.
+/// Reads and spends recovery codes and advances the accepted TOTP time step of a user.
 #[async_trait::async_trait]
 pub trait TwoFactorStore: std::fmt::Debug + Send + Sync {
-    /// Replaces every recovery code of `user_id` with `codes` in one transaction, so a reader
-    /// sees the old batch or the new one and never a mix.
-    ///
-    /// # Errors
-    ///
-    /// [`TwoFactorStoreError`] when the store fails.
-    async fn replace_recovery_codes(
-        &self,
-        user_id: &str,
-        codes: &[RecoveryCode],
-    ) -> Result<(), TwoFactorStoreError>;
-
     /// Every recovery code of `user_id`, spent or not.
     ///
     /// # Errors

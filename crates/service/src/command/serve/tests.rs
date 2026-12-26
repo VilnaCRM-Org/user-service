@@ -67,6 +67,19 @@ fn the_listening_addresses_the_mode_and_the_version_are_logged() {
     assert_eq!(lines[0].field("version"), Some(env!("CARGO_PKG_VERSION")));
 }
 
+#[test]
+fn an_implicit_grant_that_is_switched_on_is_warned_about() {
+    let (recorder, _guard) = LogRecorder::install();
+
+    warn_of_ignored_implicit_grant(false);
+    warn_of_ignored_implicit_grant(true);
+
+    let lines = recorder.lines();
+    assert_eq!(lines.len(), 1);
+    assert_eq!(lines[0].level, tracing::Level::WARN);
+    assert_eq!(lines[0].message, IMPLICIT_GRANT_IGNORED);
+}
+
 mod connections {
     use axum::extract::ConnectInfo;
     use axum::routing::get;

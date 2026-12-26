@@ -40,6 +40,9 @@ const FORCED_EXIT_LIMIT: Duration = Duration::from_secs(1);
 /// Level filter of the report of an invalid configuration: `LOG_LEVEL` is not known then.
 const REPORT_LOG_LEVEL: &str = "info";
 
+const IMPLICIT_GRANT_IGNORED: &str =
+    "OAUTH_ENABLE_IMPLICIT_GRANT is ignored: the server has no implicit grant";
+
 /// How the server stopped.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Shutdown {
@@ -84,6 +87,15 @@ const fn mode(app_env: AppEnv) -> &'static str {
 
 fn log_listening(addr: SocketAddr, management_addr: SocketAddr, env: &str) {
     tracing::info!(%addr, %management_addr, env, version = env!("CARGO_PKG_VERSION"), "listening");
+}
+
+fn log_ignored_implicit_grant() {
+    tracing::warn!("{IMPLICIT_GRANT_IGNORED}");
+}
+
+/// Tells an operator who switched the implicit grant on that the server has none.
+fn warn_of_ignored_implicit_grant(enabled: bool) {
+    enabled.then(log_ignored_implicit_grant);
 }
 
 pub(crate) fn log_signal(name: &str) {
@@ -247,6 +259,7 @@ async fn stop_cause(signals: Signals, guard: KeyGuard) -> Result<(), KeyChanged>
 /// dependency.
 async fn serve(config: &Config) -> Result<Shutdown, BoxError> {
     let signals = Signals::install()?;
+    warn_of_ignored_implicit_grant(config.auth.oauth_enable_implicit_grant);
     let adapters = Adapters::connect(config)?;
     let registry = Arc::clone(&adapters.metrics);
     let sampler = sampler(&adapters);
