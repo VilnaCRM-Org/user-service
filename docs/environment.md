@@ -171,7 +171,7 @@ Every variable below is optional: an unset or blank value takes the default of t
 | `USER_BATCH_MAX_SIZE` | `100` | Largest number of users in one batch registration |
 | `USER_INSERT_BATCH_SIZE` | `5000` | Number of users written to the database in one statement of a batch |
 | `GRAPHQL_MAX_ROOT_MUTATIONS` | `10` | Mutations that one GraphQL document may ask for, 1 to 1000; root fields are counted with every alias and fragment spread. A document over it runs nothing and answers an error with `extensions.code` `TOO_MANY_MUTATIONS` |
-| `HTTP_MAX_CONNECTIONS` | `2048` | Open connections of the API listener, 1 to 1000000. At the cap no connection is accepted until one closes: a new client waits in the accept backlog of the kernel, and no connection is reset. The management port (`/metrics`, `/healthz`) is not counted. Gauge: `user_service_http_open_connections` |
+| `HTTP_MAX_CONNECTIONS` | `2048` | Open connections of the API listener, 1 to 1000000. At the cap no connection is accepted until one closes: a new client waits in the accept backlog of the kernel, and no connection is reset. The connections of the management port are not counted. Gauge: `user_service_http_open_connections` |
 | `PASSWORD_RESET_RATE_LIMIT_MAX_REQUESTS` | `3` | Requests the password_reset limiter allows per interval |
 | `PASSWORD_RESET_RATE_LIMIT_INTERVAL` | `1 hour` | Interval of the password_reset limiter, such as "1 minute" |
 | `PASSWORD_RESET_IP_RATE_LIMIT_MAX_REQUESTS` | `5` | Requests the password_reset_ip limiter allows per interval |
