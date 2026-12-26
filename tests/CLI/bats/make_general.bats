@@ -81,7 +81,7 @@ run_hook() {
 @test "FR55(a): features/health_check.feature is the PHP template file" {
   # The SHA-256 of features/health_check.feature of the PHP template. The end-to-end gate runs that file unmodified
   # (FR55(a), NFR30), so it changes only together with the PHP template; a service adds scenarios in a file of its own.
-  local file=features/health_check.feature expected=0ab4c4a9555c85800eeafd6136a368ed634a1166bb4d3190f43e7bc66bdb2818
+  local file=features/health_check.feature expected=791ed4cb717c438e1c86dd72147074fa173063e72f030b1196f08054cf4bf7af
   local actual reason
   reason="FR55(a), NFR30: ${file} must stay identical to the PHP template's file and changes only together with it"
   [[ -f "${file}" ]] || fail "${reason}; the file is missing"
