@@ -84,7 +84,7 @@ The ordered list of gate targets is not repeated here. It lives in one place, th
 | `logs` | HOST | none | no | Follow all logs |
 | `migrate` | TOOL | database | no | Apply all pending migrations to the development database |
 | `migrate-rollback` | TOOL | database | no | Revert the most recently applied migration |
-| `mutation-tests` | TOOL | backing services, test database | no (schedule) | Run mutation testing over all production code (fails on a surviving or timed-out mutant) |
+| `mutation-tests` | TOOL | backing services, test database | no (schedule, a rotating part per week) | Run mutation testing over all production code (fails on a surviving or timed-out mutant) |
 | `mutation-tests-diff` | TOOL | backing services, test database | no (on demand) | Run mutation testing over the code changed against base_ref |
 | `new-context` | TOOL | none | no | Create a bounded context: group=\<group> context=\<context> |
 | `new-logs` | HOST | none | no | Follow only new log lines |
@@ -181,7 +181,7 @@ These steps of the hosted pipeline have no place in `make ci-full`. Each has a r
 | Evaluation of the two approval labels | local runs read `CONFIG_CHANGE_APPROVED` and `BREAKING_CHANGE_APPROVED` from the environment and otherwise fail and print the label name; only CI can read the labels |
 | CodeQL analysis and the SARIF upload | publications without a threshold of their own; no local runner exists |
 | The Codecov upload and the artifact uploads | publication, not verification |
-| The full sharded mutation run | `make mutation-tests` exists locally but is not part of `make ci-full`: it takes up to an hour, so it runs on a schedule and on demand; since 2026-12-20 neither `make ci-full` nor a pull request runs `mutation-tests-diff` either |
+| The full sharded mutation run | `make mutation-tests` exists locally but is not part of `make ci-full`: it takes many hours, so it runs on demand, and the schedule runs a rotating part of it each week (at most 24 parts of at most 30 mutants); since 2026-12-20 neither `make ci-full` nor a pull request runs `mutation-tests-diff` either |
 | The build of the development container definition and the checks run in it (scheduled workflow) | it needs the devcontainers CLI through npx and builds an image for several minutes; FR95 and FR118 ask for it on a schedule only and no gate of `make ci-full` covers it. The local commands are those of the workflow: `npx --yes @devcontainers/cli@<version> build --workspace-folder .`, then `up --workspace-folder .` and `exec --workspace-folder .` with `docker info`, `make format-check` and `make start-deps`, with the version `DEVCONTAINER_CLI_VERSION` of `make/tool-versions.mk` |
 | The stop and the timed start of the development stack (scheduled clean-clone job) | the measurement of the `make start` budget of NFR35 (60 s, images and build output present) on a hosted runner; no gate of `make ci-full` measures it. Locally `make stop` and `make start` |
 
@@ -229,7 +229,7 @@ The suite tests the targets that are not gates and the surface behaviour; the pa
 
 - `average-load-tests`, `stress-load-tests`, `spike-load-tests` and `load-tests`: minutes of load. The shared runner path is tested through `smoke-load-tests` and `execute-load-tests-script`.
 - `soak-load-tests` and `restart-load-test`: tens of minutes of load against the isolated environment. They share the runner path (`scripts/with-load-test-stack.sh`) that `smoke-load-tests` and `execute-load-tests-script` test.
-- `mutation-tests`: up to an hour. It is the mutation command without the diff, and the same command line is tested through `mutation-tests-diff`.
+- `mutation-tests`: many hours over the whole scope; the schedule passes `MUTANTS_SHARD` to run a part of it. It is the mutation command without the diff, and the same command line is tested through `mutation-tests-diff`.
 - `coverage-xml` and `coverage-html`: a second and a third instrumented run of the suites. Their report commands are part of the tested `tests-with-coverage` sequence or differ from it in the output format only.
 - `bootstrap`: run by the scheduled workflow.
 - `integration-tests-pooler`, `image-runtime-test`, `check-database-isolation` and `restart-load-test`: run by the jobs `integration-tests-pooler`, `image-runtime-test`, `database-isolation` and `restart-load-test` of the scheduled workflow (weekly, and on dispatch). They need the pooler profile, a production image build, the compose database or the isolated load-test environment, and minutes of runner time, so no pull-request workflow runs them.

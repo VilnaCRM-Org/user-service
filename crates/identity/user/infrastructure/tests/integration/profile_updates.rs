@@ -766,6 +766,44 @@ async fn a_profile_update_does_not_write_back_the_password_of_a_stale_copy(pool:
 }
 
 #[sqlx::test(migrator = "MIGRATOR")]
+async fn an_update_that_rests_on_a_check_needs_the_address_and_the_password_to_be_unchanged(
+    pool: PgPool,
+) {
+    let user = stored_user(&pool).await;
+    let other_address = User::restore(record(1, "other@example.com"));
+    let mut other_password = User::restore(record(1, "ann@example.com"));
+    other_password.set_password_hash("$2y$12$other".to_owned());
+    let store = store(&pool);
+
+    for (read, unchanged) in [
+        (&user, true),
+        (&other_address, false),
+        (&other_password, false),
+    ] {
+        let result = store
+            .store(
+                &ProfileChange {
+                    checked: Some(read),
+                    user: &user,
+                    revoke_others: None,
+                    email_change: EmailChangeWrite::Withdraw,
+                },
+                &|_revoked| Ok(Vec::new()),
+            )
+            .await;
+
+        if unchanged {
+            assert!(result.is_ok(), "{result:?}");
+        } else {
+            assert!(
+                matches!(result, Err(ProfileError::CredentialsChanged)),
+                "{result:?}"
+            );
+        }
+    }
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
 async fn a_profile_update_of_a_user_that_is_gone_is_a_store_failure(pool: PgPool) {
     let copy = User::restore(record(1, "ann@example.com"));
 
