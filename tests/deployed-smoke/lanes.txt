@@ -14,11 +14,13 @@ ci tests.yml:e2e-tests
 ci tests.yml:image-scan
 ci tests.yml:schemathesis-validate
 ci tests.yml:smoke-load-tests
-ci load-tests.yml:lint-load-tests
-ci service.yml:service-checks
-ci contracts.yml:validate-contract-snapshots
-ci contracts.yml:validate-openapi-spec
+ci repository.yml:lint-load-tests
+ci quality.yml:service-checks
+ci quality.yml:validate-contract-snapshots
+ci repository.yml:validate-openapi-spec
 ci change-control.yml:openapi-diff
 ci change-control.yml:graphql-diff
 ci scheduled.yml:integration-tests-pooler
 ci scheduled.yml:restart-load-test
+ci scheduled.yml:mutation-tests
+ci scheduled.yml:bats

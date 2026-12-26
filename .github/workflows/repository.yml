@@ -16,36 +16,15 @@ concurrency:
 env:
   CARGO_TERM_COLOR: always
   CARGO_INCREMENTAL: '0'
+  # The cache key holds these values: they must equal those of quality.yml, which saves the cache.
+  CARGO_PROFILE_DEV_DEBUG: '0'
+  CARGO_PROFILE_TEST_DEBUG: '0'
 
 jobs:
-  changes:
-    name: Changes (Repository)
+  repository-checks:
+    name: Repository checks
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    outputs:
-      code: ${{ steps.detect.outputs.code }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          fetch-depth: 0
-      - id: detect
-        env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-        # The classifier of the base commit decides, so a pull request cannot skip the gates by editing it;
-        # the checked-out copy is used when there is no base (a push) or the base has none yet.
-        run: |
-          script=scripts/ci/detect-changes.sh
-          if [ -n "$BASE_SHA" ] && git show "${BASE_SHA}:${script}" > "${RUNNER_TEMP}/detect-changes.sh" 2>/dev/null; then
-            script="${RUNNER_TEMP}/detect-changes.sh"
-          fi
-          bash "$script" >> "$GITHUB_OUTPUT"
-
-  lint-repo:
-    name: Repository lint
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -57,44 +36,23 @@ jobs:
         with:
           tool: taplo@0.10.0,typos@1.52.0,zizmor@1.32.0
           fallback: none
-      - run: make lint-repo
-
-  invariants:
-    name: Repository invariants
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Repository lint
+        run: make lint-repo
+      - name: Repository invariants
+        if: ${{ !cancelled() }}
+        run: make validate-invariants
+      - name: OpenAPI lint
+        if: ${{ !cancelled() }}
+        run: make validate-openapi-spec
+      - name: Load-script lint
+        if: ${{ !cancelled() }}
+        run: make lint-load-tests
+      # A pull request can write to its own cache, so the steps above run before it is restored.
+      - if: ${{ !cancelled() }}
+        uses: actions-rust-lang/setup-rust-toolchain@a188e68d0fd2bd36ad51dccb2b07ba6e75105f30 # v2.0.1
         with:
-          persist-credentials: false
-      - run: make validate-invariants
-
-  docs-check:
-    name: Documentation drift
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions-rust-lang/setup-rust-toolchain@a188e68d0fd2bd36ad51dccb2b07ba6e75105f30 # v2.0.1
-        with:
-          cache-shared-key: service-debug
+          cache-shared-key: service-checks
           cache-save-if: false
-      - run: make docs-check
-
-  architecture-model:
-    name: Architecture model
-    needs: changes
-    if: ${{ needs.changes.outputs.code == 'true' }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions-rust-lang/setup-rust-toolchain@a188e68d0fd2bd36ad51dccb2b07ba6e75105f30 # v2.0.1
-        with:
-          cache-shared-key: xtask
-          cache-save-if: false
-      - run: make validate-architecture-model
+      - name: Documentation drift
+        if: ${{ !cancelled() }}
+        run: make docs-check

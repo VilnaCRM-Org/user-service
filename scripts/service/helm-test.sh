@@ -19,6 +19,7 @@
 # Environment, each with the default below (HELM_TEST_DOCKER_ARGS has none): HELM_UNITTEST_IMAGE (helm-unittest ships Helm itself, so one image lints,
 # tests and renders the chart), KUBECONFORM_IMAGE, KUBERNETES_SCHEMA_VERSION, PLATFORM_ADMISSION_CHECKER (a local copy of the checker, which must have the pinned sha256) and DOCKER (default docker). Images carry a
 # tag and a digest. kubeconform downloads the schemas, so the step needs network access.
+# HELM_TEST_RETRY_SECONDS (default 20) is the first pause before refused schema downloads are tried again.
 # The templates of the chart end in .yaml.txt (Go-template text is no YAML for yamllint and prettier, whose
 # configuration is protected). helm-unittest reads rendered text as structured YAML only for a template that ends in
 # .yaml, so the unit tests run on a copy of the chart that drops the .txt (the sibling notification-service does the same).
@@ -81,12 +82,32 @@ kubeconform=("${common[@]}" -i "${KUBECONFORM_IMAGE}")
 # The SealedSecret (bitnami.com) has no schema in the Kubernetes set; the CRD catalog of Datree supplies it (story 15.4).
 crd_catalog='https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json'
 CRD_SCHEMA_LOCATION="${CRD_SCHEMA_LOCATION:-${crd_catalog}}"
-kubeconform_args=(-strict -summary -kubernetes-version "${KUBERNETES_SCHEMA_VERSION}" -schema-location default -schema-location "${CRD_SCHEMA_LOCATION}")
+mkdir "${work_dir}/schemas"
+kubeconform_args=(-strict -summary -cache /work/schemas -kubernetes-version "${KUBERNETES_SCHEMA_VERSION}" -schema-location default -schema-location "${CRD_SCHEMA_LOCATION}")
 
 status=0
 fail() {
   echo "helm-test: $*" >&2
   status=1
+}
+
+# Validate one render. Only a refused schema download is tried again: the cache keeps the schemas that arrived, so each
+# attempt asks for fewer. A finding fails at once, and a download that keeps failing fails too.
+validate_schemas() {
+  local attempt report="${work_dir}/kubeconform.out"
+  for attempt in 1 2 3; do
+    if "${kubeconform[@]}" "${kubeconform_args[@]}" "$1" > "${report}" 2>&1; then
+      cat "${report}"
+      return 0
+    fi
+    if [[ "${attempt}" -eq 3 ]] || ! grep -q 'failed downloading schema' "${report}" || ! grep -q 'Invalid: 0,' "${report}"; then
+      break
+    fi
+    echo "helm-test: schema downloads were refused (attempt ${attempt} of 3), trying again" >&2
+    sleep "$((attempt * ${HELM_TEST_RETRY_SECONDS:-20}))"
+  done
+  cat "${report}"
+  return 1
 }
 
 for values in "${values_files[@]}"; do
@@ -116,7 +137,7 @@ for values in "${values_files[@]}"; do
     fail "helm template failed with ${values}"
     continue
   fi
-  "${kubeconform[@]}" "${kubeconform_args[@]}" "/work/$(basename "${values}")" || status=1
+  validate_schemas "/work/$(basename "${values}")" || status=1
   if grep -E "${forbidden}" "${rendered}"; then
     fail "${values}: the chart renders state (StatefulSet, PersistentVolumeClaim, volume claim or CNPG Cluster)"
   fi
