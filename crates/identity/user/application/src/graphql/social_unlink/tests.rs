@@ -4,6 +4,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use async_graphql::{EmptySubscription, Request, Schema, Variables};
 use async_trait::async_trait;
 use serde_json::json;
+use shared_application::http::ClientDetails;
 use shared_domain::{CommandBus, ErasedBusError, ErasedMessage};
 use user_domain::access_token::Principal;
 
@@ -63,7 +64,11 @@ async fn run(
     if let Some(principal) = caller {
         request = request.data(principal);
     }
-    schema.execute(request).await
+    let client = ClientDetails {
+        ip_address: "203.0.113.9".to_owned(),
+        user_agent: "graphql-tests".to_owned(),
+    };
+    schema.execute(request.data(client)).await
 }
 
 #[tokio::test]
@@ -87,6 +92,7 @@ async fn the_caller_unlinks_a_provider_and_gets_the_success_payload() {
     };
     assert_eq!(command.provider, "github");
     assert_eq!(command.two_factor_code.as_deref(), Some("123456"));
+    assert_eq!(command.client_address, "203.0.113.9");
 }
 
 #[tokio::test]

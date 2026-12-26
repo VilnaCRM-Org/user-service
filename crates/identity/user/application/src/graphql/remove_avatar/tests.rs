@@ -2,6 +2,7 @@ use std::sync::Arc;
 
 use async_graphql::{EmptySubscription, Request, Response, Schema};
 use serde_json::{Value, json};
+use shared_application::http::ClientDetails;
 use shared_domain::{CommandBus, QueryBus};
 use test_support::bus::{FakeCommandBus, FakeQueryBus};
 use user_domain::access_token::Principal;
@@ -62,7 +63,11 @@ async fn run(
         Some(principal) => request.data(principal),
         None => request,
     };
-    schema(commands, read).execute(request).await
+    let client = ClientDetails {
+        ip_address: "203.0.113.9".to_owned(),
+        user_agent: "graphql-tests".to_owned(),
+    };
+    schema(commands, read).execute(request.data(client)).await
 }
 
 fn answering(outcome: fn() -> Result<(), RemoveAvatarError>) -> Arc<FakeCommandBus> {
@@ -80,6 +85,7 @@ async fn the_owner_removes_the_avatar_and_gets_the_user_without_it() {
     let bus = Arc::new(FakeCommandBus::handling(|command: RemoveAvatar| {
         assert_eq!(command.id, OWNER);
         assert_eq!(command.caller, Some(signed_in(OWNER)));
+        assert_eq!(command.client_address, "203.0.113.9");
         Ok(())
     }));
 

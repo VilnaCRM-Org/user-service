@@ -5,7 +5,7 @@ use std::sync::Arc;
 use axum::body::Bytes;
 use axum::extract::{FromRef, State};
 use axum::http::StatusCode;
-use shared_application::http::{ApiPath, Problem};
+use shared_application::http::{ApiPath, ClientDetails, Problem};
 use shared_domain::CommandBus;
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
@@ -52,6 +52,7 @@ use crate::problem::of_delete;
 pub async fn delete_user(
     State(commands): State<Arc<dyn CommandBus>>,
     Caller(principal): Caller,
+    client: ClientDetails,
     ApiPath(id): ApiPath<String>,
     body: Bytes,
 ) -> Result<StatusCode, Problem> {
@@ -60,6 +61,7 @@ pub async fn delete_user(
             id,
             caller: Some(principal),
             two_factor_code: two_factor_code(&body),
+            client_address: client.ip_address,
         })
         .await
         .map_err(of_delete)?;

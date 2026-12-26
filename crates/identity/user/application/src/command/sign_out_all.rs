@@ -31,13 +31,18 @@ impl SignOutAllHandler {
         Self { ports, session }
     }
 
-    /// Revokes every session and refresh token of the user of the token of `caller`.
+    /// Revokes every session and refresh token of the user of the token of `caller`, who calls
+    /// from `client_address`.
     ///
     /// # Errors
     ///
     /// [`SignOutFailure::Unauthenticated`] for a token without a user or with a session that
     /// ended and [`SignOutFailure::Failed`] when a store fails.
-    pub async fn sign_out_all(&self, caller: &Principal) -> Result<(), SignOutFailure> {
+    pub async fn sign_out_all(
+        &self,
+        caller: &Principal,
+        client_address: &str,
+    ) -> Result<(), SignOutFailure> {
         let user_id = user_of(caller)?;
         let holds = self.session.holds(caller).await;
         if !holds.map_err(SignOutError::Store)? {
@@ -45,6 +50,7 @@ impl SignOutAllHandler {
                 self.ports.audit.as_ref(),
                 Some(caller.subject()),
                 caller.session_id(),
+                client_address,
                 Some("unauthenticated"),
             );
             return Err(SignOutFailure::Unauthenticated);
@@ -71,9 +77,10 @@ impl SignOutAllHandler {
             .sessions
             .sign_out_all(&user_id.to_string(), now, SIGN_OUT_ALL_REASON, &events)
             .await?;
-        self.ports
-            .audit
-            .record(&audit_event(user_id, None, SIGN_OUT_ALL_REASON.as_str()));
+        self.ports.audit.record(&audit::from_address(
+            audit_event(user_id, None, SIGN_OUT_ALL_REASON.as_str()),
+            client_address,
+        ));
         Ok(())
     }
 }

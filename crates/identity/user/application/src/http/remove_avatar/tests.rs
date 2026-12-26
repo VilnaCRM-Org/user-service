@@ -1,3 +1,4 @@
+use std::net::{IpAddr, Ipv4Addr};
 use std::sync::Arc;
 
 use axum::Router;
@@ -5,6 +6,7 @@ use axum::body::Body;
 use axum::http::header::WWW_AUTHENTICATE;
 use axum::http::{Method, Request, StatusCode};
 use http_body_util::BodyExt as _;
+use shared_application::http::ClientAddress;
 use shared_domain::CommandBus;
 use test_support::bus::FakeCommandBus;
 use tower::ServiceExt as _;
@@ -22,6 +24,7 @@ fn answering(outcome: Outcome) -> Router {
     let bus: Arc<dyn CommandBus> =
         Arc::new(FakeCommandBus::handling(move |command: RemoveAvatar| {
             assert_eq!(command.id, OWNER);
+            assert_eq!(command.client_address, "198.51.100.4");
             outcome()
         }));
     router::<Arc<dyn CommandBus>>()
@@ -33,7 +36,8 @@ fn answering(outcome: Outcome) -> Router {
 fn delete(signed_in: bool) -> Request<Body> {
     let mut builder = Request::builder()
         .method(Method::DELETE)
-        .uri(format!("/users/{OWNER}/avatar"));
+        .uri(format!("/users/{OWNER}/avatar"))
+        .extension(ClientAddress(IpAddr::V4(Ipv4Addr::new(198, 51, 100, 4))));
     if signed_in {
         builder = builder.extension(Principal::new(
             OWNER.to_owned(),

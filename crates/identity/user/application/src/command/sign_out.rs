@@ -14,6 +14,8 @@ use user_domain::access_token::Principal;
 use user_domain::session::SessionSignOut;
 use user_domain::session::sign_out::{LOGOUT_REASON, SessionRevoked, SignOutError};
 
+use crate::audit;
+
 /// Why a sign-out did not happen.
 #[derive(Debug, thiserror::Error)]
 pub enum SignOutFailure {
@@ -65,13 +67,18 @@ impl SignOutHandler {
         Self { ports }
     }
 
-    /// Revokes the session of the token of `caller` and its refresh tokens.
+    /// Revokes the session of the token of `caller`, who calls from `client_address`, and its
+    /// refresh tokens.
     ///
     /// # Errors
     ///
     /// [`SignOutFailure::Unauthenticated`] for a token without a user or a session and
     /// [`SignOutFailure::Failed`] when the store fails.
-    pub async fn sign_out(&self, caller: &Principal) -> Result<(), SignOutFailure> {
+    pub async fn sign_out(
+        &self,
+        caller: &Principal,
+        client_address: &str,
+    ) -> Result<(), SignOutFailure> {
         let (user_id, session_id) = identify(caller)?;
         let now = self.ports.clock.now();
         let event = SessionRevoked {
@@ -94,10 +101,9 @@ impl SignOutHandler {
             .await?;
         // A session that is gone revokes nothing, and the store writes no event for it either.
         if revoked {
-            self.ports.audit.record(&audit_event(
-                user_id,
-                Some(session_id),
-                LOGOUT_REASON.as_str(),
+            self.ports.audit.record(&audit::from_address(
+                audit_event(user_id, Some(session_id), LOGOUT_REASON.as_str()),
+                client_address,
             ));
         }
         Ok(())

@@ -13,6 +13,7 @@ use crate::command::email_change::doubles::{FakeEmailChanges, OWNER};
 use crate::command::sign_in::doubles::{FixedTokens, RecordedAudit};
 
 const TOPIC: &str = "user.events.v1";
+const CLIENT: &str = "203.0.113.7";
 
 struct Rig {
     settler: EmailChangeSettler,
@@ -73,7 +74,7 @@ async fn a_confirmation_hashes_the_token_and_settles_it_as_a_confirmation() {
     let rig = rig(FakeEmailChanges::settling(confirmed()));
 
     rig.settler
-        .settle(RequestKind::Confirm, "the-token")
+        .settle(RequestKind::Confirm, "the-token", CLIENT)
         .await
         .unwrap();
 
@@ -87,7 +88,7 @@ async fn a_confirmation_records_the_change_the_update_and_the_revocation() {
     let rig = rig(FakeEmailChanges::settling(confirmed()));
 
     rig.settler
-        .settle(RequestKind::Confirm, "the-token")
+        .settle(RequestKind::Confirm, "the-token", CLIENT)
         .await
         .unwrap();
 
@@ -114,7 +115,7 @@ async fn a_confirmation_tells_the_old_address_that_the_account_moved() {
     let rig = rig(FakeEmailChanges::settling(confirmed()));
 
     rig.settler
-        .settle(RequestKind::Confirm, "the-token")
+        .settle(RequestKind::Confirm, "the-token", CLIENT)
         .await
         .unwrap();
 
@@ -129,7 +130,7 @@ async fn a_confirmation_audits_the_revocation_of_the_sessions() {
     let rig = rig(FakeEmailChanges::settling(confirmed()));
 
     rig.settler
-        .settle(RequestKind::Confirm, "the-token")
+        .settle(RequestKind::Confirm, "the-token", CLIENT)
         .await
         .unwrap();
 
@@ -137,6 +138,7 @@ async fn a_confirmation_audits_the_revocation_of_the_sessions() {
     assert_eq!(events.len(), 1);
     assert_eq!(events[0].kind, AuditKind::SessionRevoked);
     assert_eq!(events[0].reason, Some("email_change"));
+    assert_eq!(events[0].client_ip, Some(CLIENT.parse().unwrap()));
 }
 
 #[tokio::test]
@@ -144,7 +146,7 @@ async fn a_cancellation_records_only_the_update_and_writes_no_mail() {
     let rig = rig(FakeEmailChanges::settling(Settlement::Cancelled));
 
     rig.settler
-        .settle(RequestKind::Cancel, "the-token")
+        .settle(RequestKind::Cancel, "the-token", CLIENT)
         .await
         .unwrap();
 
@@ -159,7 +161,7 @@ async fn a_cancellation_leaves_the_previous_address_out_of_the_update() {
     let rig = rig(FakeEmailChanges::settling(Settlement::Cancelled));
 
     rig.settler
-        .settle(RequestKind::Cancel, "the-token")
+        .settle(RequestKind::Cancel, "the-token", CLIENT)
         .await
         .unwrap();
 
@@ -186,7 +188,7 @@ async fn every_refusal_of_the_store_is_its_own_error() {
 
         let error = rig
             .settler
-            .settle(RequestKind::Confirm, "the-token")
+            .settle(RequestKind::Confirm, "the-token", CLIENT)
             .await
             .unwrap_err();
 
@@ -201,7 +203,7 @@ async fn a_failed_store_is_a_store_error() {
 
     let error = rig
         .settler
-        .settle(RequestKind::Confirm, "the-token")
+        .settle(RequestKind::Confirm, "the-token", CLIENT)
         .await
         .unwrap_err();
 
@@ -220,7 +222,7 @@ async fn an_event_that_cannot_be_written_is_a_store_error() {
 
     let error = rig
         .settler
-        .settle(RequestKind::Confirm, "the-token")
+        .settle(RequestKind::Confirm, "the-token", CLIENT)
         .await
         .unwrap_err();
 

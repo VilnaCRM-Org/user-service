@@ -52,6 +52,8 @@ pub(crate) const STEP: i64 = 33;
 pub(crate) const NEXT_CODE: &str = "654321";
 /// The identifier of the session of the caller.
 pub(crate) const SESSION_ID: &str = "session-1";
+/// The address the user calls from.
+pub(crate) const CLIENT: &str = "203.0.113.7";
 /// The topic of the events.
 pub(crate) const TOPIC: &str = "user.events";
 

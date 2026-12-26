@@ -1,3 +1,4 @@
+use std::net::{IpAddr, Ipv4Addr};
 use std::sync::Arc;
 
 use axum::Router;
@@ -6,6 +7,7 @@ use axum::http::header::CONTENT_TYPE;
 use axum::http::{Method, Request, StatusCode};
 use http_body_util::BodyExt as _;
 use serde_json::{Value, json};
+use shared_application::http::ClientAddress;
 use shared_domain::CommandBus;
 use test_support::bus::FakeCommandBus;
 use tower::ServiceExt as _;
@@ -35,6 +37,7 @@ fn post(content_type: &str, body: &str) -> Request<Body> {
         .method(Method::POST)
         .uri("/reset-password/confirm")
         .header(CONTENT_TYPE, content_type)
+        .extension(ClientAddress(IpAddr::V4(Ipv4Addr::new(198, 51, 100, 4))))
         .body(Body::from(body.to_owned()))
         .unwrap()
 }
@@ -62,6 +65,7 @@ async fn a_valid_confirmation_gets_204_without_a_body_and_dispatches_the_command
     let bus = Arc::new(FakeCommandBus::handling(|command: ConfirmPasswordReset| {
         assert_eq!(command.token, "reset-token");
         assert_eq!(command.new_password, "passWORD1");
+        assert_eq!(command.client_address, "198.51.100.4");
         Ok(())
     }));
 

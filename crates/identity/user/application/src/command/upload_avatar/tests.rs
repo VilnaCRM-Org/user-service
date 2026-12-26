@@ -4,6 +4,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
 use crate::command::sign_in::doubles::RecordedAudit;
+use crate::command::two_factor::doubles::CLIENT;
 use crate::step_up::doubles::{signed_in, signed_out};
 use shared_domain::port::storage::{ObjectStore, StorageError, StoredObject};
 use shared_domain::{Command as _, CommandHandler as _};
@@ -141,6 +142,7 @@ fn command(
         id: id.to_owned(),
         caller,
         upload,
+        client_address: CLIENT.to_owned(),
     }
 }
 

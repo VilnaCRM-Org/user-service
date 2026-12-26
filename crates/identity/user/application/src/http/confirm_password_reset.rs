@@ -7,7 +7,7 @@ use std::sync::Arc;
 use axum::extract::{FromRef, State};
 use axum::http::StatusCode;
 use serde::Deserialize;
-use shared_application::http::{ApiJson, Problem};
+use shared_application::http::{ApiJson, ClientDetails, Problem};
 use shared_domain::CommandBus;
 use utoipa::ToSchema;
 use utoipa_axum::router::OpenApiRouter;
@@ -44,7 +44,7 @@ pub struct ConfirmPasswordResetBody {
     pub new_password: String,
 }
 
-/// Confirms a password reset over the command bus.
+/// Confirms a password reset over the command bus, for `client`.
 ///
 /// # Errors
 ///
@@ -53,6 +53,7 @@ pub struct ConfirmPasswordResetBody {
 /// confirmation cannot be stored.
 pub async fn confirm(
     commands: &Arc<dyn CommandBus>,
+    client: &ClientDetails,
     token: &str,
     new_password: &str,
 ) -> Result<(), Problem> {
@@ -61,6 +62,7 @@ pub async fn confirm(
         .dispatch(ConfirmPasswordReset {
             token: token.to_owned(),
             new_password: new_password.to_owned(),
+            client_address: client.ip_address.clone(),
         })
         .await
         .map_err(of_confirm_password_reset)
@@ -98,9 +100,10 @@ pub async fn confirm(
 )]
 pub async fn confirm_password_reset(
     State(commands): State<Arc<dyn CommandBus>>,
+    client: ClientDetails,
     ApiJson(body): ApiJson<ConfirmPasswordResetBody>,
 ) -> Result<StatusCode, Problem> {
-    confirm(&commands, &body.token, &body.new_password).await?;
+    confirm(&commands, &client, &body.token, &body.new_password).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 

@@ -2,6 +2,7 @@ use std::sync::Arc;
 
 use crate::audit::doubles::assert_refused;
 use crate::command::sign_in::doubles::RecordedAudit;
+use crate::command::two_factor::doubles::CLIENT;
 use crate::step_up::doubles::{signed_in, signed_out};
 use shared_domain::{Command as _, CommandHandler as _};
 use test_support::log::LogRecorder;
@@ -56,6 +57,7 @@ fn command(id: &str, caller: Option<Principal>) -> RemoveAvatar {
     RemoveAvatar {
         id: id.to_owned(),
         caller,
+        client_address: CLIENT.to_owned(),
     }
 }
 

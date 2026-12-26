@@ -1,3 +1,4 @@
+use std::net::{IpAddr, Ipv4Addr};
 use std::sync::Arc;
 
 use axum::Router;
@@ -7,6 +8,7 @@ use axum::http::{Method, Request, StatusCode};
 use axum::response::Response;
 use http_body_util::BodyExt as _;
 use serde_json::{Value, json};
+use shared_application::http::ClientAddress;
 use std::time::Duration;
 use tower::ServiceExt as _;
 
@@ -46,7 +48,8 @@ fn post(path: &str, body: &str, caller: Option<Principal>) -> Request<Body> {
     let mut request = Request::builder()
         .method(Method::POST)
         .uri(path)
-        .header(CONTENT_TYPE, "application/json");
+        .header(CONTENT_TYPE, "application/json")
+        .extension(ClientAddress(IpAddr::V4(Ipv4Addr::new(198, 51, 100, 4))));
     if let Some(principal) = caller {
         request = request.extension(principal);
     }
@@ -112,6 +115,9 @@ async fn the_first_step_of_a_stale_sign_in_is_a_403_that_asks_to_sign_in_again()
     assert_eq!(response.status(), StatusCode::FORBIDDEN);
     assert_eq!(json["detail"], "Re-authentication required.");
     assert_eq!(app.rig.challenges.len(), 0);
+    let events = app.rig.audit.events();
+    assert_eq!(events.len(), 1);
+    assert_eq!(events[0].client_ip, Some("198.51.100.4".parse().unwrap()));
 }
 
 #[test]
@@ -191,6 +197,9 @@ async fn the_second_step_answers_the_credential_id() {
     assert_eq!(response.status(), StatusCode::OK);
     assert_eq!(body, json!({"credential_id": CREDENTIAL_ID}));
     assert_eq!(app.rig.credentials.all()[0].label, "Laptop");
+    let events = app.rig.audit.events();
+    assert_eq!(events.len(), 1);
+    assert_eq!(events[0].client_ip, Some("198.51.100.4".parse().unwrap()));
 }
 
 #[tokio::test]

@@ -67,6 +67,8 @@ pub struct RemovePasskey {
     pub id: String,
     /// The second-factor code, when the client sent it.
     pub two_factor_code: Option<String>,
+    /// The address of the client as the service read it, for the audit line.
+    pub client_address: String,
 }
 
 impl std::fmt::Debug for RemovePasskey {
@@ -154,6 +156,7 @@ impl PasskeyManagementHandler {
                 self.ports.audit.as_ref(),
                 caller.map(Principal::subject),
                 caller.and_then(Principal::session_id),
+                &request.client_address,
                 error.refusal(),
             );
         })
@@ -181,7 +184,7 @@ impl PasskeyManagementHandler {
             return Err(PasskeyManagementError::NotFound);
         }
         self.assert_a_way_remains(&user, &passkey).await?;
-        self.announce(&user).await
+        self.announce(&user, &request.client_address).await
     }
 
     /// The passkey `id` of `user`, when removing it leaves a way to sign in.
@@ -237,10 +240,14 @@ impl PasskeyManagementHandler {
     }
 
     /// Audits the removal and appends its event.
-    async fn announce(&self, user: &User) -> Result<(), PasskeyManagementError> {
-        self.ports.audit.record(&AuditEvent::new(
-            AuditKind::PasskeyRemoved,
-            AuditSubject::User(user.id()),
+    async fn announce(
+        &self,
+        user: &User,
+        client_address: &str,
+    ) -> Result<(), PasskeyManagementError> {
+        self.ports.audit.record(&audit::from_address(
+            AuditEvent::new(AuditKind::PasskeyRemoved, AuditSubject::User(user.id())),
+            client_address,
         ));
         let event = PasskeyRemoved {
             event_id: self.ports.ids.generate(),

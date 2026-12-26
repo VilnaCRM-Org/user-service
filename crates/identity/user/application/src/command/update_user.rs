@@ -75,7 +75,8 @@ pub struct UpdateUser {
     pub old_password: Option<String>,
     /// The second-factor code, when the client sent it.
     pub two_factor_code: Option<String>,
-    /// The address of the client as the service read it, which the lockout reduces to its network.
+    /// The address of the client as the service read it, for the audit lines; the lockout reduces
+    /// it to its network.
     pub client_address: String,
 }
 
@@ -276,16 +277,17 @@ impl UpdateUserHandler {
             .await
             .map_err(not_stored)?;
         if revokes {
-            self.audit_revocation(&user);
+            self.audit_revocation(&user, &command.client_address);
         }
         Ok(())
     }
 
-    fn audit_revocation(&self, user: &User) {
-        self.ports.audit.record(
-            &AuditEvent::new(AuditKind::SessionRevoked, AuditSubject::User(user.id()))
+    fn audit_revocation(&self, user: &User, client_address: &str) {
+        self.ports.audit.record(&audit::from_address(
+            AuditEvent::new(AuditKind::SessionRevoked, AuditSubject::User(user.id()))
                 .with_reason(RevocationReason::PasswordChange.as_str()),
-        );
+            client_address,
+        ));
     }
 
     /// The request of the change of `user` to `new_email` and the two mails that carry its tokens.
@@ -574,11 +576,13 @@ impl CommandHandler<UpdateUser> for UpdateUserHandler {
             Some(command.caller.subject().to_owned()),
             command.caller.session_id().map(str::to_owned),
         );
+        let client_address = command.client_address.clone();
         self.update(command).await.inspect_err(|error| {
             audit::refused_change(
                 self.ports.audit.as_ref(),
                 caller.0.as_deref(),
                 caller.1.as_deref(),
+                &client_address,
                 error.refusal(),
             );
         })

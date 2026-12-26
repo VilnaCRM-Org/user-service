@@ -7,7 +7,7 @@ use std::sync::Arc;
 use axum::extract::{FromRef, State};
 use axum::http::StatusCode;
 use serde::Deserialize;
-use shared_application::http::{ApiJson, Problem};
+use shared_application::http::{ApiJson, ClientDetails, Problem};
 use shared_domain::CommandBus;
 use utoipa::ToSchema;
 use utoipa_axum::router::OpenApiRouter;
@@ -32,7 +32,7 @@ pub struct RequestPasswordResetBody {
     pub email: String,
 }
 
-/// Requests a password reset over the command bus.
+/// Requests a password reset over the command bus, for `client`.
 ///
 /// The answer does not depend on whether the address belongs to an account.
 ///
@@ -42,12 +42,13 @@ pub struct RequestPasswordResetBody {
 /// too often, the 500 problem when the request cannot be handled.
 pub async fn request(
     commands: &Arc<dyn CommandBus>,
+    client: &ClientDetails,
     email: &str,
     max: usize,
 ) -> Result<(), Problem> {
     check(email, max).map_err(Problem::validation_failed)?;
     commands
-        .dispatch(RequestPasswordReset::new(email))
+        .dispatch(RequestPasswordReset::new(email, &client.ip_address))
         .await
         .map_err(of_request_password_reset)
 }
@@ -84,9 +85,10 @@ pub async fn request(
 )]
 pub async fn request_password_reset(
     State(commands): State<Arc<dyn CommandBus>>,
+    client: ClientDetails,
     ApiJson(body): ApiJson<RequestPasswordResetBody>,
 ) -> Result<StatusCode, Problem> {
-    request(&commands, &body.email, MAX_REST).await?;
+    request(&commands, &client, &body.email, MAX_REST).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 

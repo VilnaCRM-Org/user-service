@@ -1,3 +1,4 @@
+use std::net::{IpAddr, Ipv4Addr};
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
@@ -10,6 +11,7 @@ use axum::response::Response;
 use http_body_util::BodyExt as _;
 use rstest::rstest;
 use serde_json::Value;
+use shared_application::http::ClientAddress;
 use test_support::clock::FakeClock;
 use user_domain::access_token::Principal;
 
@@ -69,6 +71,7 @@ async fn post_body(
     let mut request = Request::builder()
         .method(Method::POST)
         .uri(path)
+        .extension(ClientAddress(IpAddr::V4(Ipv4Addr::new(198, 51, 100, 4))))
         .body(Body::from(content.as_ref().to_vec()))
         .unwrap();
     if let Some(caller) = caller {
@@ -207,6 +210,20 @@ fn the_router_documents_both_operations_with_the_contract_names() {
     );
     assert!(document["components"]["schemas"]["EmptyResponse.SignOutDto"].is_object());
     assert!(document["components"]["schemas"]["EmptyResponse.SignOutAllDto"].is_object());
+}
+
+#[rstest]
+#[case("/signout")]
+#[case("/signout/all")]
+#[tokio::test]
+async fn the_audit_names_the_address_of_the_request(#[case] path: &str) {
+    let app = app(FakeSignOut::default());
+
+    post(&app, path, Some(caller())).await;
+
+    let events = app.rig.audit.events();
+    assert_eq!(events.len(), 1);
+    assert_eq!(events[0].client_ip, Some("198.51.100.4".parse().unwrap()));
 }
 
 #[rstest]

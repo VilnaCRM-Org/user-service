@@ -23,7 +23,7 @@ use crate::command::social_link::doubles::{RecordedEvents, events};
 use crate::command::social_sign_in::doubles::MemoryIdentities;
 use crate::command::social_sign_in::doubles::Overtaken;
 use crate::command::two_factor::doubles::{
-    ENCRYPTED, MemoryStore, USER_ID, caller, now, user_record,
+    CLIENT, ENCRYPTED, MemoryStore, USER_ID, caller, now, user_record,
 };
 use crate::step_up::StepUpError;
 use crate::step_up::doubles::step_up;
@@ -237,6 +237,7 @@ fn command(provider: &str) -> UnlinkSocialIdentity {
         caller: caller(),
         provider: provider.to_owned(),
         two_factor_code: None,
+        client_address: CLIENT.to_owned(),
     }
 }
 

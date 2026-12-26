@@ -1,5 +1,6 @@
 use async_graphql::{EmptySubscription, Request, Response, Schema, Variables};
 use serde_json::{Value, json};
+use shared_application::http::ClientDetails;
 use user_domain::access_token::Principal;
 
 use super::TwoFactorMutation;
@@ -45,7 +46,11 @@ async fn run(
     if let Some(principal) = principal {
         request = request.data(principal);
     }
-    schema.execute(request).await
+    let client = ClientDetails {
+        ip_address: "203.0.113.9".to_owned(),
+        user_agent: "graphql-tests".to_owned(),
+    };
+    schema.execute(request.data(client)).await
 }
 
 fn data(response: &Response) -> Value {
@@ -173,6 +178,47 @@ async fn disabling_answers_the_success_payload() {
     assert_eq!(data["disableTwoFactorUser"]["user"]["_id"], "auth-success");
     assert_eq!(data["disableTwoFactorUser"]["clientMutationId"], "d");
     assert_eq!(rig.enrollment.disabled.lock().unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn every_audit_line_names_the_address_of_the_request() {
+    for (parts, field, lines) in [
+        (Parts::started(), "confirmTwoFactorUser", 2),
+        (Parts::enabled(), "disableTwoFactorUser", 1),
+    ] {
+        let (schema, rig) = schema(parts);
+
+        run(
+            &schema,
+            field,
+            &json!({"twoFactorCode": CODE}),
+            Some(caller()),
+        )
+        .await;
+
+        let events = rig.audit.events();
+        assert_eq!(events.len(), lines, "{field}");
+        for event in events {
+            assert_eq!(event.client_ip, Some("203.0.113.9".parse().unwrap()));
+        }
+    }
+}
+
+#[tokio::test]
+async fn the_audit_of_a_refusal_names_the_address_of_the_request() {
+    for (mut parts, field) in [
+        (Parts::of(user_record(false, None)), "setupTwoFactorUser"),
+        (Parts::enabled(), "regenerateRecoveryCodesUser"),
+    ] {
+        parts.sessions.session = None;
+        let (schema, rig) = schema(parts);
+
+        run(&schema, field, &json!({}), Some(caller())).await;
+
+        let events = rig.audit.events();
+        assert_eq!(events.len(), 1, "{field}");
+        assert_eq!(events[0].client_ip, Some("203.0.113.9".parse().unwrap()));
+    }
 }
 
 #[tokio::test]

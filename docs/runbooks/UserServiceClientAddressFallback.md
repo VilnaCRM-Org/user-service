@@ -6,7 +6,7 @@ Severity: warning. Alert defined in `deploy/chart/templates/prometheusrule.yaml.
 
 ## Meaning
 
-`user_service_client_address_fallbacks_total` grows: the service could not read the client address from the gateway headers (the peer is not in `GATEWAY_TRUSTED_CIDRS`, or the header is missing) and used the peer address (FR-35).
+`user_service_client_address_fallbacks_total` grows: the service could not read the client address from the gateway headers (the peer is not in `GATEWAY_TRUSTED_CIDRS`, or an entry of the header is not an address) and used the peer address (FR-35). A missing header is not counted, so compare `client_ip` of the audit lines with the addresses of the gateway pods.
 
 ## Impact
 

@@ -10,6 +10,7 @@ use crate::command::confirm_user::{ConfirmUser, ConfirmationFound, ConfirmationT
 use crate::command::refresh_token::RefreshTokenRequest;
 use crate::command::sign_in::SignInRequest;
 use crate::command::sign_in::session::IssuedTokens;
+use crate::command::social_link::StartSocialLink;
 use crate::command::social_sign_in::{SocialCallback, SocialDenial};
 use crate::command::two_factor::issuer::IssuedCodes;
 use crate::graphql::complete_two_factor::input::CompleteTwoFactorUserInput;
@@ -49,6 +50,7 @@ fn a_confirm_password_reset_hides_the_token_and_the_password() {
     let command = ConfirmPasswordReset {
         token: SECRET.to_owned(),
         new_password: SECRET.to_owned(),
+        client_address: String::new(),
     };
 
     assert_eq!(format!("{command:?}"), "ConfirmPasswordReset { .. }");
@@ -102,6 +104,7 @@ fn a_confirmation_found_hides_the_digest_and_the_address() {
 fn a_refresh_token_request_hides_the_token() {
     let request = RefreshTokenRequest {
         refresh_token: SECRET.to_owned(),
+        client_address: String::new(),
     };
 
     assert_eq!(format!("{request:?}"), "RefreshTokenRequest { .. }");
@@ -149,6 +152,21 @@ fn a_social_callback_shows_the_provider_and_hides_the_rest() {
     assert_eq!(
         format!("{callback:?}"),
         format!("SocialCallback {{ provider: \"github\", client: {CLIENT}, .. }}")
+    );
+}
+
+#[test]
+fn a_start_of_a_social_link_shows_the_provider_and_hides_the_rest() {
+    let request = StartSocialLink {
+        provider: "github".to_owned(),
+        redirect_uri: SECRET.to_owned(),
+        two_factor_code: Some(SECRET.to_owned()),
+        client_address: String::new(),
+    };
+
+    assert_eq!(
+        format!("{request:?}"),
+        "StartSocialLink { provider: \"github\", .. }"
     );
 }
 

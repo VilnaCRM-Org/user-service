@@ -6,7 +6,7 @@ use test_support::users::InMemoryUsers;
 use super::SUDO_MODE_TTL;
 use crate::command::two_factor::TwoFactorError;
 use crate::command::two_factor::doubles::{
-    FoundSession, MemoryStore, Parts, PrefixHasher, USER_ID, caller, session_aged,
+    CLIENT, FoundSession, MemoryStore, Parts, PrefixHasher, USER_ID, caller, session_aged,
 };
 use user_domain::access_token::Principal;
 
@@ -25,7 +25,7 @@ async fn a_recent_session_replaces_the_codes_with_eight_new_ones() {
     let rig = parts_with_session(Some(Duration::from_secs(10))).rig();
     rig.store.put("old", "ZZZZ-0000", false);
 
-    let codes = rig.regenerate.regenerate(&caller()).await.unwrap();
+    let codes = rig.regenerate.regenerate(&caller(), CLIENT).await.unwrap();
 
     assert_eq!(codes.len(), 8);
     let stored = rig.store.stored();
@@ -45,7 +45,7 @@ async fn a_recent_session_replaces_the_codes_with_eight_new_ones() {
 async fn a_session_at_the_edge_of_the_window_is_still_recent() {
     let rig = parts_with_session(Some(SUDO_MODE_TTL)).rig();
 
-    assert!(rig.regenerate.regenerate(&caller()).await.is_ok());
+    assert!(rig.regenerate.regenerate(&caller(), CLIENT).await.is_ok());
 }
 
 #[tokio::test]
@@ -53,7 +53,7 @@ async fn an_older_session_must_sign_in_again() {
     let rig = parts_with_session(Some(SUDO_MODE_TTL + Duration::from_secs(1))).rig();
     rig.store.put("old", "ZZZZ-0000", false);
 
-    let result = rig.regenerate.regenerate(&caller()).await;
+    let result = rig.regenerate.regenerate(&caller(), CLIENT).await;
 
     assert!(matches!(
         result,
@@ -67,7 +67,7 @@ async fn an_older_session_must_sign_in_again() {
 async fn an_unknown_session_must_sign_in_again() {
     let rig = parts_with_session(None).rig();
 
-    let result = rig.regenerate.regenerate(&caller()).await;
+    let result = rig.regenerate.regenerate(&caller(), CLIENT).await;
 
     assert!(matches!(
         result,
@@ -80,7 +80,7 @@ async fn a_token_without_a_session_must_sign_in_again() {
     let rig = parts_with_session(Some(Duration::from_secs(10))).rig();
     let sessionless = Principal::new(USER_ID.to_owned(), None, vec!["ROLE_USER".to_owned()]);
 
-    let result = rig.regenerate.regenerate(&sessionless).await;
+    let result = rig.regenerate.regenerate(&sessionless, CLIENT).await;
 
     assert!(matches!(
         result,
@@ -92,7 +92,7 @@ async fn a_token_without_a_session_must_sign_in_again() {
 async fn an_account_without_two_factor_authentication_is_forbidden() {
     let rig = Parts::started().rig();
 
-    let result = rig.regenerate.regenerate(&caller()).await;
+    let result = rig.regenerate.regenerate(&caller(), CLIENT).await;
 
     assert!(matches!(result, Err(TwoFactorError::NotEnabled)));
 }
@@ -105,7 +105,7 @@ async fn an_account_that_is_gone_requires_authentication() {
     }
     .rig();
 
-    let result = rig.regenerate.regenerate(&caller()).await;
+    let result = rig.regenerate.regenerate(&caller(), CLIENT).await;
 
     assert!(matches!(
         result,
@@ -138,7 +138,7 @@ async fn a_failing_session_store_hasher_or_code_store_fails_the_use_case() {
     };
 
     for parts in [sessions, hasher, store] {
-        let result = parts.rig().regenerate.regenerate(&caller()).await;
+        let result = parts.rig().regenerate.regenerate(&caller(), CLIENT).await;
         assert!(matches!(result, Err(TwoFactorError::Failed(_))));
     }
 }

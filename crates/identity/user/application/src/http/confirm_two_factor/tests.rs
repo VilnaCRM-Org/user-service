@@ -36,6 +36,17 @@ async fn a_wrong_code_is_a_401() {
 }
 
 #[tokio::test]
+async fn every_audit_line_names_the_address_of_the_request() {
+    let app = app(Parts::started());
+
+    post_as_user(&app, URI, &body("000000")).await;
+    post_as_user(&app, URI, &body(CODE)).await;
+
+    let addresses: Vec<_> = app.rig.audit.events().iter().map(|e| e.client_ip).collect();
+    assert_eq!(addresses, [Some("198.51.100.4".parse().unwrap()); 3]);
+}
+
+#[tokio::test]
 async fn a_setup_that_was_never_started_is_a_401() {
     let app = app(Parts::of(user_record(false, None)));
 

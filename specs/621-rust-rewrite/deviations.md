@@ -76,6 +76,7 @@ A preflight that asks for a header the API does not allow (`Content-Type`, `Auth
 | --- | --- | --- | --- |
 | Revocation of the credentials of an OAuth client | The client stays active. | The client is disabled first and stays disabled; its credentials are revoked in batches. | A client that may still ask for tokens gets new ones while the old ones are ended, and one statement over a large client passes the time limit. |
 | A refused account change | No audit line. | The audit line `auth.account.change_refused` with a fixed reason; `docs/operations.md` names the refusals that write none. | A refused change of an account is worth seeing in the audit channel. |
+| The address in the audit lines of a token refresh | The line of a reused token names the address that opened the session; the line of a rotation names none. | Both name the address of the client that sent the token. | The client that sends a token need not be the one that opened the session. The line of a reused token can name the owner or the thief, so read it together with the refresh lines of the same `session_id`. |
 | One GraphQL document with `signOutUser` and then `signOutAllUser` | Both fields run. | The first ends the current session, so the second answers 401 and only that session is signed out. | The sign-out of every session needs a session that is still open. |
 
 ## SEC-06 and SEC-31: step-up of the sensitive account operations

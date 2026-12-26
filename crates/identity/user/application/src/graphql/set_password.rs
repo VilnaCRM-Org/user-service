@@ -11,7 +11,7 @@ use std::sync::Arc;
 use async_graphql::{Context, ID, Object, SimpleObject};
 use axum::http::StatusCode;
 use shared_application::graphql::problem_to_error;
-use shared_application::http::Problem;
+use shared_application::http::{ClientDetails, Problem};
 use shared_domain::{BusError, CommandBus, QueryBus};
 use user_domain::access_token::Principal;
 use user_domain::user::PasswordAlreadySet;
@@ -116,6 +116,7 @@ impl SetPasswordMutation {
     ) -> async_graphql::Result<Option<SetPasswordUserPayload>> {
         let queries = ctx.data::<Arc<dyn QueryBus>>()?;
         let commands = ctx.data::<Arc<dyn CommandBus>>()?;
+        let client = ctx.data_opt::<ClientDetails>().cloned().unwrap_or_default();
         let caller = ctx
             .data_opt::<Principal>()
             .cloned()
@@ -135,6 +136,7 @@ impl SetPasswordMutation {
                 caller: caller.clone(),
                 new_password: input.new_password.clone(),
                 two_factor_code: input.two_factor_code.clone(),
+                client_address: client.ip_address,
             })
             .await
             .map_err(|error| problem_to_error(of_set_password(error)))?;

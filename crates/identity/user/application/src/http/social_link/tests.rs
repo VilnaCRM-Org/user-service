@@ -1,3 +1,4 @@
+use std::net::{IpAddr, Ipv4Addr};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -7,6 +8,7 @@ use axum::http::header::{CACHE_CONTROL, HOST, SET_COOKIE};
 use axum::http::{Method, Request, StatusCode};
 use http_body_util::BodyExt as _;
 use serde_json::{Value, json};
+use shared_application::http::ClientAddress;
 use test_support::clock::FakeClock;
 use tower::ServiceExt as _;
 use user_domain::access_token::Principal;
@@ -66,7 +68,8 @@ async fn post(
     let mut request = Request::builder()
         .method(Method::POST)
         .uri(uri)
-        .header(HOST, "api.test");
+        .header(HOST, "api.test")
+        .extension(ClientAddress(IpAddr::V4(Ipv4Addr::new(198, 51, 100, 4))));
     if let Some(principal) = principal {
         request = request.extension(principal);
     }
@@ -133,6 +136,9 @@ async fn a_token_without_a_session_is_a_401() {
 
     assert_eq!(status, StatusCode::UNAUTHORIZED);
     assert_eq!(body["detail"], "Session ID not found in token.");
+    let events = app.rig.audit.events();
+    assert_eq!(events.len(), 1);
+    assert_eq!(events[0].client_ip, Some("198.51.100.4".parse().unwrap()));
 }
 
 #[tokio::test]

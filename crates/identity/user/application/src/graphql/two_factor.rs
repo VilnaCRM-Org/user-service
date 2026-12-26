@@ -6,7 +6,7 @@ pub mod payload;
 
 use async_graphql::{Context, Object};
 use shared_application::graphql::problem_to_error;
-use shared_application::http::Problem;
+use shared_application::http::{ClientDetails, Problem};
 use user_domain::access_token::Principal;
 use validator::Validate as _;
 
@@ -38,6 +38,12 @@ fn state<'a>(ctx: &Context<'a>) -> async_graphql::Result<(&'a TwoFactorState, &'
     Ok((ctx.data::<TwoFactorState>()?, principal))
 }
 
+/// The address of the client of the request; empty when it is unknown.
+fn client_address(ctx: &Context<'_>) -> String {
+    ctx.data_opt::<ClientDetails>()
+        .map_or_default(|client| client.ip_address.clone())
+}
+
 fn invalid(errors: validator::ValidationErrors) -> async_graphql::Error {
     problem_to_error(Problem::from(errors))
 }
@@ -62,7 +68,7 @@ impl TwoFactorMutation {
         let (state, principal) = state(ctx)?;
         let setup = state
             .setup
-            .setup(principal)
+            .setup(principal, &client_address(ctx))
             .await
             .map_err(|error| failed(&error))?;
         Ok(Some(SetupTwoFactorUserPayload::of(
@@ -89,7 +95,7 @@ impl TwoFactorMutation {
         body.validate().map_err(invalid)?;
         let codes = state
             .confirm
-            .confirm(principal, &body.two_factor_code)
+            .confirm(principal, &body.two_factor_code, &client_address(ctx))
             .await
             .map_err(|error| failed(&error))?;
         Ok(Some(ConfirmTwoFactorUserPayload::of(
@@ -116,7 +122,7 @@ impl TwoFactorMutation {
         body.validate().map_err(invalid)?;
         state
             .disable
-            .disable(principal, &body.two_factor_code)
+            .disable(principal, &body.two_factor_code, &client_address(ctx))
             .await
             .map_err(|error| failed(&error))?;
         Ok(Some(DisableTwoFactorUserPayload::of(
@@ -139,7 +145,7 @@ impl TwoFactorMutation {
         let (state, principal) = state(ctx)?;
         let codes = state
             .regenerate
-            .regenerate(principal)
+            .regenerate(principal, &client_address(ctx))
             .await
             .map_err(|error| failed(&error))?;
         Ok(Some(RegenerateRecoveryCodesUserPayload::of(

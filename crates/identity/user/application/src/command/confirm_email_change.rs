@@ -15,6 +15,8 @@ use super::email_change::settle::EmailChangeSettler;
 pub struct ConfirmEmailChange {
     /// The token of the mail to the new address.
     pub token: String,
+    /// The address of the client as the service read it, for the audit line.
+    pub client_address: String,
 }
 
 impl std::fmt::Debug for ConfirmEmailChange {
@@ -49,7 +51,11 @@ impl ConfirmEmailChangeHandler {
 impl CommandHandler<ConfirmEmailChange> for ConfirmEmailChangeHandler {
     async fn handle(&self, command: ConfirmEmailChange) -> Result<(), EmailChangeTokenError> {
         self.settler
-            .settle(RequestKind::Confirm, &command.token)
+            .settle(
+                RequestKind::Confirm,
+                &command.token,
+                &command.client_address,
+            )
             .await
     }
 }

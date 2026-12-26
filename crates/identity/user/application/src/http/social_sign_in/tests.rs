@@ -13,6 +13,7 @@ use shared_application::http::ClientAddress;
 use test_support::clock::FakeClock;
 use tower::ServiceExt as _;
 use user_domain::social::{SocialFlowError, SocialProvider};
+use user_domain::user::UserRecord;
 
 use super::cookie::FlowCookie;
 use super::{SocialSignInState, cookie_value, router, scheme_and_host};
@@ -159,7 +160,7 @@ async fn a_new_account_gets_tokens_and_the_auth_cookie() {
 #[tokio::test]
 async fn a_user_with_two_factor_gets_the_pending_session_and_no_cookie() {
     let mut parts = github(true);
-    parts.users = parts.users.with(user_domain::user::UserRecord {
+    parts.users = parts.users.with(UserRecord {
         two_factor_enabled: true,
         ..known_user()
     });
@@ -267,6 +268,27 @@ async fn a_refused_consent_screen_of_a_link_redirects_with_cancelled() {
         response.headers()[LOCATION],
         "https://app.test/settings/social?social_link=cancelled&provider=github"
     );
+}
+
+#[tokio::test]
+async fn the_audit_of_a_refused_link_names_the_address_of_the_callback() {
+    let mut parts = github(true);
+    parts.flows = Flows::of(SocialProvider::Github, true);
+    parts.users = parts.users.with(UserRecord {
+        confirmed: false,
+        ..known_user()
+    });
+    let app = app(parts);
+
+    let (response, _) = send(&app, get(&callback_uri(), Some(&binding_cookie()))).await;
+
+    assert_eq!(
+        response.headers()[LOCATION],
+        "https://app.test/settings/social?social_link=account_unconfirmed&provider=github"
+    );
+    let events = app.rig.audit.events();
+    assert_eq!(events.len(), 1);
+    assert_eq!(events[0].client_ip, Some("198.51.100.4".parse().unwrap()));
 }
 
 #[tokio::test]

@@ -19,7 +19,7 @@ use user_domain::user::{AvatarKey, User, UserRepository as _};
 use user_domain::user::UserRecord;
 
 use super::{DeleteUser, DeleteUserHandler, DeleteUserPorts, UserDeletionError};
-use crate::command::two_factor::doubles::{CODE, ENCRYPTED, MemoryStore, SESSION_ID};
+use crate::command::two_factor::doubles::{CLIENT, CODE, ENCRYPTED, MemoryStore, SESSION_ID};
 use crate::deletion::UserDeletionCleanups;
 use crate::step_up::doubles::{recent, step_up};
 use crate::step_up::{StepUp, StepUpError};
@@ -114,6 +114,7 @@ fn command(id: &str, caller: Option<Principal>) -> DeleteUser {
         id: id.to_owned(),
         caller,
         two_factor_code: None,
+        client_address: CLIENT.to_owned(),
     }
 }
 

@@ -17,7 +17,7 @@ use user_domain::user::UserRecord;
 
 use super::{SetPassword, SetPasswordError, SetPasswordHandler, SetPasswordPorts};
 use crate::command::sign_in::doubles::{PlainHasher, RecordedAudit};
-use crate::command::two_factor::doubles::{CODE, ENCRYPTED, MemoryStore, SESSION_ID};
+use crate::command::two_factor::doubles::{CLIENT, CODE, ENCRYPTED, MemoryStore, SESSION_ID};
 use crate::step_up::StepUpError;
 use crate::step_up::doubles::{recent, step_up};
 
@@ -157,6 +157,7 @@ fn command() -> SetPassword {
         ),
         new_password: "NewPassw0rd2".to_owned(),
         two_factor_code: None,
+        client_address: CLIENT.to_owned(),
     }
 }
 
@@ -204,6 +205,7 @@ async fn the_first_password_is_hashed_stored_and_the_other_sessions_are_revoked(
     let audit = rig.audit.events();
     assert_eq!(audit.len(), 1);
     assert_eq!(audit[0].kind, AuditKind::SessionRevoked);
+    assert_eq!(audit[0].client_ip, Some(CLIENT.parse().unwrap()));
 }
 
 #[tokio::test]

@@ -2,6 +2,7 @@ use std::sync::Arc;
 
 use async_graphql::{EmptySubscription, Request, Response, Schema, Variables};
 use serde_json::{Value, json};
+use shared_application::http::ClientDetails;
 use shared_domain::{CommandBus, QueryBus, Uuid};
 use test_support::bus::{FakeCommandBus, FakeQueryBus};
 use user_domain::email_change::EmailChangeError;
@@ -52,8 +53,13 @@ async fn run(answers: Answers, query: &str, input: Value) -> Response {
     .data(queries)
     .data(commands)
     .finish();
+    let client = ClientDetails {
+        ip_address: "203.0.113.9".to_owned(),
+        user_agent: "graphql-tests".to_owned(),
+    };
+    let variables = Variables::from_json(json!({ "input": input }));
     schema
-        .execute(Request::new(query).variables(Variables::from_json(json!({ "input": input }))))
+        .execute(Request::new(query).variables(variables).data(client))
         .await
 }
 
@@ -69,6 +75,7 @@ impl Dispatch {
         Self {
             confirm: FakeCommandBus::handling(move |command: ConfirmEmailChange| {
                 assert_eq!(command.token, "abc");
+                assert_eq!(command.client_address, "203.0.113.9");
                 outcome()
             }),
             cancel: FakeCommandBus::handling(move |command: CancelEmailChange| {

@@ -23,6 +23,7 @@ use crate::credential_reset::CredentialResetHooks;
 
 const OWNER: &str = "8be90127-9840-4235-a6da-39b8debfb220";
 const TOPIC: &str = "user.events.v1";
+const CLIENT: &str = "203.0.113.7";
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
@@ -249,6 +250,7 @@ fn command(token: &str) -> ConfirmPasswordReset {
     ConfirmPasswordReset {
         token: token.to_owned(),
         new_password: "passWORD2".to_owned(),
+        client_address: CLIENT.to_owned(),
     }
 }
 
@@ -381,6 +383,7 @@ async fn a_confirmed_reset_clears_the_lockout_and_is_audited() {
     assert_eq!(audited.len(), 1);
     assert_eq!(audited[0].kind, AuditKind::PasswordResetCompleted);
     assert_eq!(audited[0].subject, AuditSubject::User(owner()));
+    assert_eq!(audited[0].client_ip, Some(CLIENT.parse().unwrap()));
 }
 
 #[tokio::test]

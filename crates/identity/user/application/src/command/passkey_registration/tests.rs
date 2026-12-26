@@ -10,7 +10,7 @@ use super::doubles::{
 };
 use super::{PasskeyRegistrationError, PasskeyRegistrationFailure};
 use crate::command::passkey_sign_up::doubles::StartedWith;
-use crate::command::two_factor::doubles::MemoryStore;
+use crate::command::two_factor::doubles::{CLIENT, MemoryStore};
 use crate::step_up::StepUpError;
 use crate::step_up::doubles::step_up;
 use test_support::users::{InMemoryUsers, record as user_record};
@@ -34,7 +34,11 @@ fn stored_credential(user_id: &str, credential_id: &str) -> PasskeyCredential {
 async fn the_first_step_stores_a_registration_challenge_bound_to_the_user() {
     let rig = Parts::default().rig();
 
-    let started = rig.handler.start(Some(&signed_in(USER_ID))).await.unwrap();
+    let started = rig
+        .handler
+        .start(Some(&signed_in(USER_ID)), CLIENT)
+        .await
+        .unwrap();
 
     let stored = rig.challenges.only();
     assert_eq!(started.challenge_id, stored.id);
@@ -61,7 +65,7 @@ async fn the_first_step_needs_a_recent_sign_in_and_stores_nothing_without_it() {
 
         let error = rig
             .handler
-            .start(Some(&signed_in(USER_ID)))
+            .start(Some(&signed_in(USER_ID)), CLIENT)
             .await
             .unwrap_err();
 
@@ -88,7 +92,7 @@ async fn a_failing_session_store_fails_the_first_step() {
 
     let error = rig
         .handler
-        .start(Some(&signed_in(USER_ID)))
+        .start(Some(&signed_in(USER_ID)), CLIENT)
         .await
         .unwrap_err();
 
@@ -111,7 +115,10 @@ async fn the_options_name_the_account_and_exclude_its_credentials() {
     ]);
     let rig = parts.rig();
 
-    rig.handler.start(Some(&signed_in(USER_ID))).await.unwrap();
+    rig.handler
+        .start(Some(&signed_in(USER_ID)), CLIENT)
+        .await
+        .unwrap();
 
     assert_eq!(
         *rig.verifier.started.lock().unwrap(),
@@ -129,7 +136,7 @@ async fn the_first_step_refuses_a_caller_without_the_user_role() {
     let rig = Parts::default().rig();
 
     for caller in [None, Some(&service())] {
-        let error = rig.handler.start(caller).await.unwrap_err();
+        let error = rig.handler.start(caller, CLIENT).await.unwrap_err();
         assert!(
             matches!(error, PasskeyRegistrationError::Forbidden),
             "{error:?}"
@@ -144,7 +151,7 @@ async fn the_first_step_wants_an_account_behind_the_token() {
 
     let error = rig
         .handler
-        .start(Some(&signed_in(OTHER_USER)))
+        .start(Some(&signed_in(OTHER_USER)), CLIENT)
         .await
         .unwrap_err();
 
@@ -178,7 +185,7 @@ async fn the_first_step_reports_failing_stores_and_verifiers() {
         let error = parts
             .rig()
             .handler
-            .start(Some(&signed_in(USER_ID)))
+            .start(Some(&signed_in(USER_ID)), CLIENT)
             .await
             .unwrap_err();
         assert!(
@@ -201,7 +208,7 @@ async fn a_verifier_that_cannot_build_the_options_fails_the_first_step() {
 
     let error = rig
         .handler
-        .start(Some(&signed_in(USER_ID)))
+        .start(Some(&signed_in(USER_ID)), CLIENT)
         .await
         .unwrap_err();
 
@@ -225,7 +232,7 @@ async fn options_that_are_not_json_fail_the_first_step() {
 
     let error = rig
         .handler
-        .start(Some(&signed_in(USER_ID)))
+        .start(Some(&signed_in(USER_ID)), CLIENT)
         .await
         .unwrap_err();
 
@@ -254,7 +261,7 @@ async fn the_first_step_refuses_an_unconfirmed_account_and_stores_nothing() {
 
     let error = rig
         .handler
-        .start(Some(&signed_in(USER_ID)))
+        .start(Some(&signed_in(USER_ID)), CLIENT)
         .await
         .unwrap_err();
 
@@ -365,6 +372,7 @@ async fn a_registration_is_audited_and_announced_to_the_owner() {
         audited[0].subject,
         AuditSubject::User(Uuid::parse(USER_ID).unwrap())
     );
+    assert_eq!(audited[0].client_ip, Some(CLIENT.parse().unwrap()));
     let messages = rig.events.all();
     assert_eq!(messages.len(), 1);
     assert_eq!(messages[0].topic, "user.events.v1");
@@ -731,6 +739,7 @@ fn the_debug_form_of_a_registration_request_names_the_challenge_only() {
         challenge_id: "c1".to_owned(),
         credential: serde_json::json!({}),
         label: "secret label".to_owned(),
+        client_address: String::new(),
     };
 
     let text = format!("{request:?}");
@@ -750,4 +759,5 @@ async fn a_completion_by_an_anonymous_caller_is_audited() {
     assert_eq!(lines.len(), 1);
     assert_eq!(lines[0].kind, AuditKind::AccountChangeRefused);
     assert_eq!(lines[0].subject, AuditSubject::Anonymous);
+    assert_eq!(lines[0].client_ip, Some(CLIENT.parse().unwrap()));
 }

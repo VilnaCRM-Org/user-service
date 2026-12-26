@@ -24,6 +24,7 @@ use super::{
 
 const NOW: Duration = Duration::from_secs(1_700_000_000);
 const OWNER: &str = "8be90127-9840-4235-a6da-39b8debfb220";
+const CLIENT: &str = "203.0.113.7";
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
@@ -297,7 +298,10 @@ async fn settle() {
 #[test]
 fn the_command_has_its_bus_name_and_a_trimmed_lower_case_address() {
     assert_eq!(RequestPasswordReset::NAME, "RequestPasswordReset");
-    assert_eq!(RequestPasswordReset::new("  A@B.Co ").email, "a@b.co");
+    assert_eq!(
+        RequestPasswordReset::new("  A@B.Co ", CLIENT).email,
+        "a@b.co"
+    );
 }
 
 #[tokio::test]
@@ -306,7 +310,7 @@ async fn a_known_address_stores_the_token_the_events_and_the_mail_together() {
 
     fixture
         .handler
-        .handle(RequestPasswordReset::new(" OWNER@example.com"))
+        .handle(RequestPasswordReset::new(" OWNER@example.com", CLIENT))
         .await
         .unwrap();
     settle().await;
@@ -352,7 +356,7 @@ async fn a_known_address_is_counted_audited_and_limited_by_its_normalised_form()
 
     fixture
         .handler
-        .handle(RequestPasswordReset::new("Owner@Example.com"))
+        .handle(RequestPasswordReset::new("Owner@Example.com", CLIENT))
         .await
         .unwrap();
     settle().await;
@@ -369,6 +373,7 @@ async fn a_known_address_is_counted_audited_and_limited_by_its_normalised_form()
         audited[0].subject,
         AuditSubject::User(Uuid::parse(OWNER).unwrap())
     );
+    assert_eq!(audited[0].client_ip, Some(CLIENT.parse().unwrap()));
 }
 
 #[tokio::test]
@@ -377,7 +382,7 @@ async fn an_unknown_address_gets_no_token_no_event_no_count_and_the_same_token_w
 
     fixture
         .handler
-        .handle(RequestPasswordReset::new("nobody@example.com"))
+        .handle(RequestPasswordReset::new("nobody@example.com", CLIENT))
         .await
         .unwrap();
 
@@ -396,12 +401,12 @@ async fn a_known_address_makes_the_same_token_work_as_an_unknown_one() {
 
     known
         .handler
-        .handle(RequestPasswordReset::new("owner@example.com"))
+        .handle(RequestPasswordReset::new("owner@example.com", CLIENT))
         .await
         .unwrap();
     unknown
         .handler
-        .handle(RequestPasswordReset::new("nobody@example.com"))
+        .handle(RequestPasswordReset::new("nobody@example.com", CLIENT))
         .await
         .unwrap();
     settle().await;
@@ -432,7 +437,7 @@ async fn an_address_of_two_accounts_that_differ_in_case_is_treated_as_unknown() 
 
     fixture
         .handler
-        .handle(RequestPasswordReset::new("owner@example.com"))
+        .handle(RequestPasswordReset::new("owner@example.com", CLIENT))
         .await
         .unwrap();
     settle().await;
@@ -452,7 +457,7 @@ async fn an_address_over_its_limit_is_refused_before_anything_is_looked_up() {
 
     let error = fixture
         .handler
-        .handle(RequestPasswordReset::new("owner@example.com"))
+        .handle(RequestPasswordReset::new("owner@example.com", CLIENT))
         .await
         .unwrap_err();
 
@@ -472,7 +477,7 @@ async fn a_limiter_that_cannot_answer_fails_the_request() {
 
     let error = fixture
         .handler
-        .handle(RequestPasswordReset::new("owner@example.com"))
+        .handle(RequestPasswordReset::new("owner@example.com", CLIENT))
         .await
         .unwrap_err();
 
@@ -493,7 +498,7 @@ async fn an_unavailable_user_store_fails_the_lookup_of_the_address() {
 
     let error = fixture
         .handler
-        .handle(RequestPasswordReset::new("owner@example.com"))
+        .handle(RequestPasswordReset::new("owner@example.com", CLIENT))
         .await
         .unwrap_err();
 
@@ -512,7 +517,7 @@ async fn a_store_that_fails_is_logged_without_the_address_and_does_not_fail_the_
 
     fixture
         .handler
-        .handle(RequestPasswordReset::new("owner@example.com"))
+        .handle(RequestPasswordReset::new("owner@example.com", CLIENT))
         .await
         .unwrap();
     settle().await;
@@ -549,7 +554,7 @@ async fn an_event_that_cannot_be_written_stores_nothing_and_is_logged() {
 
     fixture
         .handler
-        .handle(RequestPasswordReset::new("owner@example.com"))
+        .handle(RequestPasswordReset::new("owner@example.com", CLIENT))
         .await
         .unwrap();
     settle().await;
@@ -577,7 +582,7 @@ async fn a_known_address_is_answered_before_its_token_is_stored_and_is_stored_af
         Duration::from_millis(500),
         fixture
             .handler
-            .handle(RequestPasswordReset::new("owner@example.com")),
+            .handle(RequestPasswordReset::new("owner@example.com", CLIENT)),
     )
     .await;
 
@@ -611,11 +616,11 @@ async fn a_request_beyond_the_pending_stores_is_answered_the_same_and_dropped() 
 
     let first = fixture
         .handler
-        .handle(RequestPasswordReset::new("owner@example.com"))
+        .handle(RequestPasswordReset::new("owner@example.com", CLIENT))
         .await;
     let second = fixture
         .handler
-        .handle(RequestPasswordReset::new("owner@example.com"))
+        .handle(RequestPasswordReset::new("owner@example.com", CLIENT))
         .await;
     settle().await;
     gate.add_permits(2);
@@ -626,7 +631,7 @@ async fn a_request_beyond_the_pending_stores_is_answered_the_same_and_dropped() 
     assert_eq!(fixture.store.kept().issues, 1);
     let third = fixture
         .handler
-        .handle(RequestPasswordReset::new("owner@example.com"))
+        .handle(RequestPasswordReset::new("owner@example.com", CLIENT))
         .await;
     settle().await;
     assert!(third.is_ok());
@@ -643,7 +648,7 @@ async fn a_drain_waits_for_the_pending_store_and_no_store_starts_after_it() {
     .build();
     fixture
         .handler
-        .handle(RequestPasswordReset::new("owner@example.com"))
+        .handle(RequestPasswordReset::new("owner@example.com", CLIENT))
         .await
         .unwrap();
     let pending = fixture.handler.pending_stores();
@@ -660,7 +665,7 @@ async fn a_drain_waits_for_the_pending_store_and_no_store_starts_after_it() {
     assert_eq!(fixture.store.kept().issues, 1);
     let late = fixture
         .handler
-        .handle(RequestPasswordReset::new("owner@example.com"))
+        .handle(RequestPasswordReset::new("owner@example.com", CLIENT))
         .await;
     settle().await;
     assert!(late.is_ok());

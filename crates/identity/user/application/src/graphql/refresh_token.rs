@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use async_graphql::{Context, Object};
 use shared_application::graphql::problem_to_error;
-use shared_application::http::Problem;
+use shared_application::http::{ClientDetails, Problem};
 use validator::Validate as _;
 
 use crate::command::refresh_token::RefreshTokenHandler;
@@ -33,8 +33,9 @@ impl RefreshTokenMutation {
         input: RefreshTokenUserInput,
     ) -> async_graphql::Result<Option<RefreshTokenUserPayload>> {
         let handler = ctx.data::<Arc<RefreshTokenHandler>>()?;
+        let client = ctx.data_opt::<ClientDetails>().cloned().unwrap_or_default();
         let echoed = input.client_mutation_id.clone();
-        let (body, request) = input.into_parts();
+        let (body, request) = input.into_parts(client.ip_address);
         body.validate()
             .map_err(|errors| problem_to_error(Problem::from(errors)))?;
         let tokens = handler

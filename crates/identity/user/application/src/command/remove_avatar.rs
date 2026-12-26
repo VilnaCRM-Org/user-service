@@ -25,6 +25,8 @@ pub struct RemoveAvatar {
     pub id: String,
     /// Who asks; `None` is anonymous.
     pub caller: Option<Principal>,
+    /// The address of the client as the service read it, for the audit line.
+    pub client_address: String,
 }
 
 impl Command for RemoveAvatar {
@@ -119,11 +121,13 @@ impl RemoveAvatarHandler {
 impl CommandHandler<RemoveAvatar> for RemoveAvatarHandler {
     async fn handle(&self, command: RemoveAvatar) -> Result<(), RemoveAvatarError> {
         let caller = command.caller.clone();
+        let client_address = command.client_address.clone();
         self.remove(command).await.inspect_err(|error| {
             audit::refused_change(
                 self.ports.audit.as_ref(),
                 caller.as_ref().map(Principal::subject),
                 caller.as_ref().and_then(Principal::session_id),
+                &client_address,
                 error.refusal(),
             );
         })

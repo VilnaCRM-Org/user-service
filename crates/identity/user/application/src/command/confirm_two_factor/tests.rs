@@ -6,8 +6,8 @@ use user_domain::user::{UserRecord, UserRepository as _};
 
 use crate::command::two_factor::TwoFactorError;
 use crate::command::two_factor::doubles::{
-    CODE, ENCRYPTED, FakeEnrollment, Parts, PrefixHasher, Rig, SESSION_ID, STEP, TOPIC, USER_ID,
-    caller, now, user_record,
+    CLIENT, CODE, ENCRYPTED, FakeEnrollment, Parts, PrefixHasher, Rig, SESSION_ID, STEP, TOPIC,
+    USER_ID, caller, now, user_record,
 };
 
 fn kinds(rig: &Rig) -> Vec<(AuditKind, Option<&'static str>)> {
@@ -29,7 +29,7 @@ async fn the_first_code_turns_two_factor_authentication_on_with_eight_recovery_c
     }
     .rig();
 
-    let codes = rig.confirm.confirm(&caller(), CODE).await.unwrap();
+    let codes = rig.confirm.confirm(&caller(), CODE, CLIENT).await.unwrap();
 
     assert_eq!(codes.len(), 8);
     let enabled = rig.enrollment.enabled.lock().unwrap().clone();
@@ -78,7 +78,7 @@ async fn the_first_code_turns_two_factor_authentication_on_with_eight_recovery_c
 #[tokio::test]
 async fn the_confirmation_stores_the_matched_time_step_with_the_enabling() {
     let rig = Parts::started().rig();
-    rig.confirm.confirm(&caller(), CODE).await.unwrap();
+    rig.confirm.confirm(&caller(), CODE, CLIENT).await.unwrap();
 
     let enabled = rig.enrollment.enabled.lock().unwrap().clone();
     assert_eq!(enabled[0].user.last_accepted_totp_timestep, Some(STEP));
@@ -93,7 +93,7 @@ async fn a_stale_higher_watermark_of_the_old_secret_is_overwritten_not_kept() {
     })
     .rig();
 
-    rig.confirm.confirm(&caller(), CODE).await.unwrap();
+    rig.confirm.confirm(&caller(), CODE, CLIENT).await.unwrap();
 
     let enabled = rig.enrollment.enabled.lock().unwrap().clone();
     assert_eq!(enabled[0].user.last_accepted_totp_timestep, Some(STEP));
@@ -103,7 +103,7 @@ async fn a_stale_higher_watermark_of_the_old_secret_is_overwritten_not_kept() {
 async fn a_wrong_code_is_rejected_and_audited() {
     let rig = Parts::started().rig();
 
-    let result = rig.confirm.confirm(&caller(), "000000").await;
+    let result = rig.confirm.confirm(&caller(), "000000", CLIENT).await;
 
     assert!(matches!(result, Err(TwoFactorError::CodeInvalid)));
     assert!(rig.enrollment.enabled.lock().unwrap().is_empty());
@@ -114,7 +114,7 @@ async fn a_wrong_code_is_rejected_and_audited() {
 async fn an_account_with_two_factor_authentication_is_a_conflict() {
     let rig = Parts::enabled().rig();
 
-    let result = rig.confirm.confirm(&caller(), CODE).await;
+    let result = rig.confirm.confirm(&caller(), CODE, CLIENT).await;
 
     assert!(matches!(result, Err(TwoFactorError::AlreadyEnabled)));
     assert_eq!(rig.audit.events().len(), 0);
@@ -131,7 +131,7 @@ async fn a_confirmation_that_lost_the_race_is_a_conflict_and_hands_out_no_codes(
     }
     .rig();
 
-    let result = rig.confirm.confirm(&caller(), CODE).await;
+    let result = rig.confirm.confirm(&caller(), CODE, CLIENT).await;
 
     assert!(matches!(result, Err(TwoFactorError::AlreadyEnabled)));
     assert!(rig.enrollment.enabled.lock().unwrap().is_empty());
@@ -142,7 +142,7 @@ async fn a_confirmation_that_lost_the_race_is_a_conflict_and_hands_out_no_codes(
 async fn an_account_without_a_secret_has_not_started_the_setup() {
     let rig = Parts::of(user_record(false, None)).rig();
 
-    let result = rig.confirm.confirm(&caller(), CODE).await;
+    let result = rig.confirm.confirm(&caller(), CODE, CLIENT).await;
 
     assert!(matches!(result, Err(TwoFactorError::SetupNotInitiated)));
 }
@@ -155,7 +155,7 @@ async fn an_account_that_is_gone_requires_authentication() {
     }
     .rig();
 
-    let result = rig.confirm.confirm(&caller(), CODE).await;
+    let result = rig.confirm.confirm(&caller(), CODE, CLIENT).await;
 
     assert!(matches!(
         result,
@@ -174,7 +174,7 @@ async fn a_hasher_that_fails_stores_nothing() {
     }
     .rig();
 
-    let result = rig.confirm.confirm(&caller(), CODE).await;
+    let result = rig.confirm.confirm(&caller(), CODE, CLIENT).await;
 
     assert!(matches!(result, Err(TwoFactorError::Failed(_))));
     assert!(rig.enrollment.enabled.lock().unwrap().is_empty());
@@ -192,7 +192,7 @@ async fn a_store_that_fails_is_a_failure_without_an_audit_line() {
     }
     .rig();
 
-    let result = rig.confirm.confirm(&caller(), CODE).await;
+    let result = rig.confirm.confirm(&caller(), CODE, CLIENT).await;
 
     assert!(matches!(result, Err(TwoFactorError::Failed(_))));
     assert_eq!(rig.audit.events().len(), 0);
@@ -208,7 +208,7 @@ async fn an_event_that_cannot_be_written_stops_the_change() {
     }
     .rig();
 
-    let result = rig.confirm.confirm(&caller(), CODE).await;
+    let result = rig.confirm.confirm(&caller(), CODE, CLIENT).await;
 
     assert!(matches!(result, Err(TwoFactorError::Failed(_))));
     assert!(rig.enrollment.enabled.lock().unwrap().is_empty());
@@ -221,7 +221,7 @@ async fn a_confirmation_without_an_open_session_is_audited() {
     parts.sessions.session = None;
     let rig = parts.rig();
 
-    let refused = rig.confirm.confirm(&caller(), CODE).await;
+    let refused = rig.confirm.confirm(&caller(), CODE, CLIENT).await;
 
     assert!(refused.is_err());
     assert_refused(&rig.audit, "unauthenticated");

@@ -35,6 +35,8 @@ pub struct UnlinkSocialIdentity {
     pub provider: String,
     /// The second-factor code, when the client sent it.
     pub two_factor_code: Option<String>,
+    /// The address of the client as the service read it, for the audit line.
+    pub client_address: String,
 }
 
 impl std::fmt::Debug for UnlinkSocialIdentity {
@@ -276,11 +278,13 @@ impl CommandHandler<UnlinkSocialIdentity> for SocialUnlinkHandler {
             Some(command.caller.subject().to_owned()),
             command.caller.session_id().map(str::to_owned),
         );
+        let client_address = command.client_address.clone();
         self.unlink(command).await.inspect_err(|error| {
             audit::refused_change(
                 self.ports.audit.as_ref(),
                 caller.0.as_deref(),
                 caller.1.as_deref(),
+                &client_address,
                 error.refusal(),
             );
         })

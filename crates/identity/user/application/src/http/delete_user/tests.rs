@@ -1,3 +1,4 @@
+use std::net::{IpAddr, Ipv4Addr};
 use std::sync::Arc;
 
 use axum::Router;
@@ -6,6 +7,7 @@ use axum::http::header::WWW_AUTHENTICATE;
 use axum::http::{Method, Request, StatusCode};
 use http_body_util::BodyExt as _;
 use serde_json::Value;
+use shared_application::http::ClientAddress;
 use shared_domain::CommandBus;
 use test_support::bus::FakeCommandBus;
 use tower::ServiceExt as _;
@@ -40,7 +42,10 @@ fn principal() -> Principal {
 }
 
 fn delete(path: &str, signed_in: bool) -> Request<Body> {
-    let mut builder = Request::builder().method(Method::DELETE).uri(path);
+    let mut builder = Request::builder()
+        .method(Method::DELETE)
+        .uri(path)
+        .extension(ClientAddress(IpAddr::V4(Ipv4Addr::new(198, 51, 100, 4))));
     if signed_in {
         builder = builder.extension(principal());
     }
@@ -83,6 +88,7 @@ async fn the_command_carries_the_id_and_the_principal() {
     let bus = Arc::new(FakeCommandBus::handling(|command: DeleteUser| {
         assert_eq!(command.id, "from-the-path");
         assert_eq!(command.caller, Some(principal()));
+        assert_eq!(command.client_address, "198.51.100.4");
         Ok(())
     }));
 

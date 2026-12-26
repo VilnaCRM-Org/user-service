@@ -8,7 +8,7 @@ use axum::body::Bytes;
 use axum::extract::{FromRef, State};
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
-use shared_application::http::{ApiJson, Problem};
+use shared_application::http::{ApiJson, ClientDetails, Problem};
 use utoipa::ToSchema;
 use utoipa::openapi::RefOr;
 use utoipa::openapi::schema::{AdditionalProperties, ObjectBuilder, Schema, Type};
@@ -127,13 +127,14 @@ pub struct PasskeyRegistrationCredentialOutput {
 }
 
 impl CompletePasskeyRegistration {
-    /// The request of a body that passed its rules.
+    /// The request of a body that passed its rules, from `client`.
     #[must_use]
-    pub fn of_body(body: PasskeyRegistrationCompleteBody) -> Self {
+    pub fn of_body(body: PasskeyRegistrationCompleteBody, client: ClientDetails) -> Self {
         Self {
             challenge_id: body.challenge_id,
             credential: body.credential,
             label: body.label,
+            client_address: client.ip_address,
         }
     }
 }
@@ -182,6 +183,7 @@ fn is_empty_body(body: &[u8]) -> bool {
 pub async fn passkey_register_options_http(
     State(state): State<PasskeyRegistrationState>,
     Caller(principal): Caller,
+    client: ClientDetails,
     body: Bytes,
 ) -> Result<Json<PasskeyRegistrationOptionsOutput>, PasskeyRegistrationRejection> {
     if !is_empty_body(&body) {
@@ -189,7 +191,7 @@ pub async fn passkey_register_options_http(
     }
     let started = state
         .handler
-        .start(Some(&principal))
+        .start(Some(&principal), &client.ip_address)
         .await
         .map_err(of_passkey_registration)?;
     Ok(Json(PasskeyRegistrationOptionsOutput {
@@ -237,6 +239,7 @@ pub async fn passkey_register_options_http(
 pub async fn passkey_register_complete_http(
     State(state): State<PasskeyRegistrationState>,
     Caller(principal): Caller,
+    client: ClientDetails,
     ApiJson(body): ApiJson<PasskeyRegistrationCompleteBody>,
 ) -> Result<Json<PasskeyRegistrationCredentialOutput>, PasskeyRegistrationRejection> {
     check_complete(&body.challenge_id, &body.credential, &body.label).map_err(|violations| {
@@ -246,7 +249,7 @@ pub async fn passkey_register_complete_http(
         .handler
         .complete(
             Some(&principal),
-            &CompletePasskeyRegistration::of_body(body),
+            &CompletePasskeyRegistration::of_body(body, client),
         )
         .await
         .map_err(of_passkey_registration)?;

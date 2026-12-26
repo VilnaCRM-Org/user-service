@@ -35,6 +35,8 @@ pub struct DeleteUser {
     pub caller: Option<Principal>,
     /// The second-factor code, when the client sent it.
     pub two_factor_code: Option<String>,
+    /// The address of the client as the service read it, for the audit line.
+    pub client_address: String,
 }
 
 impl std::fmt::Debug for DeleteUser {
@@ -188,11 +190,13 @@ impl CommandHandler<DeleteUser> for DeleteUserHandler {
                 .and_then(|caller| caller.session_id())
                 .map(str::to_owned),
         );
+        let client_address = command.client_address.clone();
         self.delete(command).await.inspect_err(|error| {
             audit::refused_change(
                 self.ports.audit.as_ref(),
                 caller.0.as_deref(),
                 caller.1.as_deref(),
+                &client_address,
                 error.refusal(),
             );
         })

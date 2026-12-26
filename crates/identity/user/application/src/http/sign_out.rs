@@ -8,7 +8,7 @@ use std::sync::Arc;
 use axum::body::Bytes;
 use axum::extract::State;
 use axum::response::{IntoResponse as _, Response};
-use shared_application::http::Problem;
+use shared_application::http::{ClientDetails, Problem};
 use shared_domain::Clock;
 
 use super::caller::Caller;
@@ -58,12 +58,13 @@ pub struct SignOutState {
 pub async fn signout_http(
     State(state): State<SignOutState>,
     Caller(caller): Caller,
+    client: ClientDetails,
     request_body: Bytes,
 ) -> Response {
     if let Err(problem) = body::assert_object_body(&request_body) {
         return problem.into_response();
     }
-    match state.handler.sign_out(&caller).await {
+    match state.handler.sign_out(&caller, &client.ip_address).await {
         Ok(()) => cookie::cleared_response(state.clock.now()),
         Err(error) => of_sign_out(error).into_response(),
     }

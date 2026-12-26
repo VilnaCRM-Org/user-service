@@ -34,6 +34,8 @@ pub struct UploadAvatar {
     /// The bytes of the file part, or why the request has none; it is judged after the access
     /// rules, as the PHP processor does.
     pub upload: Result<Vec<u8>, AvatarError>,
+    /// The address of the client as the service read it, for the audit line.
+    pub client_address: String,
 }
 
 impl Command for UploadAvatar {
@@ -199,11 +201,13 @@ fn orphaned(key: &AvatarKey, error: &StorageError) {
 impl CommandHandler<UploadAvatar> for UploadAvatarHandler {
     async fn handle(&self, command: UploadAvatar) -> Result<(), UploadAvatarError> {
         let caller = command.caller.clone();
+        let client_address = command.client_address.clone();
         self.upload(command).await.inspect_err(|error| {
             audit::refused_change(
                 self.ports.audit.as_ref(),
                 caller.as_ref().map(Principal::subject),
                 caller.as_ref().and_then(Principal::session_id),
+                &client_address,
                 error.refusal(),
             );
         })

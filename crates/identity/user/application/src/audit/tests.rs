@@ -32,7 +32,7 @@ fn text_that_is_not_an_address_is_dropped() {
 fn a_failure_of_another_kind_writes_no_line() {
     let audit = RecordedAudit::default();
 
-    refused_change(&audit, Some("not-an-id"), None, None);
+    refused_change(&audit, Some("not-an-id"), None, "203.0.113.7", None);
 
     assert_eq!(audit.events(), []);
 }
@@ -45,10 +45,12 @@ fn a_caller_that_is_not_a_user_is_anonymous() {
         &audit,
         Some("not-an-id"),
         Some("nor-this"),
+        "203.0.113.7",
         Some("forbidden"),
     );
 
     let events = audit.events();
     assert_eq!(events[0].subject, AuditSubject::Anonymous);
     assert_eq!(events[0].session_id, None);
+    assert_eq!(events[0].client_ip, Some("203.0.113.7".parse().unwrap()));
 }

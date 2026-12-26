@@ -15,7 +15,7 @@ use axum::body::Bytes;
 use axum::extract::{FromRef, State};
 use axum::http::StatusCode;
 use serde::Serialize;
-use shared_application::http::{ApiPath, Problem};
+use shared_application::http::{ApiPath, ClientDetails, Problem};
 use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
 use utoipa::ToSchema;
@@ -139,6 +139,7 @@ pub async fn passkey_list_http(
 pub async fn passkey_delete_http(
     State(state): State<PasskeyManagementState>,
     Caller(principal): Caller,
+    client: ClientDetails,
     ApiPath(id): ApiPath<String>,
     body: Bytes,
 ) -> Result<StatusCode, PasskeyRegistrationRejection> {
@@ -149,6 +150,7 @@ pub async fn passkey_delete_http(
             &RemovePasskey {
                 id,
                 two_factor_code: two_factor_code(&body),
+                client_address: client.ip_address,
             },
         )
         .await

@@ -49,7 +49,7 @@ impl CancelEmailChangeHandler {
 impl CommandHandler<CancelEmailChange> for CancelEmailChangeHandler {
     async fn handle(&self, command: CancelEmailChange) -> Result<(), EmailChangeTokenError> {
         self.settler
-            .settle(RequestKind::Cancel, &command.token)
+            .settle(RequestKind::Cancel, &command.token, "")
             .await
     }
 }

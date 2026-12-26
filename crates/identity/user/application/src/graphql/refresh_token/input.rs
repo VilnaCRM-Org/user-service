@@ -21,11 +21,13 @@ impl std::fmt::Debug for RefreshTokenUserInput {
 }
 
 impl RefreshTokenUserInput {
-    /// The body that the rules of the refresh check, and the request that it makes.
+    /// The body that the rules of the refresh check, and the request that it makes from
+    /// `client_address`.
     #[must_use]
-    pub fn into_parts(self) -> (RefreshTokenBody, RefreshTokenRequest) {
+    pub fn into_parts(self, client_address: String) -> (RefreshTokenBody, RefreshTokenRequest) {
         let request = RefreshTokenRequest {
             refresh_token: self.refresh_token.clone(),
+            client_address,
         };
         (
             RefreshTokenBody {

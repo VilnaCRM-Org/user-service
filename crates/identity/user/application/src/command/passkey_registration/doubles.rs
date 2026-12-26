@@ -16,6 +16,7 @@ use user_domain::passkey::{
 };
 
 use crate::command::sign_in::doubles::RecordedAudit;
+use crate::command::two_factor::doubles::CLIENT;
 use crate::step_up::StepUp;
 use crate::step_up::doubles::recent;
 
@@ -406,5 +407,6 @@ pub(crate) fn complete(label: &str) -> CompletePasskeyRegistration {
         challenge_id: CHALLENGE_ID.to_owned(),
         credential: serde_json::json!({"id": CREDENTIAL_ID, "response": {}}),
         label: label.to_owned(),
+        client_address: CLIENT.to_owned(),
     }
 }

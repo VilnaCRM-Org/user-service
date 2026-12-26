@@ -43,6 +43,8 @@ pub struct SetPassword {
     pub new_password: String,
     /// The second-factor code, when the client sent it.
     pub two_factor_code: Option<String>,
+    /// The address of the client as the service read it, for the audit line.
+    pub client_address: String,
 }
 
 impl std::fmt::Debug for SetPassword {
@@ -158,10 +160,11 @@ impl SetPasswordHandler {
             })
             .await
             .map_err(not_stored)?;
-        self.ports.audit.record(
-            &AuditEvent::new(AuditKind::SessionRevoked, AuditSubject::User(user.id()))
+        self.ports.audit.record(&audit::from_address(
+            AuditEvent::new(AuditKind::SessionRevoked, AuditSubject::User(user.id()))
                 .with_reason(RevocationReason::PasswordChange.as_str()),
-        );
+            &command.client_address,
+        ));
         Ok(())
     }
 
@@ -223,11 +226,13 @@ impl CommandHandler<SetPassword> for SetPasswordHandler {
             Some(command.caller.subject().to_owned()),
             command.caller.session_id().map(str::to_owned),
         );
+        let client_address = command.client_address.clone();
         self.set(command).await.inspect_err(|error| {
             audit::refused_change(
                 self.ports.audit.as_ref(),
                 caller.0.as_deref(),
                 caller.1.as_deref(),
+                &client_address,
                 error.refusal(),
             );
         })
