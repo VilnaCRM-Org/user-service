@@ -1,4 +1,5 @@
 # Opens one issue when a scheduled run on main fails, and closes it after the next green run.
+# The issue of the nightly run is closed by hand (scripts/ci/nightly-alert.sh says why).
 # It checks out main and reads only the name, the result and the link of the finished run.
 name: Nightly alert
 

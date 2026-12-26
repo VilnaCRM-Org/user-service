@@ -63,6 +63,9 @@ alert() {
 @test "nightly-plan: what passed on this commit is not tested again, each mutation part for itself" {
   plan RUNS="${runs}" JOBS="${passed}"
   assert_output $'bats=false\npassed=0/3 1/3'
+  # Only runs of the schedule count: any other run can come from a changed copy of the workflow.
+  run grep -c 'runs?head_sha=abc&event=schedule&' "${calls}"
+  assert_output 1
   plan RUNS="${runs}" JOBS="$(jobs_of success failure failure)"
   assert_output $'bats=true\npassed=0/3'
 }
