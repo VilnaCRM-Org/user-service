@@ -153,7 +153,7 @@ Feature text may change only where a scenario asserts a PHP-only artefact. Analy
 
 | File | Scenario | Change | Reason |
 | --- | --- | --- | --- |
-| `health_check.feature` | Checking the health of the entire system | `I send a "GET" request to "/api/health"` becomes `GET request is sent to "/api/health"`; the file also keeps the template's three scenarios (cache, database, message broker down). | The Bats test FR55(a) pins the template's file by its SHA-256, so the file stays the template's; the PHP scenario asserts the same 204 and runs through the template's step wording. |
+| `health_check.feature` | Checking the health of the entire system | `I send a "GET" request to "/api/health"` becomes `GET request is sent to "/api/health"`; the file also keeps the template's three scenarios (cache, database, message broker down); the broker one expects 204 and no error text (owner decision of 2026-12-26). | The Bats test FR55(a) pins the template's file by its SHA-256 and fails until a maintainer updates the pin; the PHP scenario asserts the same 204 and runs through the template's step wording. |
 | `access_token_gate.feature` (added) | all 20 | New file, no PHP counterpart. | Story 3.4 covers the access-token gate of the Rust service. |
 | `api_docs.feature`, `graphql.feature`, `http_errors.feature` (added) | 2, 3 and 7 | New files, the template's features rewritten against the service routes. | Story 1.7 and 3.4 (the template files are rewritten, not PHP files). |
 | `health_probes.feature` (added) | both | New file: liveness while a dependency is down, unreadable key material. | Story 2.13; moved out of `health_check.feature` for the hash pin above. |

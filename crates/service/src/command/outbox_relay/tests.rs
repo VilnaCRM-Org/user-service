@@ -1,5 +1,5 @@
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use krafka::testing::FakeBroker;
 
@@ -51,31 +51,64 @@ fn the_heartbeat_is_withheld_until_the_broker_has_answered() {
 }
 
 #[tokio::test]
-async fn a_broker_that_answers_is_proven() {
+async fn a_broker_that_answers_is_proven_and_beaten_at_once() {
     let broker = Arc::new(FakeBroker::start_in_memory(1));
     let fake = Arc::clone(&broker);
+    let mut worker = settings();
+    let file = heartbeat_file(&mut worker, "proven");
     let proven = Arc::new(AtomicBool::new(false));
 
     prove_broker(
-        KrafkaMetadata::with_builder(settings().client, move || fake.kafka()),
-        Arc::clone(&proven),
+        KrafkaMetadata::with_builder(worker.client.clone(), move || fake.kafka()),
+        Arc::new(heartbeat(&worker, Arc::clone(&proven))),
     )
     .await;
 
     assert!(proven.load(Ordering::Relaxed));
+    assert!(file.exists());
+    drop(std::fs::remove_file(file));
 }
 
 #[tokio::test(start_paused = true)]
-async fn a_broker_that_does_not_answer_is_asked_again_and_never_proven() {
-    let mut client = settings().client;
-    client.bootstrap_servers = "127.0.0.1:1".to_owned();
+async fn a_broker_that_does_not_answer_is_never_proven() {
+    let mut worker = settings();
+    worker.client.bootstrap_servers = "127.0.0.1:1".to_owned();
     let proven = Arc::new(AtomicBool::new(false));
-    let proving = prove_broker(KrafkaMetadata::new(client), Arc::clone(&proven));
+    let proving = prove_broker(
+        KrafkaMetadata::new(worker.client.clone()),
+        Arc::new(heartbeat(&worker, Arc::clone(&proven))),
+    );
 
     let waited = tokio::time::timeout(BROKER_RETRY * 3, proving).await;
 
     assert!(waited.is_err());
     assert!(!proven.load(Ordering::Relaxed));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_broker_that_answers_late_is_asked_again() {
+    let broker = Arc::new(FakeBroker::start_in_memory(1));
+    let fake = Arc::clone(&broker);
+    let calls = AtomicUsize::new(0);
+    let mut worker = settings();
+    let file = heartbeat_file(&mut worker, "late");
+    let proven = Arc::new(AtomicBool::new(false));
+    let beat = Arc::new(heartbeat(&worker, Arc::clone(&proven)));
+
+    prove_broker(
+        KrafkaMetadata::with_builder(worker.client.clone(), move || {
+            if calls.fetch_add(1, Ordering::Relaxed) == 0 {
+                krafka::Kafka::builder("127.0.0.1:1")
+            } else {
+                fake.kafka()
+            }
+        }),
+        beat,
+    )
+    .await;
+
+    assert!(proven.load(Ordering::Relaxed));
+    drop(std::fs::remove_file(file));
 }
 
 #[tokio::test]

@@ -1,4 +1,4 @@
-//! The metadata request that proves the brokers answer: the readiness probe of Kafka.
+//! The metadata request that proves the brokers answer: the start check of the outbox relay.
 
 use std::fmt;
 use std::time::Duration;
@@ -14,8 +14,8 @@ use super::{Connector, Failure, KafkaSettings, timed_out};
 /// How long an answer of the brokers stands for the calls that follow it.
 ///
 /// The client of the brokers spaces its metadata fetches by a backoff of 100 ms, so a fetch right
-/// after another one would wait for it; a probe that is called many times a second answers from
-/// the last success instead and asks the brokers again once a second.
+/// after another one would wait for it; a caller that asks many times a second is answered from
+/// the last success instead, and the brokers are asked again once a second.
 const ANSWER_LIFETIME: Duration = Duration::from_secs(1);
 
 /// What the check keeps between calls.
@@ -29,7 +29,7 @@ struct Kept {
 
 /// Asks the cluster for its topics.
 ///
-/// The first call connects and keeps the handle, so that a readiness probe pays for a connection
+/// The first call connects and keeps the handle, so that a repeated check pays for a connection
 /// once and not on every call. A success answers the calls of the next second; after that a call
 /// fetches a fresh metadata answer from the brokers. A failed call lets the handle go, so the next
 /// call connects anew and a failure is never answered from the past. Calls that overlap share one

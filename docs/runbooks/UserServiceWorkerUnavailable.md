@@ -37,7 +37,8 @@ psql "$DATABASE_URL" -c "select count(*), min(occurred_at) from outbox_messages 
 
 - Pod `Pending` or `ImagePullBackOff`: a node, quota or registry problem; `kubectl describe pod`.
 - `CrashLoopBackOff` with a configuration error (exit status 2): the log names the variable; fix the Secret or the ConfigMap and restart the worker (`kubectl -n $NS rollout restart "${OUTBOX:?}"` or `"${EVENTS:?}"`).
-- `outbox-relay` never becomes ready: it beats only after the brokers have answered it once. Check `kubectl -n $NS logs "${OUTBOX:?}" -c outbox-relay` for `the message broker is unavailable`, then the Kafka settings, the sealed `KAFKA_SASL_PASSWORD` and the egress to the brokers.
+- `outbox-relay` never becomes ready: it beats only after the brokers have answered it once. Check `kubectl -n $NS logs "${OUTBOX:?}" -c outbox-relay` for `kafka call failed` with the `operation` `metadata` and its `reason`, then the Kafka settings, the sealed `KAFKA_SASL_PASSWORD` and the egress to the brokers.
+- During a Kafka outage a restarted relay keeps the whole `worker-outbox` pod not ready, so this alert fires although `mail-relay` still sends. It clears after the brokers answer again.
 - Heartbeat stale: a handler runs longer than `workers.heartbeatMaxAgeSeconds`; raise it above the longest handler (`docs/operations.md`, Workers).
 - Broker or database unreachable: the worker exits with 1 and retries; restore the dependency (`UserServiceOutboxPublishFailures`).
 - After the restart, watch `UserServiceOutboxBacklog` clear.

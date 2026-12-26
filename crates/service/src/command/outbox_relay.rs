@@ -53,12 +53,14 @@ fn heartbeat(settings: &WorkerSettings, proven: Arc<AtomicBool>) -> ProvenHeartb
 }
 
 /// Asks the broker for its metadata, with the settings that the relay publishes with, until it
-/// answers, and then sets `proven`.
-async fn prove_broker(metadata: KrafkaMetadata, proven: Arc<AtomicBool>) {
+/// answers. It then lets `heartbeat` beat and beats it at once, so that the startup probe does not
+/// wait for the next round of an idle relay.
+async fn prove_broker(metadata: KrafkaMetadata, heartbeat: Arc<ProvenHeartbeat>) {
     while metadata.fetch().await.is_err() {
         tokio::time::sleep(BROKER_RETRY).await;
     }
-    proven.store(true, Ordering::Relaxed);
+    heartbeat.proven.store(true, Ordering::Relaxed);
+    heartbeat.beat();
 }
 
 /// The relay over `pool` and the real adapters, counting in `metrics` and beating `heartbeat`.
@@ -96,12 +98,11 @@ async fn execute(
 ) -> Result<(), BoxError> {
     let pool = connect_lazy_as(&settings.database, "outbox-relay")?;
     let sampling = worker::sample_pool(&metrics, &pool);
-    let proven = Arc::new(AtomicBool::new(false));
+    let heartbeat = Arc::new(heartbeat(settings, Arc::new(AtomicBool::new(false))));
     let proving = tokio::spawn(prove_broker(
         KrafkaMetadata::new(settings.client.clone()),
-        Arc::clone(&proven),
+        Arc::clone(&heartbeat),
     ));
-    let heartbeat = Arc::new(heartbeat(settings, proven));
     relay(settings, pool, metrics, heartbeat).run(stop).await;
     proving.abort();
     sampling.abort();

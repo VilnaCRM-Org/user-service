@@ -266,7 +266,8 @@ extraVolumeMounts: []
 
 # The two worker Deployments. `worker-outbox` runs two containers, `outbox-relay` (outbox rows to Kafka) and
 # `mail-relay` (pending mails over SMTP); `worker-events` runs `consume` (the domain-event subscribers). The replica
-# counts are fixed (no HPA). Each loop touches its own heartbeat file once per round, and the liveness probe
+# counts are fixed (no HPA). Each loop touches its own heartbeat file once per round (`outbox-relay` only once the
+# brokers have answered it), and the liveness probe
 # (`service healthcheck --worker`) fails when the file is older than heartbeatMaxAgeSeconds. Keep that age above the
 # longest handler (docs/operations.md).
 workers:

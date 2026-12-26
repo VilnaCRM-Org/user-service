@@ -123,7 +123,7 @@ Reads that go through the cache fall back to PostgreSQL, so this failure degrade
 
 `/api/health` does not ask Kafka: a request only writes its events to the outbox, so an outage of the brokers delays events and takes no web pod out of rotation (ADR 0006). Watch `user_service_outbox_publish_failures_total`, `user_service_outbox_pending` and `user_service_outbox_oldest_age_seconds`, and follow [UserServiceOutboxPublishFailures](runbooks/UserServiceOutboxPublishFailures.md).
 
-Wrong Kafka settings are caught by the outbox relay. It beats its heartbeat only after the brokers have answered a metadata request once, so a relay that cannot reach them (`KAFKA_BOOTSTRAP_SERVERS`, the security protocol, the SASL user and password, the certificate authority or the network) fails its startup probe and the rollout of `worker-outbox` stops at the new pod. Its log holds `the message broker is unavailable` entries with the step `metadata`. A missing topic or ACL is not found this way: it shows as a publish failure.
+Wrong Kafka settings are caught by the outbox relay. It beats its heartbeat only after the brokers have answered a metadata request once, so a relay that cannot reach them (`KAFKA_BOOTSTRAP_SERVERS`, the security protocol, the SASL user and password, the certificate authority or the network) fails its startup probe and the rollout of `worker-outbox` stops at the new pod. Its log holds `kafka call failed` entries with the `operation` `metadata` and a `reason` (`tls`, `credentials`, `timeout` or `broker`). A missing topic or ACL is not found this way: it shows as a publish failure.
 
 ### `Key material is not readable`
 
