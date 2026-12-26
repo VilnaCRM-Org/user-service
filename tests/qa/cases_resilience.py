@@ -94,8 +94,7 @@ def _():
 def _():
     dc("stop", "kafka", timeout=120)
     try:
-        h = get("/api/health")
-        assert h.status == 204
+        expect(get("/api/health"), 204)
         u = register(confirm=True) if False else register()
         assert u.id
     finally:
