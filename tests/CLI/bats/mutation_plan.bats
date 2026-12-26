@@ -2,6 +2,7 @@
 # The weekly rotation of scripts/ci/mutation-plan.sh, with a stand-in for cargo.
 
 # bats file_tags=repository
+bats_require_minimum_version 1.5.0
 
 setup() {
   load test_helper

@@ -9,13 +9,14 @@
 # most 24 of the parts, as a rotation by the calendar week: week w starts at part (24 * w) mod n and takes the parts
 # that follow, going on at part 0 after the last one, so consecutive weeks cover consecutive parts and no part is
 # skipped where the round starts again. With 24 parts or fewer every run takes all of them. A part is small enough
-# for the 45 minutes of its job: about 6 minutes of set-up and baseline and up to 35 minutes for 30 heavy mutants. w is MUTATION_WEEK
-# (a non-negative integer, for tests) or the number of weeks, starting on Monday (UTC), since the week of
-# 1970-01-01; unlike the ISO week number it does not restart with the year. A change of the number of mutants moves
-# the boundaries of the parts and the place of the rotation.
+# for the 45 minutes of its job: about 6 minutes of set-up and baseline and up to 35 minutes for 30 heavy mutants. w
+# is MUTATION_WEEK (a non-negative integer, for tests) or the number of weeks, starting on Monday (UTC), since the
+# week of 1970-01-01; unlike the ISO week number it does not restart with the year. A change of the number of
+# mutants moves the boundaries of the parts and the place of the rotation.
 # Prints `count=<n>` and `shards=<JSON>`: one `{"index":k,"shard":"<p>/<n>"}` object per shard of this run;
-# `shards=[]` for 0 mutants. `index` counts from 1 to at most 8 on a pull request and 24 otherwise (it names the artifact and picks the shard that
-# saves the Rust cache); `shard` is the value of `cargo mutants --shard`, whose first shard is 0.
+# `shards=[]` for 0 mutants. `index` counts from 1 to at most 8 on a pull request and 24 otherwise (it names the
+# artifact and picks the shard that saves the Rust cache); `shard` is the value of `cargo mutants --shard`, whose
+# first shard is 0.
 # Run it at the root of the repository (the directory above scripts/).
 # Exit status: 0; 2 the mutants could not be counted (a base ref that cannot be resolved, a missing variable) or
 # MUTATION_WEEK is no non-negative integer.
