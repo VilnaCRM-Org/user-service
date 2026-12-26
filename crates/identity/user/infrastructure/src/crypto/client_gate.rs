@@ -8,7 +8,6 @@
 //! the cap, so that it is not cut off half-way. Work outside a request, such as a command of the service, is not counted.
 
 use std::collections::HashMap;
-use std::collections::hash_map::Entry;
 use std::future::Future;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, LazyLock, Mutex, PoisonError, Weak};
@@ -66,11 +65,11 @@ impl ClientGate {
 
     fn leave(&self, client: &str) {
         let mut active = self.active.lock().unwrap_or_else(PoisonError::into_inner);
-        if let Entry::Occupied(mut held) = active.entry(client.to_owned()) {
-            *held.get_mut() = held.get().saturating_sub(1);
-            if *held.get() == 0 {
-                held.remove();
-            }
+        let left = active.get(client).map_or(0, |held| held.saturating_sub(1));
+        if left == 0 {
+            active.remove(client);
+        } else {
+            active.insert(client.to_owned(), left);
         }
         drop(active);
     }

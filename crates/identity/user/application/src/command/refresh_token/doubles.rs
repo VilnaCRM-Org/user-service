@@ -324,10 +324,6 @@ impl SessionStore for MemoryStore {
     async fn release_pending_attempt(&self, _id: &str) -> Result<(), SessionStoreError> {
         Ok(())
     }
-
-    async fn delete_pending_two_factor(&self, _id: &str) -> Result<bool, SessionStoreError> {
-        Ok(false)
-    }
 }
 
 /// Hands out `secret-1`, `secret-2`, ... and digests to `digest:<secret>`.

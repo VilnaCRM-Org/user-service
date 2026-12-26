@@ -1,8 +1,10 @@
 use std::net::{IpAddr, Ipv4Addr};
-use std::time::Duration;
-use test_support::log::LogRecorder;
+use std::time::{Duration, SystemTime};
 
+use futures_util::future::join_all;
 use shared_domain::{AuditKind, AuditSubject, Uuid};
+use test_support::log::LogRecorder;
+use user_domain::session::SessionStore as _;
 
 use super::doubles::{Failing, PENDING_ID, Parts, Rig, request, step};
 use super::{CompleteTwoFactorError, CompleteTwoFactorFailure, Completed, warning_for};
@@ -232,8 +234,46 @@ async fn five_wrong_codes_end_the_step() {
     }
     let after = complete(&rig, CODE).await;
 
-    assert!(rig.sessions.step(PENDING_ID).is_none());
+    assert_eq!(rig.sessions.step(PENDING_ID).unwrap().failed_attempts, 5);
     assert!(matches!(after, Err(CompleteTwoFactorError::SessionExpired)));
+}
+
+/// A wrong code that takes the last attempt while another request holds one that it then gives
+/// back, unused, leaves the step with that attempt.
+#[tokio::test]
+async fn an_attempt_given_back_after_the_last_wrong_code_can_still_be_used() {
+    let rig = Parts::pending(false).rig();
+    let at = SystemTime::UNIX_EPOCH;
+    for _attempt in 0..3 {
+        complete(&rig, "000000").await.unwrap_err();
+    }
+    rig.sessions
+        .reserve_pending_attempt(PENDING_ID, at, 5)
+        .await
+        .unwrap();
+
+    let last = complete(&rig, "000000").await;
+    rig.sessions
+        .release_pending_attempt(PENDING_ID)
+        .await
+        .unwrap();
+
+    assert!(matches!(last, Err(CompleteTwoFactorError::CodeInvalid)));
+    assert!(complete(&rig, CODE).await.is_ok());
+}
+
+#[tokio::test]
+async fn of_parallel_wrong_codes_only_the_maximum_are_checked() {
+    let rig = Parts::pending(false).rig();
+
+    let answers = join_all((0..20).map(|_request| complete(&rig, "000000"))).await;
+
+    let checked = answers
+        .iter()
+        .filter(|answer| matches!(answer, Err(CompleteTwoFactorError::CodeInvalid)))
+        .count();
+    assert_eq!(checked, 5);
+    assert_eq!(rig.sessions.step(PENDING_ID).unwrap().failed_attempts, 5);
 }
 
 #[tokio::test]
@@ -380,26 +420,13 @@ async fn a_failing_dependency_fails_the_completion() {
 }
 
 #[tokio::test]
-async fn a_failing_store_cannot_count_or_end_the_attempts() {
+async fn a_failing_store_cannot_count_the_attempts() {
     let mut parts = Parts::pending(false);
     parts.sessions.failing = Some(Failing::CountFailure);
     assert!(is_failure(
         &complete(&parts.rig(), "000000").await,
         |failure| matches!(failure, CompleteTwoFactorFailure::Sessions(_))
     ));
-    let mut parts = Parts::pending(false);
-    parts.sessions.failing = Some(Failing::Delete);
-    let rig = parts.rig();
-    for _attempt in 0..4 {
-        complete(&rig, "000000").await.unwrap_err();
-    }
-
-    let fifth = complete(&rig, "000000").await;
-
-    assert!(is_failure(&fifth, |failure| matches!(
-        failure,
-        CompleteTwoFactorFailure::Sessions(_)
-    )));
 }
 
 #[tokio::test]

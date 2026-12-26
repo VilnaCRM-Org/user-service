@@ -115,3 +115,16 @@ async fn a_mutation_with_too_many_selections_runs_nothing_and_says_so() {
     );
     assert_eq!(runs.load(Ordering::SeqCst), 0);
 }
+
+#[tokio::test]
+async fn a_spread_of_an_unknown_fragment_is_left_to_the_validation() {
+    let runs = Arc::new(AtomicUsize::new(0));
+
+    let response = schema(&runs)
+        .execute(Request::new("mutation { ...Missing }"))
+        .await;
+
+    let error = response.errors.first().unwrap();
+    assert!(error.message.contains("Missing"), "{}", error.message);
+    assert_eq!(runs.load(Ordering::SeqCst), 0);
+}

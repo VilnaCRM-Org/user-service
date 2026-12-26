@@ -475,7 +475,7 @@ async fn the_store_double_answers_empty_to_what_a_refresh_does_not_use() {
         store.reserve_pending_attempt("p", now, 5).await.unwrap(),
         None
     );
-    assert!(!store.delete_pending_two_factor("p").await.unwrap());
+    store.release_pending_attempt("p").await.unwrap();
 }
 
 #[test]

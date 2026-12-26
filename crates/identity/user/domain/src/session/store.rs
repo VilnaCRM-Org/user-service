@@ -288,7 +288,8 @@ pub trait SessionStore: std::fmt::Debug + Send + Sync {
         pending: &PendingTwoFactor,
     ) -> Result<(), SessionStoreError>;
 
-    /// The pending step `id`, unless it ended before `now`.
+    /// The pending step `id`, unless it ended before `now` or holds [`MAX_FAILED_ATTEMPTS`](super::MAX_FAILED_ATTEMPTS)
+    /// attempts.
     ///
     /// # Errors
     ///
@@ -333,13 +334,6 @@ pub trait SessionStore: std::fmt::Debug + Send + Sync {
     ///
     /// [`SessionStoreError`] when the store fails.
     async fn release_pending_attempt(&self, id: &str) -> Result<(), SessionStoreError>;
-
-    /// Removes the pending step; answers whether a row was removed.
-    ///
-    /// # Errors
-    ///
-    /// [`SessionStoreError`] when the store fails.
-    async fn delete_pending_two_factor(&self, id: &str) -> Result<bool, SessionStoreError>;
 }
 
 #[cfg(test)]

@@ -568,12 +568,6 @@ impl SessionStore for PgSessionStore {
             .await
             .map_err(|error| store_failed(&error))
     }
-
-    async fn delete_pending_two_factor(&self, id: &str) -> Result<bool, SessionStoreError> {
-        pending_two_factor::delete(&self.pool, id)
-            .await
-            .map_err(|error| store_failed(&error))
-    }
 }
 
 #[cfg(test)]

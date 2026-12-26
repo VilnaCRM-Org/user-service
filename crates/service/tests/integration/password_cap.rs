@@ -338,24 +338,26 @@ fn requests_of_the_gateway_itself_are_not_capped() {
 }
 
 #[test]
-fn a_gateway_that_is_not_trusted_does_not_make_all_clients_share_the_cap() {
+fn a_forwarded_header_of_an_untrusted_peer_changes_nothing_about_its_cap() {
     run(async {
         let app = app();
         let blocked = Blocked::new();
-        let forwarded = || {
+        let forwarded = |client: &str| {
             let mut request = sign_in("192.0.2.1");
             request
                 .headers_mut()
-                .insert("x-forwarded-for", ONE.parse().unwrap());
+                .insert("x-forwarded-for", client.parse().unwrap());
             request
         };
 
-        let first = begun(&app, forwarded()).await;
-        let second = begun(&app, forwarded()).await;
+        let first = begun(&app, sign_in("192.0.2.1")).await;
+        let with_header = app.clone().oneshot(forwarded(ONE)).await.unwrap();
+        let with_another = app.clone().oneshot(forwarded(OTHER)).await.unwrap();
         blocked.released().await;
 
+        assert_refused(&with_header);
+        assert_refused(&with_another);
         assert_eq!(first.await.status(), StatusCode::UNAUTHORIZED);
-        assert_eq!(second.await.status(), StatusCode::UNAUTHORIZED);
     });
 }
 
