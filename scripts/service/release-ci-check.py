@@ -24,47 +24,24 @@ import subprocess
 import sys
 import time
 
-# The checks that docs/repository-settings.md marks "Required", without the two that only a pull request runs
-# (`Pull-request title` and `Dependency review`). CodeQL and the findings upload are publications, not gates, and
-# are not listed there as required. test_release_ci_check.py fails when this list and that document differ.
+# The checks that docs/repository-settings.md marks "Required". CodeQL and the findings upload are publications, not
+# gates, and are not listed there as required. test_release_ci_check.py fails when this list and that document differ.
 REQUIRED = (
     "Changes (Quality)",
-    "Formatting check",
     "Static analysis",
-    "Complexity limits",
-    "Architecture boundaries",
-    "Manifest and lock validation",
-    "Crate isolation",
-    "Persistence query metadata",
-    "Configuration check",
-    "Dependency policy",
-    "Unused dependencies",
+    "Crate checks",
+    "Service checks",
     "Changes (Tests)",
     "Tests and coverage",
     "End-to-end tests",
-    "Production image build",
-    "Fixtures image build",
     "Production-image scan",
+    "Fixtures image build",
     "Schemathesis",
     "Smoke load tests",
-    "Changes (Contracts)",
-    "Contract snapshots",
-    "OpenAPI lint",
-    "Changes (Change control)",
-    "Protected configuration",
-    "OpenAPI breaking changes",
-    "GraphQL breaking changes",
-    "Changes (Load tests)",
-    "Load-script lint",
+    "Change control",
     "Changes (Security)",
-    "Secrets scan",
-    "Changes (Repository)",
-    "Repository lint",
-    "Repository invariants",
-    "Documentation drift",
-    "Architecture model",
-    "Changes (Service)",
-    "Service checks",
+    "Security policy",
+    "Repository checks",
     "Advisory audit",
 )
 

@@ -20,7 +20,7 @@ The ordered list of gate targets is not repeated here. It lives in one place, th
 | `all-tests` | TOOL | none | no | Run unit, integration and end-to-end tests |
 | `architecture` | TOOL | none | yes (G4) | Check layer and bounded-context boundaries |
 | `average-load-tests` | HOST | the isolated environment (the target starts and removes it) | no | Run every load scenario with the average profile |
-| `bats` | HOST | Docker | no (on demand) | Run the Makefile tests (on demand; not a gate of make ci-full) |
+| `bats` | HOST | Docker | no (nightly, on demand) | Run the Makefile tests (on demand; not a gate of make ci-full) |
 | `bmalph-claude` | HOST | none | no | Install and verify bmalph for Claude Code |
 | `bmalph-codex` | HOST | none | no | Install and verify bmalph for Codex |
 | `bmalph-init` | HOST | none | no | Initialise bmalph in this project; BMALPH_DRY_RUN=true previews |
@@ -181,13 +181,13 @@ These steps of the hosted pipeline have no place in `make ci-full`. Each has a r
 | Evaluation of the two approval labels | local runs read `CONFIG_CHANGE_APPROVED` and `BREAKING_CHANGE_APPROVED` from the environment and otherwise fail and print the label name; only CI can read the labels |
 | CodeQL analysis and the SARIF upload | publications without a threshold of their own; no local runner exists |
 | The Codecov upload and the artifact uploads | publication, not verification |
-| The full sharded mutation run | `make mutation-tests` exists locally but is not part of `make ci-full`: it takes up to an hour, so it runs on a schedule and on demand; since 2026-12-20 neither `make ci-full` nor a pull request runs `mutation-tests-diff` either |
+| The full sharded mutation run | `make mutation-tests` exists locally but is not part of `make ci-full`: it takes up to an hour, so it runs every night on `main` and on demand; since 2026-12-20 neither `make ci-full` nor a pull request runs `mutation-tests-diff` either |
 | The build of the development container definition and the checks run in it (scheduled workflow) | it needs the devcontainers CLI through npx and builds an image for several minutes; FR95 and FR118 ask for it on a schedule only and no gate of `make ci-full` covers it. The local commands are those of the workflow: `npx --yes @devcontainers/cli@<version> build --workspace-folder .`, then `up --workspace-folder .` and `exec --workspace-folder .` with `docker info`, `make format-check` and `make start-deps`, with the version `DEVCONTAINER_CLI_VERSION` of `make/tool-versions.mk` |
 | The stop and the timed start of the development stack (scheduled clean-clone job) | the measurement of the `make start` budget of NFR35 (60 s, images and build output present) on a hosted runner; no gate of `make ci-full` measures it. Locally `make stop` and `make start` |
 
 ## Gate targets: passing run and negative test
 
-A gate target has its negative test in the Bats suite and no second passing run there. The passing run is the stage of `make ci-full` named below and the CI job of the gate, so the suite does not repeat it. The suite itself is not a stage: `make bats` runs it on demand.
+A gate target has its negative test in the Bats suite and no second passing run there. The passing run is the stage of `make ci-full` named below and the CI job of the gate, so the suite does not repeat it. The suite itself is not a stage: `scheduled.yml` runs it every night on `main`, and `make bats` on demand.
 
 | Gate | Target | Passing run | Negative test (Bats file) |
 | --- | --- | --- | --- |
@@ -205,8 +205,8 @@ A gate target has its negative test in the Bats suite and no second passing run 
 | G12 | `tests-with-coverage` | stage 3 | `make_tests.bats` (a failing integration test appended to `xtask`, run by `tests-with-coverage` together with the failing unit test of G11 in the test "G11, G12: a failing unit test and a failing integration test make tests-with-coverage fail and name both", and also by `integration-tests`) |
 | G13 | `e2e-tests` | stage 3 | `make_tests.bats` (a feature with an undefined step; the same step in a scenario tagged `@allow.skipped`) |
 | G14 | `tests-with-coverage` | stage 3 | `make_tests.bats` (an uncovered function) |
-| G15 | `mutation-tests-diff` | on demand, no stage | `make_tests.bats` (an uncovered function: a `MISSED` line; runs with `RUN_MUTATION_TESTS=1`) |
-| G16 | `bats` | on demand (owner decision 2026-12-20: not a stage of `make ci-full` and no pull-request job) | `make_general.bats` (a failing suite fixture) |
+| G15 | `mutation-tests-diff` | on demand, no stage (its negative test runs every night) | `make_tests.bats` (an uncovered function: a `MISSED` line; runs with `RUN_MUTATION_TESTS=1`) |
+| G16 | `bats` | nightly and on demand (no stage of `make ci-full` and no pull-request job) | `make_general.bats` (a failing suite fixture) |
 | G17 | `validate-contract-snapshots` | stage 4 | `make_contracts.bats` (a changed snapshot per file) |
 | G18 | `validate-openapi-spec` | stage 4 | `make_contracts.bats` (an operation description removed) |
 | G19 | `openapi-diff` | stage 4 | `make_contracts.bats` (a required response property removed) |

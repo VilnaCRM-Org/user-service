@@ -156,7 +156,7 @@ Run 1 (`9e901c8d`, the head with the Bats removal and the review fixes) restored
 ## Owner decisions
 
 - `make/gates.mk`: `COMPLEXITY_CMD = $(LINT_PROD_CMD)`, approved and applied. The complexity lints are warn-level lints that `-D warnings` already denies, so the gate becomes a cached replay after `lint-code` (about 20 s to 0.4 s locally). The gate tightens, because it now fails on any warning.
-- A weekly scheduled `make bats`: declined by the owner. `make bats` stays on demand only.
+- A weekly scheduled `make bats`: declined by the owner on 2026-12-20. Replaced on 2026-12-26: the Bats and mutation suites run every night on `main`.
 
 ## Failures seen that this work did not cause
 

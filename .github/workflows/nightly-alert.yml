@@ -1,0 +1,38 @@
+# Opens one issue when a scheduled run on main fails, and closes it after the next green run.
+# It checks out main and reads only the name, the result and the link of the finished run.
+name: Nightly alert
+
+on:
+  workflow_run: # zizmor: ignore[dangerous-triggers] runs only after a scheduled run on main and uses no code or artifact of it
+    workflows: [Scheduled verification, Supply chain, Template sync (App)]
+    types: [completed]
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.workflow_run.name == 'Scheduled verification' && github.event.workflow_run.display_title || github.event.workflow_run.name }}
+  cancel-in-progress: false
+
+jobs:
+  nightly-alert:
+    name: Open or close the failure issue
+    if: ${{ github.event.workflow_run.event == 'schedule' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write # opens, comments on and closes the failure issue
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: scripts/ci/nightly-alert.sh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          # The title of scheduled.yml says weekly or nightly, so a green night never closes the weekly issue.
+          RUN_NAME: ${{ github.event.workflow_run.name == 'Scheduled verification' && github.event.workflow_run.display_title || github.event.workflow_run.name }}
+          RUN_CONCLUSION: ${{ github.event.workflow_run.conclusion }}
+          RUN_URL: ${{ github.event.workflow_run.html_url }}

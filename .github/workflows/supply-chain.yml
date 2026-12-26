@@ -24,43 +24,39 @@ env:
   CARGO_INCREMENTAL: '0'
 
 jobs:
-  dependency-review:
-    name: Dependency review
-    if: ${{ github.event_name == 'pull_request' }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
-        with:
-          fail-on-severity: low
-          comment-summary-in-pr: never
-
   cargo-audit:
     name: Advisory audit
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions-rust-lang/setup-rust-toolchain@a188e68d0fd2bd36ad51dccb2b07ba6e75105f30 # v2.0.1
+      - name: Dependency review
+        if: ${{ github.event_name == 'pull_request' }}
+        uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
+        with:
+          fail-on-severity: low
+          comment-summary-in-pr: never
+      - if: ${{ !cancelled() }}
+        uses: actions-rust-lang/setup-rust-toolchain@a188e68d0fd2bd36ad51dccb2b07ba6e75105f30 # v2.0.1
         with:
           cache: false
-      - run: cargo install --locked --version 0.22.2 cargo-audit
-      - run: cargo audit --deny warnings
+      - if: ${{ !cancelled() }}
+        run: cargo install --locked --version 0.22.2 cargo-audit
+      - if: ${{ !cancelled() }}
+        run: cargo audit --deny warnings
 
-  dependency-policy:
-    name: Dependency policy (daily)
+  daily-policy:
+    name: Security policy (daily)
     if: ${{ github.event_name == 'schedule' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0
       - uses: actions-rust-lang/setup-rust-toolchain@a188e68d0fd2bd36ad51dccb2b07ba6e75105f30 # v2.0.1
         with:
           cache: false
@@ -68,16 +64,8 @@ jobs:
         with:
           tool: cargo-deny@0.20.2
           fallback: none
-      - run: make check-security
-
-  secrets-scan:
-    name: Secrets scan (daily)
-    if: ${{ github.event_name == 'schedule' }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          fetch-depth: 0
-      - run: make secrets-scan
+      - name: Secrets scan
+        run: make secrets-scan
+      - name: Dependency policy
+        if: ${{ !cancelled() }}
+        run: make check-security

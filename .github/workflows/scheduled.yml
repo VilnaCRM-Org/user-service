@@ -1,8 +1,14 @@
 name: Scheduled verification
 
+# The nightly and the weekly run report failures separately (nightly-alert.yml reads this title).
+run-name: ${{ github.event.schedule == '30 22 * * *' && 'Nightly verification' || github.event.schedule && 'Weekly verification' || 'Manual verification' }}
+
 on:
   schedule:
+    # Weekly: everything except the mutation and Bats suites.
     - cron: '23 4 * * 1'
+    # Nightly: the mutation and Bats suites, when main changed since they last passed.
+    - cron: '30 22 * * *'
   workflow_dispatch:
 
 permissions:
@@ -29,6 +35,7 @@ defaults:
 jobs:
   clean-bootstrap-ci:
     name: Clean bootstrap and make ci
+    if: ${{ github.event.schedule != '30 22 * * *' }}
     runs-on: ubuntu-24.04
     # The one documented exception to the 45-minute limit: a cold build of the whole path (NFR39).
     timeout-minutes: 75
@@ -149,8 +156,32 @@ jobs:
             echo "\`\`\`"
           } >> "$GITHUB_STEP_SUMMARY"
 
+  nightly-plan:
+    name: Nightly plan
+    if: ${{ github.event.schedule != '23 4 * * 1' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      needed: ${{ steps.plan.outputs.needed }}
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Look for an earlier green run of this commit
+        id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: scripts/ci/nightly-plan.sh >> "$GITHUB_OUTPUT"
+
   mutation-plan:
     name: Mutation plan
+    needs: nightly-plan
+    if: ${{ needs.nightly-plan.outputs.needed == 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     outputs:
@@ -283,8 +314,8 @@ jobs:
 
   mutation-tests:
     name: Mutation tests
-    needs: [mutation-plan, mutation-shard]
-    if: ${{ always() }}
+    needs: [nightly-plan, mutation-plan, mutation-shard]
+    if: ${{ always() && needs.nightly-plan.result != 'skipped' && needs.nightly-plan.outputs.needed != 'false' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -322,6 +353,7 @@ jobs:
 
   security-gates:
     name: Security gates
+    if: ${{ github.event.schedule != '30 22 * * *' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
@@ -427,6 +459,7 @@ jobs:
 
   code-scanning:
     name: Code scanning (${{ matrix.language }})
+    if: ${{ github.event.schedule != '30 22 * * *' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
@@ -533,6 +566,7 @@ jobs:
 
   devcontainer-build:
     name: Development container build
+    if: ${{ github.event.schedule != '30 22 * * *' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -610,6 +644,7 @@ jobs:
 
   integration-tests-pooler:
     name: Integration tests through the pooler
+    if: ${{ github.event.schedule != '30 22 * * *' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -658,6 +693,7 @@ jobs:
 
   image-runtime-test:
     name: Production image runtime
+    if: ${{ github.event.schedule != '30 22 * * *' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
@@ -702,6 +738,7 @@ jobs:
 
   database-isolation:
     name: Database isolation
+    if: ${{ github.event.schedule != '30 22 * * *' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -732,6 +769,7 @@ jobs:
 
   restart-load-test:
     name: Restart under load
+    if: ${{ github.event.schedule != '30 22 * * *' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
@@ -780,3 +818,102 @@ jobs:
             if [ -f target/restart-load-test.log ]; then tail -n 40 target/restart-load-test.log; else echo 'no output captured'; fi
             echo "\`\`\`"
           } >> "$GITHUB_STEP_SUMMARY"
+
+  bats-group:
+    name: 'Bats: ${{ matrix.group }}'
+    needs: nightly-plan
+    if: ${{ needs.nightly-plan.outputs.needed == 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - group: surface
+            target: dev
+          - group: quality
+            target: none
+          - group: tests
+            target: none
+          - group: contracts
+            target: prod
+          - group: load
+            target: prod
+          - group: repository
+            target: none
+    env:
+      GROUP: ${{ matrix.group }}
+      APP_IMAGE: service-under-test:prod
+      DEV_IMAGE: service-under-test:dev
+      BUILD_IMAGE: '0'
+      # Without it the negative test of the mutation gate (G15, tests group) is skipped.
+      RUN_MUTATION_TESTS: '1'
+      # The G15 test of the tests group runs cargo-mutants in the checkout, whose target/ the Rust cache restores.
+      MUTANTS_IN_PLACE: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions-rust-lang/setup-rust-toolchain@a188e68d0fd2bd36ad51dccb2b07ba6e75105f30 # v2.0.1 # zizmor: ignore[cache-poisoning] images are loaded locally, never pushed
+        with:
+          # The tests group has a key of its own since its G15 test builds in place: rust-cache saves nothing on an
+          # exact key hit, and the entry of the old key holds no build of that selection.
+          cache-shared-key: ${{ matrix.group == 'tests' && 'bats-tests-in-place' || format('bats-{0}', matrix.group) }}
+          cache-save-if: ${{ github.ref == 'refs/heads/main' }}
+      - uses: taiki-e/install-action@cfdb7ed4ccc7c7dce37759eae89dc5674b469b39 # v2.90.3
+        with:
+          tool: cargo-nextest@0.9.151,cargo-llvm-cov@0.9.1,cargo-mutants@27.1.0,cargo-deny@0.20.2,cargo-shear@1.14.0,cargo-hack@0.6.46,taplo@0.10.0,typos@1.52.0,zizmor@1.32.0
+          fallback: none
+      - uses: taiki-e/install-action@cfdb7ed4ccc7c7dce37759eae89dc5674b469b39 # v2.90.3
+        with:
+          tool: sqlx-cli@0.9.0,clippy-sarif@0.8.0,cocogitto@7.0.0
+          fallback: cargo-binstall
+      - run: scripts/install-bats.sh
+      - if: ${{ matrix.target == 'prod' }}
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - if: ${{ matrix.target == 'prod' }}
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          target: prod
+          load: true
+          tags: ${{ env.APP_IMAGE }}
+          cache-from: type=gha,scope=prod-image
+          cache-to: ${{ github.ref == 'refs/heads/main' && 'type=gha,scope=prod-image,mode=max' || '' }}
+      - if: ${{ matrix.target == 'dev' }}
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - if: ${{ matrix.target == 'dev' }}
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          target: dev
+          load: true
+          tags: ${{ env.DEV_IMAGE }}
+          cache-from: type=gha,scope=dev-image
+          cache-to: ${{ github.ref == 'refs/heads/main' && 'type=gha,scope=dev-image,mode=max' || '' }}
+          secrets: |
+            github_token=${{ github.token }}
+      - run: make bats BATS_ARGS="--filter-tags $GROUP"
+      - if: ${{ failure() }}
+        run: docker compose logs --no-color
+
+  bats:
+    name: Makefile tests (Bats)
+    needs: [nightly-plan, bats-group]
+    if: ${{ always() && needs.nightly-plan.result != 'skipped' && needs.nightly-plan.outputs.needed != 'false' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - env:
+          RESULTS: ${{ needs.nightly-plan.result }} ${{ needs.bats-group.result }}
+        run: |
+          for result in $RESULTS; do
+            case "$result" in
+              success) ;;
+              *)
+                echo "A Bats job ended with: $RESULTS" >&2
+                exit 1
+                ;;
+            esac
+          done

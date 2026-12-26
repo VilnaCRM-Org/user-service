@@ -17,7 +17,7 @@ description: Use when writing, running or debugging tests at any level.
 - `make e2e-tests` runs the Gherkin scenarios under `features/`.
 - `make setup-test-db` drops, creates and migrates the test database.
 - `make tests-with-coverage` runs the unit and integration suites once under instrumentation and enforces the coverage floor.
-- `make mutation-tests-diff` mutates the code changed against the base ref. It runs on demand and in the weekly schedule; it is no gate of `make ci`, `make ci-full` or of a pull request.
+- `make mutation-tests-diff` mutates the code changed against the base ref. It runs on demand, and the full scope (`make mutation-tests`) every night on `main`; it is no gate of `make ci`, `make ci-full` or of a pull request.
 - `make bats` runs the Makefile tests under `tests/CLI/bats/`.
 
 ## Rules
