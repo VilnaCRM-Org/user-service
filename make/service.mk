@@ -1,6 +1,6 @@
 # Targets of this service that the template does not have. Documented in docs/make-targets-service.md.
 
-.PHONY: pooler-safety migration-lint integration-tests-pooler no-emf no-legacy no-legacy-selftest secret-isolation service-checks flags-lint image-runtime-test helm-test observability-lint check-gate-lanes routes-drift dlq-retention dlq-retention-selftest release-ci-check-selftest image-findings-issue-selftest test-modules toolchain-copies ensure-secured-valkey schema-compat schema-compat-selftest
+.PHONY: pooler-safety migration-lint integration-tests-pooler no-emf no-legacy no-legacy-selftest secret-isolation service-checks flags-lint image-runtime-test helm-test observability-lint check-gate-lanes routes-drift dlq-retention dlq-retention-selftest release-ci-check-selftest image-findings-issue-selftest test-modules toolchain-copies ensure-secured-valkey schema-compat schema-compat-selftest test-deployed-smoke test-deployed-smoke-prod-safe test-deployed-schemathesis test-deployed-schemathesis-prod-safe soak-check-selftest deployed-suite-selftest platform-activation
 
 pooler-safety: ## Fail when SQL in the sources or migrations needs session state behind a transaction pooler, then self-test the exception
 	python3 scripts/service/pooler-safety.py
@@ -48,6 +48,19 @@ toolchain-copies: ## Fail when .qlty/qlty.toml names another Rust than rust-tool
 release-ci-check-selftest: ## Prove that the publish precondition of release-image.yml fails closed and requires the checks of docs/repository-settings.md
 	python3 scripts/service/test_release_ci_check.py
 
+platform-activation: ## Fail when a prepared file of deploy/platform-activation no longer fits the repository, then self-test the check
+	python3 scripts/service/platform-activation.py
+	scripts/service/test_prepared_patches.sh
+	scripts/service/prepared-patches.sh
+	python3 scripts/service/test_platform_activation.py
+
+deployed-suite-selftest: ## Prove which addresses the suites of the deployed site refuse and what they send to production
+	scripts/service/test_deployed_suite.sh
+
+soak-check-selftest: ## Prove that the memory gate of publish.yml fails without a recent green soak of every scenario
+	python3 scripts/service/test_soak_check.py
+	python3 scripts/service/test_memory_budgets.py
+
 image-findings-issue-selftest: ## Prove that the writer of the image-scan issue opens one issue, updates it instead of a second one and changes nothing without findings
 	python3 scripts/service/test_image_findings_issue.py
 
@@ -72,9 +85,28 @@ schema-compat: ensure-deps setup-test-db ## Prove schema N works with code N-1: 
 schema-compat-selftest: ## Prove in scratch repositories that schema-compat skips an unchanged migrations directory, runs the old tests on the new one and fails when they fail
 	bash scripts/ci/test_schema_compat.sh
 
-integration-tests-pooler: ensure-deps setup-test-db ## Run the integration tests through PgBouncer in transaction mode
+integration-tests-pooler: ensure-deps setup-test-db ## Run the integration tests through PgBouncer in transaction mode, then prove that the login opens no other database through it
 	$(DOCKER_COMPOSE) --profile pooler up --detach --wait --no-recreate pooler
 	$(EXEC) $(TEST_ENV) sh -c 'DATABASE_URL="postgres://$$DB_TEST_USER:$$DB_TEST_PASSWORD@$$DB_HOST:$$POOLER_PORT/$${DB_NAME}_test" exec $(INTEGRATION_CMD)'
+	scripts/compose/check-isolation.sh --pooler
+
+# The suites of the deployed site (S14.14). The reusable workflow deployed-verify.yml of bootstrap-infrastructure runs each
+# target as a job of its own with SITE_URL, and in production the target with the end `-prod-safe`, which only reads. The
+# script reads SITE_URL and ALLOW_HTTP from the environment, so no value becomes part of a command here.
+export SITE_URL ?=
+export ALLOW_HTTP ?=
+
+test-deployed-smoke: ## Smoke the deployed site at SITE_URL from outside: readiness, sign-in and token endpoints, p95 and error budget
+	@scripts/service/deployed-suite.sh smoke
+
+test-deployed-smoke-prod-safe: ## The GET requests of test-deployed-smoke only
+	@scripts/service/deployed-suite.sh smoke --prod-safe
+
+test-deployed-schemathesis: ## Test the GET operations of the deployed site at SITE_URL against the OpenAPI snapshot
+	@scripts/service/deployed-suite.sh schemathesis
+
+test-deployed-schemathesis-prod-safe: ## The same without the operations that start a social sign-in or an OAuth authorization
+	@scripts/service/deployed-suite.sh schemathesis --prod-safe
 
 HELM_CHART_DIR ?= deploy/chart
 
@@ -127,7 +159,7 @@ secret-isolation: ## Fail when a pull-request job has a write token, a secret or
 
 # The gate of the service workflow (story 16.4). helm-test and observability-lint need Docker, routes-drift builds
 # the service. The cheap greps run first.
-SERVICE_CHECKS := pooler-safety migration-lint test-modules toolchain-copies no-emf no-legacy no-legacy-selftest secret-isolation flags-lint check-gate-lanes dlq-retention dlq-retention-selftest schema-compat-selftest release-ci-check-selftest image-findings-issue-selftest helm-test observability-lint routes-drift
+SERVICE_CHECKS := pooler-safety migration-lint test-modules toolchain-copies no-emf no-legacy no-legacy-selftest secret-isolation flags-lint check-gate-lanes dlq-retention dlq-retention-selftest schema-compat-selftest release-ci-check-selftest image-findings-issue-selftest soak-check-selftest deployed-suite-selftest platform-activation helm-test observability-lint routes-drift
 
 service-checks: ## Run the checks of this service: pooler safety, migration lint, no-EMF, no-legacy, secret isolation, flags, gate lanes, chart tests, promtool, route drift
 	@for target in $(SERVICE_CHECKS); do \

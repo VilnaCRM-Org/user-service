@@ -125,6 +125,8 @@ fn the_access_control_list_decides_what_a_path_requires(
 #[case("GET", "/api/health", true)]
 #[case("GET", "/healthz", true)]
 #[case("GET", "/ping", true)]
+#[case("GET", "/version.json", true)]
+#[case("GET", "/version.json/x", false)]
 #[case("POST", "/api/passkeys/signin/options", true)]
 #[case("GET", "/api/users/me", false)]
 #[case("PATCH", "/api/users/confirm", true)]

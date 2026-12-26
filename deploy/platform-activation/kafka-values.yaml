@@ -1,0 +1,55 @@
+# The Kafka objects of user-service for the library chart `vilna-service` 0.9.0 (bootstrap-infrastructure pull request
+# 902). Not active: the pinned library 0.8.0 does not know the key `kafka`. How to switch it on is in docs/platform.md,
+# "Prepared files"; the sealed password sealedUsers.platform.user-service is still missing.
+# `make platform-activation` compares the topics with deploy/kafka/topics.yaml.
+vilna-service:
+  kafka:
+    enabled: true
+    # The library derives the prefix from the name, which is the one of the web workload here.
+    topicPrefixes: [user.]
+    # The one topic whose name has no version; the notification-service reads it under this name.
+    legacyTopics: [notifications]
+    topics:
+      - name: user.events.v1
+        partitions: 3
+        config:
+          retention.ms: '1209600000'
+      - name: user.events.v1.retry
+        partitions: 3
+        config:
+          retention.ms: '1209600000'
+      - name: user.events.v1.dlq
+        partitions: 3
+        config:
+          retention.ms: '2592000000'
+      - name: notifications
+        partitions: 1
+        config:
+          retention.ms: '604800000'
+          max.message.bytes: '131072'
+    users:
+      - name: user-service
+        producerByteRate: 10485760
+        consumerByteRate: 10485760
+    # The rights of docs/operations.md, "Kafka ACLs", and nothing more.
+    acls:
+      - user: user-service
+        type: topic
+        name: user.events.v1
+        pattern: prefixed
+        operations: [Read, Write, Describe]
+      - user: user-service
+        type: topic
+        name: notifications
+        pattern: literal
+        operations: [Write, Describe]
+      - user: user-service
+        type: group
+        name: user-service
+        pattern: prefixed
+        operations: [Read]
+      - user: user-service
+        type: cluster
+        name: kafka-cluster
+        pattern: literal
+        operations: [Describe]

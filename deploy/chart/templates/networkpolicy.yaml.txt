@@ -1,3 +1,4 @@
+{{- if not (include "user-service.inKafka" .) }}
 {{- if .Values.networkPolicy.enabled }}
 {{- $np := .Values.networkPolicy }}
 {{- $egress := $np.egress }}
@@ -160,4 +161,5 @@ spec:
   egress:
     {{- include "user-service.np.egressRule" (dict "name" "egress.pooler" "target" $egress.pooler) | nindent 4 }}
     {{- include "user-service.np.dnsRule" (dict "dns" $dns) | nindent 4 }}
+{{- end }}
 {{- end }}

@@ -32,6 +32,7 @@ const EXPECTED_DEFAULTS: &[(&str, &str)] = &[
     ("AVATAR_STORAGE_DRIVER", "s3"),
     ("AVATAR_STORAGE_PATH", "/srv/app/var/avatars"),
     ("CONFIRMATION_TOKEN_LENGTH", "32"),
+    ("COMMIT_SHA", ""),
     ("CORS_ALLOW_ORIGIN", "(?!)"),
     ("EMAIL_CONFIRMATION_RATE_LIMIT_INTERVAL", "1 minute"),
     ("EMAIL_CONFIRMATION_RATE_LIMIT_MAX_REQUESTS", "10"),
@@ -199,6 +200,7 @@ const EXPECTED_DEFAULTS: &[(&str, &str)] = &[
     ("VALKEY_COMMAND_TIMEOUT", "250ms"),
     ("VALKEY_CONNECT_TIMEOUT", "500ms"),
     ("VALKEY_LOCKOUT_URL", ""),
+    ("VALKEY_SSL_CA_FILE", ""),
     ("VALKEY_URL", "redis://valkey:6379/0"),
 ];
 

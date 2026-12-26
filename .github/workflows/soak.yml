@@ -1,7 +1,10 @@
 name: Soak
 
-# On demand only: the soak runs every long-running flow in rounds. It is not a gate of a pull request.
+# Every week and on demand: the soak runs every long-running flow in rounds. It is not a gate of a pull request, but
+# publish.yml publishes nothing without a green run of the last 14 days (scripts/service/soak-check.py).
 on:
+  schedule:
+    - cron: '41 1 * * 0'
   workflow_dispatch:
     inputs:
       scenarios:

@@ -1,3 +1,4 @@
+{{- if not (include "user-service.inKafka" .) }}
 {{- $dashboards := .Values.observability.dashboards }}
 {{- if and .Values.observability.enabled $dashboards.enabled }}
 # Story 15.5: the dashboard of the service, as the ConfigMap the dashboard loader of the platform picks up by its label.
@@ -16,4 +17,5 @@ data:
   {{ base $path }}: |-
     {{- $.Files.Get $path | trimSuffix "\n" | nindent 4 }}
   {{- end }}
+{{- end }}
 {{- end }}

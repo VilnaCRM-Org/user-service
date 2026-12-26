@@ -19,6 +19,10 @@ networkPolicy:
 kafkaCa:
   configMap: kafka-ca
 
+# The ConfigMap `valkey-ca`, copied the same way: Valkey speaks TLS only, with a certificate of its own authority.
+valkeyCa:
+  configMap: valkey-ca
+
 # All sizes fit the quota of the tenant size `small` in production: 1 CPU and 1Gi memory requested, 2Gi memory limit, with
 # the canary pod on top of the largest replica count. More replicas need a larger tenant size first.
 resources:
@@ -52,7 +56,8 @@ config:
   # The in-cluster services of the platform namespaces (the `egress` classes open the same namespaces).
   # SEC-08: production refuses every cleartext connection (docs/environment.md, "Transport security"). Kafka is reached
   # over TLS with SASL on the TLS listener (9093) of the platform broker; SMTP over STARTTLS on the submission port.
-  # The Secret holds the matching DATABASE_URL (sslmode=require, verify-ca or verify-full) and VALKEY_URL (rediss://).
+  # The Secret holds the matching DATABASE_URL (sslmode=require, verify-ca or verify-full) and VALKEY_URL (rediss+sentinel://,
+  # the Sentinels of the platform).
   KAFKA_BOOTSTRAP_SERVERS: kafka.kafka.svc:9093
   KAFKA_SECURITY_PROTOCOL: sasl_ssl
   KAFKA_SASL_MECHANISM: SCRAM-SHA-512

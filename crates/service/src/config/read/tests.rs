@@ -2,11 +2,12 @@ use std::net::IpAddr;
 use std::time::Duration;
 
 use rstest::rstest;
+use test_support::keys::AUTHORITY_PEM;
 
 use super::{
-    Cidr, Collector, Secret, cidrs, flag, header_name, hours, http_url, humantime, int, interval,
-    iso_duration, list, millis, non_empty, one_of, optional_http_url, origin, origins, path,
-    seconds, secret, text, valkey_url,
+    Cidr, Collector, Secret, cidrs, commit_sha, flag, header_name, holds_certificates, hours,
+    http_url, humantime, int, interval, iso_duration, list, millis, non_empty, one_of,
+    optional_http_url, origin, origins, path, seconds, secret, text, valkey_url,
 };
 use crate::config::catalogue::Raw;
 
@@ -229,6 +230,11 @@ fn an_http_url_has_a_scheme_a_host_and_a_valid_port(#[case] raw: &str, #[case] v
 #[case("http://valkey", false)]
 #[case("redis://", false)]
 #[case("valkey", false)]
+#[case("rediss+sentinel://user:pw@a:26379,b/valkey", true)]
+#[case("redis+sentinel://a/valkey", true)]
+#[case("rediss+sentinel://a:26379", false)]
+#[case("rediss+sentinel:///valkey", false)]
+#[case("http+sentinel://a/valkey", false)]
 fn a_valkey_url_uses_the_redis_scheme(#[case] raw: &str, #[case] valid: bool) {
     assert_eq!(valkey_url(raw).is_ok(), valid);
 }
@@ -340,4 +346,43 @@ fn one_of_accepts_only_the_listed_words() {
         one_of(&["a", "b"])("c"),
         Err("must be one of a, b".to_owned())
     );
+}
+
+#[rstest]
+#[case("", true)]
+#[case("0123456789abcdef0123456789abcdef01234567", true)]
+#[case("0123456789ABCDEF0123456789abcdef01234567", false)]
+#[case("0123456789abcdef0123456789abcdef0123456", false)]
+#[case("0123456789abcdef0123456789abcdef0123456g", false)]
+fn a_commit_is_a_full_sha(#[case] raw: &str, #[case] valid: bool) {
+    assert_eq!(commit_sha(raw).is_ok(), valid);
+}
+
+#[test]
+fn a_refused_sentinel_url_does_not_print_its_password() {
+    let reason = valkey_url("rediss+sentinel://user:hunter2@a:26379").unwrap_err();
+
+    assert!(!reason.contains("hunter2"), "{reason}");
+}
+
+#[rstest]
+#[case::one(AUTHORITY_PEM.to_owned(), true)]
+#[case::a_bundle(AUTHORITY_PEM.repeat(2), true)]
+#[case::none(String::new(), false)]
+#[case::cut_off(first_lines(AUTHORITY_PEM, 4), false)]
+#[case::a_line_is_missing(without_a_line(AUTHORITY_PEM), false)]
+#[case::the_second_is_cut_off(format!("{AUTHORITY_PEM}{}", first_lines(AUTHORITY_PEM, 2)), false)]
+#[case::no_base64("-----BEGIN CERTIFICATE-----\n?\n-----END CERTIFICATE-----\n".to_owned(), false)]
+#[case::no_sequence("-----BEGIN CERTIFICATE-----\nAAAA\n-----END CERTIFICATE-----\n".to_owned(), false)]
+fn an_authority_file_holds_whole_certificates_only(#[case] pem: String, #[case] valid: bool) {
+    assert_eq!(holds_certificates(&pem), valid);
+}
+
+fn first_lines(pem: &str, count: usize) -> String {
+    pem.lines().take(count).collect::<Vec<_>>().join("\n")
+}
+
+fn without_a_line(pem: &str) -> String {
+    let lines: Vec<&str> = pem.lines().collect();
+    [&lines[..3], &lines[4..]].concat().join("\n")
 }

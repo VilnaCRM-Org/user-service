@@ -92,20 +92,11 @@ impl KafkaSettings {
     /// The file of the certificate authority, checked here so that a missing mount stops the start
     /// and not the first event.
     fn ca_file(&self) -> Result<Option<String>, (&'static str, String)> {
-        let tls = matches!(self.security_protocol.as_str(), "ssl" | "sasl_ssl");
-        if !tls || self.ssl_ca_file.is_empty() {
+        if !matches!(self.security_protocol.as_str(), "ssl" | "sasl_ssl") {
             return Ok(None);
         }
-        let readable = std::fs::read_to_string(&self.ssl_ca_file)
-            .is_ok_and(|pem| pem.contains("-----BEGIN CERTIFICATE-----"));
-        if readable {
-            Ok(Some(self.ssl_ca_file.clone()))
-        } else {
-            Err((
-                "KAFKA_SSL_CA_FILE",
-                "must name a readable PEM file with a certificate".to_owned(),
-            ))
-        }
+        let pem = read::ca_file("KAFKA_SSL_CA_FILE", &self.ssl_ca_file)?;
+        Ok(pem.map(|_content| self.ssl_ca_file.clone()))
     }
 
     fn credentials(&self) -> Result<SaslCredentials, (&'static str, String)> {

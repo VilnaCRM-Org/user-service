@@ -97,6 +97,7 @@ spec:
         {{- end }}
         {{- end }}
         {{- include "user-service.kafkaCaMount" . | nindent 8 }}
+        {{- include "user-service.valkeyCaMount" . | nindent 8 }}
         {{- with .Values.extraVolumeMounts }}
         {{- toYaml . | nindent 8 }}
         {{- end }}
@@ -116,6 +117,7 @@ spec:
     {{- end }}
     {{- end }}
     {{- include "user-service.kafkaCaVolume" . | nindent 4 }}
+    {{- include "user-service.valkeyCaVolume" . | nindent 4 }}
     {{- with .Values.extraVolumes }}
     {{- toYaml . | nindent 4 }}
     {{- end }}

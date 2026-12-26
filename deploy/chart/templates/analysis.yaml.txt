@@ -1,3 +1,4 @@
+{{- if not (include "user-service.inKafka" .) }}
 {{- if and .Values.rollout.enabled .Values.analysis.enabled }}
 {{- $a := .Values.analysis }}
 {{- $full := include "user-service.fullname" . }}
@@ -134,4 +135,5 @@ spec:
           address: {{ $p.address | quote }}
           query: {{ .query | quote }}
     {{- end }}
+{{- end }}
 {{- end }}
