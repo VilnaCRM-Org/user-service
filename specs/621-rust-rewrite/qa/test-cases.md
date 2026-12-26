@@ -932,7 +932,7 @@ Total: 965 cases in 28 areas.
 | RES-002 | Valkey restarted behind the application's back (flush): counters restart without error | resilience | P2 | Serial. | FLUSHALL on Valkey; sign in; wrong password; lockout counter starts again. | No error; sign-in 200; a wrong password 401. |
 | RES-003 | PostgreSQL down: no stack trace, readiness fails, liveness stays up, recovery without restart | resilience | P1 | Serial. | Stop the database; call sign-in, user read, registration, health, ping; start it. | 5xx problem documents without internals (503/500), health 500, ping 200; after the start requests work again. |
 | RES-004 | Feature-flag service down: requests keep working | resilience | P2 | Serial. | Stop the flag service; register and sign in. | 201 and 200. |
-| RES-005 | Kafka down: health reports it but sign-in and registration still work | resilience | P2 | Serial. | Stop Kafka; GET /api/health; register; sign in; start Kafka. | Health 500 (Kafka is part of readiness) or 204; registration 201; sign-in 200. |
+| RES-005 | Kafka down: health stays 204 and sign-in and registration still work | resilience | P2 | Serial. | Stop Kafka; GET /api/health; register; sign in; start Kafka. | Health 204 (Kafka is not part of readiness); registration 201; sign-in 200. |
 | RES-006 | The services shut down on SIGTERM without losing the request in flight | resilience | P3 | Serial. | Send 20 slow-ish requests, restart the app container, count failures. | Requests accepted before the stop complete; requests during the restart fail fast with a connection error or 503, never a hang over 15 s. |
 
 ## Social sign-in and linking

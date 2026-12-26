@@ -66,6 +66,18 @@ async fn health_is_204_through_the_real_probes(pool: sqlx::PgPool) {
     assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
 }
 
+#[sqlx::test(migrator = "shared_infrastructure::persistence::MIGRATOR")]
+async fn health_stays_204_while_no_broker_answers(pool: sqlx::PgPool) {
+    let mut config = config();
+    config.database.url = database_url(&pool).await;
+    config.kafka.bootstrap_servers = "127.0.0.1:1".to_owned();
+
+    let health = Request::get("/api/health").body(Body::empty()).unwrap();
+
+    let (status, body) = send(&config, health).await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
+}
+
 #[tokio::test]
 async fn connect_makes_no_network_access_and_orders_the_probes() {
     let listener = silent_listener();
@@ -86,7 +98,6 @@ async fn connect_makes_no_network_access_and_orders_the_probes() {
         [
             Dependency::Database,
             Dependency::Cache,
-            Dependency::MessageBroker,
             Dependency::KeyMaterial
         ]
     );

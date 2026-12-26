@@ -51,7 +51,7 @@ export function setup() {
 }
 
 export function reads() {
-  // 204 only when the database, Valkey and Kafka answer.
+  // 204 only when the database and Valkey answer and the key files are readable.
   expectStatus(get('/api/health'), 204, 'GET /api/health');
   expectStatus(
     get('/api/users', { headers: { Accept: 'application/json' } }),

@@ -307,7 +307,7 @@ As the platform, I want honest probes, so that a pod with a broken dependency le
 
 **Acceptance Criteria:**
 - **Given** all dependencies up, **When** `GET /api/health` is called, **Then** it answers 204, and `health_check.feature` (1 scenario) passes.
-- **Given** PostgreSQL, Valkey or Kafka is down or slower than its timeout, or a key file is unreadable, **When** `GET /api/health` is called, **Then** it answers 500 with the PHP message, while `GET /healthz` (and `/ping`) still answer 200.
+- **Given** PostgreSQL or Valkey is down or slower than its timeout, or a key file is unreadable, **When** `GET /api/health` is called, **Then** it answers 500 with the PHP message, while `GET /healthz` (and `/ping`) still answer 200. A Kafka outage does not change the answer (`deviations.md`).
 - **Given** the template's SQS probe, **When** the context is reworked, **Then** it is gone and `service healthcheck` probes readiness for the web role and the heartbeat for workers.
 - **Given** the story's change, **When** the DoD gates run, **Then** they pass at 100 % coverage.
 
