@@ -36,7 +36,7 @@ export function setup() {
 }
 
 export default function accountLifecycle() {
-  // Database, Valkey and Kafka answer: the network policies let the pods reach all three.
+  // Database and Valkey answer: the pods reach both. Readiness does not ask Kafka (ADR 0006).
   expectStatus(get('/api/health'), 204, 'GET /api/health');
   const account = newAccount();
   let mayExist = true;

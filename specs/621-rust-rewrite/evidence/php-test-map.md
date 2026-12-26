@@ -51,8 +51,8 @@ How the map was made: the PHP classes were grouped by family (same subject, for 
 
 | PHP class | Status | Rust tests | Note |
 | --- | --- | --- | --- |
-| HealthCheck/Infrastructure/EventSubscriber/BrokerCheckSubscriber | MAPPED | `crates/internal/health-check/infrastructure/src/probe/kafka/tests.rs`<br>`crates/internal/health-check/infrastructure/src/probe/valkey/tests.rs` |  |
-| HealthCheck/Infrastructure/EventSubscriber/CacheCheckSubscriber | MAPPED | `crates/internal/health-check/infrastructure/src/probe/kafka/tests.rs`<br>`crates/internal/health-check/infrastructure/src/probe/valkey/tests.rs` |  |
+| HealthCheck/Infrastructure/EventSubscriber/BrokerCheckSubscriber | MAPPED | `crates/service/tests/integration/worker_broker.rs`<br>`crates/service/src/command/outbox_relay/tests.rs` | the broker is checked by the start of the outbox relay, not by readiness (ADR 0006) |
+| HealthCheck/Infrastructure/EventSubscriber/CacheCheckSubscriber | MAPPED | `crates/internal/health-check/infrastructure/src/probe/valkey/tests.rs` |  |
 | HealthCheck/Infrastructure/EventSubscriber/DBCheckSubscriber | MAPPED | `crates/internal/health-check/infrastructure/tests/integration/postgres_probe.rs` |  |
 
 ## Integration/Shared
@@ -149,8 +149,8 @@ How the map was made: the PHP classes were grouped by family (same subject, for 
 | --- | --- | --- | --- |
 | Application/Controller/HealthCheckController | MAPPED | `crates/internal/health-check/application/src/http/tests.rs`<br>`crates/internal/health-check/application/src/service/tests.rs::a_healthy_check_logs_nothing`<br>`crates/internal/health-check/domain/src/value_object/report/tests.rs` |  |
 | Domain/Factory/Event/HealthEventFactory | MAPPED | `crates/internal/health-check/application/src/http/tests.rs::healthy_probes_answer_204_with_an_empty_body`<br>`crates/internal/health-check/application/src/service/tests.rs::all_probes_healthy_gives_a_healthy_report`<br>`crates/internal/health-check/domain/src/value_object/report/tests.rs::a_report_without_failures_is_healthy` |  |
-| Infrastructure/EventSubscriber/BrokerCheckSubscriber | MAPPED | `crates/internal/health-check/infrastructure/src/probe/kafka/tests.rs`<br>`crates/internal/health-check/infrastructure/src/probe/valkey/tests.rs` |  |
-| Infrastructure/EventSubscriber/CacheCheckSubscriber | MAPPED | `crates/internal/health-check/infrastructure/src/probe/kafka/tests.rs`<br>`crates/internal/health-check/infrastructure/src/probe/valkey/tests.rs` |  |
+| Infrastructure/EventSubscriber/BrokerCheckSubscriber | MAPPED | `crates/service/tests/integration/worker_broker.rs`<br>`crates/service/src/command/outbox_relay/tests.rs` | the broker is checked by the start of the outbox relay, not by readiness (ADR 0006) |
+| Infrastructure/EventSubscriber/CacheCheckSubscriber | MAPPED | `crates/internal/health-check/infrastructure/src/probe/valkey/tests.rs` |  |
 | Infrastructure/EventSubscriber/DBCheckSubscriber | MAPPED | `crates/internal/health-check/infrastructure/tests/integration/postgres_probe.rs` |  |
 
 ## Unit/OAuth/Application

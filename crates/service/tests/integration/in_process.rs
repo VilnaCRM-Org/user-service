@@ -253,11 +253,7 @@ impl Stack {
         let mut avatars = self.config.clone();
         avatars.avatars.storage_driver = "local".to_owned();
         adapters.avatars = AvatarPorts::unconnected(&avatars, Arc::new(FakeObjectStore::new()));
-        for dependency in [
-            Dependency::Cache,
-            Dependency::MessageBroker,
-            Dependency::KeyMaterial,
-        ] {
+        for dependency in [Dependency::Cache, Dependency::KeyMaterial] {
             adapters = adapters.with_probe(Arc::new(StubProbe::healthy(dependency)));
         }
         adapters

@@ -7,7 +7,7 @@ pub enum Dependency {
     Database,
     /// The Valkey that holds the cache and the counters.
     Cache,
-    /// The message broker.
+    /// The message broker. The web process does not probe it (ADR 0006).
     MessageBroker,
     /// The mounted key files of the access tokens.
     KeyMaterial,

@@ -37,7 +37,7 @@ where
     operation_id = "api_health_get",
     tag = "HealthCheck",
     summary = "Checks the health of the service.",
-    description = "Returns 204 when the database, the cache and the message broker respond. Returns a 500 problem document that lists every failing dependency otherwise.",
+    description = "Returns 204 when the database and the cache respond and the key files are readable and not empty. The message broker is not checked: events wait in the outbox. Returns a 500 problem document that lists every failing dependency otherwise.",
     responses(
         (status = 204, description = "Health check passed with no content to return."),
         (
