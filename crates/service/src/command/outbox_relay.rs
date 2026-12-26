@@ -1,6 +1,7 @@
 //! `service outbox-relay`: publishes the pending outbox rows to Kafka until stopped.
 
-use std::path::PathBuf;
+use std::io::ErrorKind;
+use std::path::{Path, PathBuf};
 use std::pin::Pin;
 use std::process::ExitCode;
 use std::sync::Arc;
@@ -52,6 +53,15 @@ fn heartbeat(settings: &WorkerSettings, proven: Arc<AtomicBool>) -> ProvenHeartb
     }
 }
 
+/// Removes the heartbeat file that an earlier process left in the pod, so that the startup probe
+/// cannot pass on a proof that this process has not made.
+fn forget_heartbeat(file: &Path) -> std::io::Result<()> {
+    match std::fs::remove_file(file) {
+        Err(error) if error.kind() != ErrorKind::NotFound => Err(error),
+        _ => Ok(()),
+    }
+}
+
 /// Asks the broker for its metadata, with the settings that the relay publishes with, until it
 /// answers. It then lets `heartbeat` beat and beats it at once, so that the startup probe does not
 /// wait for the next round of an idle relay.
@@ -97,6 +107,7 @@ async fn execute(
     metrics: Arc<PrometheusMetrics>,
 ) -> Result<(), BoxError> {
     let pool = connect_lazy_as(&settings.database, "outbox-relay")?;
+    forget_heartbeat(Path::new(&settings.kafka.worker_heartbeat_file))?;
     let sampling = worker::sample_pool(&metrics, &pool);
     let heartbeat = Arc::new(heartbeat(settings, Arc::new(AtomicBool::new(false))));
     let proving = tokio::spawn(prove_broker(

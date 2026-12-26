@@ -140,6 +140,31 @@ async fn a_round_without_a_broker_answer_ends_when_told_to_stop_and_does_not_bea
     assert!(!file.exists());
 }
 
+#[tokio::test(start_paused = true)]
+async fn the_heartbeat_of_an_earlier_process_is_removed_at_start() {
+    let mut worker = settings();
+    let file = heartbeat_file(&mut worker, "earlier");
+    std::fs::write(&file, b"").unwrap();
+    worker.client.bootstrap_servers = "127.0.0.1:1".to_owned();
+    let stop: Stop = Box::pin(std::future::ready(()));
+
+    let outcome = execute(&worker, stop, Arc::new(PrometheusMetrics::new())).await;
+
+    assert!(outcome.is_ok());
+    assert!(!file.exists());
+}
+
+#[tokio::test]
+async fn a_heartbeat_file_that_cannot_be_removed_stops_the_relay() {
+    let mut worker = settings();
+    worker.kafka.worker_heartbeat_file = std::env::temp_dir().to_string_lossy().into_owned();
+    let stop: Stop = Box::pin(std::future::ready(()));
+
+    let outcome = execute(&worker, stop, Arc::new(PrometheusMetrics::new())).await;
+
+    assert!(outcome.is_err());
+}
+
 #[test]
 fn the_body_runs_the_relay() {
     let worker = settings();

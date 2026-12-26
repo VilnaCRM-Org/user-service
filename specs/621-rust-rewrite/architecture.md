@@ -105,7 +105,7 @@ Each module below is a file plus a sibling `tests.rs` (`foo.rs` + `foo/tests.rs`
 
 ### internal/health-check and service
 
-- health-check: `Dependency` probes for PostgreSQL, Valkey, Kafka metadata and key material; the SQS probe is removed (2.13).
+- health-check: `Dependency` probes for PostgreSQL, Valkey and key material (the outbox relay checks Kafka at start, `deviations.md`); the SQS probe is removed (2.13).
 - service: `config/*` (one file per variable group, story 1.5 creates them all), `bootstrap` (adapters, router assembly from the per-area slots), `http/slots.rs` and `graphql/slots.rs` (one `routes()` and one merged object per feature area, filled by the owning story), `command/*` (subcommands).
 
 ## 3. Relational schema
