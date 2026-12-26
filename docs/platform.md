@@ -38,7 +38,7 @@ What the k3s platform of `VilnaCRM-Org/bootstrap-infrastructure` accepts, how th
 | S14.16 Valkey lost | done by the rewrite | nothing |
 | S14.17 Redrive and dead letters | done by the rewrite; a test now proves that a redriven event is applied once | nothing |
 | S14.18 Auth audit events | done by the rewrite | the 400-day archive is work of the platform; the password-reset lines have no source address |
-| S21.5 Prepared statements behind PgBouncer | done for sqlx: `make integration-tests-pooler` runs every integration test through PgBouncer in transaction mode. It proves named statements over several server connections, after the loss of a server connection and in a burst of 32 clients, and that the login opens no other database through the pooler | the same check against the real pooler of the platform |
+| S21.5 Prepared statements behind PgBouncer | done for sqlx: `make integration-tests-pooler` runs the integration suite with PgBouncer in transaction mode; only the tests that need a session (`migrate`, a pool without a statement cache) connect directly. It proves named statements over several server connections, after the loss of a server connection and in a burst of 32 clients, and that the login opens no other database through the pooler | the same check against the real pooler of the platform |
 
 ## What the platform accepts and what the chart does
 
@@ -172,7 +172,7 @@ This is the whole list, measured against the open pull requests named above. Wha
 | 14 | `user-service` in the variable `DEPLOYED_VERIFY_REQUIRED`, after a few green runs. Without it a red suite stops no promotion | 926 and the owner | S14.14, production |
 | 15 | `promote.yml` and `service-rollback.yml` for `user-service`; both offer only `website` and `crm`. The promotion also refuses while the availability record of the service is not signed: nothing checks that today | release scripts | S14.13, production |
 | 16 | More than 100 MB for Valkey before a second service uses it | 902 | the second service |
-| 17 | An exception of the policy `vilna-tenancy-load-cronjobs` for the CronJob `user-service-reap` (its name, its schedule, `concurrencyPolicy: Forbid`, only in the two namespaces of the service). Today the policy refuses it, so **the first sync fails** | proposed in the text of 910, waits for the owner | the first serve |
+| 17 | An exception of the policy `vilna-tenancy-load-cronjobs` for the CronJob `user-service-reap` (its name, its schedule, `concurrencyPolicy: Forbid`, only in the two namespaces of the service). The policy also checks the image, arguments, account, volumes, variables and labels of a CronJob, so the exception covers these rules too. Today the policy refuses it, so **the first sync fails** | proposed in the text of 910, waits for the owner | the first serve |
 | 18 | An archive of the audit log for 400 days | planned nowhere | S14.18 in production |
 
 **One version, two contents.** The pull requests 902 and 926 both give the library chart the version 0.9.0, and only the one of 902 knows `kafka`. The second to merge needs a new number.
