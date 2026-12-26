@@ -50,7 +50,7 @@ What the k3s platform of `VilnaCRM-Org/bootstrap-infrastructure` accepts, how th
 | Names | release `user-service`, namespaces `user-service-test` and `user-service` | the same |
 | Canary | Argo Rollouts; a Job that the Rollouts controller creates is refused | the canary is judged by Prometheus queries, not by a k6 Job. **This is weaker**: in test it proves that the new pods are ready, hold or are opening a database connection and reach Valkey, and calls no endpoint. The gate Jobs after the sync call them |
 | Network policies | owned by the tenancy, chosen by the labels `vilna.io/egress-<class>` and `vilna.io/egress: external` | each role carries only the labels that it needs; the policies of the chart are off (`networkPolicy.enabled: false`) |
-| Quota, size `small` | test: 500m CPU, 512Mi requested, 1Gi limit, 10 pods; prod: 1 CPU, 1Gi, 2Gi, 20 pods | the peak during a canary with one Job, in test 300m, 352Mi, 960Mi and 5 pods; in prod 525m, 768Mi, 1920Mi and 8 pods (`scripts/service/platform-chart-check.py`). The surge pod of a worker is not in these numbers: when it does not fit beside a canary, it waits for the canary to end |
+| Quota, size `small` | test: 500m CPU, 512Mi requested, 1Gi limit, 10 pods; prod: 1 CPU, 1Gi, 2Gi, 20 pods | the peak during a canary with one Job, in test 300m, 352Mi, 1024Mi (all of the limit quota) and 5 pods; in prod 525m, 768Mi, 1920Mi and 8 pods (`scripts/service/platform-chart-check.py`). The surge pod of a worker is not in these numbers: when it does not fit beside a canary, it waits for the canary to end |
 | Priority | `vilna-test`; in prod `vilna-prod` and `vilna-batch` | the same |
 | Commit of the running release | `https://<host>/version.json` with `Cache-Control: no-store` | `GET /version.json` answers `{"commit":"<40 hexadecimal digits>"}`, without a token and without any dependency; the image build sets it (`COMMIT_SHA`) |
 | Metrics | scraped on ports 9090 and 9091 | ServiceMonitors for web and workers, no PodMonitor |
@@ -137,7 +137,7 @@ The alerts below need metrics of kube-state-metrics with the plain labels `names
 
 ### Memory
 
-The service needs 352Mi requested and 960Mi of limits at its peak; its share of Valkey is about 100 MB. The databases, Kafka and the mail catcher have budgets of their own.
+The service needs 352Mi requested and 1024Mi of limits at its peak, which is the whole limit quota of the size `small`: any higher limit in test needs a larger tenant size; its share of Valkey is about 100 MB. The databases, Kafka and the mail catcher have budgets of their own.
 
 ### Egress
 
