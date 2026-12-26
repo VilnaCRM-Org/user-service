@@ -25,7 +25,7 @@ The workspace has sixteen crates: twelve layer crates (four bounded contexts tim
 | Bounded context | Purpose | Crates |
 | --- | --- | --- |
 | `shared` | The shared kernel: aggregate root, domain event, bus ports and their in-process adapters, technical ports and adapters, the problem type and the problem-aware extractors | `shared-domain`, `shared-application`, `shared-infrastructure` |
-| `health-check` | The readiness check: the probe port, the orchestration of the probes, and the PostgreSQL, Valkey, Kafka and key material probes | `health-check-domain`, `health-check-application`, `health-check-infrastructure` |
+| `health-check` | The readiness check: the probe port, the orchestration of the probes, and the PostgreSQL, Valkey and key material probes | `health-check-domain`, `health-check-application`, `health-check-infrastructure` |
 | `user` | Users, credentials, sessions, two-factor authentication, passkeys, social sign-in, avatars, password reset and e-mail change | `user-domain`, `user-application`, `user-infrastructure` |
 | `oauth` | The OAuth 2 server: clients, access tokens, authorisation codes and refresh tokens | `oauth-domain`, `oauth-application`, `oauth-infrastructure` |
 

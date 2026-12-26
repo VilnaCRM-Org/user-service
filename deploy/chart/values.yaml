@@ -232,7 +232,7 @@ kafkaCa:
 # select (`vilna.io/egress-<class>`, and `vilna.io/egress: external` for public addresses on 443 and 587). Labels alone
 # open nothing: the tenant entry of the platform must allow the class too. Least privilege: name only what the role calls.
 egress:
-  # The pooler, the rate limits and lockouts, the broker probe of the readiness check, the flag relay; object store and
+  # The pooler, the rate limits and lockouts, the flag relay; object store and
   # social sign-in providers over public HTTPS.
   web:
     classes: [databases, valkey, kafka, flags]

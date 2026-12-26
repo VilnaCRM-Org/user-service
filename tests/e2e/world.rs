@@ -702,11 +702,7 @@ impl AppWorld {
             &config,
             Arc::<FakeObjectStore>::clone(&self.fakes.object_store),
         );
-        for dependency in [
-            Dependency::Cache,
-            Dependency::MessageBroker,
-            Dependency::KeyMaterial,
-        ] {
+        for dependency in [Dependency::Cache, Dependency::KeyMaterial] {
             adapters = adapters.with_probe(Arc::new(StubProbe::healthy(dependency)));
         }
         for dependency in &self.failing {

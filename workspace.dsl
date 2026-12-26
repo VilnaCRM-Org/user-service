@@ -47,7 +47,7 @@ workspace "Service architecture" "C4 model of the service: system context, conta
                         }
                     }
                     group "Internal/HealthCheck/Infrastructure" {
-                        healthCheckInfrastructure = component "health-check-infrastructure" "PostgreSQL, cache, Kafka and key-material probes." "Rust crate" {
+                        healthCheckInfrastructure = component "health-check-infrastructure" "PostgreSQL, cache and key-material probes." "Rust crate" {
                             tags "Infrastructure"
                         }
                     }
@@ -130,7 +130,6 @@ workspace "Service architecture" "C4 model of the service: system context, conta
                 sharedInfrastructure -> valkey "Reads and writes cache entries and lockout counters" "RESP over TCP"
                 healthCheckInfrastructure -> valkey "Pings the cache" "RESP over TCP"
                 sharedInfrastructure -> kafka "Publishes outbox messages and consumes user.events.v1" "Kafka protocol"
-                healthCheckInfrastructure -> kafka "Fetches the broker metadata" "Kafka protocol"
             }
         }
         smtp = softwareSystem "SMTP relay" "Delivers the confirmation, password-reset and e-mail-change messages." {

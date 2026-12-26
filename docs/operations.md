@@ -73,7 +73,7 @@ A `.down.sql` file that drops a column or table destroys data. Take a backup bef
 
 `GET /ping` and `GET /healthz` are the liveness checks (both answer the same, without a token). They touch no dependency, so a dependency outage never restarts a healthy process. Use `/healthz` or `/ping` for container and process liveness and `/api/health` for readiness behind a load balancer.
 
-All probes run concurrently and each has a deadline of `HEALTH_PROBE_TIMEOUT` (default 3 seconds). A probe that hangs counts as failed, and its `cause` is `timed out after 3s`. The adapters have shorter limits of their own (database pool acquisition 2 seconds, the Valkey and Kafka operations within the probe deadline), so a refused connection reports its real cause and the outer deadline only catches a dependency that hangs.
+All probes run concurrently and each has a deadline of `HEALTH_PROBE_TIMEOUT` (default 3 seconds). A probe that hangs counts as failed, and its `cause` is `timed out after 3s`. The adapters have shorter limits of their own (database pool acquisition 2 seconds, the Valkey operations within the probe deadline), so a refused connection reports its real cause and the outer deadline only catches a dependency that hangs.
 
 To see the cause, filter the log for the probe line:
 
@@ -119,23 +119,11 @@ Checks:
 
 Reads that go through the cache fall back to PostgreSQL, so this failure degrades latency and the rate limits that Valkey holds, but loses no data.
 
-### `Message broker is not available`
+### Kafka is not part of readiness
 
-Wire identifier: `dependency` is `message_broker`. The probe asks the Kafka cluster for its metadata through `KAFKA_BOOTSTRAP_SERVERS`. It reads cluster state and creates nothing.
+`/api/health` does not ask Kafka: a request only writes its events to the outbox, so an outage of the brokers delays events and takes no web pod out of rotation (ADR 0006). Watch `user_service_outbox_publish_failures_total`, `user_service_outbox_pending` and `user_service_outbox_oldest_age_seconds`, and follow [UserServiceOutboxPublishFailures](runbooks/UserServiceOutboxPublishFailures.md).
 
-Likely causes:
-
-- `KAFKA_BOOTSTRAP_SERVERS` points to brokers that are down (in development: the `kafka` container is still starting or stopped) or to a wrong host or port;
-- the security settings (`KAFKA_SECURITY_PROTOCOL`, the SASL mechanism, user and password) do not match the cluster;
-- the network blocks the brokers, or the request exceeds the Kafka operation timeout or the probe deadline.
-
-Checks:
-
-1. Read the `cause` of the `health probe failed` line with `dependency` equal to `message_broker`.
-2. In development run `docker compose ps` and check that `kafka` is healthy.
-3. From the service's network list the topics with a Kafka client against the same bootstrap servers.
-
-Events stay in the outbox table while the broker is down, so this failure delays delivery and loses nothing.
+Wrong Kafka settings are caught by the outbox relay. It beats its heartbeat only after the brokers have answered a metadata request once, so a relay that cannot reach them (`KAFKA_BOOTSTRAP_SERVERS`, the security protocol, the SASL user and password, the certificate authority or the network) fails its startup probe and the rollout of `worker-outbox` stops at the new pod. Its log holds `the message broker is unavailable` entries with the step `metadata`. A missing topic or ACL is not found this way: it shows as a publish failure.
 
 ### `Key material is not readable`
 
@@ -155,11 +143,11 @@ While a key is unusable the service still starts, signs and verifies nothing, an
 
 ### Several failures at once
 
-When more than one probe fails, `detail` lists all messages in registration order (database, cache, message broker, key material) and `failures` holds one entry for each. Work through each section above independently. A body that contains the message of a healthy dependency is a defect; report it.
+When more than one probe fails, `detail` lists all messages in registration order (database, cache, key material) and `failures` holds one entry for each. Work through each section above independently. A body that contains the message of a healthy dependency is a defect; report it.
 
 ### Starting without dependencies
 
-`serve` does not wait for dependencies. With the database, Valkey, Kafka and the key files unavailable, `/ping` and `/healthz` answer at once and `/api/health` answers with the problem document within about 4 seconds, naming each. This is the intended behaviour, not a failure of the service.
+`serve` does not wait for dependencies. With the database, Valkey and the key files unavailable (and Kafka, which readiness does not ask), `/ping` and `/healthz` answer at once and `/api/health` answers with the problem document within about 4 seconds, naming each. This is the intended behaviour, not a failure of the service.
 
 ## Dependency loss and timeouts
 
@@ -510,7 +498,7 @@ When the group holds no committed offset and the dead-letter topic has records, 
 
 A republished event is a no-op only while `processed_messages` remembers it (`PROCESSED_MESSAGE_TTL_SECONDS`, 7 days by default). After that the subscribers run again.
 
-The loops of `outbox-relay` and `consume` touch the file `WORKER_HEARTBEAT_FILE` once per round. Use `["/app/service", "healthcheck", "--worker"]` as the liveness probe of a worker container: it exits with 1 when the file is missing or older than `WORKER_HEARTBEAT_MAX_AGE_SECONDS`. Keep the age limit above the longest handler, because only a poll and the wait before a retry (every 5 seconds) beat the file, not a handler that is running. A worker exits with status 1 when the log table or the broker fails while it retries or parks a message; the supervisor restarts it and the uncommitted records come again.
+The loops of `outbox-relay` and `consume` touch the file `WORKER_HEARTBEAT_FILE` once per round (`outbox-relay` only once the brokers have answered it since its start). Use `["/app/service", "healthcheck", "--worker"]` as the liveness probe of a worker container: it exits with 1 when the file is missing or older than `WORKER_HEARTBEAT_MAX_AGE_SECONDS`. Keep the age limit above the longest handler, because only a poll and the wait before a retry (every 5 seconds) beat the file, not a handler that is running. A worker exits with status 1 when the log table or the broker fails while it retries or parks a message; the supervisor restarts it and the uncommitted records come again.
 
 ### Account notifications
 
@@ -544,7 +532,7 @@ The subscriber `account_notifications` of `service consume` turns the account ev
 | topic `user.events.v1.retry` | `Read`, `Write`, `Describe` | `consume` |
 | topic `user.events.v1.dlq` | `Read`, `Write`, `Describe` | `consume` (parks), `redrive` (reads) |
 | group `user-service` and `user-service.redrive` (`KAFKA_CONSUMER_GROUP` and `<group>.redrive`; one prefixed ACL on `user-service`) | `Read` | `consume`, `redrive` |
-| cluster | `Describe` | the readiness probe (the metadata request) |
+| cluster | `Describe` | the start check of `outbox-relay` (the metadata request) |
 
 **Topics belong to the platform.** The service has no right to create a topic and the chart renders no topic Job: the platform creates the topics of `deploy/kafka/topics.yaml` with its own admin credentials, with the partitions and `retention.ms` listed there and the replication factor of the environment. The compose service `kafka-init` creates them for the local broker only. Create them before the first release: `consume` and the relay fail on a missing topic.
 

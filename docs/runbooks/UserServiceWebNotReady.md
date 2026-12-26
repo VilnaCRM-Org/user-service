@@ -41,6 +41,7 @@ kubectl argo rollouts status ${FULL:?}-web -n $NS   # where rollout.enabled is f
 
 ## Mitigation
 
+- Kafka is never the cause: readiness does not ask it.
 - Database down: fix the CloudNativePG cluster (`kubectl cnpg status <cluster>`); the pool reconnects by itself, no restart is needed.
 - Pool exhausted (`pg_stat_activity` full of `active` or `idle in transaction` sessions, probe cause `timed out`): find the slow statement, cancel it with `select pg_cancel_backend(pid)`, and scale the pooler or lower the web replica count before raising `DATABASE_MAX_CONNECTIONS`.
 - Valkey down: sign-in lockout and rate limiting fail closed or open as designed; restore Valkey (`kubectl -n <platform> get pods -l app.kubernetes.io/name=valkey`). Readiness returns when the ping succeeds.

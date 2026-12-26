@@ -12,7 +12,7 @@ use axum::Router;
 use health_check_application::HealthCheckState;
 use health_check_application::HealthService;
 use health_check_domain::HealthProbe;
-use health_check_infrastructure::{KafkaProbe, KeyMaterialProbe, PostgresProbe, ValkeyProbe};
+use health_check_infrastructure::{KeyMaterialProbe, PostgresProbe, ValkeyProbe};
 use oauth_application::authorize_endpoint::consent::AuthorizationConsent;
 use shared_application::rate_limit::{MissingLimit, PendingSessions};
 use shared_domain::port::kv::KeyValueStore;
@@ -27,7 +27,6 @@ use shared_infrastructure::bus::{
 use shared_infrastructure::clock::SystemClock;
 use shared_infrastructure::i18n::{CatalogueLoadError, CatalogueTranslator};
 use shared_infrastructure::id::UuidV7Generator;
-use shared_infrastructure::kafka::{KafkaSettings, KrafkaMetadata};
 use shared_infrastructure::mail::{MailOutbox, PayloadCipher};
 use shared_infrastructure::persistence::connect_lazy;
 use shared_infrastructure::telemetry::{PrometheusMetrics, TracingAuditLog};
@@ -112,7 +111,9 @@ pub use avatars::AvatarPorts;
 /// Every driven port of the application.
 #[derive(Debug)]
 pub struct Adapters {
-    /// Health probes in the order database, cache, message broker, key material.
+    /// Health probes in the order database, cache, key material. The message broker is not one of
+    /// them: a request only writes its events to the outbox, so an outage of the broker must not
+    /// take the API out of rotation.
     pub probes: Vec<Arc<dyn HealthProbe>>,
     /// Bus the command handlers publish domain events to.
     pub event_bus: Arc<dyn EventBus>,
@@ -231,8 +232,8 @@ fn valkey_store(config: &Config, url: String) -> Result<ValkeyStore, InvalidValk
 }
 
 impl Adapters {
-    /// The production wiring: the one lazy connection pool of the process, Valkey and Kafka
-    /// clients that connect on their first use, the key files and the in-process event bus.
+    /// The production wiring: the one lazy connection pool of the process, Valkey clients that
+    /// connect on their first use, the key files and the in-process event bus.
     ///
     /// Nothing here touches the network; the first connection is made by the first request or
     /// probe that needs it.
@@ -259,7 +260,8 @@ impl Adapters {
         let two_factor = TwoFactorPorts::new(pool.clone(), users.clone(), lockout_store, config)?;
         let social = SocialPorts::new(pool.clone(), Arc::<ValkeyStore>::clone(&valkey), config)?;
         let buckets: Arc<dyn TokenBucketStore> = valkey;
-        let kafka = config
+        // The web process contacts no broker; settings that cannot describe one still stop it.
+        config
             .kafka
             .client()
             .map_err(|(variable, reason)| BootstrapError::Kafka { variable, reason })?;
@@ -269,7 +271,7 @@ impl Adapters {
             access_tokens::access_tokens(config, &clock, &uuid_generator);
         let (registrations, confirmations) = stores(config, &pool, &users, &clock);
         Ok(Self {
-            probes: probes(config, &pool, kv, kafka),
+            probes: probes(config, &pool, kv),
             event_bus: event_bus(),
             clock,
             uuid_generator,
@@ -344,17 +346,15 @@ impl Adapters {
     }
 }
 
-/// The health probes in the order database, cache, message broker, key material.
+/// The health probes in the order database, cache, key material.
 fn probes(
     config: &Config,
     pool: &PgPool,
     cache: Arc<dyn KeyValueStore>,
-    kafka: KafkaSettings,
 ) -> Vec<Arc<dyn HealthProbe>> {
     vec![
         Arc::new(PostgresProbe::new(pool.clone())),
         Arc::new(ValkeyProbe::new(cache)),
-        Arc::new(KafkaProbe::new(Arc::new(KrafkaMetadata::new(kafka)))),
         Arc::new(KeyMaterialProbe::new(key_files(config))),
     ]
 }

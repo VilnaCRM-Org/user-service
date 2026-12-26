@@ -41,10 +41,9 @@ use crate::cli::ServeArgs;
 use crate::command::serve::sampler;
 use crate::config::Config;
 
-const ALL: [Dependency; 4] = [
+const ALL: [Dependency; 3] = [
     Dependency::Database,
     Dependency::Cache,
-    Dependency::MessageBroker,
     Dependency::KeyMaterial,
 ];
 
@@ -69,7 +68,6 @@ fn healthy_probes() -> Vec<Arc<dyn HealthProbe>> {
     vec![
         Arc::new(StubProbe::healthy(Dependency::Database)),
         Arc::new(StubProbe::healthy(Dependency::Cache)),
-        Arc::new(StubProbe::healthy(Dependency::MessageBroker)),
         Arc::new(StubProbe::healthy(Dependency::KeyMaterial)),
     ]
 }
@@ -219,17 +217,12 @@ async fn a_replaced_probe_decides_the_health_answer() {
 }
 
 #[tokio::test]
-async fn a_failing_message_broker_is_reported_and_the_other_probes_keep_running() {
+async fn a_probe_of_a_dependency_that_is_not_probed_is_not_added() {
     let adapters = adapters().with_probe(Arc::new(StubProbe::failing(Dependency::MessageBroker)));
 
     let answer = send(&app(adapters), get("/api/health")).await;
 
-    assert_eq!(answer.status, StatusCode::INTERNAL_SERVER_ERROR);
-    assert!(
-        answer.body.contains("Message broker is not available"),
-        "{}",
-        answer.body
-    );
+    assert_eq!(answer.status, StatusCode::NO_CONTENT, "{}", answer.body);
 }
 
 #[tokio::test]
@@ -259,7 +252,7 @@ async fn with_probe_keeps_the_order_and_the_other_probes() {
     for probe in &adapters.probes {
         outcomes.push(probe.check().await.is_ok());
     }
-    assert_eq!(outcomes, [true, false, true, true]);
+    assert_eq!(outcomes, [true, false, true]);
 }
 
 #[tokio::test]
