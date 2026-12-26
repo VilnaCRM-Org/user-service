@@ -3,23 +3,16 @@
 //! Spending a code is one conditional `UPDATE` of `used_at`, and advancing the time step is one
 //! conditional `UPDATE` of `last_accepted_totp_timestep`: of several parallel attempts with the
 //! same code, the affected-row count is 1 for exactly one of them. Replacing a batch is a delete and
-//! one insert from arrays, in a transaction: [`replace_on`] runs on the connection of the caller's
-//! transaction, and the store opens its own for the port method.
+//! one insert from arrays: [`replace_on`] runs on the connection of the caller's transaction, which
+//! is that of the two-factor enrolment.
 
 use std::time::SystemTime;
 
 use shared_domain::Uuid;
-use shared_infrastructure::persistence::UnitOfWork;
 use sqlx::postgres::PgRow;
 use sqlx::{PgConnection, PgPool, Row as _};
 use time::OffsetDateTime;
 use user_domain::two_factor::{RecoveryCode, TwoFactorStore, TwoFactorStoreError};
-
-/// Locks the row of the user and reads whether two-factor authentication is on; an id that is not
-/// a UUID matches no row.
-const LOCK_USER_FOR_CODES: &str = "SELECT two_factor_enabled FROM users WHERE id = CASE WHEN \
-    $1::varchar ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' \
-    THEN $1::varchar::uuid END FOR UPDATE";
 
 /// The recovery codes and the replay guard over PostgreSQL.
 #[derive(Debug, Clone)]
@@ -32,23 +25,6 @@ impl PgTwoFactorStore {
     #[must_use]
     pub const fn new(pool: PgPool) -> Self {
         Self { pool }
-    }
-
-    async fn replace(&self, user_id: &str, codes: &[RecoveryCode]) -> Result<(), sqlx::Error> {
-        // The delete and the insert are atomic only inside a transaction, and two replacements
-        // would still leave both batches valid under READ COMMITTED (each delete misses the rows
-        // that the other inserts), so the row of the user is locked first: the second replacement
-        // starts when the first has committed and deletes its batch.
-        let mut work = UnitOfWork::begin(&self.pool).await?;
-        let two_factor_enabled: Option<bool> = sqlx::query_scalar(LOCK_USER_FOR_CODES)
-            .bind(user_id)
-            .fetch_optional(work.connection())
-            .await?;
-        if two_factor_enabled != Some(true) {
-            return Err(sqlx::Error::RowNotFound);
-        }
-        replace_on(work.connection(), user_id, codes).await?;
-        work.commit().await
     }
 
     async fn find(&self, user_id: &str) -> Result<Vec<RecoveryCode>, sqlx::Error> {
@@ -169,16 +145,6 @@ fn unavailable(error: &sqlx::Error) -> TwoFactorStoreError {
 
 #[async_trait::async_trait]
 impl TwoFactorStore for PgTwoFactorStore {
-    async fn replace_recovery_codes(
-        &self,
-        user_id: &str,
-        codes: &[RecoveryCode],
-    ) -> Result<(), TwoFactorStoreError> {
-        self.replace(user_id, codes)
-            .await
-            .map_err(|error| unavailable(&error))
-    }
-
     async fn find_recovery_codes(
         &self,
         user_id: &str,

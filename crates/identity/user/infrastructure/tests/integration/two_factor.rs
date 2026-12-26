@@ -1,11 +1,14 @@
 use shared_infrastructure::persistence::MIGRATOR;
 use sqlx::PgPool;
 use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
-use user_domain::two_factor::{RecoveryCode, TwoFactorStore as _};
-use user_domain::user::{EventContext, UserRepository as _};
+use user_domain::two_factor::{
+    EnrollmentError, RecoveryCode, TwoFactorEnrollment as _, TwoFactorStore as _,
+};
+use user_domain::user::{EventContext, User, UserRepository as _};
 use user_infrastructure::persistence::{PgTwoFactorStore, PgUserRepository};
 
 use crate::support::{WRITERS, at, busy_pool, id, user};
+use crate::two_factor_enrollment::enrollment;
 
 const U1: &str = "00000000-0000-0000-0000-000000000001";
 const U2: &str = "00000000-0000-0000-0000-000000000002";
@@ -14,12 +17,25 @@ fn first_code(user_id: &str) -> String {
     format!("{user_id}-c1")
 }
 
+fn owner(number: u128) -> User {
+    user(number, &format!("user{number}@example.com"))
+}
+
+/// Replaces the codes of the user `number` as a regeneration does.
+async fn replace(
+    pool: &PgPool,
+    number: u128,
+    codes: &[RecoveryCode],
+) -> Result<(), EnrollmentError> {
+    enrollment(pool).replace_codes(&owner(number), codes).await
+}
+
 /// Stores the users `numbers`, each with two-factor authentication on: a replacement of the codes
 /// locks the row of the user and refuses a user that is gone or has it off.
 async fn enrolled(pool: &PgPool, numbers: &[u128]) {
     for number in numbers {
         PgUserRepository::new(pool.clone())
-            .save(&user(*number, &format!("user{number}@example.com")))
+            .save(&owner(*number))
             .await
             .unwrap();
     }
@@ -38,8 +54,8 @@ fn batch(user_id: &str) -> Vec<RecoveryCode> {
 #[sqlx::test(migrator = "MIGRATOR")]
 async fn a_batch_reads_back_and_counts_as_unused(pool: PgPool) {
     enrolled(&pool, &[1, 2]).await;
-    let store = PgTwoFactorStore::new(pool);
-    store.replace_recovery_codes(U1, &batch(U1)).await.unwrap();
+    let store = PgTwoFactorStore::new(pool.clone());
+    replace(&pool, 1, &batch(U1)).await.unwrap();
 
     let found = store.find_recovery_codes(U1).await.unwrap();
 
@@ -51,14 +67,11 @@ async fn a_batch_reads_back_and_counts_as_unused(pool: PgPool) {
 #[sqlx::test(migrator = "MIGRATOR")]
 async fn replacing_a_batch_removes_the_old_codes_of_that_user_only(pool: PgPool) {
     enrolled(&pool, &[1, 2]).await;
-    let store = PgTwoFactorStore::new(pool);
-    store.replace_recovery_codes(U1, &batch(U1)).await.unwrap();
-    store.replace_recovery_codes(U2, &batch(U2)).await.unwrap();
+    let store = PgTwoFactorStore::new(pool.clone());
+    replace(&pool, 1, &batch(U1)).await.unwrap();
+    replace(&pool, 2, &batch(U2)).await.unwrap();
 
-    store
-        .replace_recovery_codes(U1, &[code("fresh", U1)])
-        .await
-        .unwrap();
+    replace(&pool, 1, &[code("fresh", U1)]).await.unwrap();
 
     let u1 = store.find_recovery_codes(U1).await.unwrap();
     assert_eq!(u1, vec![code("fresh", U1)]);
@@ -68,13 +81,12 @@ async fn replacing_a_batch_removes_the_old_codes_of_that_user_only(pool: PgPool)
 #[sqlx::test(migrator = "MIGRATOR")]
 async fn a_replacement_may_reuse_the_identifier_of_an_old_code(pool: PgPool) {
     enrolled(&pool, &[1, 2]).await;
-    let store = PgTwoFactorStore::new(pool);
-    store.replace_recovery_codes(U1, &batch(U1)).await.unwrap();
+    let store = PgTwoFactorStore::new(pool.clone());
+    replace(&pool, 1, &batch(U1)).await.unwrap();
     let mut reused = code(&first_code(U1), U1);
     reused.code_hash = "hash-new".to_owned();
 
-    store
-        .replace_recovery_codes(U1, &[reused.clone(), code(&format!("{U1}-c2"), U1)])
+    replace(&pool, 1, &[reused.clone(), code(&format!("{U1}-c2"), U1)])
         .await
         .unwrap();
 
@@ -87,23 +99,21 @@ async fn a_replacement_may_reuse_the_identifier_of_an_old_code(pool: PgPool) {
 #[sqlx::test(migrator = "MIGRATOR")]
 async fn a_failed_replacement_keeps_the_old_batch(pool: PgPool) {
     enrolled(&pool, &[1, 2]).await;
-    let store = PgTwoFactorStore::new(pool);
-    store.replace_recovery_codes(U1, &batch(U1)).await.unwrap();
+    let store = PgTwoFactorStore::new(pool.clone());
+    replace(&pool, 1, &batch(U1)).await.unwrap();
 
     // The second code repeats an identifier, so the insert fails and the transaction rolls back.
-    let result = store
-        .replace_recovery_codes(U1, &[code("dup", U1), code("dup", U1)])
-        .await;
+    let result = replace(&pool, 1, &[code("dup", U1), code("dup", U1)]).await;
 
-    assert!(result.is_err());
+    assert_eq!(result, Err(EnrollmentError::Unavailable));
     assert_eq!(store.find_recovery_codes(U1).await.unwrap(), batch(U1));
 }
 
 #[sqlx::test(migrator = "MIGRATOR")]
 async fn a_spent_code_is_stored_with_its_time_and_is_not_counted(pool: PgPool) {
     enrolled(&pool, &[1, 2]).await;
-    let store = PgTwoFactorStore::new(pool);
-    store.replace_recovery_codes(U1, &batch(U1)).await.unwrap();
+    let store = PgTwoFactorStore::new(pool.clone());
+    replace(&pool, 1, &batch(U1)).await.unwrap();
 
     assert!(
         store
@@ -137,8 +147,8 @@ async fn of_eight_parallel_uses_of_one_recovery_code_exactly_one_succeeds(
 ) {
     let pool = busy_pool(options, connect).await;
     enrolled(&pool, &[1, 2]).await;
-    let store = PgTwoFactorStore::new(pool);
-    store.replace_recovery_codes(U1, &batch(U1)).await.unwrap();
+    let store = PgTwoFactorStore::new(pool.clone());
+    replace(&pool, 1, &batch(U1)).await.unwrap();
 
     let mut tasks = tokio::task::JoinSet::new();
     for _ in 0..WRITERS {
@@ -223,7 +233,14 @@ async fn a_closed_pool_is_an_unavailable_store(pool: PgPool) {
     let store = PgTwoFactorStore::new(pool.clone());
     pool.close().await;
 
-    assert!(store.replace_recovery_codes("u1", &[]).await.is_err());
+    assert_eq!(
+        replace(&pool, 1, &[]).await,
+        Err(EnrollmentError::Unavailable)
+    );
+    assert_eq!(
+        enrollment(&pool).set_up(&owner(1)).await,
+        Err(EnrollmentError::Unavailable)
+    );
     assert!(store.find_recovery_codes("u1").await.is_err());
     assert!(store.count_unused_recovery_codes("u1").await.is_err());
     assert!(store.mark_recovery_code_used("c", at(1)).await.is_err());
@@ -245,15 +262,15 @@ async fn two_concurrent_replacements_leave_exactly_one_batch_of_eight(
 ) {
     let pool = busy_pool(options, connect).await;
     enrolled(&pool, &[1]).await;
-    let store = PgTwoFactorStore::new(pool);
+    let store = PgTwoFactorStore::new(pool.clone());
     for round in 0..20 {
         let mut tasks = tokio::task::JoinSet::new();
         for writer in 0..2 {
-            let store = store.clone();
+            let pool = pool.clone();
             let codes: Vec<RecoveryCode> = (1..=8)
                 .map(|n| code(&format!("r{round}-w{writer}-c{n}"), U1))
                 .collect();
-            tasks.spawn(async move { store.replace_recovery_codes(U1, &codes).await });
+            tasks.spawn(async move { replace(&pool, 1, &codes).await });
         }
         for result in tasks.join_all().await {
             result.unwrap();
@@ -276,25 +293,15 @@ async fn codes_are_not_issued_for_a_user_that_is_gone_or_has_two_factor_off(pool
         occurred_at: at(0),
     });
     users.save(&off).await.unwrap();
-    let store = PgTwoFactorStore::new(pool);
 
-    assert!(
-        store
-            .replace_recovery_codes(&id(1).to_string(), &batch(U1))
-            .await
-            .is_err()
+    assert_eq!(
+        replace(&pool, 1, &batch(U1)).await,
+        Err(EnrollmentError::NotEnabled)
     );
-    assert!(
-        store
-            .replace_recovery_codes(&id(2).to_string(), &batch(U2))
-            .await
-            .is_err()
+    assert_eq!(
+        replace(&pool, 2, &batch(U2)).await,
+        Err(EnrollmentError::Unavailable)
     );
-    assert!(
-        store
-            .replace_recovery_codes("not-a-uuid", &batch("x"))
-            .await
-            .is_err()
-    );
+    let store = PgTwoFactorStore::new(pool);
     assert_eq!(store.find_recovery_codes(U1).await.unwrap(), Vec::new());
 }

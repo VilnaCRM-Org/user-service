@@ -467,3 +467,42 @@ async fn a_refused_upload_is_audited() {
     assert!(refused.is_err());
     assert_refused(&audit, "forbidden");
 }
+
+/// Counts the images that were processed.
+#[derive(Debug, Default)]
+struct Counted(AtomicUsize);
+
+impl AvatarProcessor for Counted {
+    fn process(&self, contents: &[u8]) -> Result<Vec<u8>, AvatarProcessingError> {
+        self.0.fetch_add(1, Ordering::SeqCst);
+        Ok(contents.to_vec())
+    }
+}
+
+#[tokio::test]
+async fn a_refused_caller_has_no_image_processed() {
+    let processor = Arc::new(Counted::default());
+    let cases = [
+        (signed_in(), OWNER, None),
+        (signed_in(), OTHER, Some(owner())),
+        (signed_in(), MISSING, Some(owner())),
+        (signed_out(false), OWNER, Some(owner())),
+        (signed_out(true), OWNER, Some(owner())),
+    ];
+    for (session, id, caller) in cases {
+        let handler = UploadAvatarHandler::new(UploadAvatarPorts {
+            audit: Arc::new(RecordedAudit::default()),
+            users: users(),
+            processor: Arc::<Counted>::clone(&processor),
+            store: store_with_old(),
+            session,
+            ids: Arc::new(SequenceUuidGenerator::starting_at(1)),
+            decodes: Arc::new(Semaphore::new(1)),
+        });
+
+        let refused = handler.handle(command(id, caller, Ok(image()))).await;
+
+        assert!(refused.is_err());
+    }
+    assert_eq!(processor.0.load(Ordering::SeqCst), 0);
+}

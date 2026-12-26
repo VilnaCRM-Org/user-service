@@ -2,6 +2,15 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## v2.11.1 (2026-12-26)
+
+### Bug Fixes
+
+- **#621:** close the last follow-ups of the Rust rewrite (#629) (6067874)
+
+
+- - -
+
 ## v2.11.0 (2026-12-25)
 
 ### Features

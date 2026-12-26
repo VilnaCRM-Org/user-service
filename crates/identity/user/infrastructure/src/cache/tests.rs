@@ -125,9 +125,6 @@ impl UserRepository for FakeUsers {
                 UserColumn::PasswordHash { .. } => {
                     row.password_hash = user.password_hash().to_owned();
                 }
-                UserColumn::TwoFactorSecret => {
-                    row.two_factor_secret = user.record().two_factor_secret.clone();
-                }
             }
         }
         Ok(())
@@ -347,7 +344,7 @@ async fn a_failed_column_update_keeps_the_cache() {
 
     let updated = f
         .cached
-        .update_column(&user("a@example.com"), UserColumn::TwoFactorSecret)
+        .update_column(&user("a@example.com"), UserColumn::AvatarKey)
         .await;
 
     assert_eq!(updated.unwrap_err(), UserRepositoryError::Unavailable);

@@ -17,7 +17,7 @@ use user_infrastructure::persistence::{
 use crate::sessions::{session, token};
 use crate::support::{at, id, record, valkey_settings};
 
-fn enrollment(pool: &PgPool) -> PgTwoFactorEnrollment {
+pub(crate) fn enrollment(pool: &PgPool) -> PgTwoFactorEnrollment {
     let valkey =
         Arc::new(shared_infrastructure::valkey::ValkeyStore::new(valkey_settings()).unwrap());
     let cache = CachedUserRepository::new(Arc::new(PgUserRepository::new(pool.clone())), valkey);
@@ -351,6 +351,45 @@ async fn an_account_that_is_gone_stores_nothing(pool: PgPool) {
     assert_eq!(error, EnrollmentError::Unavailable);
     assert_eq!(count(&pool, "SELECT COUNT(*) FROM users").await, 0);
     assert_eq!(count(&pool, "SELECT COUNT(*) FROM recovery_codes").await, 0);
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn a_setup_replaces_the_secret_only_while_the_factor_is_off(pool: PgPool) {
+    let mut user = stored_user(&pool).await;
+    let store = enrollment(&pool);
+    let users = PgUserRepository::new(pool.clone());
+    let owner = id(1).to_string();
+
+    user.set_two_factor_secret(Some("fresh".to_owned()));
+    store.set_up(&user).await.unwrap();
+    let stored = users.find_by_id(&owner).await.unwrap().unwrap();
+    assert_eq!(stored.two_factor_secret(), Some("fresh"));
+
+    sqlx::query("UPDATE users SET two_factor_enabled = TRUE")
+        .execute(&pool)
+        .await
+        .unwrap();
+    user.set_two_factor_secret(Some("late".to_owned()));
+    assert_eq!(
+        store.set_up(&user).await,
+        Err(EnrollmentError::AlreadyEnabled)
+    );
+    let stored = users.find_by_id(&owner).await.unwrap().unwrap();
+    assert_eq!(stored.two_factor_secret(), Some("fresh"));
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn a_setup_after_the_deletion_does_not_create_the_row_again(pool: PgPool) {
+    let user = stored_user(&pool).await;
+    PgUserRepository::new(pool.clone())
+        .delete(&user)
+        .await
+        .unwrap();
+
+    let refused = enrollment(&pool).set_up(&user).await;
+
+    assert_eq!(refused, Err(EnrollmentError::Unavailable));
+    assert_eq!(count(&pool, "SELECT COUNT(*) FROM users").await, 0);
 }
 
 #[sqlx::test(migrator = "MIGRATOR")]

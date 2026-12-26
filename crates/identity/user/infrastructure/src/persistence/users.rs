@@ -128,13 +128,6 @@ impl PgUserRepository {
                     .bind(user.password_hash())
                     .bind(replacing)
             }
-            UserColumn::TwoFactorSecret => sqlx::query(
-                "UPDATE users SET two_factor_secret = $2, last_accepted_totp_timestep = $3 \
-                 WHERE id = $1 AND two_factor_enabled = FALSE",
-            )
-            .bind(id)
-            .bind(user.two_factor_secret())
-            .bind(user.last_accepted_totp_timestep()),
         };
         query
             .execute(&self.pool)
