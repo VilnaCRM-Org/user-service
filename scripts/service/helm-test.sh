@@ -78,13 +78,19 @@ common=("${docker_cmd}" run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp "${extr
 helm=("${common[@]}" --entrypoint helm "${HELM_UNITTEST_IMAGE}")
 unittest=("${docker_cmd}" run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -v "${work_dir}/chart:/chart" -w /chart "${HELM_UNITTEST_IMAGE}")
 # No network and no other source: only the committed schemas of exactly this Kubernetes version count. kubeconform wants
-# names that end in .json, which prettier would format in the repository, so the copy gets them.
+# names that end in .json, which prettier would format in the repository, so the copy gets them. A file without a
+# checksum is not copied.
 schemas="scripts/service/chart-schemas/v${KUBERNETES_SCHEMA_VERSION}"
 mkdir "${work_dir}/schemas"
-for schema in "${schemas}"/*.schema; do
-  name="${schema##*/}"
-  cp -- "${schema}" "${work_dir}/schemas/${name%.schema}.json"
-done
+if [[ -f "${schemas}/SHA256SUMS" ]]; then
+  if ! (cd "${schemas}" && sha256sum --check --strict --quiet SHA256SUMS); then
+    echo "helm-test: a schema in ${schemas} is not the one of SHA256SUMS; restore it or run make chart-schemas" >&2
+    exit 1
+  fi
+  while read -r _ name; do
+    cp -- "${schemas}/${name}" "${work_dir}/schemas/${name%.schema}.json"
+  done < "${schemas}/SHA256SUMS"
+fi
 kubeconform=("${docker_cmd}" run --rm --network none --user "$(id -u):$(id -g)" -v "${work_dir}:/work:ro" "${KUBECONFORM_IMAGE}")
 kubeconform_args=(-strict -summary -kubernetes-version "${KUBERNETES_SCHEMA_VERSION}" -schema-location '/work/schemas/{{.ResourceKind}}{{.KindSuffix}}.json')
 
@@ -174,6 +180,7 @@ done <<< "${documented}"
 echo "helm-test: the limits of the platform"
 python3 scripts/service/test_platform_chart_check.py || status=1
 python3 scripts/service/test_platform_readiness.py || status=1
+python3 scripts/service/test_chart_schemas.py || status=1
 checker="${work_dir}/platform_chart_admission.py"
 if [[ -n "${PLATFORM_ADMISSION_CHECKER:-}" ]]; then
   cp -- "${PLATFORM_ADMISSION_CHECKER}" "${checker}"

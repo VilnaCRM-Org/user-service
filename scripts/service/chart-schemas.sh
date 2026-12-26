@@ -6,15 +6,16 @@
 # helm-test reads scripts/service/chart-schemas/<Kubernetes version>/ only, without network access, so a kind of the
 # chart that has no file there fails it. This script renders the chart with its three values files, downloads the schema
 # of every kind (a kind of Kubernetes from yannh/kubernetes-json-schema, the strict set of the version; any other from
-# the CRD catalog of Datree) and replaces the directory. SHA256SUMS there holds the checksum of every downloaded file: a
-# file that is no longer the recorded one stops the script, because the CRD catalog has no versions. To accept new
-# content, read it, remove its line and run the script again. A kind without a line is new and gets one.
+# the CRD catalog of Datree) and replaces the directory. SHA256SUMS there holds the checksum of every schema; helm-test
+# verifies it. A download that gives another schema than the recorded one stops this script, because the CRD catalog has
+# no versions. To accept new content, read it, remove its line and run the script again. A kind without a line is new and
+# gets one; with another Kubernetes version all kinds of Kubernetes are new, those of the catalog are not.
 # The name is the one of kubeconform, `<kind>-<first part of the group>-<version>`; the ending .schema and the one-line
 # form keep the generated files away from prettier. The description texts, which validate nothing, are left out.
 # Run it after the chart renders a new kind or API version, and after a change of KUBERNETES_SCHEMA_VERSION below.
 # The chart needs its library chart: run scripts/service/chart-library.sh first (the target does). Needs Docker, curl,
 # python3 and network access. HELM_UNITTEST_IMAGE and DOCKER are those of helm-test.sh.
-# Exit status: 0 the directory is up to date; 1 a render, a download or a checksum failed (nothing is replaced); 2 usage error.
+# Exit status: 0 the directory is up to date; 1 a render, a download or a comparison failed (nothing is replaced); 2 usage error.
 set -euo pipefail
 
 if [[ $# -gt 1 || "${1:-}" == -* ]]; then
@@ -35,7 +36,6 @@ kubernetes="https://raw.githubusercontent.com/yannh/kubernetes-json-schema/maste
 catalog='https://raw.githubusercontent.com/datreeio/CRDs-catalog/main'
 
 target=scripts/service/chart-schemas
-sums="${target}/${version}/SHA256SUMS"
 work_dir="$(mktemp -d)"
 trap 'rm -rf "${work_dir}"' EXIT
 mkdir "${work_dir}/${version}"
@@ -69,24 +69,32 @@ kinds="$(awk '/^---/ { api = "" } /^apiVersion: / { api = $2 } /^kind: / { print
 while read -r api kind; do
   group=''
   [[ "${api}" != */* ]] || group="${api%/*}"
-  name="${kind}-${group:+${group%%.*}-}${api##*/}"
-  if ! fetch "${kubernetes}/${name}.json" "${work_dir}/schema" && ! fetch "${catalog}/${group}/${kind}_${api##*/}.json" "${work_dir}/schema"; then
-    echo "chart-schemas: neither source has a schema of ${api} ${kind}" >&2
+  name="${kind}-${group:+${group%%.*}-}${api##*/}.schema"
+  file="${work_dir}/${version}/${name}"
+  if [[ -e "${file}" ]]; then
+    echo "chart-schemas: two API groups of the chart share the name ${name}, which kubeconform cannot tell apart" >&2
     exit 1
   fi
-  recorded="$([[ ! -f "${sums}" ]] || sed -n "s/^\([0-9a-f]\{64\}\)  ${name}\$/\1/p" "${sums}")"
+  known=("${target}/${version}/SHA256SUMS")
+  if ! fetch "${kubernetes}/${name%.schema}.json" "${work_dir}/schema"; then
+    known=("${target}"/*/SHA256SUMS)
+    if ! fetch "${catalog}/${group}/${kind}_${api##*/}.json" "${work_dir}/schema"; then
+      echo "chart-schemas: neither source has a schema of ${api} ${kind}" >&2
+      exit 1
+    fi
+  fi
+  python3 -c "${compact}" < "${work_dir}/schema" > "${file}"
+  recorded="$(sed -n "s/^\([0-9a-f]\{64\}\)  ${name}\$/\1/p" "${known[@]}" 2> /dev/null || true)"
   if [[ -z "${recorded}" ]]; then
-    recorded="$(sha256sum < "${work_dir}/schema" | cut -d ' ' -f 1)"
     echo "chart-schemas: ${name} is new"
-  elif ! sha256sum --check --strict --status <<< "${recorded}  ${work_dir}/schema"; then
-    echo "chart-schemas: the source of ${name} has changed; read it, remove its line from ${sums} and run this again" >&2
+  elif ! sha256sum --check --strict --status <<< "${recorded}  ${file}"; then
+    echo "chart-schemas: the source of ${name} has changed; read it, remove its line from SHA256SUMS and run this again" >&2
     exit 1
   fi
-  echo "${recorded}  ${name}" >> "${work_dir}/${version}/SHA256SUMS"
-  python3 -c "${compact}" < "${work_dir}/schema" > "${work_dir}/${version}/${name}.schema"
 done <<< "${kinds}"
+(cd "${work_dir}/${version}" && sha256sum -- *.schema > SHA256SUMS)
 
 rm -rf "${target}"
 mkdir "${target}"
 cp -R "${work_dir}/${version}" "${target}/"
-echo "chart-schemas: ${target}/${version} holds the schemas of $(wc -l < "${sums}" | tr -d ' ') kinds"
+echo "chart-schemas: ${target}/${version} holds the schemas of $(wc -l < "${target}/${version}/SHA256SUMS" | tr -d ' ') kinds"
