@@ -212,7 +212,11 @@ jobs:
       # Pooler safety, migration lint, the stack greps, no-legacy, secret isolation, flags lint, gate lanes, chart tests,
       # promtool and route drift. PyYAML reads the workflows for the secret-isolation check.
       - run: python3 -c 'import yaml' 2>/dev/null || sudo apt-get install --yes --no-install-recommends python3-yaml
+      # First, because secret-isolation and the lane check judge the workflow files before a build runs code of the change.
+      - name: Service checks
+        run: make service-checks
       - name: Architecture boundaries
+        if: ${{ !cancelled() }}
         run: make architecture
       - name: Architecture model
         if: ${{ !cancelled() }}
@@ -223,6 +227,3 @@ jobs:
       - name: Contract snapshots
         if: ${{ !cancelled() }}
         run: make validate-contract-snapshots
-      - name: Service checks
-        if: ${{ !cancelled() }}
-        run: make service-checks

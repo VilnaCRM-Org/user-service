@@ -205,7 +205,7 @@ A gate target has its negative test in the Bats suite and no second passing run 
 | G12 | `tests-with-coverage` | stage 3 | `make_tests.bats` (a failing integration test appended to `xtask`, run by `tests-with-coverage` together with the failing unit test of G11 in the test "G11, G12: a failing unit test and a failing integration test make tests-with-coverage fail and name both", and also by `integration-tests`) |
 | G13 | `e2e-tests` | stage 3 | `make_tests.bats` (a feature with an undefined step; the same step in a scenario tagged `@allow.skipped`) |
 | G14 | `tests-with-coverage` | stage 3 | `make_tests.bats` (an uncovered function) |
-| G15 | `mutation-tests-diff` | on demand, no stage | `make_tests.bats` (an uncovered function: a `MISSED` line; runs with `RUN_MUTATION_TESTS=1`) |
+| G15 | `mutation-tests-diff` | on demand, no stage (its negative test runs every night) | `make_tests.bats` (an uncovered function: a `MISSED` line; runs with `RUN_MUTATION_TESTS=1`) |
 | G16 | `bats` | nightly and on demand (no stage of `make ci-full` and no pull-request job) | `make_general.bats` (a failing suite fixture) |
 | G17 | `validate-contract-snapshots` | stage 4 | `make_contracts.bats` (a changed snapshot per file) |
 | G18 | `validate-openapi-spec` | stage 4 | `make_contracts.bats` (an operation description removed) |

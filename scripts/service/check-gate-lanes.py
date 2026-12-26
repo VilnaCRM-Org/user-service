@@ -46,18 +46,27 @@ CI_LANES = {
 }
 CHANGED = "needs.changes.outputs.code == 'true'"
 PUSHED = "(github.event_name == 'pull_request' || github.event.before != '0000000000000000000000000000000000000000')"
-# In a job with several gates a step also runs after another one failed, and may ask a step of its own job for the change
-# detection. The smoke shards wait for a pull request that is ready; the required job `smoke-load-tests` fails until then.
+# In a job with several gates a step also runs after another one failed.
 RUNS_ON = "!cancelled()"
-DETECTED = "steps.detect.outputs.code == 'true'"
-READY = "!github.event.pull_request.draft"
-# The jobs of the weekly run leave out the nightly start of the same workflow, and nothing else.
+CONDITIONS = {"", CHANGED, RUNS_ON}
+# Conditions that only the named lane may have, because each of them can leave a lane out: the contract diffs ask a step
+# of their own job for the change detection; `schemathesis` and the aggregator of the smoke shards run always and fail on
+# a draft; the scheduled lanes belong to the weekly or the nightly start of their workflow.
+DIFF = f"{RUNS_ON} && steps.detect.outputs.code == 'true' && {PUSHED}"
 WEEKLY = "github.event.schedule != '30 22 * * *'"
-# The nightly suites run unless they already passed on the same commit of main.
 NIGHTLY = "needs.nightly-plan.outputs.needed == 'true'"
-MUTANTS = "needs.mutation-plan.outputs.count != '0'"
-CONDITIONS = {"", CHANGED, RUNS_ON, f"{RUNS_ON} && {CHANGED}", f"{RUNS_ON} && {DETECTED} && {PUSHED}", f"{CHANGED} && {READY}",
-              WEEKLY, NIGHTLY, MUTANTS}
+LANE_CONDITIONS = {
+    "change-control.yml:openapi-diff": {DIFF},
+    "change-control.yml:graphql-diff": {DIFF},
+    "tests.yml:schemathesis-validate": {f"always() && {CHANGED}"},
+    "tests.yml:smoke-load-tests": {
+        f"{RUNS_ON} && {CHANGED} && !github.event.pull_request.draft && needs.image-scan.outputs.built == 'true'"
+    },
+    "scheduled.yml:integration-tests-pooler": {WEEKLY},
+    "scheduled.yml:restart-load-test": {WEEKLY},
+    "scheduled.yml:mutation-tests": {"needs.mutation-plan.outputs.count != '0'"},
+    "scheduled.yml:bats": {NIGHTLY},
+}
 # One `make` command whose exit status reaches the step: its arguments, and at most a `tee` (the run shell has pipefail).
 MAKE_LINE = re.compile(r"^make ((?:[\w./=\"$ -])+?)(?: 2>&1 \| tee \S+)?$")
 MARKER = re.compile(r"^\s*(?:\{\{-?\s*/\*\s*)?#?\s*lane:\s*([a-z0-9-]+)", re.MULTILINE)
@@ -101,18 +110,18 @@ def condition(node):
     return " ".join(text.split())
 
 
-def binding(node):
-    return node.get("continue-on-error", False) is False and condition(node) in CONDITIONS
+def binding(node, allowed):
+    return node.get("continue-on-error", False) is False and condition(node) in allowed
 
 
-def made_targets(workflow):
+def made_targets(workflow, allowed):
     """The make targets that a step of a binding job runs with their exit status kept."""
     targets = set()
     for job in (workflow.get("jobs") or {}).values():
-        if not binding(job):
+        if not binding(job, allowed):
             continue
         for step in job.get("steps") or []:
-            if not binding(step):
+            if not binding(step, allowed):
                 continue
             for line in str(step.get("run", "")).splitlines():
                 match = MAKE_LINE.match(line.strip())
@@ -156,7 +165,7 @@ def check_ci(root, lanes):
             continue
         if not triggered(workflow, event):
             problems.append(f"{WORKFLOWS / workflow_name}: the ci lane `{name}` is not started by every {event}")
-        if target not in made_targets(workflow):
+        if target not in made_targets(workflow, CONDITIONS | LANE_CONDITIONS.get(name, set())):
             problems.append(f"{WORKFLOWS / workflow_name}: no binding step runs `make {target}` (ci lane `{name}`)")
         if event == "pull_request" and target not in in_make_ci:
             problems.append(f"Makefile: `{target}` is no target of make ci (ci lane `{name}`)")

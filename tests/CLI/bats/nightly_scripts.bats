@@ -21,7 +21,7 @@ printf '%s\n' "$*" >>"${CALLS}"
 case "$*" in
   *'/runs?'*) [ "${RUNS_STATUS:-0}" -eq 0 ] || exit "${RUNS_STATUS}"; answer=${RUNS:-'{"workflow_runs":[]}'} ;;
   *'/jobs?'*) answer=${JOBS-} ;;
-  'issue list'*) answer=${ISSUES:-[]} ;;
+  *'/issues?state=open&creator=github-actions%5Bbot%5D&'*) answer=${ISSUES:-[]} ;;
   *) exit 0 ;;
 esac
 # The filter of the script runs for real.
@@ -34,7 +34,7 @@ EOF
   issues='[{"number":3,"title":"Scheduled run failed: Weekly verification"},{"number":12,"title":"Scheduled run failed: Nightly verification"}]'
   export CALLS="${calls}" PATH="${bin}:${PATH}"
   export GITHUB_REPOSITORY=o/r GITHUB_SHA=abc GITHUB_EVENT_NAME=schedule
-  export RUN_NAME='Nightly verification' RUN_CONCLUSION=failure RUN_URL=https://example.org/run/1
+  export GH_REPO=o/r RUN_NAME='Nightly verification' RUN_CONCLUSION=failure RUN_URL=https://example.org/run/1
 }
 
 teardown() {
@@ -115,7 +115,7 @@ make_tree() {
 }
 
 gate_findings() {
-  run bash -c '"$1" --root "$2" | grep -E "make bats|grants"' _ "${REPO_ROOT}/scripts/check-invariants.sh" "${tree}"
+  run bash -c '"$1" --root "$2" | grep -E "make bats|grants|is not a group"' _ "${REPO_ROOT}/scripts/check-invariants.sh" "${tree}"
 }
 
 @test "invariants: only the job nightly-alert may write issues, and only outside pull requests" {
@@ -127,4 +127,15 @@ gate_findings() {
     "${tree}/.github/workflows/nightly-alert.yml"
   gate_findings
   assert_output '(a) .github/workflows/nightly-alert.yml: job nightly-alert grants issues: write'
+}
+
+@test "invariants: a Bats group that leaves the nightly matrix is reported" {
+  make_tree
+  cp -R "${REPO_ROOT}/tests/CLI" "${tree}/tests-cli"
+  mkdir -p "${tree}/tests"
+  mv "${tree}/tests-cli" "${tree}/tests/CLI"
+  sed -i '/^          - group: load$/,+1d' "${tree}/.github/workflows/scheduled.yml"
+  run "${REPO_ROOT}/scripts/check-invariants.sh" --root "${tree}"
+  assert_line --partial 'tests/CLI/bats/make_load_tests.bats'
+  assert_line --partial 'tests/CLI/bats/make_security.bats'
 }

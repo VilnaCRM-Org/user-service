@@ -8,7 +8,7 @@ A service that adds pull-request workflows of its own lists their jobs in a seco
 
 - [Required status checks](#required-status-checks)
 - [Merging](#merging)
-- [Migrate branch protection](#migrate-branch-protection)
+- [Set the required checks](#set-the-required-checks)
 - [Environments](#environments)
 - [Release identity](#release-identity)
 - [Private vulnerability reporting](#private-vulnerability-reporting)
@@ -91,7 +91,7 @@ The jobs that are not required have a reason:
 
 The job `daily-policy` of `supply-chain.yml` runs only on the daily schedule. `cargo-audit` runs on pull requests, on pushes and every day.
 
-The workflows `release.yml`, `release-image.yml`, `template-sync-app.yml`, `template-sync-pat.yml`, `coverage.yml`, `scheduled.yml` and `nightly-alert.yml` do not run on pull requests, so they have no status check. When a scheduled run of `scheduled.yml` or `supply-chain.yml` fails, `nightly-alert.yml` opens one issue with the link of the run, or comments on the open one; the next green run closes it. The findings of the weekly image scan have an issue of their own (job `image-findings-issue` of `scheduled.yml`, which links to the run and names no finding).
+The workflows `release.yml`, `release-image.yml`, `template-sync-app.yml`, `template-sync-pat.yml`, `coverage.yml`, `scheduled.yml` and `nightly-alert.yml` do not run on pull requests, so they have no status check. When a scheduled run of `scheduled.yml`, `supply-chain.yml` or `template-sync-app.yml` fails, `nightly-alert.yml` opens one issue with the link of the run, or comments on the open one; the next green run closes it. The findings of the weekly image scan have an issue of their own (job `image-findings-issue` of `scheduled.yml`, which links to the run and names no finding).
 
 ## Merging
 
@@ -100,76 +100,52 @@ The workflows `release.yml`, `release-image.yml`, `template-sync-app.yml`, `temp
 - Require branches to be up to date before merging, so that the required checks ran on the merged result.
 - Delete head branches after merge.
 
-## Migrate branch protection
+## Set the required checks
 
-The branch protection of `main` still requires the checks of the PHP service: `PHPUnit`, `Psalm`, `Deptrac`, `Behat`, `Infection`, `Spectral Lint`, `GraphQL Inspector`, `symfony-checks` and `Workflow lint`. No workflow of this repository reports them any more, so a protection that keeps them leaves every pull request "Expected" and blocked for good. A maintainer with admin rights applies the steps below before the rewrite is merged. They need the `gh` CLI, signed in with a token that has the `repo` scope (administration of the repository).
+On 2026-12-26 `main` had no required status check: neither the classic branch protection nor the ruleset `main reviewed source` names one, so a red check did not block a merge. A maintainer with admin rights sets the 15 names of the column "Check name" whose "Required" cell says `yes` once, directly before or after the pull request that introduces them is merged. Every other open pull request must then be updated from `main`, because its older workflows do not report the new names.
 
-1. Read the checks that `main` requires now and keep the output, so that the change can be undone:
+The checks belong in a ruleset and not in the classic protection: the release App pushes the release commit straight to `main`, a commit without checks, and only a ruleset can let the App pass (`941231` is the id of `vilnacrm-app`, `15368` the one of GitHub Actions).
 
-   ```bash
-   gh api repos/VilnaCRM-Org/user-service/branches/main/protection/required_status_checks > required-checks-before.json
-   ```
+```bash
+gh api -X POST repos/VilnaCRM-Org/user-service/rulesets --input - <<'JSON'
+{
+  "name": "main required checks",
+  "target": "branch",
+  "enforcement": "active",
+  "conditions": {"ref_name": {"include": ["~DEFAULT_BRANCH"], "exclude": []}},
+  "bypass_actors": [{"actor_id": 941231, "actor_type": "Integration", "bypass_mode": "always"}],
+  "rules": [
+    {
+      "type": "required_status_checks",
+      "parameters": {
+        "strict_required_status_checks_policy": true,
+        "required_status_checks": [
+          {"context": "Changes (Quality)", "integration_id": 15368},
+          {"context": "Static analysis", "integration_id": 15368},
+          {"context": "Crate checks", "integration_id": 15368},
+          {"context": "Service checks", "integration_id": 15368},
+          {"context": "Changes (Tests)", "integration_id": 15368},
+          {"context": "Tests and coverage", "integration_id": 15368},
+          {"context": "End-to-end tests", "integration_id": 15368},
+          {"context": "Production-image scan", "integration_id": 15368},
+          {"context": "Schemathesis", "integration_id": 15368},
+          {"context": "Smoke load tests", "integration_id": 15368},
+          {"context": "Change control", "integration_id": 15368},
+          {"context": "Changes (Security)", "integration_id": 15368},
+          {"context": "Security policy", "integration_id": 15368},
+          {"context": "Repository checks", "integration_id": 15368},
+          {"context": "Advisory audit", "integration_id": 15368}
+        ]
+      }
+    }
+  ]
+}
+JSON
+```
 
-2. Add the new names next to the old ones, so that the protection never has fewer checks than before. Send the old contexts too (copy them from `required-checks-before.json`); the request replaces the whole list. The new list has the 15 names of the column "Check name" whose "Required" cell says `yes` in the tables above (the matrix jobs are not listed, the aggregator `Smoke load tests` is):
+`strict_required_status_checks_policy` is the setting "Require branches to be up to date before merging" of the [Merging](#merging) section. Read the result with `gh api repos/VilnaCRM-Org/user-service/rules/branches/main`. To undo, delete the ruleset. When a required job is renamed, change the ruleset in the same step as the merge.
 
-   1. Changes (Quality)
-   2. Static analysis
-   3. Crate checks
-   4. Service checks
-   5. Changes (Tests)
-   6. Tests and coverage
-   7. End-to-end tests
-   8. Production-image scan
-   9. Schemathesis
-   10. Smoke load tests
-   11. Change control
-   12. Changes (Security)
-   13. Security policy
-   14. Repository checks
-   15. Advisory audit
-
-   ```bash
-   gh api -X PATCH repos/VilnaCRM-Org/user-service/branches/main/protection/required_status_checks \
-     --input - <<'JSON'
-   {
-     "strict": true,
-     "checks": [
-       {"context": "Changes (Quality)"},
-       {"context": "Static analysis"},
-       {"context": "Crate checks"},
-       {"context": "Service checks"},
-       {"context": "Changes (Tests)"},
-       {"context": "Tests and coverage"},
-       {"context": "End-to-end tests"},
-       {"context": "Production-image scan"},
-       {"context": "Schemathesis"},
-       {"context": "Smoke load tests"},
-       {"context": "Change control"},
-       {"context": "Changes (Security)"},
-       {"context": "Security policy"},
-       {"context": "Repository checks"},
-       {"context": "Advisory audit"},
-       {"context": "PHPUnit"}, {"context": "Psalm"}, {"context": "Deptrac"}, {"context": "Behat"}, {"context": "Infection"},
-       {"context": "Spectral Lint"}, {"context": "GraphQL Inspector"}, {"context": "symfony-checks"}, {"context": "Workflow lint"}
-     ]
-   }
-   JSON
-   ```
-
-   `strict: true` is the setting "Require branches to be up to date before merging" of the [Merging](#merging) section.
-
-3. Push to the pull request (or re-run its workflows) until every one of the new checks has reported on the head commit and is green. A required check that never ran shows as "Expected - Waiting for status to be reported". The names are matched exactly, so compare them with the names of the check runs in the pull request.
-4. Remove the nine PHP names: send the same request as in step 2 without the three lines that name the PHP contexts. The list that remains is the table above and nothing else.
-5. Check the result and keep it with the pull request:
-
-   ```bash
-   gh api repos/VilnaCRM-Org/user-service/branches/main/protection/required_status_checks --jq '.checks[].context' | sort
-   ```
-
-   The output has the 15 names of step 2 and none of the PHP ones. Then merge.
-6. A repository that uses a ruleset instead of the classic protection (Settings, Rules, Rulesets) does the same in the rule "Require status checks to pass": add the new names, wait for green, remove the PHP ones.
-
-To undo, send the contents of `required-checks-before.json` back with the same `PATCH`.
+`release-ci-check.py` asks for the new names too: an image for a tag that is older than this change cannot be published again.
 
 ## Environments
 

@@ -4,7 +4,7 @@ name: Nightly alert
 
 on:
   workflow_run: # zizmor: ignore[dangerous-triggers] runs only after a scheduled run on main and uses no code or artifact of it
-    workflows: [Scheduled verification, Supply chain]
+    workflows: [Scheduled verification, Supply chain, Template sync (App)]
     types: [completed]
     branches: [main]
 

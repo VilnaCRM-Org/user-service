@@ -17,6 +17,9 @@ concurrency:
 env:
   CARGO_TERM_COLOR: always
   CARGO_INCREMENTAL: '0'
+  # The cache key holds these values: they must equal those of quality.yml, which saves the cache.
+  CARGO_PROFILE_DEV_DEBUG: '0'
+  CARGO_PROFILE_TEST_DEBUG: '0'
 
 jobs:
   change-control:
@@ -44,8 +47,14 @@ jobs:
             script="${RUNNER_TEMP}/detect-changes.sh"
           fi
           bash "$script" >> "$GITHUB_OUTPUT"
+      # The publish gate reads this job, so a push without an earlier commit to compare with must not pass.
+      - name: Require a base commit
+        if: ${{ github.event_name == 'push' && github.event.before == '0000000000000000000000000000000000000000' }}
+        run: |
+          echo '::error::This push has no earlier commit, so the change cannot be checked'
+          exit 1
       - name: Pull-request title
-        if: ${{ github.event_name == 'pull_request' && github.event.pull_request.user.login != 'dependabot[bot]' && !contains(github.event.pull_request.labels.*.name, 'template_sync') }}
+        if: ${{ !cancelled() && github.event_name == 'pull_request' && github.event.pull_request.user.login != 'dependabot[bot]' && !contains(github.event.pull_request.labels.*.name, 'template_sync') }}
         env:
           COMMIT_TITLE: ${{ github.event.pull_request.title }}
         run: make check-commit-message

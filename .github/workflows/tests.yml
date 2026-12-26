@@ -143,6 +143,8 @@ jobs:
     env:
       APP_IMAGE: service-under-test:prod
       BUILD_IMAGE: '0'
+    outputs:
+      built: ${{ steps.upload.outcome == 'success' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -157,7 +159,8 @@ jobs:
           outputs: type=docker,dest=${{ runner.temp }}/prod-image.tar
           cache-from: type=gha,scope=prod-image
           cache-to: ${{ (github.ref == 'refs/heads/main' || github.event_name == 'pull_request') && 'type=gha,scope=prod-image,mode=max' || '' }}
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      - id: upload
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: prod-image
           path: ${{ runner.temp }}/prod-image.tar
@@ -201,7 +204,7 @@ jobs:
     name: Schemathesis
     needs: [changes, image-scan, build-fixtures-image]
     # Runs also when a build failed or was left out, so that this required check fails and is never skipped.
-    if: ${{ !cancelled() && needs.changes.outputs.code == 'true' }}
+    if: ${{ always() && needs.changes.outputs.code == 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
@@ -240,7 +243,10 @@ jobs:
   smoke-load-tests-shard:
     name: Smoke load tests (shard ${{ matrix.shard }}/${{ strategy.job-total }})
     needs: [changes, image-scan]
-    if: needs.changes.outputs.code == 'true' && !github.event.pull_request.draft
+    # A finding of the image scan does not hide the result of the smoke tests.
+    if: >-
+      ${{ !cancelled() && needs.changes.outputs.code == 'true' && !github.event.pull_request.draft
+      && needs.image-scan.outputs.built == 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     strategy:

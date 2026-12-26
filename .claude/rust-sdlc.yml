@@ -149,8 +149,6 @@ ci:
     - 'Advisory audit'
   human_gated:
     - 'Change control'
-    - 'OpenAPI breaking changes'
-    - 'GraphQL breaking changes'
   base_ref: 'origin/main'
 review:
   coderabbit: true
