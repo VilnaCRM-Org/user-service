@@ -56,6 +56,10 @@ async fn fail(store: &KeyValueLockoutStore, times: u32) -> bool {
 #[test]
 fn the_keys_hold_the_sha256_of_the_address() {
     assert_eq!(
+        generation_key("a"),
+        "signin_gen_ca978112ca1bbdcafac231b39a23dc4da786eff8147c4e72b9807785afee48bb"
+    );
+    assert_eq!(
         attempts_key("a"),
         "signin_lockout_ca978112ca1bbdcafac231b39a23dc4da786eff8147c4e72b9807785afee48bb"
     );

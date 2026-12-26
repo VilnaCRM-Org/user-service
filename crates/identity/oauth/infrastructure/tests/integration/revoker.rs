@@ -1,10 +1,13 @@
 //! Revoking credentials, and the guarantees of the schema, against PostgreSQL.
 
 use std::sync::Arc;
+use std::sync::mpsc::{self, RecvTimeoutError};
+use std::time::Duration;
 
+use oauth_domain::client::ClientId;
 use oauth_domain::repository::{
     AccessTokenRepository as _, AuthorizationCodeRepository as _, ClientRepository as _,
-    CredentialsRevoker as _, RefreshTokenRepository as _,
+    CredentialsRevoker as _, OAuthStoreError, RefreshTokenRepository as _,
 };
 use oauth_infrastructure::persistence::access_token::PgAccessTokenRepository;
 use oauth_infrastructure::persistence::authorization_code::PgAuthorizationCodeRepository;
@@ -15,6 +18,24 @@ use shared_infrastructure::persistence::MIGRATOR;
 use sqlx::PgPool;
 
 use crate::support::{access_token, client, client_id, clock, code, refresh_token, token_id};
+
+/// Revokes the client within a time limit: a batch loop that no longer ends aborts the test process
+/// instead of hanging it. A timer of the runtime would not do, as such a loop may never yield to it.
+async fn revoke_client(
+    revoker: &PgCredentialsRevoker,
+    client: &ClientId,
+) -> Result<(), OAuthStoreError> {
+    let (done, waiting) = mpsc::channel::<()>();
+    std::thread::spawn(move || {
+        if waiting.recv_timeout(Duration::from_secs(60)) == Err(RecvTimeoutError::Timeout) {
+            eprintln!("the revocation of a client does not end");
+            std::process::abort();
+        }
+    });
+    let result = revoker.revoke_for_client(client).await;
+    drop(done);
+    result
+}
 
 struct Store {
     clients: PgClientRepository,
@@ -255,9 +276,7 @@ async fn revoking_a_client_reaches_refresh_tokens_whose_access_token_is_gone(poo
     seed(&store).await;
     orphan_refresh_tokens(&store, &pool).await;
 
-    store
-        .revoker
-        .revoke_for_client(&client_id("alpha"))
+    revoke_client(&store.revoker, &client_id("alpha"))
         .await
         .unwrap();
 
@@ -305,9 +324,7 @@ async fn revoking_a_client_revokes_what_was_issued_to_that_client_only(pool: PgP
     let store = store(&pool);
     seed(&store).await;
 
-    store
-        .revoker
-        .revoke_for_client(&client_id("beta"))
+    revoke_client(&store.revoker, &client_id("beta"))
         .await
         .unwrap();
 
@@ -339,9 +356,7 @@ async fn revoking_a_client_goes_on_until_nothing_is_left(pool: PgPool) {
     }
 
     let revoke = async || {
-        store
-            .revoker
-            .revoke_for_client(&client_id("alpha"))
+        revoke_client(&store.revoker, &client_id("alpha"))
             .await
             .unwrap();
         sqlx::query_scalar::<_, i64>(
@@ -371,9 +386,7 @@ async fn revoking_a_client_that_is_not_registered_changes_nothing(pool: PgPool) 
     seed(&store).await;
     store.clients.remove(&client_id("alpha")).await.unwrap();
 
-    store
-        .revoker
-        .revoke_for_client(&client_id("alpha"))
+    revoke_client(&store.revoker, &client_id("alpha"))
         .await
         .unwrap();
 
@@ -407,12 +420,7 @@ async fn a_database_without_the_tables_fails_both_revocations(pool: PgPool) {
     let revoker = PgCredentialsRevoker::new(pool);
 
     assert!(revoker.revoke_for_user("ann@example.com").await.is_err());
-    assert!(
-        revoker
-            .revoke_for_client(&client_id("alpha"))
-            .await
-            .is_err()
-    );
+    assert!(revoke_client(&revoker, &client_id("alpha")).await.is_err());
     assert!(
         revoker
             .revoke_for_authorization_code(&token_id("c-1"))
