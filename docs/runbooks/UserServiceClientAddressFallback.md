@@ -25,7 +25,7 @@ WEB_POD=$(kubectl -n $NS get pods -l app.kubernetes.io/instance=$REL,app.kuberne
 ```sh
 kubectl -n $NS get cm ${FULL:?} -o yaml | grep -E 'GATEWAY_TRUSTED_CIDRS'
 kubectl -n $NS port-forward "${WEB_POD:?}" 9090:9090 &
-curl -s --retry 10 --retry-delay 1 --retry-connrefused localhost:9090/metrics | grep client_address_fallbacks   # the fallbacks of this pod; no log line names them
+curl -sS --retry 10 --retry-delay 1 --retry-connrefused --max-time 5 localhost:9090/metrics | grep client_address_fallbacks   # the fallbacks of this pod; no log line names them
 kubectl -n <gateway-namespace> get pods -o wide     # the source addresses of the gateway pods
 kubectl -n $NS exec "${WEB_POD:?}" -- /app/service healthcheck
 ```

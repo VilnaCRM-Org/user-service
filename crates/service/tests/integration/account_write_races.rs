@@ -492,13 +492,11 @@ async fn an_automatic_link_beside_a_password_reset_opens_no_session(pool: PgPool
 
 /// Holds a removal between its delete and what it does next: the delete of the row `id` of
 /// `table` waits for a lock that the returned connection holds.
-async fn pause_the_removal(
-    pool: &PgPool,
-    table: &str,
-    id: &str,
-) -> sqlx::pool::PoolConnection<Postgres> {
-    let mut holder = pool.acquire().await.unwrap();
-    sqlx::query("SELECT pg_advisory_lock(621)")
+async fn pause_the_removal(pool: &PgPool, table: &str, id: &str) -> Transaction<'static, Postgres> {
+    // A lock of the transaction, not of the session: behind a transaction pooler the unlock of a
+    // session lock may run on another connection of the server, and the lock then stays.
+    let mut holder = pool.begin().await.unwrap();
+    sqlx::query("SELECT pg_advisory_xact_lock(621)")
         .execute(&mut *holder)
         .await
         .unwrap();
@@ -522,7 +520,7 @@ async fn pause_the_removal(
 /// Once the removal is held: what a reset does to the other ways to sign in, then lets it go on.
 async fn reset_while_paused(
     pool: &PgPool,
-    mut holder: sqlx::pool::PoolConnection<Postgres>,
+    holder: Transaction<'static, Postgres>,
     delete_the_other: &'static str,
 ) {
     lock_waited_for(pool).await;
@@ -537,10 +535,7 @@ async fn reset_while_paused(
         .await
         .unwrap();
     reset.commit().await.unwrap();
-    sqlx::query("SELECT pg_advisory_unlock(621)")
-        .execute(&mut *holder)
-        .await
-        .unwrap();
+    holder.commit().await.unwrap();
 }
 
 #[sqlx::test(migrator = "MIGRATOR")]
@@ -583,7 +578,7 @@ async fn a_removed_passkey_is_not_put_back_after_a_reset(pool: PgPool) {
 
 /// Once the removal is held: a reset that asks for the links first, so that it runs after the
 /// removal has committed and before the links are counted again.
-async fn reset_before_the_recount(pool: &PgPool, mut holder: sqlx::pool::PoolConnection<Postgres>) {
+async fn reset_before_the_recount(pool: &PgPool, holder: Transaction<'static, Postgres>) {
     lock_waited_for(pool).await;
     let resetting = async {
         let mut reset = pool.begin().await.unwrap();
@@ -602,10 +597,7 @@ async fn reset_before_the_recount(pool: &PgPool, mut holder: sqlx::pool::PoolCon
     };
     let releasing = async {
         lock_waiters(pool, 2).await;
-        sqlx::query("SELECT pg_advisory_unlock(621)")
-            .execute(&mut *holder)
-            .await
-            .unwrap();
+        holder.commit().await.unwrap();
     };
     tokio::join!(resetting, releasing);
 }

@@ -25,7 +25,7 @@ kubectl -n $NS get configmap "$FULL" >/dev/null || { echo "no ConfigMap $FULL: c
 kubectl -n $NS get pods -l app.kubernetes.io/component=web -o wide
 kubectl -n $NS describe pod <pod> | sed -n '/Events/,$p'
 kubectl -n $NS port-forward <pod> 9090:9090 &
-curl -si --retry 10 --retry-delay 1 --retry-connrefused localhost:9090/metrics | head
+curl -sSi --retry 10 --retry-delay 1 --retry-connrefused --max-time 5 localhost:9090/metrics | head
 kubectl -n $NS get networkpolicy
 kubectl -n $NS get servicemonitor,svc ${FULL:?}-metrics
 ```
