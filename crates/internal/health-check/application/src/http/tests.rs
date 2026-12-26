@@ -190,7 +190,7 @@ fn the_route_documents_the_health_operation() {
     assert_eq!(operation["summary"], "Checks the health of the service.");
     assert_eq!(
         operation["description"],
-        "Returns 204 when the database, the cache and the message broker respond. Returns a 500 problem document that lists every failing dependency otherwise."
+        "Returns 204 when the database and the cache respond and the key files are readable and not empty. The message broker is not checked: events wait in the outbox. Returns a 500 problem document that lists every failing dependency otherwise."
     );
     let responses = operation["responses"].as_object().unwrap();
     assert_eq!(responses.len(), 3);

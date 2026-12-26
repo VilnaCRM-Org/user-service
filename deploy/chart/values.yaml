@@ -234,7 +234,7 @@ kafkaCa:
 # select (`vilna.io/egress-<class>`, and `vilna.io/egress: external` for public addresses on 443 and 587). Labels alone
 # open nothing: the tenant entry of the platform must allow the class too. Least privilege: name only what the role calls.
 egress:
-  # The pooler, the rate limits and lockouts, the broker probe of the readiness check, the flag relay; object store and
+  # The pooler, the rate limits and lockouts, the flag relay; object store and
   # social sign-in providers over public HTTPS.
   web:
     classes: [databases, valkey, kafka, flags]
@@ -266,7 +266,8 @@ extraVolumeMounts: []
 
 # The two worker Deployments. `worker-outbox` runs two containers, `outbox-relay` (outbox rows to Kafka) and
 # `mail-relay` (pending mails over SMTP); `worker-events` runs `consume` (the domain-event subscribers). The replica
-# counts are fixed (no HPA). Each loop touches its own heartbeat file once per round, and the liveness probe
+# counts are fixed (no HPA). Each loop touches its own heartbeat file once per round (`outbox-relay` only once the
+# brokers have answered it), and the liveness probe
 # (`service healthcheck --worker`) fails when the file is older than heartbeatMaxAgeSeconds. Keep that age above the
 # longest handler (docs/operations.md).
 workers:

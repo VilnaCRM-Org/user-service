@@ -20,7 +20,7 @@ export function setup() {
 }
 
 export default function readOnlySmoke() {
-  // Liveness and readiness: the readiness probe answers 204 only when the database, Valkey and Kafka answer.
+  // Liveness and readiness: the readiness probe answers 204 only when the database and Valkey answer.
   expectStatus(get('/healthz'), 200, 'GET /healthz');
   expectStatus(get('/api/health'), 204, 'GET /api/health');
   // A protected collection refuses an anonymous caller: proves that the authentication gate is in front of the handler.

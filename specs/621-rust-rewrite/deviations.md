@@ -211,3 +211,9 @@ The GraphQL arms and the REST routes of the same operation count the same limite
 | Mutations per GraphQL document (H-10) | Bounded by the query complexity only. | At most `GRAPHQL_MAX_ROOT_MUTATIONS` (10) root mutation fields, aliases and fragment spreads counted; else `TOO_MANY_MUTATIONS` and nothing runs. | One request must not stand for any number of changes. |
 | Open connections (H-11) | Bounded by the workers of the PHP server. | The API listener holds at most `HTTP_MAX_CONNECTIONS` (768) connections; further clients wait in the accept backlog. Start-up and liveness probes read `/healthz` on the management port. | Connections cost memory, and a restart would not free a flooded pod. |
 | Password checks of one client (H-15) | Bounded by the workers of the PHP server. | At most `PASSWORD_HASH_MAX_PER_CLIENT` (10) requests of one client address at once, else `503` with `Retry-After`. A registration, a batch or a reset confirmation that the hasher refuses as busy is `503`, not `500`. | One address must not fill the queue of the hashes, and a refused hash is a temporary state. |
+
+## Readiness does not ask the message broker (owner decision of 2026-12-26)
+
+| Area | PHP and plan (FR-16) | Rust | Why |
+| --- | --- | --- | --- |
+| `GET /api/health` and the message broker | The queue service is part of readiness: a broker that is down answers 500 (`features/health_check.feature`, "Checking the health when the queue service is unavailable"). | 204 while the database, the cache and the key files are fine, whatever Kafka does. The outbox relay beats its heartbeat only once the brokers have answered it, so a release with wrong Kafka settings still fails (`docs/adr/0006-health-and-liveness.md`). | Requests only write to the outbox, so an outage of Kafka delays events and must not take the API out of rotation. |

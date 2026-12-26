@@ -430,6 +430,7 @@ fn unreachable_dependencies_do_not_stop_ping_and_health_names_them() {
     assert!(probe_took < Duration::from_secs(4), "{probe_took:?}");
     assert!(health.body.contains("Database"), "{}", health.body);
     assert!(health.body.contains("Cache"), "{}", health.body);
+    assert!(!health.body.contains("Message broker"), "{}", health.body);
     assert_eq!(finished.code, Some(0));
 }
 

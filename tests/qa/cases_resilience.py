@@ -2,6 +2,7 @@
 import subprocess
 
 from qa_lib import *
+from qa_lib import expect, get
 from registry import case
 
 A = "Resilience"
@@ -90,12 +91,11 @@ def _():
         dc("start", "flags")
 
 
-@case("RES-005", "Kafka down: health reports it but sign-in and registration still work", A, "resilience", "P2", "Serial.", "Stop Kafka; GET /api/health; register; sign in; start Kafka.", "Health 500 (Kafka is part of readiness) or 204; registration 201; sign-in 200.", serial=True)
+@case("RES-005", "Kafka down: health stays 204 and sign-in and registration still work", A, "resilience", "P2", "Serial.", "Stop Kafka; GET /api/health; register; sign in; start Kafka.", "Health 204 (Kafka is not part of readiness); registration 201; sign-in 200.", serial=True)
 def _():
     dc("stop", "kafka", timeout=120)
     try:
-        h = get("/api/health")
-        assert h.status in (204, 500)
+        expect(get("/api/health"), 204)
         u = register(confirm=True) if False else register()
         assert u.id
     finally:

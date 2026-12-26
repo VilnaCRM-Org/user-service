@@ -8,9 +8,11 @@ Severity: warning. Alert defined in `deploy/chart/templates/prometheusrule.yaml.
 
 `user_service_outbox_publish_failures_total` grew over the last 10 minutes, by `reason`: `broker`, the Kafka produce call failed or timed out (`KAFKA_DELIVERY_TIMEOUT_MS`); `lease_lost`, a relay published rows but could not mark them because the lease on them (`OUTBOX_LEASE_MS`) ran out and another relay claimed them, so they are published a second time (the consumers deduplicate on the event id); `rejected`, the broker refused one record for good (a message too large, a bad topic): the relay skips that row, counts one attempt on it (`SELECT position, attempts, record_key FROM outbox_messages WHERE published_at IS NULL AND attempts > 0 ORDER BY attempts DESC`) and goes on with the other keys, while the later rows of the same `record_key` wait behind it to keep their order; the row is tried again on every round and is never dropped or parked, so fix the cause or remove the row by hand; `settle_failed`, the statement that marks the published rows failed twice, so they stay claimed until the lease runs out and are published a second time.
 
+An unreachable broker shows here as `reason="broker"`. It does not make a web pod unready (ADR 0006), so these alerts are how it is noticed. They need a row to publish: while the outbox is idle, an unreachable broker raises none of them.
+
 ## Impact
 
-The failed rows stay in `outbox_messages` and are retried, so delivery is late, not lost; a long outage grows the backlog and the age (`UserServiceOutboxBacklog`, `UserServiceOutboxOldestMessageAge`).
+The API keeps serving. The failed rows stay in `outbox_messages` and are retried, so delivery is late, not lost; a long outage grows the backlog and the age (`UserServiceOutboxBacklog`, `UserServiceOutboxOldestMessageAge`).
 
 ## Diagnosis
 
@@ -37,5 +39,6 @@ kafka-topics.sh --bootstrap-server <broker>:9092 --describe --topic user.events.
 - Broker down or leaderless partition: restore Kafka (platform on-call); the relay retries by itself.
 - `reason="lease_lost"`: a relay or the database was slower than `OUTBOX_LEASE_MS`. Find the slow step (broker latency near `KAFKA_DELIVERY_TIMEOUT_MS`, a paused pod, a slow database) and raise `OUTBOX_LEASE_MS` only if the step is legitimately slow; the value must stay above `KAFKA_DELIVERY_TIMEOUT_MS`.
 - Authentication failure (`sasl`): the sealed secret `KAFKA_SASL_PASSWORD` changed or expired; rotate it as in `docs/secrets.md` and restart the worker.
+- A relay that was started or restarted while the broker does not answer is not ready and restarts until it does (`docs/operations.md`, "Kafka is not part of readiness"). Because of the container restart back-off it may take a few minutes to resume after the broker is back. While the broker is away, requests keep adding rows to `outbox_messages` and only published rows are reaped: in a long outage, watch the free disk of the database. On a new release with `reason="broker"` from the start, suspect the Kafka settings.
 - The topic is missing: apply `deploy/kafka/topics.yaml`.
 - A NetworkPolicy change that cut the worker's egress to Kafka: check `kubectl -n $NS get networkpolicy`.

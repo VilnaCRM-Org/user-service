@@ -346,3 +346,64 @@ async fn a_dead_letter_that_was_redriven_is_applied_once(pool: PgPool) {
     server.signal("KILL");
     drop(server);
 }
+
+/// The relay of a deployment with wrong broker settings: its heartbeat never appears, so its
+/// startup probe fails and the rollout stops at it. The publish failures are still counted.
+#[sqlx::test(migrator = "shared_infrastructure::persistence::MIGRATOR")]
+async fn the_relay_does_not_start_beating_while_no_broker_answers(pool: PgPool) {
+    sqlx::query(
+        "INSERT INTO outbox_messages (id, topic, record_key, event_type, payload, occurred_at) \
+         VALUES (gen_random_uuid(), 'user.events.v1', 'key', 'user.registered', '{}', now())",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    let url = database_url(&pool).await;
+    let scratch = Scratch::new();
+    let heartbeat = scratch.path().join("heartbeat");
+    let mut variables = stack_with(&url);
+    variables.extend([
+        ("KAFKA_BOOTSTRAP_SERVERS", "127.0.0.1:1".to_owned()),
+        ("WORKER_HEARTBEAT_FILE", heartbeat.display().to_string()),
+    ]);
+    let variables: Vec<(&str, &str)> = variables
+        .iter()
+        .map(|(name, value)| (*name, value.as_str()))
+        .collect();
+    let server = worker(&scratch, "outbox-relay", &variables);
+
+    let started = tokio::time::Instant::now();
+    let failures = "user_service_outbox_publish_failures_total{reason=\"broker\"}";
+    loop {
+        if sample(&server.management_get("/metrics").body, failures) >= 2.0 {
+            break;
+        }
+        assert!(started.elapsed() < Duration::from_secs(60), "not counted");
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    }
+
+    assert!(!heartbeat.exists());
+    assert_eq!(server.terminate().code, Some(0));
+}
+
+#[sqlx::test(migrator = "shared_infrastructure::persistence::MIGRATOR")]
+async fn the_relay_beats_once_the_broker_has_answered(pool: PgPool) {
+    let url = database_url(&pool).await;
+    let scratch = Scratch::new();
+    let heartbeat = scratch.path().join("heartbeat");
+    let mut variables = stack_with(&url);
+    variables.push(("WORKER_HEARTBEAT_FILE", heartbeat.display().to_string()));
+    let variables: Vec<(&str, &str)> = variables
+        .iter()
+        .map(|(name, value)| (*name, value.as_str()))
+        .collect();
+    let server = worker(&scratch, "outbox-relay", &variables);
+
+    let started = tokio::time::Instant::now();
+    while !heartbeat.exists() {
+        assert!(started.elapsed() < Duration::from_secs(60), "no heartbeat");
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+
+    assert_eq!(server.terminate().code, Some(0));
+}
