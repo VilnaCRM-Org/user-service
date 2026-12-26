@@ -50,9 +50,8 @@ release-ci-check-selftest: ## Prove that the publish precondition of release-ima
 
 platform-activation: ## Fail when a prepared file of deploy/platform-activation no longer fits the repository, then self-test the check
 	python3 scripts/service/platform-activation.py
-	@for patch in deploy/platform-activation/*.patch; do \
-		[ ! -e "$$patch" ] || git apply --check "$$patch" || { echo "platform-activation: $$patch does not apply; renew it, or delete it when it was applied" >&2; exit 1; }; \
-	done
+	scripts/service/test_prepared_patches.sh
+	scripts/service/prepared-patches.sh
 	python3 scripts/service/test_platform_activation.py
 
 deployed-suite-selftest: ## Prove which addresses the suites of the deployed site refuse and what they send to production

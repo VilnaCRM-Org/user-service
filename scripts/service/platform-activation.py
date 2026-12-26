@@ -5,7 +5,7 @@ Usage: platform-activation.py [--root DIR]   (default: the repository of this sc
 
 The files wait for a change of the platform, so nothing else would notice that they became stale. kafka-values.yaml
 declares exactly the topics of deploy/kafka/topics.yaml, with their partitions and settings; it may add settings that the
-local broker does not need. That every *.patch still applies is checked by `make platform-activation` itself.
+local broker does not need. That every *.patch still applies is checked by prepared-patches.sh.
 
 Exit status: 0 everything fits, 1 a difference (one line each), 2 a file that cannot be read.
 """
