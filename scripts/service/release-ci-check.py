@@ -35,6 +35,7 @@ REQUIRED = (
     "Tests and coverage",
     "End-to-end tests",
     "Production-image scan",
+    "Fixtures image build",
     "Schemathesis",
     "Smoke load tests",
     "Change control",

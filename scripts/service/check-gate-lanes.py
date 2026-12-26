@@ -50,7 +50,7 @@ PUSHED = "(github.event_name == 'pull_request' || github.event.before != '000000
 RUNS_ON = "!cancelled()"
 CONDITIONS = {"", CHANGED, RUNS_ON}
 # Conditions that only the named lane may have, because each of them can leave a lane out: the contract diffs ask a step
-# of their own job for the change detection; `schemathesis` and the aggregator of the smoke shards run always and fail on
+# of their own job for the change detection; `schemathesis` and the aggregator of the smoke shards run also after a failed need and fail on
 # a draft; the scheduled lanes belong to the weekly or the nightly start of their workflow.
 DIFF = f"{RUNS_ON} && steps.detect.outputs.code == 'true' && {PUSHED}"
 WEEKLY = "github.event.schedule != '30 22 * * *'"
@@ -58,7 +58,7 @@ NIGHTLY = "needs.nightly-plan.outputs.needed == 'true'"
 LANE_CONDITIONS = {
     "change-control.yml:openapi-diff": {DIFF},
     "change-control.yml:graphql-diff": {DIFF},
-    "tests.yml:schemathesis-validate": {f"always() && {CHANGED}"},
+    "tests.yml:schemathesis-validate": {f"{RUNS_ON} && {CHANGED}"},
     "tests.yml:smoke-load-tests": {
         f"{RUNS_ON} && {CHANGED} && !github.event.pull_request.draft && needs.image-scan.outputs.built == 'true'"
     },

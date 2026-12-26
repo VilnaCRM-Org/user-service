@@ -203,8 +203,9 @@ jobs:
   schemathesis:
     name: Schemathesis
     needs: [changes, image-scan, build-fixtures-image]
-    # Runs also when a build failed or was left out, so that this required check fails and is never skipped.
-    if: ${{ always() && needs.changes.outputs.code == 'true' }}
+    # Runs also when a build failed or was left out, so that this required check fails and is not skipped. It is not
+    # always(), which a newer push could not cancel.
+    if: ${{ !cancelled() && needs.changes.outputs.code == 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:

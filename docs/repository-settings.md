@@ -54,7 +54,7 @@ The production image and the Schemathesis fixtures image are built once per run 
 | `tests` | Tests and coverage | G11, G12, G14, and `make schema-compat` when a pull request changes `migrations/` | yes |
 | `e2e-tests` | End-to-end tests | G13 | yes |
 | `image-scan` | Production-image scan | G10 (builds the production image once for the jobs below) | yes |
-| `build-fixtures-image` | Fixtures image build | none (builds the Schemathesis seed image once) | no (`schemathesis` fails without the image) |
+| `build-fixtures-image` | Fixtures image build | none (builds the Schemathesis seed image once) | yes (a draft skips it, and `schemathesis` fails there) |
 | `schemathesis` | Schemathesis | G21 | yes |
 | `smoke-load-tests-shard` | Smoke load tests (shard 1/4) to (shard 4/4) | G22 | no (its result is required through the next row) |
 | `smoke-load-tests` | Smoke load tests | G22 | yes (passes when the four shards pass) |
@@ -102,7 +102,7 @@ The workflows `release.yml`, `release-image.yml`, `template-sync-app.yml`, `temp
 
 ## Set the required checks
 
-On 2026-12-26 `main` had no required status check: neither the classic branch protection nor the ruleset `main reviewed source` names one, so a red check did not block a merge. A maintainer with admin rights sets the 15 names of the column "Check name" whose "Required" cell says `yes` once, directly before or after the pull request that introduces them is merged. Every other open pull request must then be updated from `main`, because its older workflows do not report the new names.
+On 2026-12-26 `main` had no required status check: neither the classic branch protection nor the ruleset `main reviewed source` names one, so a red check did not block a merge. A maintainer with admin rights sets the 16 names of the column "Check name" whose "Required" cell says `yes` once, directly before or after the pull request that introduces them is merged. Every other open pull request must then be updated from `main`, because its older workflows do not report the new names.
 
 The checks belong in a ruleset and not in the classic protection: the release App pushes the release commit straight to `main`, a commit without checks, and only a ruleset can let the App pass (`941231` is the id of `vilnacrm-app`, `15368` the one of GitHub Actions).
 
@@ -128,6 +128,7 @@ gh api -X POST repos/VilnaCRM-Org/user-service/rulesets --input - <<'JSON'
           {"context": "Tests and coverage", "integration_id": 15368},
           {"context": "End-to-end tests", "integration_id": 15368},
           {"context": "Production-image scan", "integration_id": 15368},
+          {"context": "Fixtures image build", "integration_id": 15368},
           {"context": "Schemathesis", "integration_id": 15368},
           {"context": "Smoke load tests", "integration_id": 15368},
           {"context": "Change control", "integration_id": 15368},
