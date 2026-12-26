@@ -1,6 +1,7 @@
 //! Revoking credentials, and the guarantees of the schema, against PostgreSQL.
 
 use std::sync::Arc;
+use std::sync::mpsc::{self, RecvTimeoutError};
 use std::time::Duration;
 
 use oauth_domain::client::ClientId;
@@ -18,14 +19,22 @@ use sqlx::PgPool;
 
 use crate::support::{access_token, client, client_id, clock, code, refresh_token, token_id};
 
-/// Revokes the client within a time limit: a batch loop that no longer ends fails the test instead of hanging it.
+/// Revokes the client within a time limit: a batch loop that no longer ends aborts the test process
+/// instead of hanging it. A timer of the runtime would not do, as such a loop may never yield to it.
 async fn revoke_client(
     revoker: &PgCredentialsRevoker,
     client: &ClientId,
 ) -> Result<(), OAuthStoreError> {
-    tokio::time::timeout(Duration::from_secs(60), revoker.revoke_for_client(client))
-        .await
-        .expect("the revocation of a client ends")
+    let (done, waiting) = mpsc::channel::<()>();
+    std::thread::spawn(move || {
+        if waiting.recv_timeout(Duration::from_secs(60)) == Err(RecvTimeoutError::Timeout) {
+            eprintln!("the revocation of a client does not end");
+            std::process::abort();
+        }
+    });
+    let result = revoker.revoke_for_client(client).await;
+    drop(done);
+    result
 }
 
 struct Store {
