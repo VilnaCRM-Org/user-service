@@ -146,7 +146,7 @@ Each class of the network policies is proven by a request that cannot succeed wi
 | Class | Proof |
 | --- | --- |
 | `databases`, `valkey` | the readiness check `GET /api/health` answers 204 only when both answer; the gate Job `smoke` calls it first |
-| `kafka` | the outbox relay of `worker-outbox` is not ready until the brokers have answered it; readiness of the web pods does not ask Kafka ([operations](operations.md), "Kafka is not part of readiness") |
+| `kafka` | at its start only: the outbox relay of `worker-outbox` passes its startup probe once the brokers have answered it. A change that restarts no relay pod, such as one of the network policy alone, is not proven by this. Readiness of the web pods does not ask Kafka ([operations](operations.md), "Kafka is not part of readiness") |
 | `mail` | the gate Job `smoke` waits for the confirmation mail, which the mail relay hands to the catcher |
 | `external` | the gate Job `smoke` uploads a picture and deletes it, both in the object storage |
 | `flags` | none: the service sends no request to the relay today. The class is allowed for the day it reads its first flag |
