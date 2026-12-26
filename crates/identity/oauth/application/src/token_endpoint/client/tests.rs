@@ -177,7 +177,7 @@ async fn an_inactive_client_is_an_invalid_client() {
 }
 
 #[tokio::test]
-async fn a_wrong_or_missing_secret_is_an_invalid_client() {
+async fn a_wrong_secret_is_an_invalid_client_and_a_missing_one_an_invalid_request() {
     assert_eq!(
         authenticate(
             vec![crate::fakes::confidential()],
@@ -195,7 +195,7 @@ async fn a_wrong_or_missing_secret_is_an_invalid_client() {
                 true
             )
             .await,
-            Err(invalid_client()),
+            Err(OAuthError::invalid_request("client_secret").into()),
             "{authorization:?}"
         );
     }
@@ -287,20 +287,15 @@ async fn the_redirect_uri_is_not_checked_where_the_grant_has_none() {
 }
 
 #[tokio::test]
-async fn a_confidential_client_with_a_blank_secret_answers_as_an_unknown_client() {
+async fn a_confidential_client_without_a_secret_is_an_invalid_request_before_anything_else() {
+    let body = r#"{"client_id":"ClientCredId","client_secret":"   "}"#;
     let mut inactive = crate::fakes::confidential();
     inactive.active = false;
 
-    for (client, id) in [
-        (crate::fakes::confidential(), "ClientCredId"),
-        (inactive, "ClientCredId"),
-        (crate::fakes::confidential(), "unknownId"),
-    ] {
-        let body = format!(r#"{{"client_id":"{id}","client_secret":"   "}}"#);
+    for client in [crate::fakes::confidential(), inactive] {
         assert_eq!(
-            authenticate(vec![client], &request(&body, None), true).await,
-            Err(invalid_client()),
-            "{id}"
+            authenticate(vec![client], &request(body, None), true).await,
+            Err(OAuthError::invalid_request("client_secret").into())
         );
     }
 }

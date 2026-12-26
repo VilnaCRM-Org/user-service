@@ -420,14 +420,12 @@ async fn a_request_authenticates_its_client_in_one_way_only(pool: PgPool) {
 }
 
 #[sqlx::test(migrator = "MIGRATOR")]
-async fn a_missing_secret_answers_alike_for_a_known_and_an_unknown_client(pool: PgPool) {
+async fn a_confidential_client_without_a_secret_is_an_invalid_request(pool: PgPool) {
     seed(&pool).await;
-    let ask = |id: &str| format!(r#"{{"grant_type":"client_credentials","client_id":"{id}"}}"#);
+    let request = format!(r#"{{"grant_type":"client_credentials","client_id":"{CLIENT_ID}"}}"#);
 
-    let known = post(app(pool.clone()), "application/json", None, &ask(CLIENT_ID)).await;
-    let unknown = post(app(pool.clone()), "application/json", None, &ask("nobody")).await;
+    let (status, body) = post(app(pool), "application/json", None, &request).await;
 
-    assert_eq!(known.0, StatusCode::UNAUTHORIZED);
-    assert_eq!(known.1["error"], "invalid_client");
-    assert_eq!(known, unknown);
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(body["error"], "invalid_request");
 }

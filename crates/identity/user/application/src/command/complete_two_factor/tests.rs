@@ -606,13 +606,17 @@ async fn a_busy_hasher_is_a_retryable_error_that_keeps_the_step_and_the_code() {
     let rig = parts.rig();
     with_codes(&rig, 0);
 
-    let result = complete(&rig, "AAAA-0003").await;
+    // More tries than a step has attempts: a busy answer uses none of them up.
+    for _ in 0..6 {
+        let result = complete(&rig, "AAAA-0003").await;
 
-    assert!(matches!(
-        result,
-        Err(CompleteTwoFactorError::Unavailable { retry_after }) if retry_after == Duration::from_secs(1)
-    ));
-    assert!(rig.sessions.step(PENDING_ID).is_some());
+        assert!(matches!(
+            result,
+            Err(CompleteTwoFactorError::Unavailable { retry_after }) if retry_after == Duration::from_secs(1)
+        ));
+    }
+
+    assert_eq!(rig.sessions.step(PENDING_ID).unwrap().failed_attempts, 0);
 }
 
 #[tokio::test]

@@ -1576,6 +1576,18 @@ fn production_refuses_a_development_database_password() {
     }
 }
 
+#[rstest]
+#[case("APP_SECRET")]
+#[case("OAUTH_ENCRYPTION_KEY")]
+#[case("MAIL_PAYLOAD_ENCRYPTION_KEY")]
+fn production_refuses_a_development_value_with_white_space_around_it(#[case] variable: &str) {
+    let found = problems_with(&[(variable, " local-dev-only-app-secret\n")]);
+
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert_eq!(found[0].0, variable);
+    assert!(found[0].1.contains("development value"), "{found:?}");
+}
+
 #[test]
 fn production_refuses_a_stand_in_for_the_social_providers() {
     let found = problems_with(&[("OAUTH_PROVIDER_BASE_URL", "http://provider-stub:8080")]);

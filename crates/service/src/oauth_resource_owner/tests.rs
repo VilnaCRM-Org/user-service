@@ -161,6 +161,10 @@ impl SessionStore for Sessions {
         Ok(None)
     }
 
+    async fn release_pending_attempt(&self, _id: &str) -> Result<(), SessionStoreError> {
+        Ok(())
+    }
+
     async fn delete_pending_two_factor(&self, _id: &str) -> Result<bool, SessionStoreError> {
         Ok(false)
     }

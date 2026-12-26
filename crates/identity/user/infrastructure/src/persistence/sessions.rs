@@ -563,6 +563,12 @@ impl SessionStore for PgSessionStore {
             .map_err(|error| store_failed(&error))
     }
 
+    async fn release_pending_attempt(&self, id: &str) -> Result<(), SessionStoreError> {
+        pending_two_factor::release_attempt(&self.pool, id)
+            .await
+            .map_err(|error| store_failed(&error))
+    }
+
     async fn delete_pending_two_factor(&self, id: &str) -> Result<bool, SessionStoreError> {
         pending_two_factor::delete(&self.pool, id)
             .await

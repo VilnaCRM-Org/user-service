@@ -219,7 +219,7 @@ fn frontend(collector: &mut Collector, config: &mut Config) {
 fn production_secrets(collector: &mut Collector, secrets: &[Required<'_>]) {
     for required in secrets {
         let value = required.secret.expose();
-        if value.trim().is_empty() || DEVELOPMENT_SECRETS.contains(&value) {
+        if value.trim().is_empty() || DEVELOPMENT_SECRETS.contains(&value.trim()) {
             collector.reject(
                 required.variable,
                 "must be set to a production secret, not an empty or a development value",

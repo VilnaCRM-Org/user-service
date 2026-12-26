@@ -51,6 +51,8 @@ mod oauth_token;
 #[cfg(test)]
 mod panic;
 #[cfg(test)]
+mod password_cap;
+#[cfg(test)]
 mod rate_limit;
 #[cfg(test)]
 mod request_limits;

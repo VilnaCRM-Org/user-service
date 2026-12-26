@@ -37,8 +37,9 @@ impl ClientAuthenticator {
     /// `client_id` and `client_secret` parameters. A `client_id` next to the header must name
     /// the client of the header. A client is refused with the same `invalid_client` whether it is
     /// unknown, public while `confidential_only` is set, or, for a confidential client, given a
-    /// wrong or no secret; an inactive client, or one not allowed `grant`, is refused the same
-    /// way, public or not. Every lookup costs one secret comparison, known client or not.
+    /// wrong secret; an inactive client, or one not allowed `grant`, is refused the same way,
+    /// public or not; a confidential client without a secret is `invalid_request`, as in League.
+    /// Every lookup costs one secret comparison, known client or not.
     ///
     /// League 9.3.0 runs the repository check (active, grant, secret) for a confidential client
     /// only, so a deactivated or grant-restricted public client still got tokens from PHP. This
@@ -64,9 +65,14 @@ impl ClientAuthenticator {
             return Err(OAuthError::invalid_client().into());
         };
         let confidential = client.is_confidential();
-        let secret_refused = confidential && (secret.is_empty() || !matched);
-        let public_refused = confidential_only && !confidential;
-        if public_refused || !client.active || !client.supports_grant(grant) || secret_refused {
+        if confidential_only && !confidential {
+            return Err(OAuthError::invalid_client().into());
+        }
+        if confidential && secret.is_empty() {
+            return Err(OAuthError::invalid_request("client_secret").into());
+        }
+        let secret_refused = confidential && !matched;
+        if !client.active || !client.supports_grant(grant) || secret_refused {
             return Err(OAuthError::invalid_client().into());
         }
         Ok(client)

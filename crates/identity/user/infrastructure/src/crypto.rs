@@ -11,7 +11,7 @@ mod recovery_code;
 mod token;
 
 pub use cipher::AesGcmSecretCipher;
-pub use client_gate::{ClientGate, RequestWork, scoped};
+pub use client_gate::{ClientGate, ClientName, RequestWork, scoped};
 pub use password::{Argon2PasswordHasher, ITERATIONS, MEMORY_KIB, PARALLELISM};
 pub use recovery_code::Argon2RecoveryCodeHasher;
 pub use token::{RandomTokenGenerator, Sha256TokenHash};

@@ -648,3 +648,5 @@ observability:
     # Within 15 minutes.
     signinFailures: 100
     accountLockouts: 10
+    # Open connections of one web pod; 90 % of the default of HTTP_MAX_CONNECTIONS.
+    openConnections: 690

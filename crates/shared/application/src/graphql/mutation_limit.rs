@@ -52,16 +52,24 @@ impl Extension for MutationLimit {
         next: NextParseQuery<'_>,
     ) -> ServerResult<ExecutableDocument> {
         let document = next.run(context, query, variables).await?;
-        if exceeds(&document, self.max) {
-            return Err(refusal(self.max));
+        if let Some(excess) = exceeds(&document, self.max) {
+            return Err(refusal(excess, self.max));
         }
         Ok(document)
     }
 }
 
+/// What a refused document has too much of.
+#[derive(Debug, Clone, Copy)]
+enum Excess {
+    Mutations,
+    /// More selections than the count walks, however many of them are mutations.
+    Selections,
+}
+
 /// Whether the mutations of `document` select more than `max` root fields: every alias and every
-/// spread of a fragment counts, `__typename` does not.
-fn exceeds(document: &ExecutableDocument, max: usize) -> bool {
+/// spread of a fragment counts, in every operation of the document, `__typename` does not.
+fn exceeds(document: &ExecutableDocument, max: usize) -> Option<Excess> {
     let mut sets: Vec<_> = document
         .operations
         .iter()
@@ -87,17 +95,24 @@ fn exceeds(document: &ExecutableDocument, max: usize) -> bool {
                     }
                 }
             }
-            if fields > max || selections > MAX_SELECTIONS {
-                return true;
+            if fields > max {
+                return Some(Excess::Mutations);
+            }
+            if selections > MAX_SELECTIONS {
+                return Some(Excess::Selections);
             }
         }
     }
-    false
+    None
 }
 
-fn refusal(max: usize) -> ServerError {
+fn refusal(excess: Excess, max: usize) -> ServerError {
+    let detail = match excess {
+        Excess::Mutations => format!("A request may hold at most {max} mutations."),
+        Excess::Selections => "The mutations of the request hold too many selections.".to_owned(),
+    };
     let problem = Problem::blank(StatusCode::BAD_REQUEST)
-        .with_detail(format!("A request may hold at most {max} mutations."))
+        .with_detail(detail)
         .with_code(TOO_MANY_MUTATIONS);
     let mut error = problem_to_error(problem).into_server_error(async_graphql::Pos::default());
     error.locations.clear();

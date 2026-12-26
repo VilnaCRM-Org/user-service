@@ -83,6 +83,18 @@ pub(super) async fn reserve_attempt(
     .transpose()
 }
 
+/// Gives back one reserved attempt, never below none.
+pub(super) async fn release_attempt(pool: &PgPool, id: &str) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "UPDATE pending_two_factor SET failed_attempts = failed_attempts - 1 \
+         WHERE id = $1 AND failed_attempts > 0",
+    )
+    .bind(id)
+    .execute(pool)
+    .await
+    .map(|_done| ())
+}
+
 /// Removes a step.
 pub(super) async fn delete(pool: &PgPool, id: &str) -> Result<bool, sqlx::Error> {
     sqlx::query("DELETE FROM pending_two_factor WHERE id = $1")

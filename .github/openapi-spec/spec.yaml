@@ -383,7 +383,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/Problem'
         '503':
-          description: RFC 7807 problem response.
+          description: The provider, a store or the password hasher is unavailable; a new sign-in starts the flow again.
           content:
             application/problem+json:
               schema:
@@ -1061,7 +1061,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/Problem'
         '503':
-          description: Production passkey traffic disabled until monitoring is ready
+          description: Production passkey traffic disabled until monitoring is ready, or the password hasher is busy; a new attempt starts from the options
           content:
             application/problem+json:
               schema:

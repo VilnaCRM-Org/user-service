@@ -198,6 +198,10 @@ impl SessionStore for InMemorySessions {
         self.check().map(|()| None)
     }
 
+    async fn release_pending_attempt(&self, _id: &str) -> Result<(), SessionStoreError> {
+        self.check()
+    }
+
     async fn delete_pending_two_factor(&self, _id: &str) -> Result<bool, SessionStoreError> {
         self.check().map(|()| false)
     }

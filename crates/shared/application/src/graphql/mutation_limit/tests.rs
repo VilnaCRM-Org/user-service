@@ -99,3 +99,19 @@ async fn a_query_has_no_limit_of_this_kind() {
 
     assert!(response.errors.is_empty(), "{:?}", response.errors);
 }
+
+#[tokio::test]
+async fn a_mutation_with_too_many_selections_runs_nothing_and_says_so() {
+    let runs = Arc::new(AtomicUsize::new(0));
+    let fields = "__typename ".repeat(10_001);
+    let query = format!("mutation {{ change {fields}}}");
+
+    let response = schema(&runs).execute(Request::new(query)).await;
+
+    let error = response.errors.first().unwrap();
+    assert_eq!(
+        error.message,
+        "The mutations of the request hold too many selections."
+    );
+    assert_eq!(runs.load(Ordering::SeqCst), 0);
+}

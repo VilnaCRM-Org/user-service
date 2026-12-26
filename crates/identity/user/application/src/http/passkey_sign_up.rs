@@ -268,7 +268,7 @@ pub async fn passkey_signup_options_http(
         (status = 409, description = "Email or passkey credential is already registered"),
         (status = 415, description = "Unsupported media type", body = Problem, content_type = "application/problem+json"),
         (status = 422, description = "Validation error"),
-        (status = 503, description = "Production passkey traffic disabled until monitoring is ready", body = Problem, content_type = "application/problem+json"),
+        (status = 503, description = "Production passkey traffic disabled until monitoring is ready, or the password hasher is busy; a new attempt starts from the options", body = Problem, content_type = "application/problem+json"),
         (status = 500, description = "Internal server error", body = Problem, content_type = "application/problem+json"),
     ),
     security(),

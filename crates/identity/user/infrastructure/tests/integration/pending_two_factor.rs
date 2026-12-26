@@ -172,6 +172,21 @@ async fn a_reservation_is_refused_on_an_exhausted_unknown_or_ended_step(pool: Pg
 }
 
 #[sqlx::test(migrator = "MIGRATOR")]
+async fn a_released_attempt_can_be_reserved_again_and_the_count_stays_at_least_zero(pool: PgPool) {
+    let store = PgSessionStore::new(pool);
+    store.save_pending_two_factor(&pending("p1")).await.unwrap();
+    let reserve = || store.reserve_pending_attempt("p1", at(1_100), 5);
+
+    let first = reserve().await.unwrap();
+    store.release_pending_attempt("p1").await.unwrap();
+    store.release_pending_attempt("p1").await.unwrap();
+    store.release_pending_attempt("missing").await.unwrap();
+    let again = reserve().await.unwrap();
+
+    assert_eq!((first, again), (Some(1), Some(1)));
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
 async fn a_step_is_deleted_once(pool: PgPool) {
     let store = PgSessionStore::new(pool);
     store.save_pending_two_factor(&pending("p1")).await.unwrap();

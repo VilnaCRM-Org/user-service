@@ -1,22 +1,25 @@
 //! The cap on the password and recovery-code checks of one client at once (defence in depth in
 //! front of the queue of the hashers).
 //!
-//! The adapter of the inbound request names its client and runs the request inside [`scoped`]. The
-//! first hash of the request takes a place of that client, which the request keeps until it ends,
-//! so that a request that hashes many times holds one. Work outside a request, such as a command of
-//! the service, is not counted.
+//! The adapter of the inbound request names its client and runs the request inside [`scoped`]. A
+//! hash takes a place of that client and holds it until the computation ends, on its blocking
+//! thread, whether or not the request still waits for it. The hashes of one request that run at
+//! once share a place. Work outside a request, such as a command of the service, is not counted.
 
 use std::collections::HashMap;
 use std::collections::hash_map::Entry;
 use std::future::Future;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, LazyLock, Mutex, PoisonError, Weak};
 
 use user_domain::credential::HashingFailed;
 
 tokio::task_local! {
     static WORK: Arc<RequestWork>;
 }
+
+/// The name of a client, built when the request first hashes.
+pub type ClientName = LazyLock<String, Box<dyn FnOnce() -> String + Send>>;
 
 /// The places of each client. A client is forgotten with its last place, so the memory is bounded
 /// by the requests in flight.
@@ -71,9 +74,9 @@ impl ClientGate {
     }
 }
 
-/// The place of one request of a client, given back when it is dropped.
+/// The place of one request of a client, given back when its last holder is dropped.
 #[derive(Debug)]
-struct Place {
+pub(super) struct Place {
     gate: Arc<ClientGate>,
     client: String,
 }
@@ -89,15 +92,15 @@ impl Drop for Place {
 pub struct RequestWork {
     gate: Arc<ClientGate>,
     /// `None` is a client that cannot be told from others, which is not capped.
-    client: Option<String>,
-    place: Mutex<Option<Place>>,
+    client: Option<ClientName>,
+    place: Mutex<Weak<Place>>,
     refused: AtomicBool,
 }
 
 impl RequestWork {
     /// The hashing of a request of `client`, counted by `gate`.
     #[must_use]
-    pub fn new(gate: Arc<ClientGate>, client: Option<String>) -> Arc<Self> {
+    pub fn new(gate: Arc<ClientGate>, client: Option<ClientName>) -> Arc<Self> {
         Arc::new(Self {
             gate,
             client,
@@ -112,18 +115,21 @@ impl RequestWork {
         self.refused.load(Ordering::SeqCst)
     }
 
-    fn admit(&self) -> Result<(), HashingFailed> {
+    fn admit(&self) -> Result<Option<Arc<Place>>, HashingFailed> {
         let Some(client) = &self.client else {
-            return Ok(());
+            return Ok(None);
         };
         let mut place = self.place.lock().unwrap_or_else(PoisonError::into_inner);
-        if place.is_none() {
-            *place = self.gate.enter(client);
-        }
-        let admitted = place.is_some();
+        let held = place.upgrade().or_else(|| {
+            let entered = self.gate.enter(client).map(Arc::new);
+            if let Some(entered) = &entered {
+                *place = Arc::downgrade(entered);
+            }
+            entered
+        });
         drop(place);
-        if admitted {
-            return Ok(());
+        if held.is_some() {
+            return Ok(held);
         }
         self.refused.store(true, Ordering::SeqCst);
         Err(HashingFailed::busy())
@@ -135,9 +141,10 @@ pub async fn scoped<F: Future>(work: Arc<RequestWork>, request: F) -> F::Output 
     WORK.scope(work, request).await
 }
 
-/// Takes the place of the running request, or refuses it as busy when its client has the most.
-pub(super) fn admit() -> Result<(), HashingFailed> {
-    WORK.try_with(|work| work.admit()).unwrap_or(Ok(()))
+/// The place of a hash of the running request, to be held until the computation ends; a busy
+/// failure when the client of the request has the most.
+pub(super) fn admit() -> Result<Option<Arc<Place>>, HashingFailed> {
+    WORK.try_with(|work| work.admit()).unwrap_or(Ok(None))
 }
 
 /// Records that the queue of a hasher refused the running request.

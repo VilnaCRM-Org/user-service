@@ -326,6 +326,14 @@ pub trait SessionStore: std::fmt::Debug + Send + Sync {
         max_attempts: u32,
     ) -> Result<Option<u32>, SessionStoreError>;
 
+    /// Gives back a reserved attempt whose code was never looked at, such as one that the hasher
+    /// refused as busy, in one atomic step. A step that is gone stays gone.
+    ///
+    /// # Errors
+    ///
+    /// [`SessionStoreError`] when the store fails.
+    async fn release_pending_attempt(&self, id: &str) -> Result<(), SessionStoreError>;
+
     /// Removes the pending step; answers whether a row was removed.
     ///
     /// # Errors

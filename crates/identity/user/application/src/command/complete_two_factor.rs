@@ -257,6 +257,8 @@ impl CompleteTwoFactorHandler {
                 Err(self.locked_out(user, request, retry_after))
             }
             Err(TwoFactorError::Unavailable { retry_after }) => {
+                // The hasher was busy and no code was looked at: the attempt is not used up.
+                self.sessions.release_pending_attempt(&pending.id).await?;
                 Err(CompleteTwoFactorError::Unavailable { retry_after })
             }
             Err(other) => Err(CompleteTwoFactorError::Failed(
