@@ -3,6 +3,7 @@ name: Tests
 on:
   pull_request:
     branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review]
   push:
     branches: [main]
 
@@ -50,11 +51,12 @@ jobs:
     needs: changes
     if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0
       - uses: actions-rust-lang/setup-rust-toolchain@a188e68d0fd2bd36ad51dccb2b07ba6e75105f30 # v2.0.1
         with:
           cache-shared-key: tests
@@ -67,6 +69,19 @@ jobs:
         with:
           tool: sqlx-cli@0.9.0
           fallback: cargo-binstall
+      # FR-9: the code of the merge base must run on the schema of the pull request (expand, deploy, contract). A push to
+      # main has no older code to compare with, and a pull request that leaves migrations/ alone has nothing to check.
+      - id: migrations
+        if: ${{ github.event_name == 'pull_request' }}
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          merge_base="$(git merge-base HEAD "$BASE_SHA")"
+          if git diff --quiet "$merge_base" HEAD -- migrations; then
+            echo 'changed=false' >> "$GITHUB_OUTPUT"
+          else
+            echo 'changed=true' >> "$GITHUB_OUTPUT"
+          fi
       - id: run
         run: make tests-with-coverage doc-tests
       - if: ${{ !cancelled() }}
@@ -83,6 +98,11 @@ jobs:
         with:
           name: nextest-junit
           path: target/nextest/ci/junit.xml
+      - name: Schema compatibility
+        if: ${{ !cancelled() && steps.migrations.outputs.changed == 'true' }}
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: make schema-compat base_ref="$BASE_SHA"
       - if: ${{ failure() }}
         run: docker compose logs --no-color
 
@@ -93,6 +113,12 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
+      # A skipped required check counts as passed, so a draft fails here instead.
+      - name: Require a pull request that is ready for review
+        if: ${{ github.event.pull_request.draft }}
+        run: |
+          echo '::error::This check runs when the pull request is ready for review'
+          exit 1
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -108,12 +134,15 @@ jobs:
       - if: ${{ failure() }}
         run: docker compose logs --no-color
 
-  build-image:
-    name: Production image build
+  image-scan:
+    name: Production-image scan
     needs: changes
     if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 40
+    env:
+      APP_IMAGE: service-under-test:prod
+      BUILD_IMAGE: '0'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -134,11 +163,15 @@ jobs:
           path: ${{ runner.temp }}/prod-image.tar
           retention-days: 1
           if-no-files-found: error
+      - env:
+          IMAGE_DIRECTORY: ${{ runner.temp }}
+        run: docker load --input "${IMAGE_DIRECTORY}/prod-image.tar"
+      - run: make image-scan
 
   build-fixtures-image:
     name: Fixtures image build
     needs: changes
-    if: needs.changes.outputs.code == 'true'
+    if: needs.changes.outputs.code == 'true' && !github.event.pull_request.draft
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -164,32 +197,11 @@ jobs:
           retention-days: 1
           if-no-files-found: error
 
-  image-scan:
-    name: Production-image scan
-    needs: [changes, build-image]
-    if: needs.changes.outputs.code == 'true'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    env:
-      APP_IMAGE: service-under-test:prod
-      BUILD_IMAGE: '0'
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: prod-image
-          path: ${{ runner.temp }}/prod-image
-      - env:
-          IMAGE_DIRECTORY: ${{ runner.temp }}/prod-image
-        run: docker load --input "${IMAGE_DIRECTORY}/prod-image.tar"
-      - run: make image-scan
-
   schemathesis:
     name: Schemathesis
-    needs: [changes, build-image, build-fixtures-image]
-    if: needs.changes.outputs.code == 'true'
+    needs: [changes, image-scan, build-fixtures-image]
+    # Runs also when a build failed or was left out, so that this required check fails and is never skipped.
+    if: ${{ !cancelled() && needs.changes.outputs.code == 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
@@ -197,6 +209,12 @@ jobs:
       BUILD_IMAGE: '0'
       FIXTURES_IMAGE: service-under-test:fixtures
     steps:
+      # A skipped required check counts as passed, so a draft fails here instead.
+      - name: Require a pull request that is ready for review
+        if: ${{ github.event.pull_request.draft }}
+        run: |
+          echo '::error::This check runs when the pull request is ready for review'
+          exit 1
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -221,8 +239,8 @@ jobs:
   # list (tests/Load/run-smoke-load-tests.sh), with the same profile and the same thresholds.
   smoke-load-tests-shard:
     name: Smoke load tests (shard ${{ matrix.shard }}/${{ strategy.job-total }})
-    needs: [changes, build-image]
-    if: needs.changes.outputs.code == 'true'
+    needs: [changes, image-scan]
+    if: needs.changes.outputs.code == 'true' && !github.event.pull_request.draft
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     strategy:
@@ -269,6 +287,7 @@ jobs:
       - env:
           CHANGES_RESULT: ${{ needs.changes.result }}
           CODE_CHANGED: ${{ needs.changes.outputs.code }}
+          DRAFT: ${{ github.event.pull_request.draft }}
           SHARDS_RESULT: ${{ needs.smoke-load-tests-shard.result }}
         run: |
           echo "Change detection: ${CHANGES_RESULT}; code changed: ${CODE_CHANGED}"
@@ -276,6 +295,10 @@ jobs:
           if [ "${CODE_CHANGED}" != "true" ]; then
             echo "No code changed: the smoke load tests have nothing to run."
             exit 0
+          fi
+          if [ "${DRAFT}" = true ]; then
+            echo '::error::This check runs when the pull request is ready for review'
+            exit 1
           fi
           echo "Smoke load test shards: ${SHARDS_RESULT}"
           test "${SHARDS_RESULT}" = success

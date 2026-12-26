@@ -45,16 +45,27 @@ jobs:
           fi
           bash "$script" >> "$GITHUB_OUTPUT"
 
-  secrets-scan:
-    name: Secrets scan
+  security-policy:
+    name: Security policy
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           fetch-depth: 0
-      - run: make secrets-scan
+      - uses: actions-rust-lang/setup-rust-toolchain@a188e68d0fd2bd36ad51dccb2b07ba6e75105f30 # v2.0.1
+        with:
+          cache: false
+      - uses: taiki-e/install-action@cfdb7ed4ccc7c7dce37759eae89dc5674b469b39 # v2.90.3
+        with:
+          tool: cargo-deny@0.20.2
+          fallback: none
+      - name: Secrets scan
+        run: make secrets-scan
+      - name: Dependency policy
+        if: ${{ !cancelled() }}
+        run: make check-security
 
   codeql:
     name: CodeQL

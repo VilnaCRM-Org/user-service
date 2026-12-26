@@ -4,7 +4,6 @@
 
 [![Quality](https://github.com/VilnaCRM-Org/user-service/actions/workflows/quality.yml/badge.svg)](https://github.com/VilnaCRM-Org/user-service/actions/workflows/quality.yml)
 [![Tests](https://github.com/VilnaCRM-Org/user-service/actions/workflows/tests.yml/badge.svg)](https://github.com/VilnaCRM-Org/user-service/actions/workflows/tests.yml)
-[![Contracts](https://github.com/VilnaCRM-Org/user-service/actions/workflows/contracts.yml/badge.svg)](https://github.com/VilnaCRM-Org/user-service/actions/workflows/contracts.yml)
 [![Security](https://github.com/VilnaCRM-Org/user-service/actions/workflows/security.yml/badge.svg)](https://github.com/VilnaCRM-Org/user-service/actions/workflows/security.yml)
 [![codecov](https://codecov.io/gh/VilnaCRM-Org/user-service/graph/badge.svg)](https://codecov.io/gh/VilnaCRM-Org/user-service)
 [![Latest release](https://img.shields.io/github/v/release/VilnaCRM-Org/user-service)](https://github.com/VilnaCRM-Org/user-service/releases/latest)
@@ -68,7 +67,7 @@ The single list of verification targets is in the "Verification" section of [`AG
 
 ## CI model
 
-Pull requests run the Quality, Tests, Contracts, Change control, Security, Repository and Load tests workflows, including the smoke load profile. Mutation testing is on demand (`make mutation-tests`, `make mutation-tests-diff`) and is no gate of `make ci`, `make ci-full` or of a pull request; a weekly schedule runs the full mutation suite, a clean bootstrap, the security gates and the dev-container build. The average, stress and spike load profiles run on demand (`make load-tests`). A release is cut from `main` when conventional commits call for one. Every workflow calls the same Make targets that run locally, so a green `make ci-full` predicts a green pull request; `make ci` skips the delivery stage (production image, image scan, Schemathesis, smoke load tests, service checks). [`docs/repository-settings.md`](docs/repository-settings.md) lists the required status checks and repository settings.
+Pull requests run the Quality, Tests, Change control, Security, Repository and Supply chain workflows, including the smoke load profile. Mutation testing is on demand (`make mutation-tests`, `make mutation-tests-diff`) and is no gate of `make ci`, `make ci-full` or of a pull request; a nightly run on `main` runs the full mutation suite and the Makefile tests, and a weekly one a clean bootstrap, the security gates and the dev-container build. The average, stress and spike load profiles run on demand (`make load-tests`). A release is cut from `main` when conventional commits call for one. Every workflow calls the same Make targets that run locally, so a green `make ci-full` predicts a green pull request; `make ci` skips the delivery stage (production image, image scan, Schemathesis, smoke load tests, service checks). [`docs/repository-settings.md`](docs/repository-settings.md) lists the required status checks and repository settings.
 
 ## Adding a bounded context
 

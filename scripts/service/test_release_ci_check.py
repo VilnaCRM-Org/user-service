@@ -17,9 +17,6 @@ SPEC = importlib.util.spec_from_file_location("release_ci_check", REPO / "script
 CHECK = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(CHECK)
 
-PULL_REQUEST_ONLY = {"Pull-request title", "Dependency review"}
-
-
 MAIN_SUITE = 11
 
 
@@ -76,7 +73,7 @@ class RequiredSet(unittest.TestCase):
     def test_it_is_the_required_column_of_the_document(self):
         text = (REPO / "docs/repository-settings.md").read_text()
         rows = re.findall(r"^\| `[a-z0-9-]+` \| ([^|]+?) \| [^|]+ \| yes\b", text, re.MULTILINE)
-        self.assertEqual(sorted(CHECK.REQUIRED), sorted(set(rows) - PULL_REQUEST_ONLY))
+        self.assertEqual(sorted(CHECK.REQUIRED), sorted(set(rows)))
 
     def test_the_publications_are_not_required(self):
         self.assertFalse([name for name in CHECK.REQUIRED if "CodeQL" in name or "Qlty" in name])
@@ -108,7 +105,7 @@ class Verdict(unittest.TestCase):
         self.assertFalse(waited([all_green() + [run_of("Advisory audit", conclusion="failure")]]))
 
     def test_a_check_of_another_app_does_not_count(self):
-        self.assertFalse(waited([replaced("Secrets scan", run_of("Secrets scan", app="someone-else"))]))
+        self.assertFalse(waited([replaced("Security policy", run_of("Security policy", app="someone-else"))]))
 
 
 class Pages(unittest.TestCase):

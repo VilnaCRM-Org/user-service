@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Size the mutation matrix of the `Tests` workflow (architecture-delivery.md DD-09).
+# Size the mutation matrix of `scheduled.yml` (architecture-delivery.md DD-09).
 #
 # Usage: mutation-plan.sh >> "$GITHUB_OUTPUT"
 # Reads EVENT_NAME and BASE_REF. On a pull request it counts the mutants of the changed code

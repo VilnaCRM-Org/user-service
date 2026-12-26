@@ -45,27 +45,12 @@ jobs:
           fi
           bash "$script" >> "$GITHUB_OUTPUT"
 
-  format-check:
-    name: Formatting check
-    needs: changes
-    if: needs.changes.outputs.code == 'true'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions-rust-lang/setup-rust-toolchain@a188e68d0fd2bd36ad51dccb2b07ba6e75105f30 # v2.0.1
-        with:
-          cache: false
-      - run: make format-check
-
   static-analysis:
     name: Static analysis
     needs: changes
     if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -78,7 +63,24 @@ jobs:
         with:
           tool: clippy-sarif@0.8.0
           fallback: cargo-binstall
-      - run: make static-analysis
+      - uses: taiki-e/install-action@cfdb7ed4ccc7c7dce37759eae89dc5674b469b39 # v2.90.3
+        with:
+          tool: cargo-shear@1.14.0
+          fallback: none
+      - name: Formatting
+        run: make format-check
+      - name: Manifest and lock file
+        if: ${{ !cancelled() }}
+        run: make validate-manifest
+      - name: Unused dependencies
+        if: ${{ !cancelled() }}
+        run: make unused-dependencies
+      - name: Static analysis
+        if: ${{ !cancelled() }}
+        run: make static-analysis
+      - name: Complexity limits
+        if: ${{ !cancelled() }}
+        run: make complexity
       - if: ${{ !cancelled() }}
         run: make static-analysis-sarif
       - if: ${{ !cancelled() }}
@@ -140,74 +142,32 @@ jobs:
           sarif_file: target/sarif/clippy.sarif
           category: clippy
 
-  complexity:
-    name: Complexity limits
+  crate-checks:
+    name: Crate checks
     needs: changes
     if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # NFR40: a key of its own, saved on main and, scoped to the pull-request ref, on pull requests. Each crate built alone with each feature, and
+      # --all-targets --all-features, need third-party units that the workspace build of static-analysis, the saver of check, does not produce.
       - uses: actions-rust-lang/setup-rust-toolchain@a188e68d0fd2bd36ad51dccb2b07ba6e75105f30 # v2.0.1
         with:
-          cache-shared-key: check
-          cache-save-if: false
-      - run: make complexity
-
-  architecture:
-    name: Architecture boundaries
-    needs: changes
-    if: needs.changes.outputs.code == 'true'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions-rust-lang/setup-rust-toolchain@a188e68d0fd2bd36ad51dccb2b07ba6e75105f30 # v2.0.1
-        with:
-          cache-shared-key: xtask
-          cache-save-if: ${{ github.ref == 'refs/heads/main' || github.event_name == 'pull_request' }}
-      - run: make architecture
-
-  manifest:
-    name: Manifest and lock validation
-    needs: changes
-    if: needs.changes.outputs.code == 'true'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions-rust-lang/setup-rust-toolchain@a188e68d0fd2bd36ad51dccb2b07ba6e75105f30 # v2.0.1
-        with:
-          cache: false
-      - run: make validate-manifest
-
-  crate-isolation:
-    name: Crate isolation
-    needs: changes
-    if: needs.changes.outputs.code == 'true'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      # NFR40: a key of its own, saved on main and, scoped to the pull-request ref, on pull requests. Each crate built alone with each feature needs third-party
-      # units that the workspace build of static-analysis, the saver of check, does not produce.
-      - uses: actions-rust-lang/setup-rust-toolchain@a188e68d0fd2bd36ad51dccb2b07ba6e75105f30 # v2.0.1
-        with:
-          cache-shared-key: crate-isolation
+          cache-shared-key: crate-checks
           cache-save-if: ${{ github.ref == 'refs/heads/main' || github.event_name == 'pull_request' }}
       - uses: taiki-e/install-action@cfdb7ed4ccc7c7dce37759eae89dc5674b469b39 # v2.90.3
         with:
           tool: cargo-hack@0.6.46
           fallback: none
-      - run: |
+      - uses: taiki-e/install-action@cfdb7ed4ccc7c7dce37759eae89dc5674b469b39 # v2.90.3
+        with:
+          tool: sqlx-cli@0.9.0
+          fallback: cargo-binstall
+      - name: Crate isolation
+        run: |
           set -o pipefail
           mkdir -p target
           make check-crate-isolation 2>&1 | tee target/crate-isolation.log
@@ -219,27 +179,9 @@ jobs:
             echo "Third-party crates compiled: ${count}"
           fi
 
-  query-metadata:
-    name: Persistence query metadata
-    needs: changes
-    if: needs.changes.outputs.code == 'true'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      # NFR40: a key of its own, saved on main and, scoped to the pull-request ref, on pull requests. --all-targets --all-features also builds the dev-dependencies,
-      # which the service build of check-requirements, the saver of service-debug, does not produce.
-      - uses: actions-rust-lang/setup-rust-toolchain@a188e68d0fd2bd36ad51dccb2b07ba6e75105f30 # v2.0.1
-        with:
-          cache-shared-key: query-metadata
-          cache-save-if: ${{ github.ref == 'refs/heads/main' || github.event_name == 'pull_request' }}
-      - uses: taiki-e/install-action@cfdb7ed4ccc7c7dce37759eae89dc5674b469b39 # v2.90.3
-        with:
-          tool: sqlx-cli@0.9.0
-          fallback: cargo-binstall
-      - run: |
+      - name: Persistence query metadata
+        if: ${{ !cancelled() }}
+        run: |
           set -o pipefail
           mkdir -p target
           make validate-sqlx-metadata 2>&1 | tee target/query-metadata.log
@@ -253,56 +195,34 @@ jobs:
       - if: ${{ failure() }}
         run: docker compose logs --no-color
 
-  check-requirements:
-    name: Configuration check
+  service-checks:
+    name: Service checks
     needs: changes
     if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: actions-rust-lang/setup-rust-toolchain@a188e68d0fd2bd36ad51dccb2b07ba6e75105f30 # v2.0.1
         with:
-          cache-shared-key: service-debug
+          cache-shared-key: service-checks
           cache-save-if: ${{ github.ref == 'refs/heads/main' || github.event_name == 'pull_request' }}
-      - run: make check-requirements
-
-  dependency-policy:
-    name: Dependency policy
-    needs: changes
-    if: needs.changes.outputs.code == 'true'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions-rust-lang/setup-rust-toolchain@a188e68d0fd2bd36ad51dccb2b07ba6e75105f30 # v2.0.1
-        with:
-          cache: false
-      - uses: taiki-e/install-action@cfdb7ed4ccc7c7dce37759eae89dc5674b469b39 # v2.90.3
-        with:
-          tool: cargo-deny@0.20.2
-          fallback: none
-      - run: make check-security
-
-  unused-dependencies:
-    name: Unused dependencies
-    needs: changes
-    if: needs.changes.outputs.code == 'true'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions-rust-lang/setup-rust-toolchain@a188e68d0fd2bd36ad51dccb2b07ba6e75105f30 # v2.0.1
-        with:
-          cache: false
-      - uses: taiki-e/install-action@cfdb7ed4ccc7c7dce37759eae89dc5674b469b39 # v2.90.3
-        with:
-          tool: cargo-shear@1.14.0
-          fallback: none
-      - run: make unused-dependencies
+      # Pooler safety, migration lint, the stack greps, no-legacy, secret isolation, flags lint, gate lanes, chart tests,
+      # promtool and route drift. PyYAML reads the workflows for the secret-isolation check.
+      - run: python3 -c 'import yaml' 2>/dev/null || sudo apt-get install --yes --no-install-recommends python3-yaml
+      - name: Architecture boundaries
+        run: make architecture
+      - name: Architecture model
+        if: ${{ !cancelled() }}
+        run: make validate-architecture-model
+      - name: Configuration check
+        if: ${{ !cancelled() }}
+        run: make check-requirements
+      - name: Contract snapshots
+        if: ${{ !cancelled() }}
+        run: make validate-contract-snapshots
+      - name: Service checks
+        if: ${{ !cancelled() }}
+        run: make service-checks

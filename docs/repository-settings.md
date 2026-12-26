@@ -22,109 +22,76 @@ A service that adds pull-request workflows of its own lists their jobs in a seco
 
 Every pull-request workflow runs on pull requests to `main` and on pushes to `main`. The tables name every job by its id, with the check name that GitHub shows in brackets. Mark the jobs in the column "Required" as required status checks of the branch protection of `main`.
 
-A job that is skipped counts as passing for a required check. This is intended for a documentation-only change: jobs that depend on the change detection (the "code" jobs) are skipped for a documentation-only change. Every job is a "code" job except the `changes` job itself and `secrets-scan`, `lint-repo`, `invariants`, `docs-check`, `title` and `validate-configuration`, which run for every change. The job `title` is also skipped for Dependabot pull requests and for pull requests labelled `template_sync`. A job that has nothing to do reports why in its log.
+A job that is skipped counts as passing for a required check. This is intended for a documentation-only change: the jobs that depend on the change detection (the "code" jobs) are skipped for it. The jobs `repository-checks`, `security-policy`, `cargo-audit`, `change-control` and `changes` run for every change; the two contract diffs of `change-control` are steps that a documentation-only change skips. The title step is also skipped for Dependabot pull requests and for pull requests labelled `template_sync`.
 
-The `changes` job of each workflow is a required check too, under a name of its own ("Changes (Quality)", "Changes (Tests)" and so on). This is what makes a failure of the change detection block the merge: when `changes` fails or is cancelled, every code job that needs it is skipped, and the skipped jobs would count as passing, so the red `changes` check is the only signal left. The names are unique because a required check is matched by name: seven checks called "Changes" would all be satisfied by any one of them.
+A draft runs the fast checks, the tests, the image scan and every security check. The slow jobs `e2e-tests`, `schemathesis` and `smoke-load-tests` fail at once on a draft instead of being skipped, because a skipped required check would let the pull request merge. "Ready for review" starts them (`ready_for_review` of `tests.yml`).
 
-The matrix jobs have an aggregator job with a fixed name. The aggregator is the required check, because the names of the matrix jobs depend on the number of shards and groups: mark the aggregator, never a matrix job. The Makefile tests (Bats, G16) have no pull-request job since the owner decision of 2026-12-20; `make bats` runs them on demand.
+Short checks that use the same tools share one job, with one step per check. A step runs also when an earlier one failed, so one run names every failing gate. The name of the failing step says which gate it was.
+
+The `changes` job of a workflow is a required check too, under a name of its own ("Changes (Quality)", "Changes (Tests)", "Changes (Security)"). When `changes` fails or is cancelled, every code job that needs it is skipped, and the skipped jobs would count as passing, so the red `changes` check is the only signal left. The names are unique because a required check is matched by name.
+
+The matrix jobs have an aggregator job with a fixed name. The aggregator is the required check, because the names of the matrix jobs depend on the number of shards: mark the aggregator, never a matrix job. Mutation testing (G15) and the Makefile tests (Bats, G16) have no pull-request job; `scheduled.yml` runs them every night on `main` (see [Nightly runs](operations.md#nightly-runs)).
+
+A pull request that is ready for review has at most 25 jobs. Add a short check as a step of an existing job, not as a job.
 
 ### `quality.yml` (Quality)
 
 | Job | Check name | Gate | Required |
 | --- | --- | --- | --- |
 | `changes` | Changes (Quality) | none (decides which jobs run) | yes |
-| `format-check` | Formatting check | G1 | yes |
-| `static-analysis` | Static analysis | G2 | yes |
+| `static-analysis` | Static analysis | G1, G5, G8, G2, G3 | yes |
 | `clippy-sarif-upload` | Static-analysis findings upload | none (publication) | no |
-| `complexity` | Complexity limits | G3 | yes |
-| `architecture` | Architecture boundaries | G4 | yes |
-| `manifest` | Manifest and lock validation | G5 | yes |
-| `crate-isolation` | Crate isolation | G29 | yes |
-| `query-metadata` | Persistence query metadata | G30 | yes |
-| `check-requirements` | Configuration check | G6 | yes |
-| `dependency-policy` | Dependency policy | G7 | yes |
-| `unused-dependencies` | Unused dependencies | G8 | yes |
+| `crate-checks` | Crate checks | G29, G30 | yes |
+| `service-checks` | Service checks | G4, G27, G6, G17 and `make service-checks`: pooler safety, migration lint, the stack greps, no-legacy, secret isolation, flags lint, gate lanes, chart tests, promtool, route drift | yes |
 
 ### `tests.yml` (Tests)
 
-The production image and the Schemathesis fixtures image are built once per run (`build-image`, `build-fixtures-image`) and passed to the jobs that run them (`image-scan`, `schemathesis` and the four `smoke-load-tests-shard` jobs, which `smoke-load-tests` aggregates) as the workflow artifacts `prod-image` and `fixtures-image`, which are loaded with `docker load`. This is why those three jobs live in `tests.yml` and not in `security.yml`, `contracts.yml` and `load-tests.yml`.
+The production image and the Schemathesis fixtures image are built once per run (`image-scan`, which also scans the first one, and `build-fixtures-image`) and passed to the jobs that run them (`schemathesis` and the four `smoke-load-tests-shard` jobs, which `smoke-load-tests` aggregates) as the workflow artifacts `prod-image` and `fixtures-image`, which are loaded with `docker load`.
 
 | Job | Check name | Gate | Required |
 | --- | --- | --- | --- |
 | `changes` | Changes (Tests) | none | yes |
-| `tests` | Tests and coverage | G11, G12, G14 | yes |
+| `tests` | Tests and coverage | G11, G12, G14, and `make schema-compat` when a pull request changes `migrations/` | yes |
 | `e2e-tests` | End-to-end tests | G13 | yes |
-| `build-image` | Production image build | none (builds the production image once for the jobs below) | yes |
-| `build-fixtures-image` | Fixtures image build | none (builds the Schemathesis seed image once) | yes |
-| `image-scan` | Production-image scan | G10 | yes |
+| `image-scan` | Production-image scan | G10 (builds the production image once for the jobs below) | yes |
+| `build-fixtures-image` | Fixtures image build | none (builds the Schemathesis seed image once) | no (`schemathesis` fails without the image) |
 | `schemathesis` | Schemathesis | G21 | yes |
 | `smoke-load-tests-shard` | Smoke load tests (shard 1/4) to (shard 4/4) | G22 | no (its result is required through the next row) |
 | `smoke-load-tests` | Smoke load tests | G22 | yes (passes when the four shards pass) |
-
-### `contracts.yml` (Contracts)
-
-| Job | Check name | Gate | Required |
-| --- | --- | --- | --- |
-| `changes` | Changes (Contracts) | none | yes |
-| `contract-snapshots` | Contract snapshots | G17 | yes |
-| `openapi-lint` | OpenAPI lint | G18 | yes |
 
 ### `change-control.yml` (Change control)
 
 | Job | Check name | Gate | Required |
 | --- | --- | --- | --- |
-| `changes` | Changes (Change control) | none | yes |
-| `title` | Pull-request title | G28 | yes |
-| `validate-configuration` | Protected configuration | G25 | yes |
-| `openapi-diff` | OpenAPI breaking changes | G19 | yes |
-| `graphql-diff` | GraphQL breaking changes | G20 | yes |
-
-### `load-tests.yml` (Load tests)
-
-| Job | Check name | Gate | Required |
-| --- | --- | --- | --- |
-| `changes` | Changes (Load tests) | none | yes |
-| `lint-load-tests` | Load-script lint | G24 | yes |
+| `change-control` | Change control | G28 (title), G25 (protected configuration), G19 (OpenAPI diff), G20 (GraphQL diff) | yes |
 
 ### `security.yml` (Security)
 
 | Job | Check name | Gate | Required |
 | --- | --- | --- | --- |
 | `changes` | Changes (Security) | none | yes |
-| `secrets-scan` | Secrets scan | G9 | yes |
+| `security-policy` | Security policy | G9 (secrets scan), G7 (dependency policy) | yes |
 | `codeql` | CodeQL | none (publication) | no |
 
 ### `repository.yml` (Repository)
 
 | Job | Check name | Gate | Required |
 | --- | --- | --- | --- |
-| `changes` | Changes (Repository) | none | yes |
-| `lint-repo` | Repository lint | G23 | yes |
-| `invariants` | Repository invariants | G31 | yes |
-| `docs-check` | Documentation drift | G26 | yes |
-| `architecture-model` | Architecture model | G27 | yes |
-
-### `service.yml` (Service)
-
-| Job | Check name | Gate | Required |
-| --- | --- | --- | --- |
-| `changes` | Changes (Service) | none | yes |
-| `service-checks` | Service checks | `make service-checks`: pooler safety, migration lint, the stack greps, no-legacy, secret isolation, flags lint, gate lanes, chart tests, promtool, route drift | yes |
+| `repository-checks` | Repository checks | G23, G31, G18, G24, G26 | yes |
 
 ### `supply-chain.yml` (Supply chain)
 
 | Job | Check name | Gate | Required |
 | --- | --- | --- | --- |
-| `dependency-review` | Dependency review | blocks a pull request that adds a vulnerable dependency | yes |
-| `cargo-audit` | Advisory audit | `cargo audit --deny warnings` | yes |
+| `cargo-audit` | Advisory audit | `cargo audit --deny warnings`; on a pull request also the dependency review, which blocks a new vulnerable dependency | yes |
 
 The jobs that are not required have a reason:
 
 - `clippy-sarif-upload` and `codeql` publish findings to code scanning. They are not gates, and they are skipped where code scanning is not available (see [Code scanning](#code-scanning)).
 
-The jobs of `supply-chain.yml` named `dependency-policy` and `secrets-scan` run only on the daily schedule, and `dependency-review` only on pull requests. `cargo-audit` runs on all three.
+The job `daily-policy` of `supply-chain.yml` runs only on the daily schedule. `cargo-audit` runs on pull requests, on pushes and every day.
 
-The workflows `release.yml`, `release-image.yml`, `template-sync-app.yml`, `template-sync-pat.yml`, `coverage.yml` and `scheduled.yml` do not run on pull requests, so they have no status check. A failed scheduled run is a failed workflow run with GitHub's standard notification; an issue is opened automatically only for findings of the weekly image scan (job `image-findings-issue` of `scheduled.yml`, which links to the run and names no finding).
+The workflows `release.yml`, `release-image.yml`, `template-sync-app.yml`, `template-sync-pat.yml`, `coverage.yml`, `scheduled.yml` and `nightly-alert.yml` do not run on pull requests, so they have no status check. When a scheduled run of `scheduled.yml` or `supply-chain.yml` fails, `nightly-alert.yml` opens one issue with the link of the run, or comments on the open one; the next green run closes it. The findings of the weekly image scan have an issue of their own (job `image-findings-issue` of `scheduled.yml`, which links to the run and names no finding).
 
 ## Merging
 
@@ -143,48 +110,23 @@ The branch protection of `main` still requires the checks of the PHP service: `P
    gh api repos/VilnaCRM-Org/user-service/branches/main/protection/required_status_checks > required-checks-before.json
    ```
 
-2. Add the new names next to the old ones, so that the protection never has fewer checks than before. Send the old contexts too (copy them from `required-checks-before.json`); the request replaces the whole list. The new list has the 40 names of the column "Check name" whose "Required" cell says `yes` in the tables above (the matrix jobs are not listed, the aggregator `Smoke load tests` is):
+2. Add the new names next to the old ones, so that the protection never has fewer checks than before. Send the old contexts too (copy them from `required-checks-before.json`); the request replaces the whole list. The new list has the 15 names of the column "Check name" whose "Required" cell says `yes` in the tables above (the matrix jobs are not listed, the aggregator `Smoke load tests` is):
 
    1. Changes (Quality)
-   2. Formatting check
-   3. Static analysis
-   4. Complexity limits
-   5. Architecture boundaries
-   6. Manifest and lock validation
-   7. Crate isolation
-   8. Persistence query metadata
-   9. Configuration check
-   10. Dependency policy
-   11. Unused dependencies
-   12. Changes (Tests)
-   13. Tests and coverage
-   14. End-to-end tests
-   15. Production image build
-   16. Fixtures image build
-   17. Production-image scan
-   18. Schemathesis
-   19. Smoke load tests
-   20. Changes (Contracts)
-   21. Contract snapshots
-   22. OpenAPI lint
-   23. Changes (Change control)
-   24. Pull-request title
-   25. Protected configuration
-   26. OpenAPI breaking changes
-   27. GraphQL breaking changes
-   28. Changes (Load tests)
-   29. Load-script lint
-   30. Changes (Security)
-   31. Secrets scan
-   32. Changes (Repository)
-   33. Repository lint
-   34. Repository invariants
-   35. Documentation drift
-   36. Architecture model
-   37. Changes (Service)
-   38. Service checks
-   39. Dependency review
-   40. Advisory audit
+   2. Static analysis
+   3. Crate checks
+   4. Service checks
+   5. Changes (Tests)
+   6. Tests and coverage
+   7. End-to-end tests
+   8. Production-image scan
+   9. Schemathesis
+   10. Smoke load tests
+   11. Change control
+   12. Changes (Security)
+   13. Security policy
+   14. Repository checks
+   15. Advisory audit
 
    ```bash
    gh api -X PATCH repos/VilnaCRM-Org/user-service/branches/main/protection/required_status_checks \
@@ -193,45 +135,20 @@ The branch protection of `main` still requires the checks of the PHP service: `P
      "strict": true,
      "checks": [
        {"context": "Changes (Quality)"},
-      {"context": "Formatting check"},
-      {"context": "Static analysis"},
-      {"context": "Complexity limits"},
-      {"context": "Architecture boundaries"},
-      {"context": "Manifest and lock validation"},
-      {"context": "Crate isolation"},
-      {"context": "Persistence query metadata"},
-      {"context": "Configuration check"},
-      {"context": "Dependency policy"},
-      {"context": "Unused dependencies"},
-      {"context": "Changes (Tests)"},
-      {"context": "Tests and coverage"},
-      {"context": "End-to-end tests"},
-      {"context": "Production image build"},
-      {"context": "Fixtures image build"},
-      {"context": "Production-image scan"},
-      {"context": "Schemathesis"},
-      {"context": "Smoke load tests"},
-      {"context": "Changes (Contracts)"},
-      {"context": "Contract snapshots"},
-      {"context": "OpenAPI lint"},
-      {"context": "Changes (Change control)"},
-      {"context": "Pull-request title"},
-      {"context": "Protected configuration"},
-      {"context": "OpenAPI breaking changes"},
-      {"context": "GraphQL breaking changes"},
-      {"context": "Changes (Load tests)"},
-      {"context": "Load-script lint"},
-      {"context": "Changes (Security)"},
-      {"context": "Secrets scan"},
-      {"context": "Changes (Repository)"},
-      {"context": "Repository lint"},
-      {"context": "Repository invariants"},
-      {"context": "Documentation drift"},
-      {"context": "Architecture model"},
-      {"context": "Changes (Service)"},
-      {"context": "Service checks"},
-      {"context": "Dependency review"},
-      {"context": "Advisory audit"},
+       {"context": "Static analysis"},
+       {"context": "Crate checks"},
+       {"context": "Service checks"},
+       {"context": "Changes (Tests)"},
+       {"context": "Tests and coverage"},
+       {"context": "End-to-end tests"},
+       {"context": "Production-image scan"},
+       {"context": "Schemathesis"},
+       {"context": "Smoke load tests"},
+       {"context": "Change control"},
+       {"context": "Changes (Security)"},
+       {"context": "Security policy"},
+       {"context": "Repository checks"},
+       {"context": "Advisory audit"},
        {"context": "PHPUnit"}, {"context": "Psalm"}, {"context": "Deptrac"}, {"context": "Behat"}, {"context": "Infection"},
        {"context": "Spectral Lint"}, {"context": "GraphQL Inspector"}, {"context": "symfony-checks"}, {"context": "Workflow lint"}
      ]
@@ -249,7 +166,7 @@ The branch protection of `main` still requires the checks of the PHP service: `P
    gh api repos/VilnaCRM-Org/user-service/branches/main/protection/required_status_checks --jq '.checks[].context' | sort
    ```
 
-   The output has the 40 names of step 2 and none of the PHP ones. Then merge.
+   The output has the 15 names of step 2 and none of the PHP ones. Then merge.
 6. A repository that uses a ruleset instead of the classic protection (Settings, Rules, Rulesets) does the same in the rule "Require status checks to pass": add the new names, wait for green, remove the PHP ones.
 
 To undo, send the contents of `required-checks-before.json` back with the same `PATCH`.
@@ -271,7 +188,7 @@ A secret that a repository stores for all workflows is readable by any workflow 
 
 ## Release identity
 
-`release.yml` pushes a release commit and a tag to `main` with the token of a GitHub App, and then starts `release-image.yml` for the tag. That workflow builds the production image natively on `ubuntu-24.04` and `ubuntu-24.04-arm` (the arm runner is free in a public repository and a paid runner in a private one), publishes the index `linux/amd64` + `linux/arm64` to `ghcr.io/<owner>/<repository>:<version>`, signs it keylessly with cosign and attaches a provenance attestation and an SPDX SBOM attestation. It uses no cloud credential; the token of the run needs only `packages: write`. Enable "Read and write permissions" for packages of the repository if your organisation restricts them. **Required setting:** branch protection on `main` must let that App push without a pull request. In this repository the App is `vilnacrm-app`: the ruleset `main reviewed source` must list the `vilnacrm-app` GitHub App in its bypass list (classic branch protection has the equivalent allowance). Without it the release fails at its push with `GH013: Repository rule violations found for refs/heads/main`. The release commit carries `[skip ci]`, so it starts no workflow. Before anything is built, the jobs `await-ci` and `verify-ci` of `release-image.yml` run `scripts/service/release-ci-check.py`: for a release commit (only `CHANGELOG.md`, `Cargo.toml` and `Cargo.lock` changed, and in the last two only the version of the workspace) it reads the check runs of the parent commit, otherwise those of the tagged commit, and requires every check that the tables above mark "Required", from a push run on `main`, except `Pull-request title` and `Dependency review`, which run only on pull requests. CodeQL is a publication and not part of the set; Qlty is not a check of these workflows. A failed, cancelled or skipped check ends the run at once. A missing or pending check, and a failing API call, is retried: each job waits 40 minutes (a job may run 45), and after the second one the run fails; nothing is then built, pushed or signed. After the cause is fixed (for example by re-running a flaky job on `main`), start `release-image.yml` again for the tag. The two jobs need `actions: read`, `checks: read` and `contents: read` only. Creating the App, its permissions and its two secrets are described in `.github/AUTORELEASE.md`.
+`release.yml` pushes a release commit and a tag to `main` with the token of a GitHub App, and then starts `release-image.yml` for the tag. That workflow builds the production image natively on `ubuntu-24.04` and `ubuntu-24.04-arm` (the arm runner is free in a public repository and a paid runner in a private one), publishes the index `linux/amd64` + `linux/arm64` to `ghcr.io/<owner>/<repository>:<version>`, signs it keylessly with cosign and attaches a provenance attestation and an SPDX SBOM attestation. It uses no cloud credential; the token of the run needs only `packages: write`. Enable "Read and write permissions" for packages of the repository if your organisation restricts them. **Required setting:** branch protection on `main` must let that App push without a pull request. In this repository the App is `vilnacrm-app`: the ruleset `main reviewed source` must list the `vilnacrm-app` GitHub App in its bypass list (classic branch protection has the equivalent allowance). Without it the release fails at its push with `GH013: Repository rule violations found for refs/heads/main`. The release commit carries `[skip ci]`, so it starts no workflow. Before anything is built, the jobs `await-ci` and `verify-ci` of `release-image.yml` run `scripts/service/release-ci-check.py`: for a release commit (only `CHANGELOG.md`, `Cargo.toml` and `Cargo.lock` changed, and in the last two only the version of the workspace) it reads the check runs of the parent commit, otherwise those of the tagged commit, and requires every check that the tables above mark "Required", from a push run on `main`. CodeQL is a publication and not part of the set; Qlty is not a check of these workflows. A failed, cancelled or skipped check ends the run at once. A missing or pending check, and a failing API call, is retried: each job waits 40 minutes (a job may run 45), and after the second one the run fails; nothing is then built, pushed or signed. After the cause is fixed (for example by re-running a flaky job on `main`), start `release-image.yml` again for the tag. The two jobs need `actions: read`, `checks: read` and `contents: read` only. Creating the App, its permissions and its two secrets are described in `.github/AUTORELEASE.md`.
 
 Without the App and its secrets the release job succeeds with a notice and nothing is released.
 
@@ -281,7 +198,7 @@ Without the App and its secrets the release job succeeds with a notice and nothi
 
 ## Review App
 
-`.coderabbit.yaml` configures the CodeRabbit review bot with the request-changes workflow (`reviews.request_changes_workflow: true`: the bot approves the pull request only once its comments are resolved). The file takes effect only once the CodeRabbit GitHub App is installed on the repository or its organisation; without the App the file is inert: no workflow step acts on its settings. The job `lint-repo` lints it like every YAML file, and the FR97 test below pins its content when the Bats suite runs (`make bats`, on demand); no pull-request job runs it since 2026-12-20.
+`.coderabbit.yaml` configures the CodeRabbit review bot with the request-changes workflow (`reviews.request_changes_workflow: true`: the bot approves the pull request only once its comments are resolved). The file takes effect only once the CodeRabbit GitHub App is installed on the repository or its organisation; without the App the file is inert: no workflow step acts on its settings. The job `repository-checks` lints it like every YAML file, and the FR97 test below pins its content when the Bats suite runs (every night on `main`, or `make bats`).
 
 The file is the PHP template's `.coderabbit.yaml` unchanged (FR97). The test "FR97: .coderabbit.yaml is the PHP template file with the request-changes workflow" of `make_general.bats` fails when the file is missing, when the line `request_changes_workflow: true` is not under `reviews:`, or when the file's SHA-256 differs from that of the PHP template's file. Change the file only together with the PHP template, and the hash in the test with it.
 
@@ -305,8 +222,8 @@ Create these five labels. The workflows read the first three by name.
 
 | Label | Purpose |
 | --- | --- |
-| `approved-config-change` | a maintainer approves a change to protected configuration; without it the job `validate-configuration` fails |
-| `approved-breaking-change` | a maintainer approves a breaking change of the REST or GraphQL contract; without it the jobs `openapi-diff` and `graphql-diff` fail |
+| `approved-config-change` | a maintainer approves a change to protected configuration; without it the job `change-control` fails |
+| `approved-breaking-change` | a maintainer approves a breaking change of the REST or GraphQL contract; without it the job `change-control` fails |
 | `template_sync` | marks the pull requests opened by template sync and exempts them from the title check; the sync action creates it when it is missing |
 | `bug` | applied by the bug-report issue template |
 | `enhancement` | applied by the feature-request issue template |

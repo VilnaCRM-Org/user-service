@@ -39,15 +39,25 @@ WORKFLOWS = Path(".github/workflows")
 CI_LANES = {
     "tests.yml": ("pull_request", ("tests-with-coverage", "doc-tests", "e2e-tests", "image-scan", "schemathesis-validate",
                                    "smoke-load-tests")),
-    "load-tests.yml": ("pull_request", ("lint-load-tests",)),
-    "service.yml": ("pull_request", ("service-checks",)),
-    "contracts.yml": ("pull_request", ("validate-contract-snapshots", "validate-openapi-spec")),
+    "quality.yml": ("pull_request", ("service-checks", "validate-contract-snapshots")),
+    "repository.yml": ("pull_request", ("lint-load-tests", "validate-openapi-spec")),
     "change-control.yml": ("pull_request", ("openapi-diff", "graphql-diff")),
-    "scheduled.yml": ("schedule", ("integration-tests-pooler", "restart-load-test")),
+    "scheduled.yml": ("schedule", ("integration-tests-pooler", "restart-load-test", "mutation-tests", "bats")),
 }
 CHANGED = "needs.changes.outputs.code == 'true'"
 PUSHED = "(github.event_name == 'pull_request' || github.event.before != '0000000000000000000000000000000000000000')"
-CONDITIONS = {"", CHANGED, f"{CHANGED} && {PUSHED}"}
+# In a job with several gates a step also runs after another one failed, and may ask a step of its own job for the change
+# detection. The smoke shards wait for a pull request that is ready; the required job `smoke-load-tests` fails until then.
+RUNS_ON = "!cancelled()"
+DETECTED = "steps.detect.outputs.code == 'true'"
+READY = "!github.event.pull_request.draft"
+# The jobs of the weekly run leave out the nightly start of the same workflow, and nothing else.
+WEEKLY = "github.event.schedule != '30 22 * * *'"
+# The nightly suites run unless they already passed on the same commit of main.
+NIGHTLY = "needs.nightly-plan.outputs.needed == 'true'"
+MUTANTS = "needs.mutation-plan.outputs.count != '0'"
+CONDITIONS = {"", CHANGED, RUNS_ON, f"{RUNS_ON} && {CHANGED}", f"{RUNS_ON} && {DETECTED} && {PUSHED}", f"{CHANGED} && {READY}",
+              WEEKLY, NIGHTLY, MUTANTS}
 # One `make` command whose exit status reaches the step: its arguments, and at most a `tee` (the run shell has pipefail).
 MAKE_LINE = re.compile(r"^make ((?:[\w./=\"$ -])+?)(?: 2>&1 \| tee \S+)?$")
 MARKER = re.compile(r"^\s*(?:\{\{-?\s*/\*\s*)?#?\s*lane:\s*([a-z0-9-]+)", re.MULTILINE)

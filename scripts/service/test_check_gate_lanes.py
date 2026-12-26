@@ -11,6 +11,7 @@ ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = ROOT / "scripts/service/check-gate-lanes.py"
 COPIED = ("Makefile", ".github/workflows", ".github/openapi-spec", "deploy/chart", "tests/deployed-smoke")
 TESTS = ".github/workflows/tests.yml"
+SCHEDULED = ".github/workflows/scheduled.yml"
 E2E = r"^( +)- run: make e2e-tests$"
 CASES = (
     ("an ignored exit status", TESTS, E2E, r"\1- run: make e2e-tests || true"),
@@ -20,6 +21,8 @@ CASES = (
     ("a dry run", TESTS, E2E, r"\1- run: make -n e2e-tests"),
     ("a path filter", TESTS, r"^  pull_request:\n", "  pull_request:\n    paths: [docs/**]\n"),
     ("a lane removed from the list", "tests/deployed-smoke/lanes.txt", r"^ci tests.yml:e2e-tests\n", ""),
+    ("a nightly suite that does not run", SCHEDULED, r"^( +)- run: make bats .*$", r"\1- run: echo"),
+    ("a mutation shard that is switched off", SCHEDULED, r"count != '0'", "count == '0'"),
     ("a target removed from make ci", "Makefile", r"^(CI_TESTS_TARGETS :=.*) e2e-tests", r"\1"),
 )
 
