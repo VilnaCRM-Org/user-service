@@ -784,7 +784,7 @@ Every job that compiles Rust code or builds an image restores a cache that a run
 
 `scheduled.yml` runs the mutation shards and the six Bats groups on `main` every night at 22:30 UTC, when `main` changed since both suites last passed, and when it is started by hand (Actions, "Scheduled verification", "Run workflow"). `scripts/ci/nightly-plan.sh` makes that decision. The weekly run (Monday 04:23 UTC) keeps the clean bootstrap, the security gates, code scanning, the dev container, the pooler, the image runtime, the database isolation and the restart under load.
 
-A failed scheduled run opens one issue "Scheduled run failed: <run>" (`nightly-alert.yml`, `scripts/ci/nightly-alert.sh`); it also watches `supply-chain.yml` and `template-sync-app.yml`. A later failure adds a comment, and the next green run closes the issue. To handle one, open the linked run, fix the cause in a pull request and start the workflow by hand after the merge. The nightly and the weekly run have separate issues.
+A failed scheduled run opens one issue `Scheduled run failed: <run>` (`nightly-alert.yml`, `scripts/ci/nightly-alert.sh`); it also watches `supply-chain.yml` and `template-sync-app.yml`. A later failure adds a comment, and the next green run closes the issue. To handle one, open the linked run, fix the cause in a pull request and start the workflow by hand after the merge. The nightly and the weekly run have separate issues.
 
 The Bats suite was in no scheduled run between 2026-12-20 and 2026-12-26. The measurements below that name Bats jobs describe the runs before that.
 
