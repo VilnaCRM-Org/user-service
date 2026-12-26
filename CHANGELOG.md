@@ -2,6 +2,15 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## v2.12.0 (2026-12-26)
+
+### Features
+
+- **#621:** add stricter request limits (#631) (b291477)
+
+
+- - -
+
 ## v2.11.1 (2026-12-26)
 
 ### Bug Fixes
