@@ -91,7 +91,7 @@ The jobs that are not required have a reason:
 
 The job `daily-policy` of `supply-chain.yml` runs only on the daily schedule. `cargo-audit` runs on pull requests, on pushes and every day.
 
-The workflows `release.yml`, `release-image.yml`, `template-sync-app.yml`, `template-sync-pat.yml`, `coverage.yml`, `scheduled.yml` and `nightly-alert.yml` do not run on pull requests, so they have no status check. When a scheduled run of `scheduled.yml`, `supply-chain.yml` or `template-sync-app.yml` fails, `nightly-alert.yml` opens one issue with the link of the run, or comments on the open one; the next green run closes it. The findings of the weekly image scan have an issue of their own (job `image-findings-issue` of `scheduled.yml`, which links to the run and names no finding).
+The workflows `release.yml`, `release-image.yml`, `template-sync-app.yml`, `template-sync-pat.yml`, `coverage.yml`, `scheduled.yml` and `nightly-alert.yml` do not run on pull requests, so they have no status check. When a scheduled run of `scheduled.yml`, `supply-chain.yml` or `template-sync-app.yml` fails, `nightly-alert.yml` opens one issue with the link of the run, or comments on the open one; the next green run closes it, except the issue of the nightly run. The findings of the weekly image scan have an issue of their own (job `image-findings-issue` of `scheduled.yml`, which links to the run and names no finding).
 
 ## Merging
 

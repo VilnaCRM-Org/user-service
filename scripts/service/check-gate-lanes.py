@@ -56,7 +56,7 @@ CONDITIONS = {"", CHANGED, RUNS_ON}
 # failed need and fail on a draft; the scheduled lanes belong to the weekly or the nightly start of their workflow.
 DIFF = f"{RUNS_ON} && steps.detect.outputs.code == 'true' && {PUSHED}"
 WEEKLY = "github.event.schedule != '30 22 * * *'"
-NIGHTLY = "needs.nightly-plan.outputs.needed == 'true'"
+NIGHTLY = "needs.nightly-plan.outputs.bats == 'true'"
 LANE_CONDITIONS = {
     "change-control.yml:openapi-diff": {DIFF},
     "change-control.yml:graphql-diff": {DIFF},

@@ -7,7 +7,7 @@ on:
   schedule:
     # Weekly: everything except the mutation and Bats suites.
     - cron: '23 4 * * 1'
-    # Nightly: the mutation and Bats suites, when main changed since they last passed.
+    # Nightly: a rotating part of the mutation suite and the Bats suite; what passed on the same commit is left out.
     - cron: '30 22 * * *'
   workflow_dispatch:
 
@@ -165,23 +165,25 @@ jobs:
       contents: read
       actions: read
     outputs:
-      needed: ${{ steps.plan.outputs.needed }}
+      bats: ${{ steps.plan.outputs.bats }}
+      passed: ${{ steps.plan.outputs.passed }}
     steps:
       - name: Check out the repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      - name: Look for an earlier green run of this commit
+      - name: Look for what already passed on this commit
         id: plan
         env:
           GH_TOKEN: ${{ github.token }}
         run: scripts/ci/nightly-plan.sh >> "$GITHUB_OUTPUT"
 
+  # The whole scope cannot be mutated in one run: mutation-plan.sh splits it into parts of at most 30 mutants and
+  # picks 24 of them by the night, so consecutive nights cover the scope in rounds. Parts that passed on this commit are left out.
   mutation-plan:
     name: Mutation plan
     needs: nightly-plan
-    if: ${{ needs.nightly-plan.outputs.needed == 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     outputs:
@@ -211,6 +213,7 @@ jobs:
         env:
           EVENT_NAME: ${{ github.event_name }}
           BASE_REF: ${{ github.base_ref }}
+          PASSED_PARTS: ${{ needs.nightly-plan.outputs.passed }}
         run: |
           mkdir -p target
           scripts/ci/mutation-plan.sh 2> >(tee target/mutation-plan.log >&2) >> "$GITHUB_OUTPUT"
@@ -233,6 +236,8 @@ jobs:
     timeout-minutes: 45
     strategy:
       fail-fast: false
+      # Up to 24 shards a run, 8 at a time, so that the run does not take every runner.
+      max-parallel: 8
       matrix:
         include: ${{ fromJSON(needs.mutation-plan.outputs.shards) }}
     steps:
@@ -315,7 +320,7 @@ jobs:
   mutation-tests:
     name: Mutation tests
     needs: [nightly-plan, mutation-plan, mutation-shard]
-    if: ${{ always() && needs.nightly-plan.result != 'skipped' && needs.nightly-plan.outputs.needed != 'false' }}
+    if: ${{ always() && needs.nightly-plan.result != 'skipped' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -822,7 +827,7 @@ jobs:
   bats-group:
     name: 'Bats: ${{ matrix.group }}'
     needs: nightly-plan
-    if: ${{ needs.nightly-plan.outputs.needed == 'true' }}
+    if: ${{ needs.nightly-plan.outputs.bats == 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     strategy:
@@ -901,7 +906,7 @@ jobs:
   bats:
     name: Makefile tests (Bats)
     needs: [nightly-plan, bats-group]
-    if: ${{ always() && needs.nightly-plan.result != 'skipped' && needs.nightly-plan.outputs.needed != 'false' }}
+    if: ${{ always() && needs.nightly-plan.result != 'skipped' && needs.nightly-plan.outputs.bats != 'false' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:

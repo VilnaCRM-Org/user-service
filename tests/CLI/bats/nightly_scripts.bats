@@ -1,6 +1,6 @@
 #!/usr/bin/env bats
-# Tests of the two scripts of the nightly run: nightly-plan.sh (run the mutation and Bats suites only when main
-# changed since they passed) and nightly-alert.sh (one open issue for each failing scheduled run), and of the rule
+# Tests of the two scripts of the nightly run: nightly-plan.sh (leave out what already passed
+# on this commit) and nightly-alert.sh (one open issue for each failing scheduled run), and of the rule
 # of check-invariants.sh that lets the job nightly-alert write issues. A stand-in for gh answers from
 # files and records its calls; nothing reads the network.
 
@@ -30,7 +30,7 @@ jq -r "$2" <<<"${answer}"
 EOF
   chmod +x "${bin}/gh"
   runs='{"workflow_runs":[{"id":7}]}'
-  passed="$(jobs_of success)"
+  passed="$(jobs_of success success success)"
   issues='[{"number":3,"title":"Scheduled run failed: Weekly verification"},{"number":12,"title":"Scheduled run failed: Nightly verification"}]'
   export CALLS="${calls}" PATH="${bin}:${PATH}"
   export GITHUB_REPOSITORY=o/r GITHUB_SHA=abc GITHUB_EVENT_NAME=schedule
@@ -41,10 +41,14 @@ teardown() {
   restore_planted
 }
 
-# The jobs of a run whose two suites ended with the given conclusion, under the names that scheduled.yml gives them.
+# The jobs of a run: the mutation parts and the Bats suite, under the names that scheduled.yml gives them, each with the
+# given conclusion: jobs_of <part 0/3> <part 1/3> <Bats>.
 jobs_of() {
-  sed -nE '/^  (mutation-tests|bats):$/,/^    name: /s/^    name: (.*)$/\1/p' "${REPO_ROOT}/.github/workflows/scheduled.yml" |
-    jq -Rn --arg conclusion "$1" '{jobs: [inputs | {name: ., conclusion: $conclusion}]}'
+  local shard bats
+  shard="$(sed -nE '/^  mutation-shard:$/,/^    name: /s/^    name: (.*)\$\{\{ matrix\.shard \}\}$/\1/p' "${REPO_ROOT}/.github/workflows/scheduled.yml")"
+  bats="$(sed -nE '/^  bats:$/,/^    name: /s/^    name: (.*)$/\1/p' "${REPO_ROOT}/.github/workflows/scheduled.yml")"
+  jq -n --arg shard "${shard}" --arg bats "${bats}" --args \
+    '{jobs: [{name: "\($shard)0/3", conclusion: $ARGS.positional[0]}, {name: "\($shard)1/3", conclusion: $ARGS.positional[1]}, {name: $bats, conclusion: $ARGS.positional[2]}]}' "$@"
 }
 
 plan() {
@@ -56,23 +60,25 @@ alert() {
   run env "$@" "${REPO_ROOT}/scripts/ci/nightly-alert.sh"
 }
 
-@test "nightly-plan: a commit whose suites passed is not tested again" {
+@test "nightly-plan: what passed on this commit is not tested again, each mutation part for itself" {
   plan RUNS="${runs}" JOBS="${passed}"
-  assert_output 'needed=false'
+  assert_output $'bats=false\npassed=0/3 1/3'
+  plan RUNS="${runs}" JOBS="$(jobs_of success failure failure)"
+  assert_output $'bats=true\npassed=0/3'
 }
 
-@test "nightly-plan: a green run without the suites, no run and an unreadable answer give needed=true" {
-  plan RUNS="${runs}" JOBS="$(jobs_of skipped)"
-  assert_output 'needed=true'
+@test "nightly-plan: a run without the suites, no run and an unreadable answer leave nothing out" {
+  plan RUNS="${runs}" JOBS="$(jobs_of skipped skipped skipped)"
+  assert_output $'bats=true\npassed='
   plan RUNS=
-  assert_output 'needed=true'
+  assert_output $'bats=true\npassed='
   plan RUNS_STATUS=1
-  assert_output 'needed=true'
+  assert_output $'bats=true\npassed='
 }
 
-@test "nightly-plan: a run started by hand always runs the suites" {
+@test "nightly-plan: a run started by hand tests everything" {
   plan GITHUB_EVENT_NAME=workflow_dispatch RUNS="${runs}" JOBS="${passed}"
-  assert_output 'needed=true'
+  assert_output $'bats=true\npassed='
 }
 
 @test "nightly-alert: a failure opens an issue, and the next one comments on it" {
@@ -89,12 +95,19 @@ alert() {
 }
 
 @test "nightly-alert: a success closes the open issue and does nothing without one" {
-  alert ISSUES="${issues}" RUN_CONCLUSION=success
+  alert ISSUES="${issues}" RUN_NAME='Weekly verification' RUN_CONCLUSION=success
   assert_success
   run cat "${calls}"
-  assert_output --partial 'issue close 12'
+  assert_output --partial 'issue close 3'
   : >"${calls}"
   alert ISSUES='[]' RUN_CONCLUSION=success
+  assert_success
+  run cat "${calls}"
+  refute_output --regexp 'issue (create|close|comment)'
+}
+
+@test "nightly-alert: a green night leaves the issue open, because it tested other mutation parts" {
+  alert ISSUES="${issues}" RUN_CONCLUSION=success
   assert_success
   run cat "${calls}"
   refute_output --regexp 'issue (create|close|comment)'

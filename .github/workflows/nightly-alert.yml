@@ -32,7 +32,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          # The title of scheduled.yml says weekly or nightly, so a green night never closes the weekly issue.
+          # The title of scheduled.yml says weekly or nightly, so the two have separate issues.
           RUN_NAME: ${{ github.event.workflow_run.name == 'Scheduled verification' && github.event.workflow_run.display_title || github.event.workflow_run.name }}
           RUN_CONCLUSION: ${{ github.event.workflow_run.conclusion }}
           RUN_URL: ${{ github.event.workflow_run.html_url }}

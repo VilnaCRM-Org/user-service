@@ -2,6 +2,15 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## v2.13.0 (2026-12-26)
+
+### Features
+
+- **#573:** finish the open code of epic E14 (#630) (287e20e)
+
+
+- - -
+
 ## v2.12.0 (2026-12-26)
 
 ### Features

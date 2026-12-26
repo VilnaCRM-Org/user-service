@@ -120,7 +120,8 @@ fn skeleton(query: &str) -> String {
         if matches!(character, '"' | '#') {
             kept.push(' ');
         }
-        rest = rest.get(skipped..).unwrap_or_default();
+        // At least one byte, so the walk ends whatever a length function answers.
+        rest = rest.get(skipped.max(1)..).unwrap_or_default();
     }
     kept
 }
