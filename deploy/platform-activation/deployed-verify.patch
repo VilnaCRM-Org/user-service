@@ -97,16 +97,16 @@ index 00000000..dcdac7c0
 +            gh issue create --title "$title" --body "$body"
 +          fi
 diff --git a/scripts/check-invariants.sh b/scripts/check-invariants.sh
-index acfb40e6..d4e0b87a 100755
+index ab5ebe42..ed2889a8 100755
 --- a/scripts/check-invariants.sh
 +++ b/scripts/check-invariants.sh
 @@ -198,8 +198,8 @@ check_workflow_hygiene() {
    local file=$1 pull_requests=0
    runs_on_pull_requests "${file}" && pull_requests=1
    awk -v exempt_list='release sync' -v scanning_list='codeql clippy-sarif-upload code-scanning' \
--    -v reporting_list='image-findings-issue' \
+-    -v reporting_list='image-findings-issue nightly-alert' \
 -    -v called_list='service-ci.yml service-publish.yml' \
-+    -v reporting_list='image-findings-issue deployed-verify-alert' \
++    -v reporting_list='image-findings-issue nightly-alert deployed-verify-alert' \
 +    -v called_list='service-ci.yml service-publish.yml deployed-verify.yml dispatch-guard.yml' \
      -v pull_requests="${pull_requests}" '
      function out(msg) { print "(a) " FILENAME ": " msg }

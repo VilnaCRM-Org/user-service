@@ -198,7 +198,7 @@ check_workflow_hygiene() {
   local file=$1 pull_requests=0
   runs_on_pull_requests "${file}" && pull_requests=1
   awk -v exempt_list='release sync' -v scanning_list='codeql clippy-sarif-upload code-scanning' \
-    -v reporting_list='image-findings-issue' \
+    -v reporting_list='image-findings-issue nightly-alert' \
     -v called_list='service-ci.yml service-publish.yml' \
     -v pull_requests="${pull_requests}" '
     function out(msg) { print "(a) " FILENAME ": " msg }
@@ -909,7 +909,7 @@ rule_c() {
 # Make targets of the CI-only list of DD-02 and of the scheduled and release workflows: not gates of make ci.
 # Scheduled-only steps are CI-only by the FR66(d) reading of architecture-delivery.md, readings item 11.
 # start-deps: run inside the development container by the dev-container step of DD-02 (FR118).
-ci_only_targets=' ci bootstrap check-commit-message mutation-tests static-analysis-sarif start stop start-deps check-database-isolation image-runtime-test integration-tests-pooler restart-load-test soak-load-tests '
+ci_only_targets=' ci bootstrap check-commit-message mutation-tests static-analysis-sarif start stop start-deps check-database-isolation image-runtime-test integration-tests-pooler restart-load-test soak-load-tests bats '
 # Gates of make ci that the workflows reach without naming them in a make command: the test database through the
 # prerequisites of validate-sqlx-metadata, and the production image through the buildx step (DD-02, S5).
 indirect_targets=' setup-test-db build-prod-image '
@@ -1011,11 +1011,12 @@ rule_d_gates() {
   return 0
 }
 
-# Groups of the matrix of the job bats-group of tests.yml, one per line; the six groups of the architecture when
-# the workflow does not exist yet.
+# Groups of the matrix of the job bats-group of tests.yml, else of scheduled.yml, one per line; the six groups of the
+# architecture when neither workflow has the job.
 bats_groups() {
-  local groups=''
-  if [[ -f .github/workflows/tests.yml ]]; then
+  local groups='' file
+  for file in .github/workflows/tests.yml .github/workflows/scheduled.yml; do
+    [[ -z "${groups}" && -f "${file}" ]] || continue
     groups=$(awk '
       /^  [A-Za-z0-9_-]+:[[:space:]]*(#.*)?$/ { in_job = ($1 == "bats-group:") }
       in_job && /^[[:space:]-]*group:[[:space:]]*[A-Za-z0-9_-]+/ {
@@ -1024,8 +1025,8 @@ bats_groups() {
         sub(/[[:space:]]*(#.*)?$/, "", v)
         print v
       }
-    ' .github/workflows/tests.yml)
-  fi
+    ' "${file}")
+  done
   if [[ -z "${groups}" ]]; then
     groups=$'surface\nquality\ntests\ncontracts\nload\nrepository'
   fi
