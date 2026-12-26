@@ -5,15 +5,16 @@
 # Reads EVENT_NAME, BASE_REF and MUTATION_WEEK. On a pull request it counts the mutants of the changed code
 # (`scripts/mutation-diff.sh "origin/$BASE_REF" --list -- cargo mutants --workspace`) and splits them into n shards,
 # n being the count divided by 150 rounded up, at least 1 and at most 8. On any other event it counts the mutants of
-# the whole scope (`cargo mutants --workspace --list`), splits them into n parts of at most 100 mutants and runs at
-# most 8 of the parts, as a rotation by the calendar week: week w starts at part (8 * w) mod n and takes the parts
+# the whole scope (`cargo mutants --workspace --list`), splits them into n parts of at most 30 mutants and runs at
+# most 24 of the parts, as a rotation by the calendar week: week w starts at part (24 * w) mod n and takes the parts
 # that follow, going on at part 0 after the last one, so consecutive weeks cover consecutive parts and no part is
-# skipped where the round starts again. With 8 parts or fewer every run takes all of them. w is MUTATION_WEEK
+# skipped where the round starts again. With 24 parts or fewer every run takes all of them. A part is small enough
+# for the 45 minutes of its job: about 6 minutes of set-up and baseline and up to 35 minutes for 30 heavy mutants. w is MUTATION_WEEK
 # (a non-negative integer, for tests) or the number of weeks, starting on Monday (UTC), since the week of
 # 1970-01-01; unlike the ISO week number it does not restart with the year. A change of the number of mutants moves
 # the boundaries of the parts and the place of the rotation.
 # Prints `count=<n>` and `shards=<JSON>`: one `{"index":k,"shard":"<p>/<n>"}` object per shard of this run;
-# `shards=[]` for 0 mutants. `index` counts from 1 to at most 8 (it names the artifact and picks the shard that
+# `shards=[]` for 0 mutants. `index` counts from 1 to at most 8 on a pull request and 24 otherwise (it names the artifact and picks the shard that
 # saves the Rust cache); `shard` is the value of `cargo mutants --shard`, whose first shard is 0.
 # Run it at the root of the repository (the directory above scripts/).
 # Exit status: 0; 2 the mutants could not be counted (a base ref that cannot be resolved, a missing variable) or
@@ -21,8 +22,9 @@
 set -euo pipefail
 
 per_shard=150
-per_part=100
-max_shards=8
+max_pr_shards=8
+per_part=30
+max_parts_per_run=24
 
 fail() {
   echo "mutation-plan.sh: $1" >&2
@@ -53,9 +55,11 @@ fi
 
 if [ "$EVENT_NAME" = pull_request ]; then
   parts=$(((count + per_shard - 1) / per_shard))
-  [ "$parts" -le "$max_shards" ] || parts=$max_shards
+  [ "$parts" -le "$max_pr_shards" ] || parts=$max_pr_shards
+  max_shards=$max_pr_shards
 else
   parts=$(((count + per_part - 1) / per_part))
+  max_shards=$max_parts_per_run
 fi
 
 shard_count=$parts

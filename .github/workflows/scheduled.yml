@@ -149,8 +149,8 @@ jobs:
             echo "\`\`\`"
           } >> "$GITHUB_STEP_SUMMARY"
 
-  # The whole scope cannot be mutated in one run: mutation-plan.sh splits it into parts of at most 100 mutants and
-  # picks 8 of them by the calendar week, so consecutive weekly runs cover the scope in rounds.
+  # The whole scope cannot be mutated in one run: mutation-plan.sh splits it into parts of at most 30 mutants and
+  # picks 24 of them by the calendar week, so consecutive weekly runs cover the scope in rounds.
   mutation-plan:
     name: Mutation plan
     runs-on: ubuntu-24.04
@@ -201,10 +201,11 @@ jobs:
     needs: mutation-plan
     if: ${{ needs.mutation-plan.outputs.count != '0' }}
     runs-on: ubuntu-24.04
-    # Above the 45 minutes of NFR39: a part of 100 mutants at 20 to 70 s each takes up to two hours.
-    timeout-minutes: 120
+    timeout-minutes: 45
     strategy:
       fail-fast: false
+      # Up to 24 shards a run, 8 at a time, so that the run does not take every runner.
+      max-parallel: 8
       matrix:
         include: ${{ fromJSON(needs.mutation-plan.outputs.shards) }}
     steps:
