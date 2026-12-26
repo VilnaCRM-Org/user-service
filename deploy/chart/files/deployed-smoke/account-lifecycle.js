@@ -1,6 +1,7 @@
 // Write smoke of a TEST deploy (story 15.7): the run creates its own account, confirms it with the token from the mail
-// catcher, signs in, resets the password with the token of the second mail, signs in again and deletes the account, so
-// that nothing is left behind. It never touches an account it did not create, and the account is deleted even when a step fails (the `finally` block). Never run it against production.
+// catcher, signs in, stores and removes a picture (object store), resets the password with the token of the second mail,
+// signs in again and deletes the account, so that nothing is left behind. It never touches an account it did not create, and
+// the account is deleted even when a step fails (the `finally` block). Never run it against production.
 //   k6 run -e BASE_URL=... -e MAIL_CATCHER_URL=http://mailpit.mail.svc:8025 tests/deployed-smoke/account-lifecycle.js
 import { check, fail } from 'k6';
 import { Counter } from 'k6/metrics';
@@ -8,6 +9,7 @@ import { Counter } from 'k6/metrics';
 import {
   confirm,
   confirmationToken,
+  cyclePicture,
   newAccount,
   register,
   removeAccount,
@@ -17,7 +19,7 @@ import {
   resetToken,
   signIn,
 } from './account.js';
-import { expectStatus, requireBaseUrl } from './common.js';
+import { expectStatus, get, requireBaseUrl } from './common.js';
 
 export const options = {
   vus: 1,
@@ -34,6 +36,8 @@ export function setup() {
 }
 
 export default function accountLifecycle() {
+  // Database, Valkey and Kafka answer: the network policies let the pods reach all three.
+  expectStatus(get('/api/health'), 204, 'GET /api/health');
   const account = newAccount();
   let mayExist = true;
   try {
@@ -48,7 +52,12 @@ export default function accountLifecycle() {
       fail(`no confirmation mail for ${account.email}`);
     }
     expectStatus(confirm(token), 200, 'PATCH /api/users/confirm');
-    expectStatus(signIn(account), 200, 'POST /api/signin');
+    const signedIn = signIn(account);
+    if (expectStatus(signedIn, 200, 'POST /api/signin')) {
+      const { uploaded, removed } = cyclePicture(signedIn);
+      expectStatus(uploaded, 200, 'POST /api/users/{id}/avatar');
+      expectStatus(removed, 204, 'DELETE /api/users/{id}/avatar');
+    }
     expectStatus(requestPasswordReset(account), 204, 'POST /api/reset-password');
     const reset = resetToken(account.email);
     if (!check(reset, { 'the password-reset mail arrived': value => value !== null })) {

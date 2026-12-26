@@ -262,7 +262,7 @@ services:
       start_interval: 1s
     restart: unless-stopped
 
-  # Writes a throw-away certificate for valkey-tls, then idles. The image is used for its openssl.
+  # Writes a throw-away authority and a certificate of it for valkey-tls, then idles. The image is used for its openssl.
   valkey-certs:
     <<: *hardening
     image: ghcr.io/cloudnative-pg/pgbouncer:1.26.2@sha256:8f0205cc5aa3d5ee98a28183f41459a4d47cf83c7fa1a9b93ee19734d5c3e18d
@@ -272,9 +272,12 @@ services:
       - /bin/sh
       - -c
       - >-
-        openssl req -x509 -newkey rsa:2048 -nodes -days 3650 -subj /CN=valkey-tls
+        openssl req -x509 -newkey rsa:2048 -nodes -days 3650 -subj /CN=valkey-test-ca
+        -keyout /tmp/ca-key.pem -out /certs/ca.pem
+        && openssl req -x509 -newkey rsa:2048 -nodes -days 3650 -subj /CN=valkey-tls
+        -CA /certs/ca.pem -CAkey /tmp/ca-key.pem -addext basicConstraints=critical,CA:FALSE
         -addext subjectAltName=DNS:valkey-tls,DNS:localhost -keyout /certs/key.pem -out /certs/cert.pem
-        && chmod 0644 /certs/key.pem /certs/cert.pem && touch /tmp/ready && exec sleep infinity
+        && chmod 0644 /certs/key.pem /certs/cert.pem /certs/ca.pem && touch /tmp/ready && exec sleep infinity
     volumes:
       - valkey_tls:/certs
     tmpfs: [/tmp]
@@ -301,19 +304,27 @@ services:
       - '--tls-key-file'
       - '/certs/key.pem'
       - '--tls-ca-cert-file'
-      - '/certs/cert.pem'
+      - '/certs/ca.pem'
       - '--tls-auth-clients'
       - 'no'
     user: '999:999'
     depends_on:
       valkey-certs:
         condition: service_healthy
+      valkey-acl:
+        condition: service_healthy
     volumes:
       - valkey_tls:/certs:ro
     ports:
       - '127.0.0.1:${VALKEY_TLS_PORT:-6381}:6379'
+    # Also gives the tests the public certificate of the authority, through the other server, because a test on the host
+    # cannot read the volume.
     healthcheck:
-      test: ['CMD', 'valkey-cli', '--tls', '--cacert', '/certs/cert.pem', 'ping']
+      test:
+        - 'CMD-SHELL'
+        - >-
+          valkey-cli --tls --cacert /certs/ca.pem ping
+          && valkey-cli -h valkey-acl --user app --pass local-dev-only -x set it:valkey-tls:authority < /certs/ca.pem
       interval: 5s
       timeout: 3s
       retries: 10

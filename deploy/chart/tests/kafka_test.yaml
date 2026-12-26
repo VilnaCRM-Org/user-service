@@ -1,0 +1,21 @@
+suite: the second installation in the namespace of Kafka
+# Without a list of templates every assertion runs on each template of the chart, a new one included.
+excludeTemplates:
+  - templates/kafka.yaml.txt
+values:
+  - ../values-test.yaml
+tests:
+  - it: renders nothing of the service in the namespace of Kafka of test
+    release:
+      namespace: kafka-test
+    asserts:
+      - hasDocuments:
+          count: 0
+  - it: renders nothing of the service in the namespace of Kafka of production
+    release:
+      namespace: kafka
+    values:
+      - ../values-prod.yaml
+    asserts:
+      - hasDocuments:
+          count: 0

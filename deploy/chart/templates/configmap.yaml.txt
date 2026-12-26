@@ -1,3 +1,4 @@
+{{- if not (include "user-service.inKafka" .) }}
 {{- $reserved := splitList " " (include "user-service.reservedEnv" .) -}}
 {{- $secret := splitList " " (include "user-service.secretEnv" .) -}}
 {{- range $name, $value := .Values.config -}}
@@ -17,6 +18,9 @@
 {{- $_ := set $env "SHUTDOWN_GRACE_PERIOD" (printf "%ds" (int .Values.lifecycle.shutdownGracePeriodSeconds)) -}}
 {{- if .Values.kafkaCa.configMap -}}
 {{- $_ := set $env "KAFKA_SSL_CA_FILE" (printf "%s/ca.crt" .Values.kafkaCa.mountPath) -}}
+{{- end -}}
+{{- if .Values.valkeyCa.configMap -}}
+{{- $_ := set $env "VALKEY_SSL_CA_FILE" (printf "%s/ca.crt" .Values.valkeyCa.mountPath) -}}
 {{- end -}}
 {{- range $name, $value := .Values.config -}}
 {{- $_ := set $env $name (toString $value) -}}
@@ -63,3 +67,4 @@ data:
   {{- range $name, $value := $env }}
   {{ $name }}: {{ $value | quote }}
   {{- end }}
+{{- end }}

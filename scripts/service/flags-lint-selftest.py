@@ -110,6 +110,11 @@ def case_no_exposure_flag(tree):
     return run_tree(tree, 1, f"{FLAG} is not defined")
 
 
+def case_flag_of_another_service(tree):
+    tree.edit("test.yaml", lambda d: d.__setitem__("website.banner", {"variations": {"on": True, "off": False}, "defaultRule": {"variation": "off"}}))
+    return run_tree(tree, 1, "website.banner: the name of a flag of this service starts with `user-service.`")
+
+
 def case_wrong_ladder(tree):
     tree.edit("test.yaml", lambda d: d[FLAG]["metadata"].__setitem__("exposureLadder", ["qa", 1, 10]))
     return run_tree(tree, 1, "must declare metadata.exposureLadder")
@@ -153,6 +158,23 @@ def case_step_25_signed_record(tree):
     return run_tree(tree, 0)
 
 
+def case_every_step_of_the_ladder(tree):
+    """The steps of docs/exposure-ladder.md: 1 and 5 % without a record, the others with a signed one."""
+    for percent in (1, 5, 25, 50, 100):
+        if percent == 25:
+            tree.sign_record()
+        tree.add_step(percent)
+        reason = run_tree(tree, 0)
+        if reason:
+            return f"{percent} %: {reason}"
+    return None
+
+
+def case_back_to_zero(tree):
+    tree.edit("test.yaml", lambda d: d[FLAG]["targeting"][0].__setitem__("variation", "disabled"))
+    return run_tree(tree, 0)
+
+
 def case_missing_file(tree):
     code, output = lint("--root", str(tree.path), str(tree.flags("missing.yaml")))
     return expect(code, output, 2)
@@ -164,6 +186,7 @@ CASES = [
     ("a flag whose default rule serves the on variation fails", case_default_serves_on),
     ("a flag without a default rule fails", case_no_default_rule),
     ("a file without the exposure flag fails", case_no_exposure_flag),
+    ("a flag with the name of another service fails", case_flag_of_another_service),
     ("a wrong ladder fails", case_wrong_ladder),
     ("a flag that the code reads and no file defines fails", case_code_reads_undefined_flag),
     ("a flag that the code reads and a file defines passes", case_code_reads_defined_flag),
@@ -172,6 +195,8 @@ CASES = [
     ("a step above 5 per cent fails without a signed record", case_step_25_without_record),
     ("a step above 5 per cent fails with an unsigned record", case_step_25_unsigned_record),
     ("a step above 5 per cent passes with a signed record", case_step_25_signed_record),
+    ("every step of the exposure ladder passes", case_every_step_of_the_ladder),
+    ("the way back to zero passes", case_back_to_zero),
     ("a missing file is a usage error", case_missing_file),
 ]
 

@@ -115,6 +115,7 @@ jobs:
     steps:
       # A skipped required check counts as passed, so a draft fails here instead.
       - name: Require a pull request that is ready for review
+        id: ready
         if: ${{ github.event.pull_request.draft }}
         run: |
           echo '::error::This check runs when the pull request is ready for review'
@@ -131,7 +132,7 @@ jobs:
           tool: sqlx-cli@0.9.0
           fallback: cargo-binstall
       - run: make e2e-tests
-      - if: ${{ failure() }}
+      - if: ${{ failure() && steps.ready.outcome != 'failure' }}
         run: docker compose logs --no-color
 
   image-scan:

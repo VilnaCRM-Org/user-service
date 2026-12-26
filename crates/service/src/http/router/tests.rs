@@ -299,6 +299,13 @@ async fn every_route_carries_the_request_id_and_the_security_headers() {
         ),
         (
             Method::GET,
+            "/version.json".into(),
+            None,
+            StatusCode::OK,
+            DEFAULT_CONTENT_SECURITY_POLICY,
+        ),
+        (
+            Method::GET,
             "/api/docs/swagger-ui.css".into(),
             None,
             StatusCode::OK,
@@ -406,7 +413,16 @@ fn every_path() -> Vec<String> {
                 .join("/")
         })
         .collect();
-    paths.extend(["/api/graphql", "/ping", "/healthz", "/api/docs"].map(str::to_owned));
+    paths.extend(
+        [
+            "/api/graphql",
+            "/ping",
+            "/healthz",
+            "/version.json",
+            "/api/docs",
+        ]
+        .map(str::to_owned),
+    );
     paths
 }
 
@@ -641,7 +657,9 @@ async fn no_response_is_compressed_and_no_other_protocol_is_advertised() {
 }
 
 /// The types a handler parameter of this crate may have: their rejections are problems.
-const ALLOWED_EXTRACTORS: [&str; 8] = [
+const ALLOWED_EXTRACTORS: [&str; 9] = [
+    // The commit of `/version.json`: a state cannot be refused.
+    "State<Arc<str>>",
     "State<ApiSchema>",
     "RequestLocale",
     "ClientDetails",
@@ -654,13 +672,14 @@ const ALLOWED_EXTRACTORS: [&str; 8] = [
 
 /// The handler sources of the crate: every file under `src/http` and `src/graphql` with a
 /// `pub async fn`, except the request id middleware, whose parameters are not extractors.
-const HANDLER_SOURCES: [(&str, &str); 3] = [
+const HANDLER_SOURCES: [(&str, &str); 4] = [
     ("http/docs.rs", include_str!("../docs.rs")),
     ("http/ping.rs", include_str!("../ping.rs")),
     (
         "graphql/handler.rs",
         include_str!("../../graphql/handler.rs"),
     ),
+    ("http/version.rs", include_str!("../version.rs")),
 ];
 
 /// Returns `name: parameter` for every parameter of a `pub async fn` of `source` whose type is not

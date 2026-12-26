@@ -12,4 +12,4 @@ It is the only check that runs the deployed code against the new schema (FR-9): 
 
 ## The callers of the shared workflows
 
-`service-ci.yml` gives the check `release / Release shape`. Make it a required check after its first run: it runs from the first pull request after the file is on `main`. `publish.yml` runs on a push to `main` and does nothing until `USER_SERVICE_PUBLISH_ENABLED` is `true`; its secrets belong in the Environment `publish`, never in the repository. See [platform.md](platform.md#workflow-callers).
+`service-ci.yml` gives the check `release / Release shape`. Make it a required check after its first run: it runs from the first pull request after the file is on `main`. `publish.yml` runs on a push to `main` and does nothing until `USER_SERVICE_PUBLISH_ENABLED` is `true`, and then waits for the required checks of the commit and refuses without a recent green soak; its secrets belong in the Environment `publish`, never in the repository. See [platform.md](platform.md#workflow-callers).
