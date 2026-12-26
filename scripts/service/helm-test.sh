@@ -180,7 +180,7 @@ done <<< "${documented}"
 echo "helm-test: the limits of the platform"
 python3 scripts/service/test_platform_chart_check.py || status=1
 python3 scripts/service/test_platform_readiness.py || status=1
-python3 scripts/service/test_chart_schemas.py || status=1
+scripts/service/chart-schemas-selftest.sh || status=1
 checker="${work_dir}/platform_chart_admission.py"
 if [[ -n "${PLATFORM_ADMISSION_CHECKER:-}" ]]; then
   cp -- "${PLATFORM_ADMISSION_CHECKER}" "${checker}"

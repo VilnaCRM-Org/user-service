@@ -41,7 +41,8 @@ trap 'rm -rf "${work_dir}"' EXIT
 mkdir "${work_dir}/${version}"
 for environment in local test prod; do
   "${DOCKER:-docker}" run --rm --network none --user "$(id -u):$(id -g)" -e HOME=/tmp -v "${PWD}:/repo:ro" -w /repo --entrypoint helm "${image}" \
-    template release "${chart}" --namespace default --values "${chart}/values-${environment}.yaml" >> "${work_dir}/rendered"
+    template release "${chart}" --namespace default --values "${chart}/values-${environment}.yaml" >> "${work_dir}/rendered" ||
+    { echo "chart-schemas: ${chart} does not render with values-${environment}.yaml" >&2; exit 1; }
 done
 
 # Download $1 to $2. A missing file (404) returns 1; any other failure ends the script.
