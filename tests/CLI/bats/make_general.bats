@@ -389,6 +389,8 @@ docker_arguments_stub() {
 @test "build-prod-image uses thin LTO only for a standalone local build" {
   docker_arguments_stub
   local thin='--build-arg RELEASE_LTO=thin --build-arg RELEASE_CODEGEN_UNITS=16'
+  # The CI job of this group sets BUILD_IMAGE=0, under which the target builds nothing.
+  export BUILD_IMAGE=1
   run make --no-print-directory build-prod-image CI= DOCKER="${tmp}/docker"
   assert_success
   assert_output --partial "${thin}"

@@ -11,6 +11,7 @@ load test_helper
 
 setup() {
   _common_setup
+  require_command jq
   bin="${BATS_TEST_TMPDIR}/bin"
   calls="${BATS_TEST_TMPDIR}/calls"
   mkdir -p "${bin}"
@@ -44,6 +45,7 @@ teardown() {
 # The jobs of a run: the mutation parts and the Bats suite, under the names that scheduled.yml gives them, each with the
 # given conclusion: jobs_of <part 0/3> <part 1/3> <Bats>.
 jobs_of() {
+  require_command jq
   local shard bats
   shard="$(sed -nE '/^  mutation-shard:$/,/^    name: /s/^    name: (.*)\$\{\{ matrix\.shard \}\}$/\1/p' "${REPO_ROOT}/.github/workflows/scheduled.yml")"
   bats="$(sed -nE '/^  bats:$/,/^    name: /s/^    name: (.*)$/\1/p' "${REPO_ROOT}/.github/workflows/scheduled.yml")"
