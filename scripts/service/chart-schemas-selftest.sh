@@ -93,6 +93,12 @@ start
 printf -- '---\napiVersion: monitoring.example.net/v1\nkind: Probe\n' >> "${STUB}/render"
 refused 1.0.0 'share the name probe-monitoring-v1.schema'
 
+for document in 'v1 ../v1;x' 'v1 a/b' '../../x/v1 Probe' 'example.org/../v1 Probe' 'example.org/v1/v1 Probe'; do
+  start
+  printf -- '---\napiVersion: %s\nkind: %s\n' "${document% *}" "${document#* }" >> "${STUB}/render"
+  refused 1.0.0 'an invalid apiVersion or kind'
+done
+
 start
 rm "${STUB}/render"
 refused 1.0.0 'deploy/chart does not render with values-local.yaml'

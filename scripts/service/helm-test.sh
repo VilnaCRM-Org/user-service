@@ -79,12 +79,16 @@ helm=("${common[@]}" --entrypoint helm "${HELM_UNITTEST_IMAGE}")
 unittest=("${docker_cmd}" run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -v "${work_dir}/chart:/chart" -w /chart "${HELM_UNITTEST_IMAGE}")
 # No network and no other source: only the committed schemas of exactly this Kubernetes version count. kubeconform wants
 # names that end in .json, which prettier would format in the repository, so the copy gets them. A file without a
-# checksum is not copied.
+# checksum fails.
 schemas="scripts/service/chart-schemas/v${KUBERNETES_SCHEMA_VERSION}"
 mkdir "${work_dir}/schemas"
 if [[ -f "${schemas}/SHA256SUMS" ]]; then
   if ! (cd "${schemas}" && sha256sum --check --strict --quiet SHA256SUMS); then
     echo "helm-test: a schema in ${schemas} is not the one of SHA256SUMS; restore it or run make chart-schemas" >&2
+    exit 1
+  fi
+  if ! diff <(awk '{ print "./" $2 }' "${schemas}/SHA256SUMS" | sort) <(cd "${schemas}" && find . -mindepth 1 ! -name SHA256SUMS | sort) >&2; then
+    echo "helm-test: the files of ${schemas} are not those of SHA256SUMS (see above); run make chart-schemas" >&2
     exit 1
   fi
   while read -r _ name; do

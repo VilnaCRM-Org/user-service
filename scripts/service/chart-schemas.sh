@@ -68,6 +68,11 @@ print(json.dumps(strip(json.load(sys.stdin)), sort_keys=True, separators=(",", "
 # The apiVersion and the kind of each document are its two unindented lines with these keys.
 kinds="$(awk '/^---/ { api = "" } /^apiVersion: / { api = $2 } /^kind: / { print api, tolower($2) }' "${work_dir}/rendered" | tr -d "\"'" | sort -u)"
 while read -r api kind; do
+  # Both become part of a file name and of a URL, so nothing but the form of Kubernetes names passes.
+  if [[ ! "${api}" =~ ^([a-z0-9]([a-z0-9.-]*[a-z0-9])?/)?v[0-9a-z]+$ || ! "${kind}" =~ ^[a-z0-9]+$ ]]; then
+    printf 'chart-schemas: the chart renders a document with an invalid apiVersion or kind: %q %q\n' "${api}" "${kind}" >&2
+    exit 1
+  fi
   group=''
   [[ "${api}" != */* ]] || group="${api%/*}"
   name="${kind}-${group:+${group%%.*}-}${api##*/}.schema"
@@ -85,7 +90,7 @@ while read -r api kind; do
     fi
   fi
   python3 -c "${compact}" < "${work_dir}/schema" > "${file}"
-  recorded="$(sed -n "s/^\([0-9a-f]\{64\}\)  ${name}\$/\1/p" "${known[@]}" 2> /dev/null || true)"
+  recorded="$(awk -v name="${name}" '$2 == name { print $1 }' "${known[@]}" 2> /dev/null || true)"
   if [[ -z "${recorded}" ]]; then
     echo "chart-schemas: ${name} is new"
   elif ! sha256sum --check --strict --status <<< "${recorded}  ${file}"; then
