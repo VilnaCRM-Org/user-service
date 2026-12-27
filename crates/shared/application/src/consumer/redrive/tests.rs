@@ -1,5 +1,7 @@
 use std::sync::atomic::Ordering;
 
+use test_support::log::LogRecorder;
+
 use super::*;
 use crate::consumer::fakes::{EVENT_ID, RecordingPublisher, ScriptedSource, envelope, record};
 
@@ -365,6 +367,8 @@ async fn a_dead_letter_without_its_payload_is_committed_and_not_republished() {
     let source = ScriptedSource::with(vec![Ok(vec![omitted, dead_letter(5)])]);
     let publisher = RecordingPublisher::default();
 
+    let (recorder, _guard) = LogRecorder::install();
+
     let report = redrive(
         &source,
         &publisher,
@@ -381,6 +385,10 @@ async fn a_dead_letter_without_its_payload_is_committed_and_not_republished() {
     assert_eq!((report.republished, report.skipped), (1, 1));
     assert_eq!(publisher.published.lock().unwrap().len(), 1);
     assert_eq!(source.commits.lock().unwrap()[0].len(), 2);
+    assert!(recorder.lines().iter().any(|line| {
+        line.message == "a dead letter without its value is committed past"
+            && line.field("bytes") == Some("70000")
+    }));
     let omitted = report.entries[0].omitted.clone().unwrap();
     assert_eq!(omitted.bytes, "70000");
     assert_eq!(

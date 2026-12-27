@@ -90,10 +90,14 @@ impl RedriveEntry {
 const fn reorders_or_hides(character: char) -> bool {
     matches!(
         character,
-        '\u{200b}'..='\u{200f}'
+        '\u{00ad}'
+            | '\u{061c}'
+            | '\u{180e}'
+            | '\u{200b}'..='\u{200f}'
             | '\u{2028}'..='\u{202e}'
             | '\u{2060}'..='\u{2069}'
             | '\u{feff}'
+            | '\u{e0000}'..='\u{e007f}'
     )
 }
 
@@ -235,6 +239,15 @@ fn was_there(record: &IncomingRecord, ends: &[(i32, i64)]) -> bool {
         .any(|(partition, end)| *partition == record.partition && record.offset < *end)
 }
 
+/// Records where the value of a skipped dead letter is, also when the run fails later and prints
+/// no report.
+fn log_skipped(omitted: &Omitted) {
+    let (source, partition, offset) = &omitted.source;
+    let bytes = &omitted.bytes;
+    let message = "a dead letter without its value is committed past";
+    tracing::warn!(source, partition, offset, bytes, "{message}");
+}
+
 /// Republishes `records` and commits those that the broker confirmed, also when a later one fails.
 /// A dead letter without its value has nothing to republish: it is committed past.
 async fn republish(
@@ -247,7 +260,9 @@ async fn republish(
     let mut sent = 0_usize;
     let mut outcome = Ok(());
     for record in records {
-        if record.header(HEADER_PAYLOAD_OMITTED).is_none() {
+        if let Some(omitted) = RedriveEntry::of(record).omitted {
+            log_skipped(&omitted);
+        } else {
             outcome = publisher.publish(redriven_record(record)).await;
             if outcome.is_err() {
                 break;

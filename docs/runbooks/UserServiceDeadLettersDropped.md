@@ -19,12 +19,19 @@ The consumer logs each drop with the topic, partition and offset of the source r
 ```sh
 NS=users                # the namespace of the release
 REL=user-service        # the release name
-EVENTS=$(kubectl -n $NS get deploy -l app.kubernetes.io/instance=$REL,app.kubernetes.io/component=worker-events -o name)
-kubectl -n $NS logs "${EVENTS:?}" -c consume --since=2h | grep 'the broker refused the dead letter'
+kubectl -n $NS logs -l app.kubernetes.io/instance=$REL,app.kubernetes.io/component=worker-events -c consume \
+  --prefix --since=2h --tail=-1 | grep 'the broker refused the dead letter'
 ```
 
 ## Mitigation
 
-- Read the record at the logged topic, partition and offset with the Kafka tools ([UserServiceDeadLetters](UserServiceDeadLetters.md#kafka-tools)) and keep a copy before the retention ends.
-- Find why the broker refused it: the settings of `user.events.v1.dlq` (`max.message.bytes`, `cleanup.policy`) come first.
-- Fix the cause, then apply the event again by hand or replay it from the outbox (`docs/operations.md`).
+- Read the record at the logged `source`, `partition` and `offset` before its retention ends and keep a copy, with the client configuration of [UserServiceDeadLetters](UserServiceDeadLetters.md#kafka-tools):
+
+  ```sh
+  kafka-console-consumer.sh --bootstrap-server "$BROKERS" --consumer.config client.properties \
+    --topic <source> --partition <partition> --offset <offset> --max-messages 1 \
+    --property print.headers=true --property print.key=true
+  ```
+
+- Find why the broker refused its dead letter: the settings of `user.events.v1.dlq` (`max.message.bytes`, `cleanup.policy`) come first. Fix that.
+- Apply the event again. `service replay-outbox --from <time> --to <time>` publishes **every** published outbox row of that range again, not only this event: keep the range narrow. An event handled longer ago than `PROCESSED_MESSAGE_TTL_SECONDS` runs its subscribers again, mails included. Published rows are reaped after 14 days.

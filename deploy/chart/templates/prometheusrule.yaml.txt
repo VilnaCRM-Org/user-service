@@ -211,10 +211,10 @@ spec:
             description: "The dead-letter topic has held records that no redrive has republished for 15 minutes; they are dropped when their retention ends."
             runbook_url: {{ $base }}/UserServiceDeadLetters.md
         - alert: UserServiceDeadLettersDropped
-          # The second term catches the first drop of a topic, whose series increase() cannot see.
+          # The second term catches the first drop of a pod and topic: increase() cannot see a new series.
           expr: >-
             sum(increase(user_service_consumer_messages_dropped_total{ {{ $bgSel }} }[1h])) > 0
-            or (sum(user_service_consumer_messages_dropped_total{ {{ $bgSel }} }) unless sum(user_service_consumer_messages_dropped_total{ {{ $bgSel }} } offset 1h)) > 0
+            or sum(user_service_consumer_messages_dropped_total{ {{ $bgSel }} } unless user_service_consumer_messages_dropped_total{ {{ $bgSel }} } offset 1h) > 0
           labels:
             severity: critical
           annotations:

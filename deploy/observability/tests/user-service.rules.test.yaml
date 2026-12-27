@@ -378,6 +378,27 @@ tests:
         exp_alerts: []
 
   - interval: 1m
+    name: a first drop on a second pod while another pod dropped long ago
+    input_series:
+      - series: 'user_service_consumer_messages_dropped_total{namespace="users",pod="rel-user-service-worker-events-a",topic="user.events.v1"}'
+        values: '1x200'
+      - series: 'user_service_consumer_messages_dropped_total{namespace="users",pod="rel-user-service-worker-events-b",topic="user.events.v1"}'
+        values: '_x100 1x100'
+    alert_rule_test:
+      - eval_time: 90m
+        alertname: UserServiceDeadLettersDropped
+        exp_alerts: []
+      - eval_time: 110m
+        alertname: UserServiceDeadLettersDropped
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+            exp_annotations:
+              summary: The consumer dropped records
+              description: The broker refused the dead letter of at least one record in the last hour, so the consumer committed past it. The record is in no dead-letter topic.
+              runbook_url: https://github.com/VilnaCRM-Org/user-service/blob/main/docs/runbooks/UserServiceDeadLettersDropped.md
+
+  - interval: 1m
     name: a consumer worker that never read the broker
     input_series:
       - series: 'user_service_consumer_backlog_last_success_timestamp_seconds{namespace="users",pod="rel-user-service-worker-events-a",app_kubernetes_io_instance="rel",app_kubernetes_io_component="worker-events"}'
