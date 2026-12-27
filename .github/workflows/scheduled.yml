@@ -825,7 +825,7 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
   bats-group:
-    name: 'Bats: ${{ matrix.group }}'
+    name: "Bats: ${{ matrix.group }}${{ matrix.part && format(' ({0})', matrix.part) || '' }}"
     needs: nightly-plan
     if: ${{ needs.nightly-plan.outputs.bats == 'true' }}
     runs-on: ubuntu-24.04
@@ -838,8 +838,24 @@ jobs:
             target: dev
           - group: quality
             target: none
+          # The tests group builds and runs the test targets several times over, which one job cannot do in 30 minutes, so
+          # its cases are split by name. The filters cover every case of the group.
           - group: tests
             target: none
+            part: 1/4
+            filter: '^(setup-test-db|the.test|G11:)'
+          - group: tests
+            target: none
+            part: 2/4
+            filter: '^(G12|G11,|a.failing.randomised)'
+          - group: tests
+            target: none
+            part: 3/4
+            filter: '^G13'
+          - group: tests
+            target: none
+            part: 4/4
+            filter: '^(G14|G15|G30)'
           - group: contracts
             target: prod
           - group: load
@@ -848,6 +864,7 @@ jobs:
             target: none
     env:
       GROUP: ${{ matrix.group }}
+      FILTER: ${{ matrix.filter || '' }}
       APP_IMAGE: service-under-test:prod
       DEV_IMAGE: service-under-test:dev
       BUILD_IMAGE: '0'
@@ -899,7 +916,10 @@ jobs:
           cache-to: ${{ github.ref == 'refs/heads/main' && 'type=gha,scope=dev-image,mode=max' || '' }}
           secrets: |
             github_token=${{ github.token }}
-      - run: make bats BATS_ARGS="--filter-tags $GROUP"
+      - run: |
+          args="--filter-tags $GROUP"
+          if [ -n "$FILTER" ]; then args="$args --filter \"$FILTER\""; fi
+          make bats BATS_ARGS="$args"
       - if: ${{ failure() }}
         run: docker compose logs --no-color
 

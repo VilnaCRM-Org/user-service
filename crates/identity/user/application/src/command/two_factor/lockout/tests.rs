@@ -12,6 +12,7 @@ use crate::subscriber::account_notifications::AccountNotificationSettings;
 use std::time::UNIX_EPOCH;
 use test_support::clock::FakeClock;
 use test_support::id::SequenceUuidGenerator;
+use test_support::log::LogRecorder;
 
 fn owner() -> Uuid {
     Uuid::parse(USER_ID).unwrap()
@@ -104,6 +105,7 @@ async fn no_notification_is_queued_while_account_notifications_are_off() {
 
 #[tokio::test]
 async fn a_queue_that_fails_does_not_unlock_the_account() {
+    let (log, _guard) = LogRecorder::install();
     let guard = Arc::new(MemoryGuard::new(1));
     let queue = Arc::new(MemoryQueue {
         failing: true,
@@ -117,6 +119,12 @@ async fn a_queue_that_fails_does_not_unlock_the_account() {
 
     assert!(matches!(error, TwoFactorError::TooManyAttempts { .. }));
     assert!(guard.is_set());
+    let lines = log.lines();
+    assert_eq!(lines.len(), 1);
+    assert_eq!(
+        lines[0].message,
+        "the notice of a locked second factor could not be queued"
+    );
 }
 
 #[tokio::test]
@@ -133,6 +141,7 @@ async fn a_correct_code_forgets_the_count() {
 
 #[tokio::test]
 async fn a_store_that_fails_to_forget_does_not_fail_a_correct_code() {
+    let (log, _guard) = LogRecorder::install();
     let guard = Arc::new(MemoryGuard {
         fails: GuardFails::Clearing,
         ..MemoryGuard::new(3)
@@ -142,6 +151,12 @@ async fn a_store_that_fails_to_forget_does_not_fail_a_correct_code() {
     lockout_of(&guard, &queue, true).forgiven(owner()).await;
 
     assert_eq!(*guard.clears.lock().unwrap(), 0);
+    let lines = log.lines();
+    assert_eq!(lines.len(), 1);
+    assert_eq!(
+        lines[0].message,
+        "the wrong second-factor codes of an account could not be cleared"
+    );
 }
 
 #[tokio::test]
@@ -166,6 +181,7 @@ async fn a_store_that_cannot_answer_fails_the_check_closed() {
 
 #[tokio::test]
 async fn a_notice_that_cannot_be_built_is_dropped_and_the_account_stays_locked() {
+    let (log, _guard) = LogRecorder::install();
     let (guard, queue) = rig(1);
     let before_the_epoch = UNIX_EPOCH.checked_sub(Duration::from_secs(1)).unwrap();
     let lockout = SecondFactorLockout::new(
@@ -184,4 +200,10 @@ async fn a_notice_that_cannot_be_built_is_dropped_and_the_account_stays_locked()
     assert!(matches!(error, TwoFactorError::TooManyAttempts { .. }));
     assert!(guard.is_set());
     assert!(queue.messages.lock().unwrap().is_empty());
+    let lines = log.lines();
+    assert_eq!(lines.len(), 1);
+    assert_eq!(
+        lines[0].message,
+        "the notice of a locked second factor cannot be built"
+    );
 }
