@@ -386,19 +386,25 @@ async fn an_index_that_another_session_is_still_building_is_reported_as_in_progr
 }
 
 /// Waits until PostgreSQL reports a concurrent build in the database of `pool` and shows its index,
-/// which other sessions see a little later than the report.
+/// which other sessions see a little later than the report. A build that shows neither within a
+/// minute fails the test.
 async fn until_building(pool: &PgPool) {
-    while !sqlx::query_scalar::<_, bool>(
-        "SELECT EXISTS (SELECT 1 FROM pg_stat_progress_create_index \
-         WHERE datname = current_database() AND relid <> 0) \
-         AND EXISTS (SELECT 1 FROM pg_index WHERE NOT indisvalid)",
-    )
-    .fetch_one(pool)
-    .await
-    .unwrap()
-    {
-        tokio::time::sleep(Duration::from_millis(20)).await;
-    }
+    let building = async {
+        while !sqlx::query_scalar::<_, bool>(
+            "SELECT EXISTS (SELECT 1 FROM pg_stat_progress_create_index \
+             WHERE datname = current_database() AND relid <> 0) \
+             AND EXISTS (SELECT 1 FROM pg_index WHERE NOT indisvalid)",
+        )
+        .fetch_one(pool)
+        .await
+        .unwrap()
+        {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    };
+    tokio::time::timeout(Duration::from_secs(60), building)
+        .await
+        .expect("a concurrent build and its index within a minute");
 }
 
 /// Runs `statement`, a concurrent build, on a connection of `pool` while the caller goes on.
