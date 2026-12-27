@@ -811,6 +811,28 @@ fn pool_sizes(collector: &mut Collector, args: &DatabaseArgs) -> Option<(u32, u3
     Some((max, min))
 }
 
+/// The pool settings of a command that needs no other setting, held to the rules of `environment`
+/// (`APP_ENV`): production refuses an unencrypted connection.
+///
+/// # Errors
+///
+/// Every invalid variable.
+pub(crate) fn database_settings_in(
+    environment: Option<&str>,
+    args: &DatabaseArgs,
+) -> Result<PostgresSettings, ConfigErrors> {
+    let mut collector = Collector::default();
+    let app_env = collector.collect("APP_ENV", app_env(environment));
+    let settings = database(&mut collector, args, app_env);
+    if let (Some(AppEnv::Prod), Some(found)) = (app_env, &settings) {
+        rules::database_password(&mut collector, "DATABASE_URL", &found.url);
+        rules::database_transport(&mut collector, "DATABASE_URL", &found.url);
+    }
+    settings
+        .filter(|_settings| collector.problems.is_empty())
+        .ok_or(ConfigErrors(collector.problems))
+}
+
 /// The PostgreSQL settings of a command that reads no other variable.
 #[cfg(any(test, feature = "test-fixtures"))]
 pub(crate) fn database_settings(args: &DatabaseArgs) -> Result<PostgresSettings, ConfigErrors> {

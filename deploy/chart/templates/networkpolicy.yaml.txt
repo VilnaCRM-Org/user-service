@@ -143,7 +143,7 @@ spec:
     {{- include "user-service.np.egressRule" (dict "name" "egress.readWrite" "target" $egress.readWrite) | nindent 4 }}
     {{- include "user-service.np.dnsRule" (dict "dns" $dns) | nindent 4 }}
 ---
-# The reap CronJob: no ingress; the pooler and DNS only.
+# The reap CronJob and the Job that registers the OAuth client of the gate: no ingress; the pooler and DNS only.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -154,7 +154,12 @@ spec:
   podSelector:
     matchLabels:
       {{- $labels | nindent 6 }}
-      app.kubernetes.io/component: reap
+    matchExpressions:
+      - key: app.kubernetes.io/component
+        operator: In
+        values:
+          - reap
+          - gate-client
   policyTypes:
     - Ingress
     - Egress

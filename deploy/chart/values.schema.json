@@ -467,6 +467,7 @@
               "deadlineSeconds": { "type": "integer", "minimum": 1 },
               "mailCatcherUrl": { "type": "string" },
               "oauthClientSecret": { "type": "string" },
+              "registerClient": { "type": "boolean" },
               "args": { "type": "array", "items": { "type": "string" } }
             },
             "additionalProperties": false
@@ -774,7 +775,15 @@
     "egress": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["web", "worker-outbox", "worker-events", "migrate", "reap", "gate"],
+      "required": [
+        "web",
+        "worker-outbox",
+        "worker-events",
+        "migrate",
+        "reap",
+        "gate",
+        "gate-client"
+      ],
       "properties": {
         "web": {
           "type": "object",
@@ -842,6 +851,19 @@
           }
         },
         "gate": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["classes", "external"],
+          "properties": {
+            "classes": {
+              "type": "array",
+              "uniqueItems": true,
+              "items": { "enum": ["databases", "valkey", "kafka", "flags", "mail"] }
+            },
+            "external": { "type": "boolean" }
+          }
+        },
+        "gate-client": {
           "type": "object",
           "additionalProperties": false,
           "required": ["classes", "external"],

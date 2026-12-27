@@ -21,6 +21,7 @@ pub mod migrate;
 pub mod outbox_relay;
 pub mod reap;
 pub mod redrive;
+pub mod register_oauth_client;
 pub mod replay_outbox;
 pub mod routes_export;
 #[cfg(any(test, feature = "test-fixtures"))]
@@ -51,6 +52,7 @@ pub fn run(command: Command, stdout: &mut dyn Write, stderr: &mut dyn Write) -> 
         Command::Consume(args) => consume::run(&args),
         Command::Redrive(args) => redrive::run(&args, stdout, stderr),
         Command::ReplayOutbox(args) => replay_outbox::run(&args, stdout, stderr),
+        Command::RegisterOauthClient(args) => register_oauth_client::run(&args, stdout, stderr),
         #[cfg(any(test, feature = "test-fixtures"))]
         Command::SeedOauthClient(args) => seed_oauth_client::run(&args, stdout, stderr),
         #[cfg(feature = "test-fixtures")]

@@ -130,7 +130,6 @@ def lines(environment, cert, answers):
         for name, value in (("client-id", client), ("client-secret", secret)):
             blob = sealed(cert, namespace, "user-service-smoke-oauth-client", value.encode())
             yield f"sealedSecrets.smokeClient.encryptedData.{name}: {blob}"
-        yield f"# smoke client: identifier {client}, SHA-256 of the secret {hashlib.sha256(secret.encode()).hexdigest()}"
     yield f"# bootstrap-infrastructure, the values of the add-ons for {environment}"
     password = passwords["database"].encode()
     yield f"databases.users.encryptedPassword: {sealed(cert, 'databases', 'users-login', password)}"

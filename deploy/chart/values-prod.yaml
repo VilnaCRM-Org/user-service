@@ -54,16 +54,15 @@ config:
   CORS_ALLOW_ORIGIN: '^https://app\.vilnacrm\.com$'
   PASSKEY_RP_ID: vilnacrm.com
   PASSKEY_ALLOWED_ORIGINS: https://app.vilnacrm.com
-  # Story 621 (FR-27): the avatars live in Cloudflare R2. Replace <account> with the Cloudflare account id before the
-  # release; the service refuses to start on the placeholder (the endpoint is not a valid host) and refuses the s3
-  # driver with an empty endpoint in production, so nothing falls back to the AWS default endpoint.
+  # Story 621 (FR-27): the avatars live in Cloudflare R2. The first start is without the token of the bucket
+  # (docs/platform.md, "What a dark service may start without"): an upload is then refused by the bucket and stores
+  # nothing. The service refuses the s3 driver with an empty endpoint, so nothing falls back to the AWS default endpoint.
   AVATAR_STORAGE_DRIVER: s3
-  AVATAR_S3_ENDPOINT: https://<account>.r2.cloudflarestorage.com
+  AVATAR_S3_ENDPOINT: https://fb15399f7f93bedd6ccff4e5b0f27f43.r2.cloudflarestorage.com
   AVATAR_S3_REGION: auto
   AVATAR_S3_BUCKET: user-service-avatars
   # The public host of the bucket (its custom domain in Cloudflare), which every avatar link of the API points to.
-  # Replace <avatar-host>: the service refuses to start on the placeholder.
-  AVATAR_PUBLIC_BASE_URL: https://<avatar-host>
+  AVATAR_PUBLIC_BASE_URL: https://avatars.vilnacrm.com
   # The in-cluster services of the platform namespaces (the `egress` classes open the same namespaces).
   # SEC-08: production refuses every cleartext connection (docs/environment.md, "Transport security"). Kafka is reached
   # over TLS with SASL on the TLS listener (9093) of the platform broker; SMTP over STARTTLS on the submission port.
@@ -76,8 +75,9 @@ config:
   SMTP_HOST: smtp-relay.brevo.com
   SMTP_PORT: 587
   SMTP_ENCRYPTION: starttls
-  # The sender is on the domain that the relay signs for (DKIM). The user name is the SMTP login that Brevo shows, no secret.
-  SMTP_USERNAME: <brevo-login>
+  # The first start is without the login at Brevo, so no mail goes out. Add `SMTP_USERNAME` here (the SMTP login that Brevo
+  # shows, no secret) together with the sealed SMTP_PASSWORD, before the first user. The sender is on the domain that the
+  # relay signs for (DKIM).
   MAIL_SENDER: VilnaCRM <noreply@vilnacrm.com>
   # The one exception to the rule that production refuses every cleartext connection (SEC-08), and a deliberate one. Plain
   # http on purpose: the GO Feature Flag relay is an in-cluster service (the `flags` namespace) and the only path the
@@ -157,9 +157,6 @@ sealedSecrets:
       TWO_FACTOR_ENCRYPTION_KEY: AgPlaceholderReplaceWithKubesealOutput
       MAIL_PAYLOAD_ENCRYPTION_KEY: AgPlaceholderReplaceWithKubesealOutput
       VALKEY_URL: AgPlaceholderReplaceWithKubesealOutput
-      AVATAR_S3_ACCESS_KEY_ID: AgPlaceholderReplaceWithKubesealOutput
-      AVATAR_S3_SECRET_ACCESS_KEY: AgPlaceholderReplaceWithKubesealOutput
-      SMTP_PASSWORD: AgPlaceholderReplaceWithKubesealOutput
       KAFKA_SASL_PASSWORD: AgPlaceholderReplaceWithKubesealOutput
   keys:
     jwt:
