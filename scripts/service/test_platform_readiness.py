@@ -60,7 +60,7 @@ class Readiness(unittest.TestCase):
         self.assertIn("MAIL_SENDER", result.stderr)
 
     def test_the_public_address_of_the_avatars_must_be_set(self):
-        for address, status in ((None, 1), ("https://<avatar-host>", 1), ("https://avatars.vilna.example", 0)):
+        for address, status in ((None, 1), ("https://<avatar-host>", 1), ("http://avatars.vilna.example", 1), ("https://avatars.vilna.example", 0)):
             with self.subTest(address=address):
                 store = values()
                 store["config"].update({"AVATAR_STORAGE_DRIVER": "s3"})

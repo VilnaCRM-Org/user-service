@@ -45,8 +45,9 @@ def merged(base, over):
 def avatar_findings(values):
     """The object store serves the avatars itself, so the API must know its public address."""
     config = values.get("config") or {}
-    if config.get("AVATAR_STORAGE_DRIVER") == "s3" and not config.get("AVATAR_PUBLIC_BASE_URL"):
-        yield "config.AVATAR_PUBLIC_BASE_URL is not set: the default is an example address"
+    address = str(config.get("AVATAR_PUBLIC_BASE_URL") or "")
+    if config.get("AVATAR_STORAGE_DRIVER") == "s3" and not address.startswith("https://"):
+        yield "config.AVATAR_PUBLIC_BASE_URL is no https:// address (the default is an example address)"
 
 
 def mail_findings(values):

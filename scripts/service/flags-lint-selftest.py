@@ -152,6 +152,14 @@ def case_step_25_unsigned_record(tree):
     return run_tree(tree, 1)
 
 
+def case_step_25_signed_record_with_an_empty_target(tree):
+    tree.add_step(25)
+    tree.sign_record()
+    record = tree.path / "deploy/flags/availability-record.yaml"
+    record.write_text(record.read_text(encoding="utf-8") + "recovery_time: 1 hour\ndata_loss: ''\n", encoding="utf-8")
+    return run_tree(tree, 1, "a step above 5 % needs a signed availability record")
+
+
 def case_step_25_signed_record(tree):
     tree.add_step(25)
     tree.sign_record()
