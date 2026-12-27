@@ -226,22 +226,23 @@ async fn a_form_with_body_credentials_gets_a_token(pool: PgPool) {
 #[sqlx::test(migrator = "MIGRATOR")]
 async fn a_client_that_the_command_registered_gets_a_token(pool: PgPool) {
     let url = database_url(&pool).await;
+    let long_secret = CLIENT_SECRET.repeat(2);
     let registered = Scratch::new().run(
         &["register-oauth-client", "--name", "Post-deploy gate"],
         &[
+            ("APP_ENV", "test"),
             ("DATABASE_URL", &url),
-            ("REGISTER_CLIENT_ID", "smoke-1"),
-            ("REGISTER_CLIENT_SECRET", "0123456789abcdef0123456789abcdef"),
+            ("REGISTER_CLIENT_ID", CLIENT_ID),
+            ("REGISTER_CLIENT_SECRET", &long_secret),
         ],
     );
     assert!(registered.status.success(), "{}", stderr(&registered));
 
     let (status, body) = post(
         app(pool),
-        "application/json",
-        // `smoke-1:0123456789abcdef0123456789abcdef`
-        Some("Basic c21va2UtMTowMTIzNDU2Nzg5YWJjZGVmMDEyMzQ1Njc4OWFiY2RlZg=="),
-        r#"{"grant_type":"client_credentials"}"#,
+        "application/x-www-form-urlencoded",
+        None,
+        &format!("grant_type=client_credentials&client_id={CLIENT_ID}&client_secret={long_secret}"),
     )
     .await;
 
