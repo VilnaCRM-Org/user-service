@@ -18,7 +18,14 @@ import {
   requireMailCatcher,
   signIn,
 } from './account.js';
-import { baseUrl, expectStatus, get, jsonHeaders, requireBaseUrl } from './common.js';
+import {
+  baseUrl,
+  expectStatus,
+  get,
+  jsonHeaders,
+  requireBaseUrl,
+  waitForService,
+} from './common.js';
 
 const clientId = __ENV.OAUTH_CLIENT_ID || '';
 const clientSecret = __ENV.OAUTH_CLIENT_SECRET || '';
@@ -61,6 +68,7 @@ export function setup() {
     throw new Error('OAUTH_CLIENT_ID and OAUTH_CLIENT_SECRET are required');
   }
 
+  waitForService();
   const user = newAccount();
   let ready = false;
   try {

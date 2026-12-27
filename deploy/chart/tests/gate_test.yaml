@@ -135,14 +135,20 @@ tests:
     documentIndex: 1
     asserts:
       - equal:
-          path: spec.template.spec.containers[0].args[0]
+          path: spec.template.spec.containers[0].args[1]
           value: run
       - equal:
-          path: spec.template.spec.containers[0].args[1]
+          path: spec.template.spec.containers[0].args[2]
           value: /scripts/openapi-spec.yaml
       - contains:
           path: spec.template.spec.containers[0].args
           content: --include-method=GET
+      - contains:
+          path: spec.template.spec.containers[0].args
+          content: --config-file=/scripts/schemathesis.toml
+      - contains:
+          path: spec.template.spec.containers[0].args
+          content: --generation-codec=latin-1
       - matchRegex:
           path: spec.template.spec.containers[0].image
           pattern: ^docker\.io/schemathesis/schemathesis@sha256:[0-9a-f]{64}$

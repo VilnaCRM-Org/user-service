@@ -101,7 +101,8 @@ def markers(path):
 def sync_pairs(root):
     chart = root / CHART / "files"
     pairs = [(root / SPEC, chart / "openapi-spec.txt")]
-    pairs += [(source, chart / "deployed-smoke" / source.name) for source in sorted((root / SCRIPTS).glob("*.js"))]
+    scripts = sorted(path for path in (root / SCRIPTS).iterdir() if path.suffix in {".js", ".toml"})
+    pairs += [(source, chart / "deployed-smoke" / source.name) for source in scripts]
     return pairs
 
 

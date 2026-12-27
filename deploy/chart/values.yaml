@@ -544,6 +544,8 @@ gate:
         - --include-method=GET
         - --max-examples=20
         - --checks=not_a_server_error,status_code_conformance
+        # The Unicode tables of the generator need 370 MiB, more than the limit of the Job in test; latin-1 needs 150 MiB.
+        - --generation-codec=latin-1
     # tests/deployed-smoke/load-smoke.js: the scenarios health, signin, getUser, refreshToken and oauth for a short time.
     # It signs in with an account that it creates and deletes itself (mailCatcherUrl, as above) and asks tokens for one
     # OAuth client: oauthClientSecret names a Secret of the release namespace with the keys client-id and client-secret of

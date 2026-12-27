@@ -1,0 +1,10 @@
+# Slower than the rate limits of the service (docs/environment.md): the answer 429 is not in the contract of every operation.
+rate-limit = "80/m"
+
+[[operations]]
+include-path-regex = "^/api/auth/social/[^/]+$"
+rate-limit = "9/m"
+
+[[operations]]
+include-path-regex = "^/api/auth/social/[^/]+/callback$"
+rate-limit = "9/m"

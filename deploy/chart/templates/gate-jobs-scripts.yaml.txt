@@ -9,7 +9,7 @@ metadata:
   labels:
     {{- include "user-service.labels" . | nindent 4 }}
 data:
-  {{- range $path, $content := .Files.Glob "files/deployed-smoke/*.js" }}
+  {{- range $path, $content := .Files.Glob "files/deployed-smoke/*.{js,toml}" }}
   {{ base $path }}: |-
     {{- $content | toString | nindent 4 }}
   {{- end }}
