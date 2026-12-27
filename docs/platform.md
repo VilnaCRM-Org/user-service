@@ -117,7 +117,7 @@ The user `user-service` of the service `valkey-acl` in `docker-compose.yml` has 
 
 | Item | Value |
 | --- | --- |
-| Object storage | the R2 bucket `user-service-avatars-test`, private, and a token that may read, write and delete objects in this bucket only |
+| Object storage | the R2 bucket `user-service-avatars-test` with a public host for reading (a custom domain in Cloudflare; the API only links to it, as `https://<avatar-host>/avatars/<key>`), and a token that may read, write and delete objects in this bucket only |
 | Mail catcher | `mailpit.mail-test.svc`, ports 1025 (SMTP) and 8025 (API), in a namespace of the class `mail`; the smoke test reads the confirmation and reset mails there |
 | Mail relay | none in test; production uses `smtp-relay.brevo.com:587`, whose free plan sends 300 mails a day |
 | Flag relay | `flags.flags.svc:1031` in both environments, which reads `deploy/flags/test.yaml` once items 9 and 10 of [the list](#what-the-platform-still-has-to-add) are done. The service itself evaluates no flag today: the callers do ([exposure-ladder.md](exposure-ladder.md)) |
@@ -171,7 +171,7 @@ This is the whole list, measured against v0.84.0. What is there already is not r
 | 12 | A pass at Cloudflare for the runners of GitHub to the host `api`, which answered them with 403 on 2026-12-23 | the edge | the suites after a deploy |
 | 13 | The commit status of the suites (`deploy` / `verify`): the permission "Commit statuses: write" of the release App, then the variable `DEPLOY_STATUS_ENABLED` | the owner | S14.14 |
 | 14 | `user-service` in the variable `DEPLOYED_VERIFY_REQUIRED`, after a few green runs. Without it a red suite stops no promotion | the owner | S14.14, production |
-| 15 | `promote.yml` and `service-rollback.yml` for `user-service`; both offer only `website` and `crm`. The promotion also refuses while the availability record of the service is not signed: nothing checks that today | release scripts | S14.13, production |
+| 15 | `promote.yml` and `service-rollback.yml` for `user-service`; both offer only `website` and `crm`. The promotion must also refuse while [the availability record](../deploy/flags/availability-record.yaml) is not signed: `main` of bootstrap-infrastructure does not check that yet | release scripts | S14.13, production |
 | 16 | More than 100 MB for Valkey before a second service uses it | the add-on `valkey` | the second service |
 | 18 | An archive of the audit log for 400 days | planned nowhere | S14.18 in production |
 | 19 | The commit of v0.84.0 (`537ec850e54998a12e8a98cfef8a37f98b21268d`), which signs the images of this service, in `platform/signing/workflow-commits.txt` and in `workflowCommits` of `policy-controller`. Only the commit of an older version is there | bootstrap-infrastructure | before the signature policy is set to `enforce`; it is off today |
@@ -232,10 +232,10 @@ One line is one step, in this order. Every secret value is read from the standar
 | # | Do | Must be seen |
 | --- | --- | --- |
 | 1 | Merge the first part of item 1 of [the list](#what-the-platform-still-has-to-add): Sealed Secrets, cert-manager, the replicator, the Rollouts controller and the mail catcher | they are Healthy in test, and the namespace `user-service-test` exists |
-| 2 | Create the private R2 bucket `user-service-avatars-test` in Cloudflare, and an R2 token with "Object Read & Write" for this bucket only | the bucket has no public address |
+| 2 | Create the R2 bucket `user-service-avatars-test` in Cloudflare, an R2 token with "Object Read & Write" for this bucket only, and choose the host that serves the avatars: connect it to the bucket as its custom domain, and leave the public `r2.dev` address off | the custom domain is active. Whoever knows the address of an avatar can see it; nobody can list the bucket |
 | 3 | Seal the values for `user-service-test`; three of the blobs are for the platform | each value has its blob, and no line says `FAILED` |
 | 4 | Merge items 2 to 4, and the rest of item 1 with these three blobs. The Application `user-service-test-kafka` cannot sync before step 5, which is expected | the databases, Kafka, Valkey and the flags are Healthy in test; `pg-role-users`, `kafka-ca` and `valkey-ca` are in `user-service-test` |
-| 5 | Merge one pull request here: the blobs, the Cloudflare account id in place of `<account>` in `values-test.yaml`, and `vilna-service.kafka.enabled: true` ([Switching on Kafka](#switching-on-kafka)) | `python3 scripts/service/platform-readiness.py --env test` passes |
+| 5 | Merge one pull request here: the blobs, the Cloudflare account id in place of `<account>` and the host of step 2 in place of `<avatar-host>` in `values-test.yaml`, and `vilna-service.kafka.enabled: true` ([Switching on Kafka](#switching-on-kafka)) | `python3 scripts/service/platform-readiness.py --env test` passes |
 | 6 | Set the [required checks](repository-settings.md#set-the-required-checks) of `main`, with `release / Release shape` as one more name, and a ruleset `main: history` without any exception that forbids to delete `main` and to force-push it. The check guards `deploy/chart/release.yaml`; it runs with `pull_request_target`, which this repository allows (green runs since 2026-12-27) | a new pull request lists the checks as required and all of them report |
 | 7 | Create the Environment `publish` with `main` as its only branch, before its secrets: GitHub creates a missing Environment without protection | its settings name only `main` |
 | 8 | `gh secret set COSIGN_PRIVATE_KEY --env publish -R VilnaCRM-Org/user-service < <key file>`, then `gh secret set COSIGN_PASSWORD --env publish -R VilnaCRM-Org/user-service`, which asks for the value | `gh secret list --env publish -R VilnaCRM-Org/user-service` lists both names |
@@ -264,10 +264,11 @@ They follow after a good week in test. Until item 15 of [the list](#what-the-pla
 | --- | --- | --- |
 | 1 | Merge the same switch-on changes of the platform for production, in the same order: first Sealed Secrets, then the add-ons that need the blobs of step 4. The databases run PostgreSQL 19 there too, which the add-on refuses for the release 19.0 until `cluster.allowFirstRelease` is `true` | the add-ons are Healthy in production |
 | 2 | Create the Brevo account, verify the domain `vilnacrm.com` and make an SMTP key (`mail-relay.md` of bootstrap-infrastructure) | SPF, DKIM and DMARC pass for a mail from `noreply@vilnacrm.com` |
-| 3 | Create the private R2 bucket `user-service-avatars` with a token of its own | the bucket has no public address |
-| 4 | Seal fresh values for `user-service`, never those of test; put the Cloudflare account id in place of `<account>` and the SMTP login of Brevo in place of `<brevo-login>` in `values-prod.yaml` | `python3 scripts/service/platform-readiness.py --env prod` passes |
-| 5 | Sign the availability record and promote the digest that runs in test | the branch of the production deploys exists in this repository and names this digest |
-| 6 | Only then set `deploy.prod: true` for the tenant. While that branch is missing, this would stop the updates of every service | the Application `user-service` is Healthy |
+| 3 | Create the R2 bucket `user-service-avatars` with a token and a custom domain of its own, as in step 2 for test | the custom domain is active, and `r2.dev` is off |
+| 4 | Seal fresh values for `user-service`, never those of test; put the Cloudflare account id in place of `<account>`, the host of step 3 in place of `<avatar-host>` and the SMTP login of Brevo in place of `<brevo-login>` in `values-prod.yaml` | `python3 scripts/service/platform-readiness.py --env prod` passes |
+| 5 | Complete and sign `deploy/flags/availability-record.yaml` in a pull request, not later than the values of step 4, and add a ruleset that requires your review for this file | `signed: true` is on `main` |
+| 6 | Merge the release that holds steps 4 and 5, let test serve it, and promote it (`service-release.md`). The record must be signed in the released commit itself: a signature after it does not count | the branch of the production deploys exists in this repository and names this digest |
+| 7 | Only then set `deploy.prod: true` for the tenant. While that branch is missing, this would stop the updates of every service | the Application `user-service` is Healthy |
 
 `publish.yml` checks the values of test only, because the image goes to test first. The same script checks production in step 4, with the same rules.
 

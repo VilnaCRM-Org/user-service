@@ -1,0 +1,10 @@
+# The availability record of user-service (S36.44). Only the owner completes and signs it, in a reviewed pull request.
+# Without a signature `flags-lint` refuses every step above 5 percent, and nothing is promoted to production.
+# To sign: fill in the two targets, then set `signed: true`, `signed_by` (the GitHub login) and `signed_at` (a date
+# in quotes, "YYYY-MM-DD", that is not in the future). To take the signature back, set `signed: false`.
+signed: false
+signed_by: ''
+signed_at: ''
+# How long the service may be down after a failure (the recovery time), and how much of the latest data may be lost.
+recovery_time: ''
+data_loss: ''

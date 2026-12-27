@@ -64,6 +64,9 @@ config:
   AVATAR_S3_ENDPOINT: https://<account>.r2.cloudflarestorage.com
   AVATAR_S3_REGION: auto
   AVATAR_S3_BUCKET: user-service-avatars-test
+  # The public host of the bucket (its custom domain in Cloudflare), which every avatar link of the API points to.
+  # Replace <avatar-host>: the service refuses to start on the placeholder.
+  AVATAR_PUBLIC_BASE_URL: https://<avatar-host>
   # The in-cluster services of the platform namespaces (the `egress` classes open the same namespaces).
   KAFKA_BOOTSTRAP_SERVERS: kafka.kafka-test.svc:9093
   KAFKA_SECURITY_PROTOCOL: sasl_ssl

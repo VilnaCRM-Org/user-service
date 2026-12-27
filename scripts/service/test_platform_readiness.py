@@ -59,6 +59,16 @@ class Readiness(unittest.TestCase):
         self.assertEqual(result.returncode, 1)
         self.assertIn("MAIL_SENDER", result.stderr)
 
+    def test_the_public_address_of_the_avatars_must_be_set(self):
+        for address, status in ((None, 1), ("https://<avatar-host>", 1), ("https://avatars.vilna.example", 0)):
+            with self.subTest(address=address):
+                store = values()
+                store["config"].update({"AVATAR_STORAGE_DRIVER": "s3"})
+                store["config"].update({"AVATAR_PUBLIC_BASE_URL": address} if address else {})
+                result = run("platform-readiness.py", store, "--env", "prod")
+                self.assertEqual(result.returncode, status, result.stderr)
+                self.assertEqual("AVATAR_PUBLIC_BASE_URL" in result.stderr, status == 1)
+
     def test_the_relay_needs_the_user_name_and_the_password_or_neither(self):
         for user, password, status in (("login", BLOB, 0), ("login", None, 1), (None, BLOB, 1), (None, None, 0)):
             with self.subTest(user=user, password=bool(password)):

@@ -53,6 +53,9 @@ config:
   AVATAR_S3_ENDPOINT: https://<account>.r2.cloudflarestorage.com
   AVATAR_S3_REGION: auto
   AVATAR_S3_BUCKET: user-service-avatars
+  # The public host of the bucket (its custom domain in Cloudflare), which every avatar link of the API points to.
+  # Replace <avatar-host>: the service refuses to start on the placeholder.
+  AVATAR_PUBLIC_BASE_URL: https://<avatar-host>
   # The in-cluster services of the platform namespaces (the `egress` classes open the same namespaces).
   # SEC-08: production refuses every cleartext connection (docs/environment.md, "Transport security"). Kafka is reached
   # over TLS with SASL on the TLS listener (9093) of the platform broker; SMTP over STARTTLS on the submission port.

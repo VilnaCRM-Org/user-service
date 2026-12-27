@@ -42,6 +42,13 @@ def merged(base, over):
     return over
 
 
+def avatar_findings(values):
+    """The object store serves the avatars itself, so the API must know its public address."""
+    config = values.get("config") or {}
+    if config.get("AVATAR_STORAGE_DRIVER") == "s3" and not config.get("AVATAR_PUBLIC_BASE_URL"):
+        yield "config.AVATAR_PUBLIC_BASE_URL is not set: the default is an example address"
+
+
 def mail_findings(values):
     """The service starts without these settings and then sends no mail that arrives."""
     config = values.get("config") or {}
@@ -70,7 +77,7 @@ def findings(values):
         found.append("sealedSecrets holds no encrypted data")
     if (values.get("sealedSecrets") or {}).get("enabled") is not True:
         found.append("sealedSecrets.enabled is not true: the chart would create no Secret")
-    return [*found, *mail_findings(values)]
+    return [*found, *mail_findings(values), *avatar_findings(values)]
 
 
 def main():
