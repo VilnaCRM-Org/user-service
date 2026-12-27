@@ -70,10 +70,10 @@ class Readiness(unittest.TestCase):
                 self.assertEqual("AVATAR_PUBLIC_BASE_URL" in result.stderr, status == 1)
 
     def test_the_relay_needs_the_user_name_and_the_password_or_neither(self):
-        for user, password, status in (("login", BLOB, 0), ("login", None, 1), (None, BLOB, 1), (None, None, 0)):
+        for user, password, status in (("login", BLOB, 0), (0, BLOB, 0), ("", BLOB, 1), ("login", None, 1), (None, BLOB, 1), (None, None, 0)):
             with self.subTest(user=user, password=bool(password)):
                 relay = values()
-                relay["config"].update({"SMTP_USERNAME": user} if user else {})
+                relay["config"].update({} if user is None else {"SMTP_USERNAME": user})
                 relay["sealedSecrets"]["secret"]["encryptedData"].update({"SMTP_PASSWORD": password} if password else {})
                 result = run("platform-readiness.py", relay, "--env", "prod")
                 self.assertEqual(result.returncode, status, result.stderr)

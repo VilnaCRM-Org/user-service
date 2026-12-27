@@ -7,6 +7,6 @@ signed: false
 signed_by: ''
 signed_at: ''
 # How long the service may be down after a failure (the recovery time), and how much of the latest data may be lost.
-# Keep both keys: a record without them is not refused.
+# Keep both keys: `make flags-lint` fails without them.
 recovery_time: ''
 data_loss: ''

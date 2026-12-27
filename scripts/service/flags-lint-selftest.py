@@ -84,6 +84,13 @@ def case_repository_passes(tree):
     return expect(code, output, 0, exact="")
 
 
+def case_record_of_the_repository_names_both_targets(_tree):
+    """flags-lint accepts a signed record without the keys, so the record of the repository must keep them."""
+    with open(ROOT / "deploy" / "flags" / "availability-record.yaml", encoding="utf-8") as handle:
+        missing = {"recovery_time", "data_loss"} - set(yaml.safe_load(handle))
+    return f"the availability record lacks {sorted(missing)}" if missing else None
+
+
 def case_off_by_default_with_ladder(tree):
     with open(ROOT / "deploy" / "flags" / "prod.yaml", encoding="utf-8") as handle:
         flag = yaml.safe_load(handle)[FLAG]
@@ -190,6 +197,7 @@ def case_missing_file(tree):
 
 CASES = [
     ("the files of the repository pass", case_repository_passes),
+    ("the availability record of the repository names both targets", case_record_of_the_repository_names_both_targets),
     ("the exposure flag is off by default and declares the ladder", case_off_by_default_with_ladder),
     ("a flag whose default rule serves the on variation fails", case_default_serves_on),
     ("a flag without a default rule fails", case_no_default_rule),

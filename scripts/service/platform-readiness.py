@@ -56,7 +56,8 @@ def mail_findings(values):
     sealed = ((values.get("sealedSecrets") or {}).get("secret") or {}).get("encryptedData") or {}
     if not config.get("MAIL_SENDER"):
         yield "config.MAIL_SENDER is not set: the default is an example address"
-    if bool(config.get("SMTP_USERNAME")) != bool(sealed.get("SMTP_PASSWORD")):
+    # The chart renders a number as a text, so 0 is a user name too.
+    if (config.get("SMTP_USERNAME") not in (None, "")) != bool(sealed.get("SMTP_PASSWORD")):
         yield "config.SMTP_USERNAME and the sealed SMTP_PASSWORD must be set together"
 
 
