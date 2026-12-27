@@ -17,6 +17,7 @@ import argparse
 import base64
 import getpass
 import hashlib
+import pathlib
 import re
 import secrets
 import subprocess
@@ -42,6 +43,8 @@ CLUSTERS = {
         "asked": ("AVATAR_S3_ACCESS_KEY_ID", "AVATAR_S3_SECRET_ACCESS_KEY", "SMTP_PASSWORD"),
     },
 }
+# Always the same: a client that is sealed again replaces the old one, whose secret then opens nothing.
+SMOKE_CLIENT = "post-deploy-gate"
 DATABASE_URL = "postgres://users:{}@pg-pooler.databases.svc:5432/users?sslmode=require"
 
 
@@ -63,6 +66,12 @@ def named_sum(stack):
 
 
 def check_certificate(cert, wanted):
+    try:
+        # With a second block in the file, kubeseal could seal for another certificate than the one that is checked here.
+        if pathlib.Path(cert).read_bytes().count(b"-----BEGIN ") != 1:
+            raise Refused(f"{cert} must hold one certificate and nothing else")
+    except OSError as error:
+        raise Refused(f"{cert} cannot be read") from error
     try:
         given = hashlib.sha256(output_of("openssl", "x509", "-in", cert, "-outform", "DER")).hexdigest()
     except subprocess.CalledProcessError as error:
@@ -126,7 +135,7 @@ def lines(environment, cert, answers):
     blob = sealed(cert, cluster["kafka"], "kafka-user-user-service", passwords["kafka"].encode())
     yield f"vilna-service.kafka.sealedUsers.platform.user-service: {blob}"
     if environment == "test":
-        client, secret = f"smoke-{secrets.token_hex(8)}", secrets.token_hex(32)
+        client, secret = SMOKE_CLIENT, secrets.token_hex(32)
         for name, value in (("client-id", client), ("client-secret", secret)):
             blob = sealed(cert, namespace, "user-service-smoke-oauth-client", value.encode())
             yield f"sealedSecrets.smokeClient.encryptedData.{name}: {blob}"
@@ -136,7 +145,7 @@ def lines(environment, cert, answers):
     yield f"databases.users.copy.encryptedPassword: {sealed(cert, namespace, 'pg-role-users', password)}"
     # Valkey knows only the hash of the password.
     digest = hashlib.sha256(passwords["valkey"].encode()).hexdigest().encode()
-    yield f"Secret valkey-acl, key user-service: {sealed(cert, cluster['valkey'], 'valkey-acl', digest)}"
+    yield f"valkey, sealed.acl.user-service: {sealed(cert, cluster['valkey'], 'valkey-acl', digest)}"
 
 
 def asked(names, ask):
