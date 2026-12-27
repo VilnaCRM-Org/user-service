@@ -114,10 +114,10 @@ class Sealing(unittest.TestCase):
                             wanted.add(f"{path}.{key}")
                 _, found, _, _ = self.seal(environment)
                 made = {name for name in found if name.startswith("sealedSecrets.")}
-                # Production may start without the values that are asked for (docs/platform.md, "What a dark service may
-                # start without"); platform-readiness.py checks that no half of a pair is left.
+                # Both may start without the values that are asked for (docs/platform.md, "What a dark service may start
+                # without"); platform-readiness.py checks that no half of a pair is left.
                 asked = ("AVATAR_S3_ACCESS_KEY_ID", "AVATAR_S3_SECRET_ACCESS_KEY", "SMTP_PASSWORD")
-                optional = {"sealedSecrets.secret.encryptedData." + name for name in asked if environment == "prod"}
+                optional = {"sealedSecrets.secret.encryptedData." + name for name in asked}
                 self.assertEqual(made - optional, wanted - optional)
                 self.assertLessEqual(wanted, made)
 
@@ -126,7 +126,6 @@ class Sealing(unittest.TestCase):
         identifier = found["sealedSecrets.smokeClient.encryptedData.client-id"][2]
         secret = found["sealedSecrets.smokeClient.encryptedData.client-secret"][2]
         self.assertLessEqual(len(identifier), 32)
-        self.assertIn(f"identifier {identifier}, SHA-256 of the secret {hashlib.sha256(secret.encode()).hexdigest()}", out)
         self.assertNotIn(secret, out)
         self.assertNotIn("smoke", self.seal("prod")[2])
 

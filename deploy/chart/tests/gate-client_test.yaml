@@ -1,0 +1,119 @@
+suite: OAuth client of the post-deploy gate
+templates:
+  - gate-client-job.yaml.txt
+  - networkpolicy.yaml.txt
+values:
+  - ../values-test.yaml
+release:
+  name: rel
+  namespace: users
+tests:
+  - it: registers the client after the sync and before the first lane
+    template: gate-client-job.yaml.txt
+    asserts:
+      - equal:
+          path: metadata.name
+          value: rel-user-service-gate-client
+      - equal:
+          path: metadata.annotations["argocd.argoproj.io/hook"]
+          value: PostSync
+      - equal:
+          path: metadata.annotations["argocd.argoproj.io/sync-wave"]
+          value: '0'
+      - equal:
+          path: spec.template.spec.containers[0].args[0]
+          value: register-oauth-client
+      - exists:
+          path: spec.activeDeadlineSeconds
+
+  - it: takes the credentials from the Secrets and holds no other one
+    template: gate-client-job.yaml.txt
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].env
+          value:
+            - name: APP_ENV
+              value: test
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: user-service
+                  key: DATABASE_URL
+            - name: DATABASE_MAX_CONNECTIONS
+              value: '1'
+            - name: DATABASE_POOLED
+              value: 'true'
+            - name: REGISTER_CLIENT_ID
+              valueFrom:
+                secretKeyRef:
+                  name: user-service-smoke-oauth-client
+                  key: client-id
+            - name: REGISTER_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: user-service-smoke-oauth-client
+                  key: client-secret
+      - notExists:
+          path: spec.template.spec.containers[0].envFrom
+
+  - it: reaches the databases only and meets the restricted Pod Security profile
+    template: gate-client-job.yaml.txt
+    asserts:
+      - equal:
+          path: spec.template.metadata.labels["vilna.io/egress-databases"]
+          value: 'true'
+      - notExists:
+          path: spec.template.metadata.labels["vilna.io/egress"]
+      - notExists:
+          path: spec.template.metadata.labels["vilna.io/egress-kafka"]
+      - equal:
+          path: spec.template.spec.automountServiceAccountToken
+          value: false
+      - equal:
+          path: spec.template.spec.securityContext.runAsNonRoot
+          value: true
+      - equal:
+          path: spec.template.spec.containers[0].securityContext.readOnlyRootFilesystem
+          value: true
+      - equal:
+          path: spec.template.spec.containers[0].securityContext.allowPrivilegeEscalation
+          value: false
+
+  - it: shares the policy of the reaper in a cluster without the tenancy of the platform
+    template: networkpolicy.yaml.txt
+    set:
+      networkPolicy.enabled: true
+    documentSelector:
+      path: metadata.name
+      value: rel-user-service-reap
+    asserts:
+      - contains:
+          path: spec.podSelector.matchExpressions[0].values
+          content: gate-client
+
+  - it: is left out when the client is registered by hand
+    template: gate-client-job.yaml.txt
+    set:
+      gate.lanes.k6-smoke.registerClient: false
+    asserts:
+      - hasDocuments:
+          count: 0
+
+  - it: needs the Secret of the client
+    template: gate-client-job.yaml.txt
+    set:
+      gate.lanes.k6-smoke.oauthClientSecret: ''
+    asserts:
+      - failedTemplate:
+          errorPattern: oauthClientSecret is required
+---
+suite: production registers no client
+templates:
+  - gate-client-job.yaml.txt
+values:
+  - ../values-prod.yaml
+tests:
+  - it: renders no Job
+    asserts:
+      - hasDocuments:
+          count: 0

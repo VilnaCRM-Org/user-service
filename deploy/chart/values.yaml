@@ -323,6 +323,10 @@ egress:
   gate:
     classes: []
     external: false
+  # Registers the OAuth client of the gate (gate.lanes.k6-smoke.registerClient).
+  gate-client:
+    classes: [databases]
+    external: false
 
 extraEnv: []
 extraVolumes: []
@@ -549,6 +553,9 @@ gate:
       deadlineSeconds: 300
       mailCatcherUrl: ''
       oauthClientSecret: ''
+      # Registers that client before the gate runs: a Job of the service image (`service register-oauth-client`) writes it
+      # to the database with the credentials of the Secret, on every sync. Off: the client must exist already.
+      registerClient: false
 
 # ---------------------------------------------------------------------------------------------------------------------
 # Network policy (story 15.4). Every pod of the release is denied all traffic by default; one policy per role then

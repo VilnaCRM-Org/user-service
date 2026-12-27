@@ -57,7 +57,7 @@ unset value
 
 Paste the printed blob under the name of the variable in `sealedSecrets.secret.encryptedData` (or `private.pem` and `public.pem` under `sealedSecrets.keys.<jwt|oauth>.encryptedData`) in `values-test.yaml` or `values-prod.yaml`. Generate a fresh random value (`openssl rand -base64 48`; at least 32 bytes is required in prod) for `APP_SECRET`, `OAUTH_ENCRYPTION_KEY` and `MAIL_PAYLOAD_ENCRYPTION_KEY`, a fresh key of exactly 32 bytes (`openssl rand -base64 32`) for `TWO_FACTOR_ENCRYPTION_KEY` and a fresh RSA pair (`openssl genrsa`) for each key pair; never reuse a value between environments, and never reuse a development value.
 
-The test and production values files carry placeholder blobs for `AVATAR_S3_ACCESS_KEY_ID` and `AVATAR_S3_SECRET_ACCESS_KEY` next to the required credentials; the plain settings that go with them (`AVATAR_S3_ENDPOINT` as `https://<account>.r2.cloudflarestorage.com`, `AVATAR_S3_REGION=auto`, `AVATAR_S3_BUCKET`, `KAFKA_BOOTSTRAP_SERVERS`, `SMTP_HOST` and `FEATURE_FLAGS_OFREP_URL`) are in `config` of the same files. Replace `<account>` with the Cloudflare account id and `<avatar-host>` in `AVATAR_PUBLIC_BASE_URL` with the public host of the bucket before a release: the service refuses to start on a placeholder. `SMTP_HOST` is the mail catcher in test and `smtp-relay.brevo.com` in production; `SMTP_PASSWORD` is needed in production only, and `KAFKA_SASL_PASSWORD` in both. `scripts/service/platform-readiness.py --env test` names every placeholder that is left. A mail that a wrong host cannot take stays in `mail_deliveries` and is retried (see `docs/operations.md`).
+The values files hold no line for the avatar token and, in production, for the login at Brevo, because the first start is without them ([What a dark service may start without](platform.md#what-a-dark-service-may-start-without)). The plain settings (`AVATAR_S3_ENDPOINT`, `AVATAR_S3_REGION=auto`, `AVATAR_S3_BUCKET`, `AVATAR_PUBLIC_BASE_URL`, `KAFKA_BOOTSTRAP_SERVERS`, `SMTP_HOST` and `FEATURE_FLAGS_OFREP_URL`) are in `config` of the same files. `SMTP_HOST` is the mail catcher in test and `smtp-relay.brevo.com` in production; `SMTP_PASSWORD` is needed in production only, and `KAFKA_SASL_PASSWORD` in both. `scripts/service/platform-readiness.py --env test` names every placeholder that is left. A mail that a wrong host cannot take stays in `mail_deliveries` and is retried (see `docs/operations.md`).
 
 ### Seal all values of an environment
 
@@ -75,9 +75,9 @@ It first compares the certificate with the `sealingCertSha256` that bootstrap-in
 
 An empty answer leaves a value out: the service then starts without it ([What a dark service may start without](platform.md#what-a-dark-service-may-start-without)). Add it later with `--asked-only`, which makes no new keys and passwords. Each run without this option makes everything new, so use the output of one run as a whole.
 
-For test it also seals the OAuth client of the smoke test and prints its identifier and the SHA-256 of its secret. Keep both for the database ([Order of the first deploy](platform.md#order-of-the-first-deploy)).
+For test it also seals the OAuth client of the smoke test. A Job of the chart registers it in the database, so nobody has to.
 
-`SMTP_USERNAME` in `values-prod.yaml` is the SMTP login that Brevo shows next to the key. It is no secret and is not sealed.
+`SMTP_USERNAME` is the SMTP login that Brevo shows next to the key. It is no secret and is not sealed; it goes into `config` of `values-prod.yaml` together with the sealed key.
 
 ## Secret register and rotation cadence
 

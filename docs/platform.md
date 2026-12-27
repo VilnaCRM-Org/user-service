@@ -123,7 +123,7 @@ The user `user-service` of the service `valkey-acl` in `docker-compose.yml` has 
 | Flag relay | `flags.flags.svc:1031` in both environments, which reads `deploy/flags/test.yaml` once items 9 and 10 of [the list](#what-the-platform-still-has-to-add) are done. The service itself evaluates no flag today: the callers do ([exposure-ladder.md](exposure-ladder.md)) |
 | Routes | the entries of `deploy/routes/user-service.json` in the gateway, with the upstream `http://user-service-web.user-service-test.svc:8080` and the origin `https://app.vilnacrmtest.com` in place of the two placeholders of the file. `GET /version.json` is not in that file, because it is no operation of the API: the gateway needs one more anonymous route for it, never cached |
 | Hosts | `api.vilnacrmtest.com` to the gateway, `app.vilnacrmtest.com` to the frontend, with certificates |
-| Smoke client | an OAuth client for the last gate Job; see step 15 of [Order of the first deploy](#order-of-the-first-deploy) |
+| Smoke client | nothing. The Job `gate-client` registers the OAuth client of the last gate Job in the database, with the credentials sealed under `sealedSecrets.smokeClient` |
 
 ### Observability
 
@@ -161,10 +161,10 @@ This is the whole list, measured against v0.84.0. What is there already is not r
 | --- | --- | --- | --- |
 | 1 | Switch on in test, first Sealed Secrets, cert-manager, the replicator, `argo-rollouts-user-service` and `mail-test`, and then, with the sealed passwords, `databases`, `kafka`, `valkey` and `flags` | bootstrap-infrastructure, the order in its document `backend-launch.md` | the first serve |
 | 2 | Let Sealed Secrets work in `databases`, `kafka-test` and `valkey-test`: all three are missing in its `additionalNamespaces` for test and in its Roles, and the policy `vilna-kafka-tenant` refuses its Role. Then lift TN001 and create the second Application `user-service-test-kafka`, which installs `deploy/chart` into `kafka-test` with the release name `user-service` | bootstrap-infrastructure | topics and rights |
-| 3 | The certificate of the Kafka authority in `authorities.kafka` of `platform/tenancy/values.yaml` | tenancy; empty today | the start of a pod |
-| 4 | The certificate of the Valkey authority in `authorities.valkey` of the same file | tenancy; empty today | the start of a pod |
-| 5 | `kafka: true` and `deploy.test: true` in the tenant entry | tenancy | the first serve |
-| 6 | The first reviewed commit in `BASELINES` and the merger in `MERGERS` (file `_release_origin.py`). The owner decided: the commit of `main` that switches the publishing on, after a review of the whole repository, and `@Kravalg` alone | release scripts | a release record |
+| 3 | The certificate of the Kafka authority in `authorities.kafka` of `platform/tenancy/values.yaml`, after cert-manager has issued it | tenancy; empty today | the start of a pod: without it `kafka-ca` does not exist, and the pods wait for their volume |
+| 4 | The certificate of the Valkey authority in `authorities.valkey` of the same file | tenancy; empty today | the start of a pod, as in item 3 |
+| 5 | `kafka: true` and `deploy.test: true` in the tenant entry, with the two AppProjects that `platform_tenancy.py projects --write` then adds | tenancy | the first serve |
+| 6 | The first reviewed commit in `BASELINES` and the merger in `MERGERS` (file `_release_origin.py`): `510746938ad5` and `@Kravalg` alone. Every later commit of `main` must then be a squash merge that `@Kravalg` makes by hand, without auto-merge | release scripts; written in pull request 979, not on `main` | a release record |
 | 7 | `user-service` in `SITES` (file `_site_probe.py`), with `api.vilnacrmtest.com` and `api.vilnacrm.com` | the probe scripts | the suites after a deploy, the promotion |
 | 8 | The metrics of the service: `user-service-test` in `workloads`, `watch`, `victoria-metrics-operator.watchNamespaces` and `targets` (ports 9090 and 9091), and `argo-rollouts-user-service` in `metrics.clients` (and with port 8090 in `targets`, for the metrics of the controller itself). `clients` replaces the list of the base values, so it repeats the entries that are there | the add-on `observability`; the lines are ready in the values `backend.yaml` of its chart tests | the canary, whose analysis reads the metrics; the alerts |
 | 9 | Access of a test namespace to the relay: `shared: true` in the class `flags`, in `platform/tenancy/values.yaml` and in `_networkpolicy.tpl` of the library chart, with a release of that chart | not on `main` yet; part of the switch-on of the flags | the callers of the flag |
@@ -173,12 +173,12 @@ This is the whole list, measured against v0.84.0. What is there already is not r
 | 12 | A pass at Cloudflare for the runners of GitHub to the host `api`, which answered them with 403 on 2026-12-23 | the edge | the suites after a deploy |
 | 13 | The commit status of the suites (`deploy` / `verify`): the permission "Commit statuses: write" of the release App, then the variable `DEPLOY_STATUS_ENABLED` | the owner | S14.14 |
 | 14 | `user-service` in the variable `DEPLOYED_VERIFY_REQUIRED`, after a few green runs. Without it a red suite stops no promotion | the owner | S14.14, production |
-| 15 | `promote.yml` and `service-rollback.yml` for `user-service`; both offer only `website` and `crm`. The promotion must also refuse while [the availability record](../deploy/flags/availability-record.yaml) is not signed: `main` of bootstrap-infrastructure does not check that yet | release scripts | S14.13, production |
+| 15 | The release report in test, reachable for the promotion: the add-on `release-report` on (pull request 979), then `release-report` in both lists of `platform/addons/edge/values-test.yaml`. Merge that second change while no canary runs, because Traefik restarts. `promote.yml` and `service-rollback.yml` offer `user-service`, and the promotion refuses an unsigned [availability record](../deploy/flags/availability-record.yaml) | bootstrap-infrastructure | S14.13, production |
 | 16 | More than 100 MB for Valkey before a second service uses it | the add-on `valkey` | the second service |
 | 18 | An archive of the audit log for 400 days | planned nowhere | S14.18 in production |
 | 19 | The commit of v0.84.0 (`537ec850e54998a12e8a98cfef8a37f98b21268d`), which signs the images of this service, in `platform/signing/workflow-commits.txt` and in `workflowCommits` of `policy-controller`. Only the commit of an older version is there | bootstrap-infrastructure | before the signature policy is set to `enforce`; it is off today |
 
-The bucket `user-service-avatars-test` with its token, the sealed values, the Environment `publish` and the OAuth client of the gate are steps of the owner ([Order of the first deploy](#order-of-the-first-deploy)).
+The sealed values and the Environment `publish` are steps of the owner ([Order of the first deploy](#order-of-the-first-deploy)).
 
 ## Prepared files
 
@@ -219,7 +219,6 @@ A full SHA does not prove that a commit belongs to the organisation. Who approve
 
 ## Differences from the texts of the epic
 
-- `promote.yml` and `service-rollback.yml` of bootstrap-infrastructure offer only `website` and `crm`. `release-pr.yml` serves this service, so a release can be recorded, but not promoted yet (item 15 of [the list](#what-the-platform-still-has-to-add)).
 - The sealed values are in the values files, not in a folder of their own as in website, because the chart checks there that none is missing or in plain text.
 - The outbox relay and the mail relay share one Deployment with two containers, as the rewrite decided. The consumer has its own.
 - The canary is judged by metrics, because the admission policy refuses a k6 Job of the Rollouts controller. The k6 and Schemathesis Jobs run after the sync.
@@ -234,10 +233,10 @@ One line is one step, in this order. Every secret value is read from the standar
 | # | Do | Must be seen |
 | --- | --- | --- |
 | 1 | Merge the first part of item 1 of [the list](#what-the-platform-still-has-to-add): Sealed Secrets, cert-manager, the replicator, the Rollouts controller and the mail catcher | they are Healthy in test, and the namespace `user-service-test` exists |
-| 2 | Create the R2 bucket `user-service-avatars-test` in Cloudflare, an R2 token with "Object Read & Write" for this bucket only, and choose the host that serves the avatars: connect it to the bucket as its custom domain, and leave the public `r2.dev` address off | the custom domain is active. Whoever knows the address of an avatar can see it; nobody can list the bucket. A removed avatar can stay visible for up to a day, because browsers and Cloudflare may keep it that long |
-| 3 | `python3 scripts/service/seal-values.py --env test --cert sealed-secrets-test.pem` seals the values; three of the blobs are for the platform. It needs only the public certificate, so it can run before step 1. The password of the database user `users` comes from here alone, so leave `users` out of the command in step 4 of `databases.md` of bootstrap-infrastructure | the command ends without an error; a failed value prints nothing |
-| 4 | Merge items 2 to 4, and the rest of item 1 with these three blobs. The Application `user-service-test-kafka` cannot sync before step 5, which is expected | the databases, Kafka, Valkey and the flags are Healthy in test; `pg-role-users`, `kafka-ca` and `valkey-ca` are in `user-service-test` |
-| 5 | Merge one pull request here: the blobs, the Cloudflare account id in place of `<account>` and the host of step 2 in place of `<avatar-host>` in `values-test.yaml` | `python3 scripts/service/platform-readiness.py --env test` passes. After the merge the Application `user-service-test-kafka` is Synced and Healthy: its Job has made the topics, the user and the rights. Do not go on to step 14 before |
+| 2 | May wait: create the R2 bucket `user-service-avatars-test` in Cloudflare, an R2 token with "Object Read & Write" for this bucket only, and connect `avatars.vilnacrmtest.com` to the bucket as its custom domain; leave the public `r2.dev` address off. Until then the pod keeps the pictures itself ([What a dark service may start without](#what-a-dark-service-may-start-without)) | the custom domain is active. Whoever knows the address of an avatar can see it; nobody can list the bucket. A removed avatar can stay visible for up to a day, because browsers and Cloudflare may keep it that long |
+| 3 | `python3 scripts/service/seal-values.py --env test --cert sealed-secrets-test.pem` seals the values; three of the blobs are for the platform. It needs only the public certificate, so it can run before step 1. Press Enter at both questions while step 2 is not done. The password of the database user `users` comes from here alone, so leave `users` out of the command in step 4 of `databases.md` of bootstrap-infrastructure | the command ends without an error; a failed value prints nothing |
+| 4 | Merge items 2 to 4, and the rest of item 1 with these three blobs. | the databases, Kafka, Valkey and the flags are Healthy in test; `pg-role-users`, `kafka-ca` and `valkey-ca` are in `user-service-test` |
+| 5 | Merge one pull request here: the blobs in `values-test.yaml` | `python3 scripts/service/platform-readiness.py --env test` passes |
 | 6 | Set the [required checks](repository-settings.md#set-the-required-checks) of `main`, with `release / Release shape` as one more name, and a ruleset `main: history` without any exception that forbids to delete `main` and to force-push it. The check guards `deploy/chart/release.yaml`; it runs with `pull_request_target`, which this repository allows (green runs since 2026-12-27) | a new pull request lists the checks as required and all of them report |
 | 7 | Create the Environment `publish` with `main` as its only branch, before its secrets: GitHub creates a missing Environment without protection | its settings name only `main` |
 | 8 | `gh secret set COSIGN_PRIVATE_KEY --env publish -R VilnaCRM-Org/user-service < <key file>`, then `gh secret set COSIGN_PASSWORD --env publish -R VilnaCRM-Org/user-service`, which asks for the value | `gh secret list --env publish -R VilnaCRM-Org/user-service` lists both names |
@@ -246,46 +245,41 @@ One line is one step, in this order. Every secret value is read from the standar
 | 11 | Without a break: install the App `vilna-release` on this repository, then create its five rulesets (`service-release.md`, "Rulesets for the App", with `user-service` in place of `website`) | as a person, `git push origin main:refs/heads/release/test` is refused |
 | 12 | Only now make the packages `user-service` and `charts/user-service` public | `docker pull` of the digest works without a login |
 | 13 | Name the commit of step 10 as the first reviewed commit (item 6) | a run of `Release PR` does not say `has no reviewed first commit` |
-| 14 | Merge `kafka: true` and `deploy.test: true` for the tenant (item 5) and its metrics (item 8), then start the first release: `gh workflow run release-pr.yml -R VilnaCRM-Org/bootstrap-infrastructure -f service=user-service` | the Jobs `migrate`, `smoke` and `schemathesis` pass. `k6-smoke` **fails this once**, because its OAuth client cannot exist before the tables do. The pod of `worker-outbox` is ready, which it is only after Kafka has accepted its login |
-| 15 | Create that client in the database of test and sync again | `k6-smoke` passes |
+| 14 | Merge `kafka: true` and `deploy.test: true` for the tenant (item 5) and its metrics (item 8), then start the first release: `gh workflow run release-pr.yml -R VilnaCRM-Org/bootstrap-infrastructure -f service=user-service`, and merge the release pull request that it opens here | the Applications `user-service-test-kafka` and `user-service-test` appear together, because Argo CD makes both from the merged `release.yaml`. The first one is Synced and Healthy: its Job has made the topics, the user and the rights. Until it is done, the pod of `worker-outbox` may restart, because it is ready only after Kafka has accepted its login. Then the Jobs `migrate`, `gate-client`, `smoke`, `schemathesis` and `k6-smoke` pass |
 
-The client of step 15 has at most 32 characters in its identifier (a UUID with dashes is too long). The identifier and the secret are the two values sealed under `sealedSecrets.smokeClient`; the table takes the SHA-256 of the secret in lower-case hexadecimal, never the secret:
-
-```sql
-INSERT INTO oauth2_clients (identifier, name, secret, redirect_uris, grants, scopes, active, allow_plain_text_pkce)
-VALUES ('<client-id>', 'Smoke test', '<sha256-of-client-secret>', '[]', '["client_credentials"]', '["email"]', TRUE, FALSE);
-```
+The Job `gate-client` creates the client of `k6-smoke`: it runs `service register-oauth-client` with the values sealed under `sealedSecrets.smokeClient`, after the tables and the Secrets exist and before the first gate Job. It runs again at every sync, so a newly sealed secret needs no step in the database. Its pod is the only one of the gate that reaches the database; production has no such Job.
 
 The first start records the fingerprints of the keys, and a later start with other keys is refused ([Key change detection](secrets.md#key-change-detection)).
 
 ### What a dark service may start without
 
-Without public traffic nobody uploads a picture and nobody registers. `check-config` accepts the values without these parts, and `platform-readiness.py` lets them pass once their placeholders are gone. The Cloudflare account id and an `https://` address for the avatars must stand in the values even so, because the service refuses to start on a placeholder.
+Without public traffic nobody uploads a picture and nobody registers. `check-config` accepts the values without these parts, and `platform-readiness.py` lets them pass once their placeholders are gone. Both environments start without the token of the avatar bucket, and production without Brevo: their values files hold no line for them.
 
-| Left out | How | What does not work until it is there |
+| Left out | How it is added | What does not work until it is there |
 | --- | --- | --- |
-| Avatar bucket, its token and its host, production only | remove `AVATAR_S3_ACCESS_KEY_ID` and `AVATAR_S3_SECRET_ACCESS_KEY` from `sealedSecrets.secret.encryptedData` | an upload ends with an error of the storage and stores nothing |
-| Brevo, production only | remove `SMTP_USERNAME` and the sealed `SMTP_PASSWORD` | no mail is sent, so no registration and no password reset can be completed. Add it before the first user |
+| Avatar bucket and its token, production | seal the token with `--asked-only` and add `AVATAR_S3_ACCESS_KEY_ID` and `AVATAR_S3_SECRET_ACCESS_KEY` to `sealedSecrets.secret.encryptedData`, always both | an upload ends with an error of the storage and stores nothing |
+| Avatar bucket and its token, test | the same two keys, and `AVATAR_STORAGE_DRIVER: s3` in place of `local` (delete `AVATAR_STORAGE_PATH`) | the pod keeps a picture in its memory, so that the gate can upload and delete one. It is gone after a restart, and its link opens nothing. **The way to R2 is not tested in the cluster until then**; the suites of this repository test it against MinIO |
+| Brevo, production | seal the SMTP key with `--asked-only`, add `SMTP_PASSWORD` to `sealedSecrets.secret.encryptedData` and the SMTP login that Brevo shows as `SMTP_USERNAME` to `config`, always both | no mail is sent, so no registration and no password reset can be completed. Add it before the first user |
 | Social sign-in, passkeys for production traffic | nothing to do, both are off | the sign-in with these methods |
 | Public host and routes | nothing to do | every request from outside; the suites after a deploy |
 
-`seal-values.py --asked-only` seals the token and the SMTP key later, without new keys. In test, nothing may be left out: the gate Jobs read mails, sign in as the smoke client and call the avatar operations, and an error of the storage could fail the Schemathesis Job.
+`seal-values.py --asked-only` seals the token and the SMTP key later, without new keys. In test nothing else may be left out: the gate Jobs read mails, sign in as the smoke client and upload a picture.
 
 ### Steps of the owner for production
 
-They follow after a good week in test. Until item 15 of [the list](#what-the-platform-still-has-to-add) is done, nothing can be promoted, so production waits for the platform.
+The waiting times are the decision of the owner; the checks stay. Until item 15 of [the list](#what-the-platform-still-has-to-add) is done, the promotion cannot see what test serves, so production waits for the platform. **It takes two releases**: only a release that follows one that the promotion has seen in test can be promoted.
 
 | # | Do | Must be seen |
 | --- | --- | --- |
 | 1 | Merge the same switch-on changes of the platform for production, in the same order: first Sealed Secrets, then the add-ons that need three of the blobs of `python3 scripts/service/seal-values.py --env prod --cert sealed-secrets-prod.pem`. Press Enter at each question while steps 2 and 3 are not done, and keep the whole output for step 4. Never run it a second time without `--asked-only`: new passwords would not fit the add-ons. The password of `users` comes from here alone, as in test. The databases run PostgreSQL 19 there too, which the add-on refuses for the release 19.0 until `cluster.allowFirstRelease` is `true` | the add-ons are Healthy in production |
 | 2 | Create the Brevo account, verify the domain `vilnacrm.com` and make an SMTP key (`mail-relay.md` of bootstrap-infrastructure) | SPF, DKIM and DMARC pass for a mail from `noreply@vilnacrm.com` |
 | 3 | Create the R2 bucket `user-service-avatars` with a token and a custom domain of its own, as in step 2 for test | the custom domain is active, and `r2.dev` is off |
-| 4 | Add the ruleset that requires your review for `deploy/flags/availability-record.yaml`. Then have one pull request prepared, and **do not merge it yet**. Somebody else opens it, because GitHub does not count an approval of your own pull request. It holds the completed availability record, which you sign with your review, and what `values-prod.yaml` still lacks: the blobs of step 1, never those of test; the token of step 3 and the SMTP key of step 2, from `python3 scripts/service/seal-values.py --env prod --cert sealed-secrets-prod.pem --asked-only`, or neither for [a dark start](#what-a-dark-service-may-start-without); the Cloudflare account id in place of `<account>`, the host of step 3 in place of `<avatar-host>` and the SMTP login of Brevo in place of `<brevo-login>`. The values may also come earlier, because nothing reads them before step 8 | `python3 scripts/service/platform-readiness.py --env prod` passes on its branch |
+| 4 | Add the ruleset that requires your review for `deploy/flags/availability-record.yaml`. Then have one pull request prepared, and **do not merge it yet**. Somebody else opens it, because GitHub does not count an approval of your own pull request. It holds the completed availability record, which you sign with your review, and, if they are not on `main` yet, the blobs of step 1 (never those of test). With steps 2 and 3 done, add their values as [the table above](#what-a-dark-service-may-start-without) says, or start without them. The values may also come earlier, because nothing reads them before step 8 | `python3 scripts/service/platform-readiness.py --env prod` passes on its branch |
 | 5 | Switch on the release report in test and create the label `hold-prod` here (both in `service-release.md`). Then let the promotion see the release that runs in test: `gh variable set USER_SERVICE_PROMOTION_AUTOMATION_ENABLED -R VilnaCRM-Org/bootstrap-infrastructure --body true`, then start **Promote** for `user-service` | the run says `test serves` this release. Only a release that follows such a one can be promoted |
 | 6 | Now merge the pull request of step 4, then the release pull request that follows from it, and nothing else until this release is promoted. The record counts only when it is signed in the released commit itself and still on `main` | the canary of this release has ended well in test |
 | 7 | Start **Promote** again after test has served it for 30 minutes | the branch of the production deploys exists in this repository and names this digest |
-| 8 | Delete the variable of step 5, so that nobody watches production before the service runs there. Then merge for production `kafka: true` of the tenant with the second Application, and the metrics of the service (item 8 of the list) while no canary runs in the cluster | the second Application is Synced and Healthy: its Job has made the topics, the user and the rights. The metrics add-on is Healthy |
-| 9 | Only then set `deploy.prod: true` for the tenant. While the branch of step 7 is missing, this would stop the updates of every service | the Application `user-service` is Healthy. Then set the variable again and start **Promote**, which watches the release and gives the verdict |
+| 8 | Delete the variable of step 5, so that nobody watches production before the service runs there. Then merge for production the metrics of the service (item 8 of the list) while no canary runs in the cluster | the metrics add-on is Healthy |
+| 9 | Only then merge `kafka: true` with the second Application and `deploy.prod: true` for the tenant. While the branch of step 7 is missing, this would stop the updates of every service | both Applications appear and are Healthy, first `user-service-kafka` with the topics, the user and the rights. Then set the variable again and start **Promote**, which watches the release and gives the verdict |
 
 `publish.yml` checks the values of test only, because the image goes to test first. The same script checks production in step 4, with the same rules.
 
@@ -293,7 +287,7 @@ They follow after a good week in test. Until item 15 of [the list](#what-the-pla
 
 | Decision | Recommendation |
 | --- | --- |
-| Does a dark promotion to production need the signed availability record, as S14.13 says? | yes, checked by `promote.yml` (item 15): the service then runs in production, also without traffic. Until that check exists, do not promote |
+| Does a dark promotion to production need the signed availability record, as S14.13 says? | yes, and `promote.yml` checks it: the service then runs in production, also without traffic |
 | Is the free plan of the mail relay (300 mails a day) enough for production? | yes for the start; take a paid plan before the exposure passes 5 %, because a registration, a reset and every changed address send a mail |
 | Which workflow publishes: `publish.yml` or `release-image.yml`? | `publish.yml`; remove `release-image.yml` after its first green run |
 | May a red or old soak stop a release for up to a day? | yes: a run takes hours, but memory above its budget ends in restarts of the pods. The way out is a new green run, not a switch |

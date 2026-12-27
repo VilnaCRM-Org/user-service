@@ -55,6 +55,8 @@ mod password_cap;
 #[cfg(test)]
 mod rate_limit;
 #[cfg(test)]
+mod register_oauth_client;
+#[cfg(test)]
 mod request_limits;
 #[cfg(test)]
 mod seed_oauth_client;

@@ -65,16 +65,18 @@ config:
   CORS_ALLOW_ORIGIN: '^https://app\.vilnacrmtest\.com$'
   PASSKEY_RP_ID: vilnacrmtest.com
   PASSKEY_ALLOWED_ORIGINS: https://app.vilnacrmtest.com
-  # Story 621 (FR-27): the avatars live in Cloudflare R2. Replace <account> with the Cloudflare account id before the
-  # release; the service refuses to start on the placeholder (the endpoint is not a valid host) and refuses the s3
-  # driver with an empty endpoint in production, so nothing falls back to the AWS default endpoint.
-  AVATAR_STORAGE_DRIVER: s3
-  AVATAR_S3_ENDPOINT: https://<account>.r2.cloudflarestorage.com
+  # Story 621 (FR-27): the avatars live in Cloudflare R2. Until the bucket of test and its token exist, the one web pod
+  # keeps them in its own /tmp and loses them at a restart: the smoke gate uploads a picture, and that upload must
+  # succeed. Then set the driver to `s3` and add the sealed token (`seal-values.py --asked-only`, docs/platform.md).
+  # Two web pods would not see each other's files.
+  AVATAR_STORAGE_DRIVER: local
+  AVATAR_STORAGE_PATH: /tmp/avatars
+  AVATAR_S3_ENDPOINT: https://fb15399f7f93bedd6ccff4e5b0f27f43.r2.cloudflarestorage.com
   AVATAR_S3_REGION: auto
   AVATAR_S3_BUCKET: user-service-avatars-test
-  # The public host of the bucket (its custom domain in Cloudflare), which every avatar link of the API points to.
-  # Replace <avatar-host>: the service refuses to start on the placeholder.
-  AVATAR_PUBLIC_BASE_URL: https://<avatar-host>
+  # The public host of the bucket (its custom domain in Cloudflare), which every avatar link of the API points to. The
+  # links open only when the bucket serves this host.
+  AVATAR_PUBLIC_BASE_URL: https://avatars.vilnacrmtest.com
   # The in-cluster services of the platform namespaces (the `egress` classes open the same namespaces).
   KAFKA_BOOTSTRAP_SERVERS: kafka.kafka-test.svc:9093
   KAFKA_SECURITY_PROTOCOL: sasl_ssl
@@ -147,8 +149,6 @@ sealedSecrets:
       TWO_FACTOR_ENCRYPTION_KEY: AgPlaceholderReplaceWithKubesealOutput
       MAIL_PAYLOAD_ENCRYPTION_KEY: AgPlaceholderReplaceWithKubesealOutput
       VALKEY_URL: AgPlaceholderReplaceWithKubesealOutput
-      AVATAR_S3_ACCESS_KEY_ID: AgPlaceholderReplaceWithKubesealOutput
-      AVATAR_S3_SECRET_ACCESS_KEY: AgPlaceholderReplaceWithKubesealOutput
       KAFKA_SASL_PASSWORD: AgPlaceholderReplaceWithKubesealOutput
   keys:
     jwt:
@@ -200,3 +200,5 @@ gate:
       mailCatcherUrl: http://mailpit.mail-test.svc:8025
       # The OAuth client of the smoke run (keys client-id and client-secret).
       oauthClientSecret: user-service-smoke-oauth-client
+      # Nobody has access to the database of the cluster, so the chart registers the client.
+      registerClient: true
