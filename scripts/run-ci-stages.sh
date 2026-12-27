@@ -9,7 +9,8 @@
 # An interrupt (Ctrl-C, SIGTERM, a closed terminal) ends every stage with the commands it has started. The script waits
 # up to ten seconds for them; it names a process group that survives SIGKILL and exits anyway.
 # Exit status: 0 every stage passed; 1 at least one failed; 2 usage error; 129, 130 or 143 interrupted; 141 the reader
-# of the output is gone.
+# of the output is gone. A caller that ignores SIGPIPE (a GitHub Actions runner does) passes that on and no trap can
+# undo it, so a failed write to the output counts as well.
 set -euo pipefail
 
 jobs_limit="${CI_JOBS:-2}"
@@ -78,7 +79,7 @@ run_stage() {
 
 # Starts a stage in a process group of its own, which cleanup ends as a whole.
 start_stage() {
-  echo "Started $1"
+  echo "Started $1" || exit 141
   set -m
   (
     trap - EXIT HUP INT PIPE TERM
@@ -98,7 +99,7 @@ print_file() {
     exec cat -- "$1"
   ) &
   set +m
-  wait "$!"
+  wait "$!" || exit 141
 }
 
 # Only this loop prints, so the output of two stages never mixes and no stage waits for another.
@@ -124,7 +125,7 @@ while ((${#waiting[@]} + ${#running[@]} > 0)); do
       still+=("${stage}")
       continue
     fi
-    echo "=== ${stage} ==="
+    echo "=== ${stage} ===" || exit 141
     print_file "${work}/${stage}.log"
     [[ "${status}" == 0 ]] || failed+=("${stage}")
   done
