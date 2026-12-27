@@ -8,6 +8,7 @@ use std::path::PathBuf;
 
 use clap::{Args, Parser, Subcommand};
 
+use crate::command::register_oauth_client::RegisterOauthClientArgs;
 #[cfg(any(test, feature = "test-fixtures"))]
 use crate::command::seed_oauth_client::SeedOauthClientArgs;
 #[cfg(feature = "test-fixtures")]
@@ -63,6 +64,8 @@ pub enum Command {
     Redrive(RedriveArgs),
     /// Publish the outbox rows of a time range again.
     ReplayOutbox(ReplayArgs),
+    /// Create or update one confidential OAuth client that asks tokens for itself (`client_credentials`).
+    RegisterOauthClient(RegisterOauthClientArgs),
     /// Create the OAuth client of the Schemathesis, load and end-to-end runs (test fixtures only).
     #[cfg(any(test, feature = "test-fixtures"))]
     SeedOauthClient(SeedOauthClientArgs),
@@ -89,6 +92,7 @@ impl Command {
             Self::Reap(_) => "reap",
             Self::Redrive(_) => "redrive",
             Self::ReplayOutbox(_) => "replay-outbox",
+            Self::RegisterOauthClient(_) => "register-oauth-client",
             #[cfg(any(test, feature = "test-fixtures"))]
             Self::SeedOauthClient(_) => "seed-oauth-client",
             #[cfg(feature = "test-fixtures")]

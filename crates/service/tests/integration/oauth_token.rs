@@ -44,6 +44,8 @@ use user_infrastructure::cache::CachedUserRepository;
 use user_infrastructure::crypto::Argon2PasswordHasher;
 use user_infrastructure::jwt::{JwtIssuer, JwtSettings, JwtVerifier};
 
+use crate::support::{Scratch, database_url, stderr};
+
 const CLIENT_ID: &str = "ClientCredId";
 const CLIENT_SECRET: &str = "ClientCredSecret";
 /// `ClientCredId:ClientCredSecret`.
@@ -213,6 +215,34 @@ async fn a_form_with_body_credentials_gets_a_token(pool: PgPool) {
         "application/x-www-form-urlencoded",
         None,
         "grant_type=client_credentials&client_id=ClientCredId&client_secret=ClientCredSecret",
+    )
+    .await;
+
+    assert_eq!(status, StatusCode::OK);
+    assert!(body["access_token"].is_string());
+}
+
+/// What the post-deploy gate does: the Job registers the client, then k6 asks a token for it.
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn a_client_that_the_command_registered_gets_a_token(pool: PgPool) {
+    let url = database_url(&pool).await;
+    let long_secret = CLIENT_SECRET.repeat(2);
+    let registered = Scratch::new().run(
+        &["register-oauth-client", "--name", "Post-deploy gate"],
+        &[
+            ("APP_ENV", "test"),
+            ("DATABASE_URL", &url),
+            ("REGISTER_CLIENT_ID", CLIENT_ID),
+            ("REGISTER_CLIENT_SECRET", &long_secret),
+        ],
+    );
+    assert!(registered.status.success(), "{}", stderr(&registered));
+
+    let (status, body) = post(
+        app(pool),
+        "application/x-www-form-urlencoded",
+        None,
+        &format!("grant_type=client_credentials&client_id={CLIENT_ID}&client_secret={long_secret}"),
     )
     .await;
 

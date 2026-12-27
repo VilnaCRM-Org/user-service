@@ -8,15 +8,19 @@ release:
   name: rel
   namespace: users
 tests:
-  - it: stores the avatars in Cloudflare R2 with the s3 driver
+  # The pod keeps the avatars itself until the bucket exists; the settings of the bucket are ready.
+  - it: keeps the avatars in the pod and names the bucket in Cloudflare R2
     template: configmap.yaml.txt
     asserts:
       - equal:
           path: data.AVATAR_STORAGE_DRIVER
-          value: s3
+          value: local
       - equal:
+          path: data.AVATAR_STORAGE_PATH
+          value: /tmp/avatars
+      - matchRegex:
           path: data.AVATAR_S3_ENDPOINT
-          value: https://<account>.r2.cloudflarestorage.com
+          pattern: ^https://[0-9a-f]{32}\.r2\.cloudflarestorage\.com$
       - equal:
           path: data.AVATAR_S3_REGION
           value: auto
@@ -65,9 +69,13 @@ tests:
       - notExists:
           path: data.SMTP_PASSWORD
 
+  # The token is set here, because test starts without it.
   - it: takes the object-store and Kafka credentials from the sealed secret
     template: secrets.yaml.txt
     documentIndex: 0
+    set:
+      sealedSecrets.secret.encryptedData.AVATAR_S3_ACCESS_KEY_ID: AgPlaceholderReplaceWithKubesealOutput
+      sealedSecrets.secret.encryptedData.AVATAR_S3_SECRET_ACCESS_KEY: AgPlaceholderReplaceWithKubesealOutput
     asserts:
       - exists:
           path: spec.encryptedData.AVATAR_S3_ACCESS_KEY_ID
@@ -107,9 +115,9 @@ tests:
       - equal:
           path: data.AVATAR_STORAGE_DRIVER
           value: s3
-      - equal:
+      - matchRegex:
           path: data.AVATAR_S3_ENDPOINT
-          value: https://<account>.r2.cloudflarestorage.com
+          pattern: ^https://[0-9a-f]{32}\.r2\.cloudflarestorage\.com$
       - equal:
           path: data.AVATAR_S3_REGION
           value: auto
@@ -158,9 +166,15 @@ tests:
       - notExists:
           path: data.SMTP_PASSWORD
 
+  # The values are set here, because production may start without them (docs/platform.md, "What a dark service may start
+  # without").
   - it: takes the object-store and SMTP credentials from the sealed secret
     template: secrets.yaml.txt
     documentIndex: 0
+    set:
+      sealedSecrets.secret.encryptedData.AVATAR_S3_ACCESS_KEY_ID: AgPlaceholderReplaceWithKubesealOutput
+      sealedSecrets.secret.encryptedData.AVATAR_S3_SECRET_ACCESS_KEY: AgPlaceholderReplaceWithKubesealOutput
+      sealedSecrets.secret.encryptedData.SMTP_PASSWORD: AgPlaceholderReplaceWithKubesealOutput
     asserts:
       - exists:
           path: spec.encryptedData.AVATAR_S3_ACCESS_KEY_ID

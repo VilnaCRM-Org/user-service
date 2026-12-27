@@ -2,11 +2,13 @@
 //! password of an ACL user, a plain connection to a server that speaks TLS only, and a TLS
 //! connection that does not trust the authority of the server.
 
+use std::net::{SocketAddr, ToSocketAddrs as _};
 use std::time::{Duration, UNIX_EPOCH};
 
 use shared_domain::port::kv::{FailureLimits, KeyValueError, KeyValueStore as _};
 use shared_domain::port::rate_limit::{BucketSpec, Consumption, TokenBucketStore as _};
 use shared_infrastructure::valkey::{ValkeySettings, ValkeyStore};
+use test_support::keys::AUTHORITY_PEM;
 
 use super::support::{valkey_acl_addr, valkey_settings, valkey_tls_addr};
 
@@ -177,4 +179,63 @@ async fn a_private_authority_is_trusted_only_when_it_is_named() {
     .unwrap();
     trusting.set(KEY, "1", MINUTE).await.unwrap();
     assert_eq!(trusting.get(KEY).await.unwrap().as_deref(), Some("1"));
+}
+
+fn trusting(url: String, authority: Vec<u8>) -> ValkeyStore {
+    ValkeyStore::new(ValkeySettings {
+        url,
+        ca_pem: Some(authority),
+        ..valkey_settings()
+    })
+    .unwrap()
+}
+
+/// The server answers over `rediss` when its own authority is named, so what a test refuses next
+/// is refused for the one thing it changes.
+async fn the_server_is_served_when_its_authority_is_named() -> Vec<u8> {
+    let authority = stack_authority().await;
+    let url = format!("rediss://{}/0", valkey_tls_addr());
+    trusting(url, authority.clone())
+        .set(KEY, "1", MINUTE)
+        .await
+        .unwrap();
+    authority
+}
+
+#[tokio::test]
+async fn another_authority_than_the_one_of_the_server_is_refused() {
+    the_server_is_served_when_its_authority_is_named().await;
+    let url = format!("rediss://{}/0", valkey_tls_addr());
+
+    let written = trusting(url, AUTHORITY_PEM.as_bytes().to_vec())
+        .set(KEY, "1", MINUTE)
+        .await;
+
+    assert!(
+        matches!(written, Err(KeyValueError::Unavailable { .. })),
+        "{written:?}"
+    );
+}
+
+/// The certificate of the server names its host and not its address.
+#[tokio::test]
+async fn a_certificate_that_does_not_name_the_host_of_the_url_is_refused() {
+    let authority = the_server_is_served_when_its_authority_is_named().await;
+    let addr = valkey_tls_addr()
+        .to_socket_addrs()
+        .unwrap()
+        .find(SocketAddr::is_ipv4)
+        .unwrap();
+    // The server answers at the address too: it refuses the plain protocol, not the connection.
+    let refused = ping(&format!("redis://{addr}/0")).await.unwrap_err();
+    assert!(!refused.is_connection_refusal(), "{refused}");
+
+    let written = trusting(format!("rediss://{addr}/0"), authority)
+        .set(KEY, "1", MINUTE)
+        .await;
+
+    assert!(
+        matches!(written, Err(KeyValueError::Unavailable { .. })),
+        "{written:?}"
+    );
 }

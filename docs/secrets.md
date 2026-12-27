@@ -57,104 +57,27 @@ unset value
 
 Paste the printed blob under the name of the variable in `sealedSecrets.secret.encryptedData` (or `private.pem` and `public.pem` under `sealedSecrets.keys.<jwt|oauth>.encryptedData`) in `values-test.yaml` or `values-prod.yaml`. Generate a fresh random value (`openssl rand -base64 48`; at least 32 bytes is required in prod) for `APP_SECRET`, `OAUTH_ENCRYPTION_KEY` and `MAIL_PAYLOAD_ENCRYPTION_KEY`, a fresh key of exactly 32 bytes (`openssl rand -base64 32`) for `TWO_FACTOR_ENCRYPTION_KEY` and a fresh RSA pair (`openssl genrsa`) for each key pair; never reuse a value between environments, and never reuse a development value.
 
-The test and production values files carry placeholder blobs for `AVATAR_S3_ACCESS_KEY_ID` and `AVATAR_S3_SECRET_ACCESS_KEY` next to the required credentials; the plain settings that go with them (`AVATAR_S3_ENDPOINT` as `https://<account>.r2.cloudflarestorage.com`, `AVATAR_S3_REGION=auto`, `AVATAR_S3_BUCKET`, `KAFKA_BOOTSTRAP_SERVERS`, `SMTP_HOST` and `FEATURE_FLAGS_OFREP_URL`) are in `config` of the same files. Replace `<account>` with the Cloudflare account id and `<avatar-host>` in `AVATAR_PUBLIC_BASE_URL` with the public host of the bucket before a release: the service refuses to start on a placeholder. `SMTP_HOST` is the mail catcher in test and `smtp-relay.brevo.com` in production; `SMTP_PASSWORD` is needed in production only, and `KAFKA_SASL_PASSWORD` in both. `scripts/service/platform-readiness.py --env test` names every placeholder that is left. A mail that a wrong host cannot take stays in `mail_deliveries` and is retried (see `docs/operations.md`).
+The values files hold no line for the avatar token and, in production, for the login at Brevo, because the first start is without them ([What a dark service may start without](platform.md#what-a-dark-service-may-start-without)). The plain settings (`AVATAR_S3_ENDPOINT`, `AVATAR_S3_REGION=auto`, `AVATAR_S3_BUCKET`, `AVATAR_PUBLIC_BASE_URL`, `KAFKA_BOOTSTRAP_SERVERS`, `SMTP_HOST` and `FEATURE_FLAGS_OFREP_URL`) are in `config` of the same files. `SMTP_HOST` is the mail catcher in test and `smtp-relay.brevo.com` in production; `SMTP_PASSWORD` is needed in production only, and `KAFKA_SASL_PASSWORD` in both. `scripts/service/platform-readiness.py --env test` names every placeholder that is left. A mail that a wrong host cannot take stays in `mail_deliveries` and is retried (see `docs/operations.md`).
 
 ### Seal all values of an environment
 
-Run the blocks in one Bash session; another shell, such as the zsh of macOS, reads a prompt differently. The first block refuses any other shell. Its line with `cert` is for test; production takes `ns=user-service`, `valkey=valkey`, `kafka=kafka` and its own certificate. Each output line is the name of a value and its sealed blob, which is no secret; a line with `FAILED` means that this value must be made again. The last block also shows the identifier of the smoke client and the SHA-256 of its secret. No secret value is shown, stored in a file or put on a command line.
+One command makes and seals every value of an environment. It needs `python3`, `openssl` and `kubeseal`, and nothing that runs in the cluster: the public certificate is enough.
 
-```bash
-bash
+```sh
+python3 scripts/service/seal-values.py --env test --cert sealed-secrets-test.pem
 ```
 
-```bash
-[ -n "$BASH_VERSION" ] || exit 1
-set -o pipefail
-cert=sealed-secrets-test.pem ns=user-service-test valkey=valkey-test kafka=kafka-test
-# seal <namespace> <name of the Secret> <name of the value>: reads the value from the standard input
-seal() {
-  local plain blob
-  IFS= read -rd '' plain
-  [ -n "$plain" ] || { echo "$3: FAILED, the value is empty" >&2; return 1; }
-  blob=$(printf '%s' "$plain" | kubeseal --raw --scope strict --cert "$cert" --namespace "$1" --name "$2" --from-file=/dev/stdin) \
-    || { echo "$3: FAILED" >&2; return 1; }
-  printf '%s: %s\n' "$3" "$blob"
-}
+```sh
+python3 scripts/service/seal-values.py --env prod --cert sealed-secrets-prod.pem
 ```
 
-The values that nobody has to know:
+It first compares the certificate with the `sealingCertSha256` that bootstrap-infrastructure names for the cluster, because `kubeseal` accepts any certificate and the cluster could then open nothing. Then it asks for the token of the avatar bucket and, for production, for the SMTP key of Brevo, and makes all other values. It prints the path and the sealed blob of each value, in two parts: the first belongs in `values-<environment>.yaml` here, the second in the values of the add-ons of bootstrap-infrastructure. The line `valkey, sealed.acl.user-service` belongs in the values of the add-on `valkey`. No secret value is shown, stored in a file or put on a command line. When one value fails, nothing is printed.
 
-```bash
-for value in APP_SECRET OAUTH_ENCRYPTION_KEY MAIL_PAYLOAD_ENCRYPTION_KEY; do
-  openssl rand -base64 48 | tr -d '\n' | seal "$ns" user-service "$value"
-done
-openssl rand -base64 32 | tr -d '\n' | seal "$ns" user-service TWO_FACTOR_ENCRYPTION_KEY
-for pair in jwt oauth; do
-  if key=$(openssl genrsa 2> /dev/null) && [ -n "$key" ]; then
-    printf '%s\n' "$key" | seal "$ns" "user-service-$pair-keys" "$pair private.pem"
-    printf '%s\n' "$key" | openssl rsa -pubout 2> /dev/null | seal "$ns" "user-service-$pair-keys" "$pair public.pem"
-  else
-    echo "$pair: FAILED, no key was made" >&2
-  fi
-  unset key
-done
-```
+An empty answer leaves a value out: the service then starts without it ([What a dark service may start without](platform.md#what-a-dark-service-may-start-without)). Add it later with `--asked-only`, which makes no new keys and passwords. Each run without this option makes everything new, so use the output of one run as a whole.
 
-The passwords that the platform must know too. The two lines `add-on databases` go into the values of that add-on in bootstrap-infrastructure. The line `Secret valkey-acl` is the key `user-service` of the SealedSecret `valkey-acl`, which the person who switches Valkey on creates together with the other keys of it (`valkey.md` of bootstrap-infrastructure):
+For test it also seals the OAuth client of the smoke test. A Job of the chart registers it in the database, so nobody has to.
 
-```bash
-# fresh <name>: makes a password, and says so when that fails
-fresh() { password=$(openssl rand -hex 32) && [ "${#password}" -eq 64 ] || { echo "$1: FAILED, no password was made" >&2; return 1; }; }
-if fresh databases; then
-  printf '%s' "$password" | seal databases users-login 'add-on databases, databases.users.encryptedPassword'
-  printf '%s' "$password" | seal "$ns" pg-role-users 'add-on databases, databases.users.copy.encryptedPassword'
-  printf 'postgres://users:%s@pg-pooler.databases.svc:5432/users?sslmode=require' "$password" | seal "$ns" user-service DATABASE_URL
-fi
-if fresh Kafka; then
-  printf '%s' "$password" | seal "$kafka" kafka-user-user-service sealedUsers.platform.user-service
-  printf '%s' "$password" | seal "$ns" user-service KAFKA_SASL_PASSWORD
-fi
-if fresh Valkey; then
-  printf '%s' "$password" | sha256sum | cut -d ' ' -f 1 | tr -d '\n' | seal "$valkey" valkey-acl 'Secret valkey-acl, key user-service'
-  scheme=rediss host=valkey-0.valkey-test.svc.cluster.local:6379 store=0
-  [ "$valkey" = valkey-test ] || { scheme=rediss+sentinel store=valkey; host=valkey-sentinel.valkey.svc.cluster.local:26379; }
-  printf '%s://user-service:%s@%s/%s' "$scheme" "$password" "$host" "$store" | seal "$ns" user-service VALKEY_URL
-fi
-unset password
-```
-
-The values that Cloudflare and Brevo show. Run the lines one at a time: each one asks for its value and does not show it. The last one is for production only.
-
-```bash
-ask() { read -rsp "$1: " value; echo; printf '%s' "$value" | seal "$ns" user-service "$1"; unset value; }
-```
-
-```bash
-ask AVATAR_S3_ACCESS_KEY_ID
-```
-
-```bash
-ask AVATAR_S3_SECRET_ACCESS_KEY
-```
-
-```bash
-ask SMTP_PASSWORD
-```
-
-The OAuth client of the smoke test, for test only. Keep the identifier and the sum for the database ([Order of the first deploy](platform.md#order-of-the-first-deploy)):
-
-```bash
-if id=$(openssl rand -hex 8) && secret=$(openssl rand -hex 32) && [ "${#id}/${#secret}" = 16/64 ]; then
-  printf 'smoke-%s' "$id" | seal "$ns" user-service-smoke-oauth-client client-id
-  printf '%s' "$secret" | seal "$ns" user-service-smoke-oauth-client client-secret
-  printf 'identifier: smoke-%s, SHA-256 of the secret: %s\n' "$id" "$(printf '%s' "$secret" | sha256sum | cut -d ' ' -f 1)"
-else
-  echo 'smoke client: FAILED, no value was made' >&2
-fi
-unset secret
-```
-
-`SMTP_USERNAME` in `values-prod.yaml` is the SMTP login that Brevo shows next to the key. It is no secret and is not sealed.
+`SMTP_USERNAME` is the SMTP login that Brevo shows next to the key. It is no secret and is not sealed; it goes into `config` of `values-prod.yaml` together with the sealed key.
 
 ## Secret register and rotation cadence
 
@@ -190,7 +113,7 @@ The sealing key is owned by Platform and kept in escrow outside the cluster. The
 
 1. Create the new value at its source (database role, provider console, `openssl`).
 2. Seal it for each environment as above and replace the blob in the values file of that environment.
-3. Merge the change; Argo CD applies the `SealedSecret`, the controller updates the `Secret`. The pods read the environment at start, so the rolling update that the chart's checksum or a restart triggers picks the value up. A pod can start before the controller has updated the `Secret`: check that the `Secret` is newer than the merge and that the pods are newer than the `Secret`, and restart the Rollout and the workers if not.
+3. Merge the change; Argo CD applies the `SealedSecret`, the controller updates the `Secret`. The pods read the environment at start, so the rolling update that the chart's checksum or a restart triggers picks the value up. A pod can start before the controller has updated the `Secret`: check that the `Secret` is newer than the merge and that the pods are newer than the `Secret`, and restart the Rollout and the workers if not. Valkey reads the hashes of its passwords only at its start: after a new password for `VALKEY_URL`, first restart Valkey as `valkey.md` of bootstrap-infrastructure describes, then the Rollout and the workers. In between, the service cannot use Valkey, so choose a quiet hour.
 4. Only after that check: watch the sign-in and registration outcomes of the dashboard for one hour, then revoke the old value at its source.
 
 ## Key change detection

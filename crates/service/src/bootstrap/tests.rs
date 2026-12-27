@@ -560,13 +560,14 @@ async fn the_passkey_gate_opens_only_in_production_with_traffic_and_monitoring_b
 /// and must not name `PgPoolOptions`, so that a handler can never open a pool of its own and
 /// multiply `DATABASE_MAX_CONNECTIONS` behind the pooler. `shared/infrastructure/src/persistence/pool.rs`
 /// is the one builder that every caller goes through and is not counted.
-const POOL_BUILDERS: [(&str, usize); 9] = [
+const POOL_BUILDERS: [(&str, usize); 10] = [
     ("service/src/bootstrap.rs", 1),
     ("service/src/command/consume.rs", 1),
     ("service/src/command/mail_relay.rs", 1),
     ("service/src/command/migrate.rs", 1),
     ("service/src/command/outbox_relay.rs", 1),
     ("service/src/command/reap.rs", 1),
+    ("service/src/command/register_oauth_client.rs", 1),
     ("service/src/command/replay_outbox.rs", 1),
     ("service/src/command/seed_oauth_client.rs", 1),
     ("service/src/command/seed_schemathesis.rs", 1),

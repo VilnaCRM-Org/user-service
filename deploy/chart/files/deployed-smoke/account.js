@@ -104,8 +104,8 @@ export function confirm(token) {
 }
 
 /**
- * Uploads a picture of the account and deletes it again. Both answers need the object store, so they prove that the web
- * pods may reach it: an upload that cannot be stored is a 5xx.
+ * Uploads a picture of the account and deletes it again. Both answers need the store of the avatars: an upload that
+ * cannot be stored is a 5xx. With the driver `s3` they prove that the web pods may reach the object store.
  */
 export function cyclePicture(signedIn) {
   const accessToken = signedIn.json('access_token');

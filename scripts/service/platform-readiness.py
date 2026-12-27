@@ -4,7 +4,7 @@
 Usage: scripts/service/platform-readiness.py --env test|prod [--values FILE]
 The values are those of the chart with the file of the environment on top. Every sealed credential must be a real blob of
 `kubeseal`, no setting may hold a `<placeholder>`, the sender of the mails must be set, and the relay needs the user name
-and the password or neither. The zero digest of the image is no finding: the release record replaces it
+and the password or neither, as the avatar bucket needs both parts of its token or neither. The zero digest of the image is no finding: the release record replaces it
 (docs/platform.md). It prints the names of the values, never a value. Exit status: 0 the
 values are complete; 1 a finding; 2 usage error.
 """
@@ -42,9 +42,16 @@ def merged(base, over):
     return over
 
 
+def sealed_secret(values):
+    return ((values.get("sealedSecrets") or {}).get("secret") or {}).get("encryptedData") or {}
+
+
 def avatar_findings(values):
     """The object store serves the avatars itself, so the API must know its public address."""
-    config = values.get("config") or {}
+    config, sealed = values.get("config") or {}, sealed_secret(values)
+    # With one half the service does not start; without both it starts and refuses the uploads.
+    if bool(sealed.get("AVATAR_S3_ACCESS_KEY_ID")) != bool(sealed.get("AVATAR_S3_SECRET_ACCESS_KEY")):
+        yield "the sealed AVATAR_S3_ACCESS_KEY_ID and AVATAR_S3_SECRET_ACCESS_KEY must be set together"
     address = str(config.get("AVATAR_PUBLIC_BASE_URL") or "")
     if config.get("AVATAR_STORAGE_DRIVER") == "s3" and not address.startswith("https://"):
         yield "config.AVATAR_PUBLIC_BASE_URL is no https:// address (the default is an example address)"
@@ -52,8 +59,7 @@ def avatar_findings(values):
 
 def mail_findings(values):
     """The service starts without these settings and then sends no mail that arrives."""
-    config = values.get("config") or {}
-    sealed = ((values.get("sealedSecrets") or {}).get("secret") or {}).get("encryptedData") or {}
+    config, sealed = values.get("config") or {}, sealed_secret(values)
     if not config.get("MAIL_SENDER"):
         yield "config.MAIL_SENDER is not set: the default is an example address"
     # The chart renders a number as a text, so 0 is a user name too.

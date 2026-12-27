@@ -1,0 +1,91 @@
+{{- if not (include "user-service.inKafka" .) }}
+{{- $lane := index .Values.gate.lanes "k6-smoke" }}
+{{- if and .Values.gate.enabled $lane.enabled $lane.registerClient }}
+{{- $component := "gate-client" }}
+{{- $ctx := dict "root" . "component" $component }}
+{{- $secret := required "gate.lanes.k6-smoke.oauthClientSecret is required: registerClient registers the OAuth client of this Secret" $lane.oauthClientSecret }}
+# Registers the OAuth client of the k6-smoke lane. It is no lane: it checks nothing, and k6-smoke still proves that the
+# client gets a token. It has its own pod, so that the gate pods keep no way to the database.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ include "user-service.roleName" $ctx }}
+  labels:
+    {{- include "user-service.roleLabels" $ctx | nindent 4 }}
+  annotations:
+    # After the sync, when the tables and the Secrets of the release exist, and before the first lane (wave 1).
+    argocd.argoproj.io/hook: PostSync
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
+    argocd.argoproj.io/sync-wave: "0"
+    helm.sh/hook: post-install,post-upgrade
+    helm.sh/hook-weight: "0"
+    helm.sh/hook-delete-policy: before-hook-creation
+spec:
+  # The command can run again without harm, and the pooler may be starting.
+  backoffLimit: 2
+  activeDeadlineSeconds: 120
+  ttlSecondsAfterFinished: {{ .Values.gate.ttlSecondsAfterFinished | default 3600 }}
+  template:
+    metadata:
+      labels:
+        {{- include "user-service.roleLabels" $ctx | nindent 8 }}
+        {{- include "user-service.egressLabels" (dict "root" . "role" "gate-client") | nindent 8 }}
+        {{- with .Values.podLabels }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+      {{- with .Values.podAnnotations }}
+      annotations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+    spec:
+      restartPolicy: Never
+      {{- include "user-service.podCommon" (dict "root" . "job" true) | nindent 6 }}
+      containers:
+        - name: register
+          image: {{ include "user-service.image" . | quote }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          args:
+            - register-oauth-client
+            - --name=Post-deploy gate
+            - --scopes=email
+          securityContext:
+            {{- toYaml .Values.containerSecurityContext | nindent 12 }}
+          env:
+            - name: APP_ENV
+              value: {{ .Values.appEnv | quote }}
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: {{ required "secret.existingSecret is required" .Values.secret.existingSecret }}
+                  key: DATABASE_URL
+            - name: DATABASE_MAX_CONNECTIONS
+              value: "1"
+            - name: DATABASE_POOLED
+              value: {{ .Values.database.pooled | quote }}
+            - name: REGISTER_CLIENT_ID
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $secret | quote }}
+                  key: client-id
+            - name: REGISTER_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $secret | quote }}
+                  key: client-secret
+          resources:
+            {{- toYaml .Values.migrate.resources | nindent 12 }}
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        {{- include "user-service.tmpVolume" . | nindent 8 }}
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+{{- end }}
+{{- end }}
