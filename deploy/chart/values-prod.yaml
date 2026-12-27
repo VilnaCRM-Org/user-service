@@ -76,7 +76,8 @@ config:
   SMTP_PORT: 587
   SMTP_ENCRYPTION: starttls
   # The SMTP login that Brevo shows, no secret; the key is the sealed SMTP_PASSWORD. The sender is on the domain that the
-  # relay signs for (DKIM).
+  # relay signs for (DKIM). Always remove or add this line together with SMTP_PASSWORD: with the user name alone the
+  # service refuses to start in production.
   SMTP_USERNAME: cb185e001@smtp-brevo.com
   MAIL_SENDER: VilnaCRM <noreply@vilnacrm.com>
   # The one exception to the rule that production refuses every cleartext connection (SEC-08), and a deliberate one. Plain

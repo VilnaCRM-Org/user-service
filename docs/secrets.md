@@ -73,7 +73,7 @@ python3 scripts/service/seal-values.py --env prod --cert sealed-secrets-prod.pem
 
 It first compares the certificate with the `sealingCertSha256` that bootstrap-infrastructure names for the cluster, because `kubeseal` accepts any certificate and the cluster could then open nothing. Then it asks for the token of the avatar bucket and, for production, for the SMTP key of Brevo, and makes all other values. It prints the path and the sealed blob of each value, in two parts: the first belongs in `values-<environment>.yaml` here, the second in the values of the add-ons of bootstrap-infrastructure. The line `valkey, sealed.acl.user-service` belongs in the values of the add-on `valkey`. No secret value is shown, stored in a file or put on a command line. When one value fails, nothing is printed.
 
-An empty answer leaves a value out: the service then starts without it ([What a dark service may start without](platform.md#what-a-dark-service-may-start-without)). Add it later with `--asked-only`, which makes no new keys and passwords. Each run without this option makes everything new, so use the output of one run as a whole.
+An empty answer leaves a value out: the service then starts without it ([What a dark service may start without](platform.md#what-a-dark-service-may-start-without)). For the SMTP key, also remove `SMTP_USERNAME` from `config` of `values-prod.yaml`: with a user name and no password the service refuses to start in production. Add it later with `--asked-only`, which makes no new keys and passwords. Each run without this option makes everything new, so use the output of one run as a whole.
 
 For test it also seals the OAuth client of the smoke test. A Job of the chart registers it in the database, so nobody has to.
 
