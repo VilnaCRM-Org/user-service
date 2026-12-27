@@ -5,9 +5,9 @@
 # To sign: fill in the two targets, then set `signed: true`, `signed_by` (the GitHub login) and `signed_at` (the date
 # in UTC, in quotes, "YYYY-MM-DD"). It counts from midnight UTC: a local date that is already one day ahead of UTC is
 # refused as future until then. To take the signature back, set `signed: false`.
-signed: false
-signed_by: ''
-signed_at: ''
+signed: true
+signed_by: Kravalg
+signed_at: '2026-12-27'
 # How long the service may be down after a failure (the recovery time), and how much of the latest data may be lost.
 # The proposed targets are those of the platform plan (bootstrap-infrastructure, specs/issue-307-k8s-native-platform):
 # the loss of one node in migration-strategy.md, the loss of the whole site in story S39.13 and migration-strategy.md.
