@@ -150,8 +150,10 @@ services:
     volumes:
       - db_data:/var/lib/postgresql/data
       - ./scripts/compose/postgres-init.sh:/docker-entrypoint-initdb.d/10-users.sh:ro
+    # The probe asks over TCP: on the first start the image runs a temporary server that listens on the Unix socket only
+    # and restarts it after the init scripts, so a probe over the socket reports ready too early.
     healthcheck:
-      test: ['CMD-SHELL', 'pg_isready -U postgres -d "$$POSTGRES_DB"']
+      test: ['CMD-SHELL', 'pg_isready -h 127.0.0.1 -U postgres -d "$$POSTGRES_DB"']
       interval: 5s
       timeout: 3s
       retries: 10
