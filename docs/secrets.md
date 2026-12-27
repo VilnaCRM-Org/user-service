@@ -90,9 +90,12 @@ for value in APP_SECRET OAUTH_ENCRYPTION_KEY MAIL_PAYLOAD_ENCRYPTION_KEY; do
 done
 openssl rand -base64 32 | tr -d '\n' | seal "$ns" user-service TWO_FACTOR_ENCRYPTION_KEY
 for pair in jwt oauth; do
-  key=$(openssl genrsa 2> /dev/null)
-  printf '%s\n' "$key" | seal "$ns" "user-service-$pair-keys" "$pair private.pem"
-  printf '%s\n' "$key" | openssl rsa -pubout 2> /dev/null | seal "$ns" "user-service-$pair-keys" "$pair public.pem"
+  if key=$(openssl genrsa 2> /dev/null) && [ -n "$key" ]; then
+    printf '%s\n' "$key" | seal "$ns" "user-service-$pair-keys" "$pair private.pem"
+    printf '%s\n' "$key" | openssl rsa -pubout 2> /dev/null | seal "$ns" "user-service-$pair-keys" "$pair public.pem"
+  else
+    echo "$pair: FAILED, no key was made" >&2
+  fi
   unset key
 done
 ```
@@ -100,19 +103,23 @@ done
 The passwords that the platform must know too. The two lines `add-on databases` go into the values of that add-on in bootstrap-infrastructure. The line `Secret valkey-acl` is the key `user-service` of the SealedSecret `valkey-acl`, which the person who switches Valkey on creates together with the other keys of it (`valkey.md` of bootstrap-infrastructure):
 
 ```bash
-password=$(openssl rand -hex 32)
-printf '%s' "$password" | seal databases users-login 'add-on databases, databases.users.encryptedPassword'
-printf '%s' "$password" | seal "$ns" pg-role-users 'add-on databases, databases.users.copy.encryptedPassword'
-printf 'postgres://users:%s@pg-pooler.databases.svc:5432/users?sslmode=require' "$password" | seal "$ns" user-service DATABASE_URL
-password=$(openssl rand -hex 32)
-printf '%s' "$password" | seal "$kafka" kafka-user-user-service sealedUsers.platform.user-service
-printf '%s' "$password" | seal "$ns" user-service KAFKA_SASL_PASSWORD
-password=$(openssl rand -hex 32)
-[ -n "$password" ] || echo 'FAILED, no password for Valkey: run this block again' >&2
-printf '%s' "$password" | sha256sum | cut -d ' ' -f 1 | tr -d '\n' | seal "$valkey" valkey-acl 'Secret valkey-acl, key user-service'
-scheme=rediss host=valkey-0.valkey-test.svc.cluster.local:6379 store=0
-[ "$valkey" = valkey-test ] || { scheme=rediss+sentinel store=valkey; host=valkey-sentinel.valkey.svc.cluster.local:26379; }
-printf '%s://user-service:%s@%s/%s' "$scheme" "$password" "$host" "$store" | seal "$ns" user-service VALKEY_URL
+# fresh <name>: makes a password, and says so when that fails
+fresh() { password=$(openssl rand -hex 32) && [ "${#password}" -eq 64 ] || { echo "$1: FAILED, no password was made" >&2; return 1; }; }
+if fresh databases; then
+  printf '%s' "$password" | seal databases users-login 'add-on databases, databases.users.encryptedPassword'
+  printf '%s' "$password" | seal "$ns" pg-role-users 'add-on databases, databases.users.copy.encryptedPassword'
+  printf 'postgres://users:%s@pg-pooler.databases.svc:5432/users?sslmode=require' "$password" | seal "$ns" user-service DATABASE_URL
+fi
+if fresh Kafka; then
+  printf '%s' "$password" | seal "$kafka" kafka-user-user-service sealedUsers.platform.user-service
+  printf '%s' "$password" | seal "$ns" user-service KAFKA_SASL_PASSWORD
+fi
+if fresh Valkey; then
+  printf '%s' "$password" | sha256sum | cut -d ' ' -f 1 | tr -d '\n' | seal "$valkey" valkey-acl 'Secret valkey-acl, key user-service'
+  scheme=rediss host=valkey-0.valkey-test.svc.cluster.local:6379 store=0
+  [ "$valkey" = valkey-test ] || { scheme=rediss+sentinel store=valkey; host=valkey-sentinel.valkey.svc.cluster.local:26379; }
+  printf '%s://user-service:%s@%s/%s' "$scheme" "$password" "$host" "$store" | seal "$ns" user-service VALKEY_URL
+fi
 unset password
 ```
 
@@ -137,10 +144,13 @@ ask SMTP_PASSWORD
 The OAuth client of the smoke test, for test only. Keep the identifier and the sum for the database ([Order of the first deploy](platform.md#order-of-the-first-deploy)):
 
 ```bash
-id=smoke-$(openssl rand -hex 8) secret=$(openssl rand -hex 32)
-printf '%s' "$id" | seal "$ns" user-service-smoke-oauth-client client-id
-printf '%s' "$secret" | seal "$ns" user-service-smoke-oauth-client client-secret
-printf 'identifier: %s, SHA-256 of the secret: %s\n' "$id" "$(printf '%s' "$secret" | sha256sum | cut -d ' ' -f 1)"
+if id=$(openssl rand -hex 8) && secret=$(openssl rand -hex 32) && [ "${#id}/${#secret}" = 16/64 ]; then
+  printf 'smoke-%s' "$id" | seal "$ns" user-service-smoke-oauth-client client-id
+  printf '%s' "$secret" | seal "$ns" user-service-smoke-oauth-client client-secret
+  printf 'identifier: smoke-%s, SHA-256 of the secret: %s\n' "$id" "$(printf '%s' "$secret" | sha256sum | cut -d ' ' -f 1)"
+else
+  echo 'smoke client: FAILED, no value was made' >&2
+fi
 unset secret
 ```
 
@@ -162,7 +172,7 @@ Every variable of `docs/environment.md` that holds a credential, with the team t
 | `VALKEY_URL` | Valkey cache and rate-limit state | Platform | 90 days | The password is in the URL; in prod it must be `rediss://`, or `rediss+sentinel://` when it names the Sentinels, as on the platform |
 | `VALKEY_LOCKOUT_URL` | Valkey of the sign-in lockout counters | Platform | 90 days | Omit when it equals `VALKEY_URL` |
 | `SMTP_PASSWORD` | Login at the SMTP relay | Platform | 180 days | Rotate at the provider, then reseal |
-| `KAFKA_SASL_PASSWORD` | SASL login to Kafka | Platform | 90 days | The consumer groups reconnect on the rolling restart |
+| `KAFKA_SASL_PASSWORD` | SASL login to Kafka | Platform | 90 days | Sealed twice, also for the user at the brokers: that one first, then the rolling restart, in which the consumer groups reconnect |
 | `OAUTH_GITHUB_CLIENT_SECRET` | Client secret of the GitHub sign-in application | Service team | 365 days | Rotate in the provider console; on compromise at once |
 | `OAUTH_GOOGLE_CLIENT_SECRET` | Client secret of the Google sign-in application | Service team | 365 days | As above |
 | `OAUTH_FACEBOOK_CLIENT_SECRET` | Client secret of the Facebook sign-in application | Service team | 365 days | As above |

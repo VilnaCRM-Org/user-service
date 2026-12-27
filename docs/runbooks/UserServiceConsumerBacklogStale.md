@@ -30,5 +30,5 @@ kubectl -n $NS logs "${EVENTS:?}" -c consume --tail=200 | grep -iE 'backlog|kafk
 ## Mitigation
 
 - The log says which request failed (`backlog`). Check that the brokers answer and that the Kafka user may describe both consumer groups (`KAFKA_CONSUMER_GROUP` and `<group>.redrive`) and the events, retry and dead-letter topics.
-- A topic that does not exist: create it (`deploy/kafka/topics.yaml`).
+- A topic that does not exist: sync the Kafka Application of the service, whose Job makes the topics ([UserServiceOutboxPublishFailures](UserServiceOutboxPublishFailures.md)).
 - No running pod: follow `UserServiceWorkerUnavailable`.
