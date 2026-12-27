@@ -60,6 +60,17 @@ impl PrometheusMetrics {
         self.registry.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
+    /// Exports the series of `counter` with `labels` at 0 from now on. An alert on the increase of
+    /// a counter cannot see the first event of a series that appears with it.
+    pub fn declare(&self, counter: Counter, labels: &[(Label, &str)]) {
+        self.registry()
+            .counters
+            .entry(counter)
+            .or_default()
+            .entry(series_of(counter.labels(), labels))
+            .or_insert(0);
+    }
+
     /// The Prometheus text exposition (version 0.0.4) of every metric of the catalogue.
     #[must_use]
     pub fn render(&self) -> String {

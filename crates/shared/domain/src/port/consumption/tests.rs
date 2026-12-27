@@ -12,6 +12,7 @@ fn record() -> IncomingRecord {
             ("x-event-type".to_owned(), b"second".to_vec()),
             ("binary".to_owned(), vec![0xff, 0xfe]),
         ],
+        published_at: None,
     }
 }
 

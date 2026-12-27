@@ -67,11 +67,13 @@ pub enum Counter {
     ConsumerMessagesConsumed,
     /// Messages a consumer could not handle and sent to a retry or dead-letter topic, by topic.
     ConsumerMessagesFailed,
+    /// Records that no dead-letter topic would take, by topic.
+    ConsumerMessagesDropped,
 }
 
 impl Counter {
     /// Every counter, in the order of the exposition.
-    pub const ALL: [Self; 13] = [
+    pub const ALL: [Self; 14] = [
         Self::EndpointInvocations,
         Self::EndpointOperations,
         Self::UsersRegistered,
@@ -85,6 +87,7 @@ impl Counter {
         Self::RateLimitStoreFailures,
         Self::ConsumerMessagesConsumed,
         Self::ConsumerMessagesFailed,
+        Self::ConsumerMessagesDropped,
     ];
 
     /// The metric name in the exposition format.
@@ -104,6 +107,7 @@ impl Counter {
             Self::RateLimitStoreFailures => "user_service_rate_limit_store_failures_total",
             Self::ConsumerMessagesConsumed => "user_service_consumer_messages_consumed_total",
             Self::ConsumerMessagesFailed => "user_service_consumer_messages_failed_total",
+            Self::ConsumerMessagesDropped => "user_service_consumer_messages_dropped_total",
         }
     }
 
@@ -130,6 +134,9 @@ impl Counter {
             Self::ConsumerMessagesFailed => {
                 "Messages a consumer could not handle and sent to a retry or dead-letter topic."
             }
+            Self::ConsumerMessagesDropped => {
+                "Messages a consumer committed past because the broker refused the dead letter."
+            }
         }
     }
 
@@ -142,7 +149,9 @@ impl Counter {
             Self::EventSubscriberFailures => &[Label::Subscriber],
             Self::OutboxPublishFailures => &[Label::Reason],
             Self::RateLimitRejections => &[Label::Limiter],
-            Self::ConsumerMessagesConsumed | Self::ConsumerMessagesFailed => &[Label::Topic],
+            Self::ConsumerMessagesConsumed
+            | Self::ConsumerMessagesFailed
+            | Self::ConsumerMessagesDropped => &[Label::Topic],
             Self::UsersRegistered
             | Self::UsersUpdated
             | Self::PasswordResetRequests

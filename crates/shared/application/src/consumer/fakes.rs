@@ -37,6 +37,7 @@ pub(super) fn record(payload: Vec<u8>, headers: &[(&str, &str)]) -> IncomingReco
             .iter()
             .map(|(name, value)| ((*name).to_owned(), value.as_bytes().to_vec()))
             .collect(),
+        published_at: None,
     }
 }
 
@@ -56,6 +57,10 @@ pub(super) struct ScriptedSource {
     /// The member got no partition.
     pub(super) unassigned: Mutex<bool>,
     pub(super) closed: AtomicUsize,
+    /// The end of the topic; `None` is a topic whose end nothing reaches.
+    pub(super) ends: Mutex<Option<Vec<(i32, i64)>>>,
+    /// The end of the topic cannot be read.
+    pub(super) fail_ends: Mutex<bool>,
 }
 
 impl ScriptedSource {
@@ -100,6 +105,18 @@ impl DeadLetterSource for ScriptedSource {
         Ok(*self.never_committed.lock().unwrap())
     }
 
+    async fn end_offsets(&self) -> Result<Vec<(i32, i64)>, MessagingError> {
+        if *self.fail_ends.lock().unwrap() {
+            return Err(MessagingError::Unavailable);
+        }
+        Ok(self
+            .ends
+            .lock()
+            .unwrap()
+            .clone()
+            .unwrap_or_else(|| vec![(0, i64::MAX)]))
+    }
+
     async fn assigned(&self) -> bool {
         !*self.unassigned.lock().unwrap()
     }
@@ -114,6 +131,12 @@ impl DeadLetterSource for ScriptedSource {
 pub(super) struct RecordingPublisher {
     pub(super) published: Mutex<Vec<OutgoingRecord>>,
     pub(super) fail: Mutex<bool>,
+    /// The broker refuses every record of a topic with one of these suffixes.
+    pub(super) refused: Mutex<Vec<&'static str>>,
+    /// The broker refuses a value longer than this.
+    pub(super) longest: Mutex<Option<usize>>,
+    /// The broker goes away once it refused a record.
+    pub(super) down_after_refusal: Mutex<bool>,
 }
 
 #[async_trait::async_trait]
@@ -121,6 +144,23 @@ impl MessagePublisher for RecordingPublisher {
     async fn publish(&self, record: OutgoingRecord) -> Result<(), MessagingError> {
         if *self.fail.lock().unwrap() {
             return Err(MessagingError::Unavailable);
+        }
+        let too_long = self
+            .longest
+            .lock()
+            .unwrap()
+            .is_some_and(|longest| record.payload.len() > longest);
+        if too_long
+            || self
+                .refused
+                .lock()
+                .unwrap()
+                .iter()
+                .any(|suffix| record.topic.ends_with(suffix))
+        {
+            let gone = *self.down_after_refusal.lock().unwrap();
+            *self.fail.lock().unwrap() = gone;
+            return Err(MessagingError::Rejected);
         }
         self.published.lock().unwrap().push(record);
         Ok(())

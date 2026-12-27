@@ -11,7 +11,7 @@ use shared_application::consumer::{
     ConsumerPorts, ConsumerSettings, HandlerRegistry, MessageConsumer, RetryPolicy,
 };
 use shared_domain::port::storage::StorageError;
-use shared_domain::{BoxError, Clock};
+use shared_domain::{BoxError, Clock, Counter, Label};
 use shared_infrastructure::clock::SystemClock;
 use shared_infrastructure::heartbeat::FileHeartbeat;
 use shared_infrastructure::kafka::{
@@ -74,6 +74,11 @@ fn consumer(
     let handlers = handlers(settings, &pool, Arc::clone(&metrics))?;
     let kafka = &settings.kafka;
     let topics = vec![kafka.events_topic.clone(), retry_topic(&kafka.events_topic)];
+    // Its alert looks for an increase, so the series must exist before the first drop.
+    metrics.declare(
+        Counter::ConsumerMessagesDropped,
+        &[(Label::Topic, &kafka.events_topic)],
+    );
     Ok(MessageConsumer::new(
         ConsumerPorts {
             source: Arc::new(KrafkaSource::new(

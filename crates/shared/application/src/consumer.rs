@@ -14,7 +14,7 @@ pub mod retry;
 pub mod worker;
 
 pub use handler::{ConsumedMessage, DecodeError, HandlerError, HandlerRegistry, MessageHandler};
-pub use redrive::{RedriveEntry, RedriveError, RedriveReport, RedriveRequest, redrive};
+pub use redrive::{Omitted, RedriveEntry, RedriveError, RedriveReport, RedriveRequest, redrive};
 pub use retry::{RetryPolicy, Verdict};
 pub use worker::{ConsumerError, ConsumerPorts, ConsumerSettings, MessageConsumer};
 

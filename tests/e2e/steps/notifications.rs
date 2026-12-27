@@ -57,6 +57,7 @@ async fn queued(world: &mut AppWorld) -> Vec<Value> {
             key: None,
             payload: payload.into_bytes(),
             headers: Vec::new(),
+            published_at: None,
         })
         .expect("the outbox holds envelopes");
         if let Some(handler) = handlers.get(&message.key.event_type) {

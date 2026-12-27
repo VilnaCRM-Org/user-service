@@ -1,8 +1,9 @@
 //! The Kafka adapters: the connection settings, how a client is built from them and the producer.
 //!
-//! A failed call is logged as a fixed reason (`tls`, `credentials`, `timeout` or `broker`), never
-//! as the message of the client, which can name a host or a user. The port's error is
-//! [`MessagingError::Unavailable`].
+//! A failed call is logged as a fixed reason (`tls`, `credentials`, `timeout`, `record` or
+//! `broker`), never as the message of the client, which can name a host or a user. The port's error
+//! is [`MessagingError::Rejected`] for a record the broker refuses and
+//! [`MessagingError::Unavailable`] for everything else.
 
 pub mod backlog;
 pub mod consumer;
@@ -18,6 +19,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use krafka::auth::{AuthConfig, TlsConfig};
+use krafka::error::ErrorCode;
 use krafka::{Kafka, KafkaBuilder, KrafkaError};
 use shared_domain::port::messaging::MessagingError;
 use tokio::time::error::Elapsed;
@@ -102,6 +104,8 @@ pub(crate) enum Failure {
     Credentials,
     /// The call did not end within its limit.
     Timeout,
+    /// The broker refused the record itself.
+    Rejected,
     /// Any other failure of the broker or the connection.
     Broker,
 }
@@ -118,6 +122,7 @@ impl Failure {
             Self::Tls => "tls",
             Self::Credentials => "credentials",
             Self::Timeout => "timeout",
+            Self::Rejected => "record",
             Self::Broker => "broker",
         }
     }
@@ -132,7 +137,10 @@ impl Failure {
             };
         }
         if matches!(error, KrafkaError::Timeout { .. }) {
-            Self::Timeout
+            return Self::Timeout;
+        }
+        if matches!(error, KrafkaError::Broker { code, .. } if refuses_the_record(*code)) {
+            Self::Rejected
         } else {
             Self::Broker
         }
@@ -141,8 +149,26 @@ impl Failure {
     /// Logs the failure of `operation` and answers the port's error.
     pub(crate) fn log(self, operation: &'static str) -> MessagingError {
         tracing::warn!(operation, reason = self.word(), "kafka call failed");
-        MessagingError::Unavailable
+        self.answer()
     }
+
+    /// The port's error for the failure.
+    const fn answer(self) -> MessagingError {
+        match self {
+            Self::Rejected => MessagingError::Rejected,
+            Self::Tls | Self::Credentials | Self::Timeout | Self::Broker => {
+                MessagingError::Unavailable
+            }
+        }
+    }
+}
+
+/// Whether the broker's code says that this record can never be written.
+const fn refuses_the_record(code: ErrorCode) -> bool {
+    matches!(
+        code,
+        ErrorCode::MessageTooLarge | ErrorCode::RecordListTooLarge | ErrorCode::InvalidRecord
+    )
 }
 
 impl From<KrafkaError> for Failure {

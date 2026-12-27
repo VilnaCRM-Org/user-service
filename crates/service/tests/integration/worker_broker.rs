@@ -60,6 +60,11 @@ async fn create_with_dead_letters(topic: &str) {
 const PARKED: &[u8] = br#"{"id":"00000000-0000-4000-8000-000000000001","type":"user.registered","occurredAt":"2026-12-01T00:00:00Z","data":{}}"#;
 
 async fn park(topic: &str) {
+    publish(&format!("{topic}.dlq"), PARKED, "user.registered").await;
+}
+
+/// Writes `payload` to `topic` with the identity headers of the parked event.
+async fn publish(topic: &str, payload: &[u8], event_type: &str) {
     let publisher = KrafkaPublisher::new(KafkaSettings {
         bootstrap_servers: bootstrap_servers(),
         client_id: "user-service".to_owned(),
@@ -69,15 +74,15 @@ async fn park(topic: &str) {
     });
     publisher
         .publish(OutgoingRecord {
-            topic: format!("{topic}.dlq"),
+            topic: topic.to_owned(),
             key: None,
-            payload: PARKED.to_vec(),
+            payload: payload.to_vec(),
             headers: vec![
                 (
                     "x-event-id".to_owned(),
                     b"00000000-0000-4000-8000-000000000001".to_vec(),
                 ),
-                ("x-event-type".to_owned(), b"user.registered".to_vec()),
+                ("x-event-type".to_owned(), event_type.as_bytes().to_vec()),
             ],
         })
         .await
@@ -343,6 +348,55 @@ async fn a_dead_letter_that_was_redriven_is_applied_once(pool: PgPool) {
         (1, 1.0_f64.to_bits()),
         "{exposition}"
     );
+    server.signal("KILL");
+    drop(server);
+}
+
+/// S14.17: a message whose subscriber keeps failing is retried and then parked with its error.
+#[sqlx::test(migrator = "shared_infrastructure::persistence::MIGRATOR")]
+async fn a_message_that_keeps_failing_lands_in_the_dead_letters_with_its_error(pool: PgPool) {
+    let group = fresh_group("parked");
+    let topic = format!("{group}.events");
+    create_with_dead_letters(&topic).await;
+    // The cleanup of the mail records cannot run: every attempt fails and could succeed later.
+    sqlx::query("DROP TABLE mail_deliveries")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let url = database_url(&pool).await;
+    let scratch = Scratch::new();
+    let heartbeat = scratch.path().join("heartbeat").display().to_string();
+    let mut variables = stack_with(&url);
+    variables.extend([
+        ("KAFKA_CONSUMER_GROUP", group),
+        ("KAFKA_EVENTS_TOPIC", topic.clone()),
+        ("KAFKA_RETRY_DELAY_MS", "100".to_owned()),
+        ("CONSUMER_MAX_ATTEMPTS", "2".to_owned()),
+        ("WORKER_HEARTBEAT_FILE", heartbeat),
+    ]);
+    let variables: Vec<(&str, &str)> = variables
+        .iter()
+        .map(|(name, value)| (*name, value.as_str()))
+        .collect();
+    let deleted = br#"{"id":"00000000-0000-4000-8000-000000000001","type":"user.deleted","occurredAt":"2026-12-01T00:00:00Z","data":{"userId":"00000000-0000-4000-8000-000000000002","avatarKey":null}}"#;
+    publish(&topic, deleted, "user.deleted").await;
+    let server = worker(&scratch, "consume", &variables);
+
+    let started = tokio::time::Instant::now();
+    let listed = loop {
+        let dry_run = scratch.run(
+            &["redrive", "--topic", &topic, "--limit", "1", "--dry-run"],
+            &variables,
+        );
+        let text = stdout(&dry_run);
+        if text.contains("listed 1 message(s)") {
+            break text;
+        }
+        assert!(started.elapsed() < Duration::from_secs(60), "{text}");
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    };
+
+    assert!(listed.contains("class=transient attempts=2"), "{listed}");
     server.signal("KILL");
     drop(server);
 }

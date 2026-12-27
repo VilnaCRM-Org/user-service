@@ -7,7 +7,7 @@
 use std::collections::BTreeMap;
 use std::fmt;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, UNIX_EPOCH};
 
 use async_trait::async_trait;
 use krafka::ConsumerRecord;
@@ -18,7 +18,7 @@ use shared_domain::port::consumption::{DeadLetterSource, IncomingRecord, Message
 use shared_domain::port::messaging::MessagingError;
 use tokio::sync::Mutex;
 
-use super::backlog::{BacklogTarget, uncommitted_records};
+use super::backlog::{BacklogTarget, end_offsets, uncommitted_records};
 use super::{Connector, Failure, KafkaSettings, timed_out};
 
 /// The group, the topics and the size of a poll of a source.
@@ -110,6 +110,14 @@ impl KrafkaSource {
             .map_err(timed_out)?
     }
 
+    async fn ends(&self) -> Result<Vec<(i32, i64)>, Failure> {
+        let kafka = self.connector.connect().await?;
+        let timeout = self.connector.settings.request_timeout;
+        tokio::time::timeout(timeout, end_offsets(&kafka, &self.config.topics))
+            .await
+            .map_err(timed_out)?
+    }
+
     /// Leaves the group with the kept consumer, within the request time-out.
     async fn leave(&self) -> Result<(), Failure> {
         let Some(consumer) = self.consumer.lock().await.take() else {
@@ -173,6 +181,9 @@ fn incoming(record: ConsumerRecord) -> IncomingRecord {
             .into_iter()
             .filter_map(|(name, value)| value.map(|value| (name, value.to_vec())))
             .collect(),
+        published_at: u64::try_from(record.timestamp)
+            .ok()
+            .and_then(|millis| UNIX_EPOCH.checked_add(Duration::from_millis(millis))),
     }
 }
 
@@ -225,6 +236,10 @@ impl DeadLetterSource for KrafkaSource {
             Some(consumer) => !consumer.assignment().await.is_empty(),
             None => false,
         }
+    }
+
+    async fn end_offsets(&self) -> Result<Vec<(i32, i64)>, MessagingError> {
+        self.ends().await.map_err(|failure| failure.log("offsets"))
     }
 
     async fn close(&self) {
