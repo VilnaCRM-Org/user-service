@@ -192,13 +192,13 @@ The suites after a deploy hold no secret, so they cover readiness, the refusals 
 
 ## Switching on Kafka
 
-Argo CD installs the chart a second time in the namespace of Kafka. There it renders only the declaration of the topics, the user and the rights, the sealed password and the Job that applies them; `deploy/chart/tests/kafka_test.yaml` proves that no other template renders there. The declaration is `vilna-service.kafka` in `deploy/chart/values.yaml`. It is on in test and off in production, where the Kafka of the platform does not run yet; while it is off, an installation in the namespace of Kafka fails.
+Argo CD installs the chart a second time in the namespace of Kafka. There it renders only the declaration of the topics, the user and the rights, the sealed password and the Job that applies them; `deploy/chart/tests/kafka_test.yaml` proves that no other template renders there. The declaration is `vilna-service.kafka` in `deploy/chart/values.yaml`. It is on in the values of both environments, and it takes effect only when the platform creates the second Application. Where it is off, an installation in the namespace of Kafka fails.
 
-For one environment, first `values-test.yaml` and later `values-prod.yaml`:
+For each environment:
 
 1. The platform runs Kafka in that environment (items 1 to 3 of [the list](#what-the-platform-still-has-to-add)).
-2. The owner seals the password of the user `user-service` twice: for the namespace of Kafka as the Secret `kafka-user-user-service`, and for the namespace of the service as `KAFKA_SASL_PASSWORD` ([secrets.md](secrets.md#sealing-a-value)). In the first one the key is `user-service`. The password has 24 to 128 letters and digits, for example from `openssl rand -hex 32`: the Job refuses any other character, so a base64 value fails.
-3. Set `vilna-service.kafka.sealedUsers.platform.user-service` to the first one and `vilna-service.kafka.enabled` to `true`, in one pull request: the library refuses the switch without the password.
+2. The owner seals the password of the user `user-service` twice (`scripts/service/seal-values.py` does it): for the namespace of Kafka as the Secret `kafka-user-user-service`, and for the namespace of the service as `KAFKA_SASL_PASSWORD` ([secrets.md](secrets.md#sealing-a-value)). In the first one the key is `user-service`. The password has 24 to 128 letters and digits, for example from `openssl rand -hex 32`: the Job refuses any other character, so a base64 value fails.
+3. Set `vilna-service.kafka.sealedUsers.platform.user-service` to the first one. `vilna-service.kafka.enabled` is `true` already: the library refuses the switch without a password, so a placeholder stands there until then.
 
 `make platform-activation` fails when the declaration and the topics of the local broker (`deploy/kafka/topics.yaml`) differ, or when the values of an environment hold more of the declaration than these two keys.
 
@@ -235,9 +235,9 @@ One line is one step, in this order. Every secret value is read from the standar
 | --- | --- | --- |
 | 1 | Merge the first part of item 1 of [the list](#what-the-platform-still-has-to-add): Sealed Secrets, cert-manager, the replicator, the Rollouts controller and the mail catcher | they are Healthy in test, and the namespace `user-service-test` exists |
 | 2 | Create the R2 bucket `user-service-avatars-test` in Cloudflare, an R2 token with "Object Read & Write" for this bucket only, and choose the host that serves the avatars: connect it to the bucket as its custom domain, and leave the public `r2.dev` address off | the custom domain is active. Whoever knows the address of an avatar can see it; nobody can list the bucket. A removed avatar can stay visible for up to a day, because browsers and Cloudflare may keep it that long |
-| 3 | Seal the values for `user-service-test`; three of the blobs are for the platform | each value has its blob, and no line says `FAILED` |
+| 3 | `python3 scripts/service/seal-values.py --env test --cert sealed-secrets-test.pem` seals the values; three of the blobs are for the platform. It needs only the public certificate, so it can run before step 1 | the command ends without an error; a failed value prints nothing |
 | 4 | Merge items 2 to 4, and the rest of item 1 with these three blobs. The Application `user-service-test-kafka` cannot sync before step 5, which is expected | the databases, Kafka, Valkey and the flags are Healthy in test; `pg-role-users`, `kafka-ca` and `valkey-ca` are in `user-service-test` |
-| 5 | Merge one pull request here: the blobs, the Cloudflare account id in place of `<account>` and the host of step 2 in place of `<avatar-host>` in `values-test.yaml`, and `vilna-service.kafka.enabled: true` ([Switching on Kafka](#switching-on-kafka)) | `python3 scripts/service/platform-readiness.py --env test` passes. After the merge the Application `user-service-test-kafka` is Synced and Healthy: its Job has made the topics, the user and the rights. Do not go on to step 14 before |
+| 5 | Merge one pull request here: the blobs, the Cloudflare account id in place of `<account>` and the host of step 2 in place of `<avatar-host>` in `values-test.yaml` | `python3 scripts/service/platform-readiness.py --env test` passes. After the merge the Application `user-service-test-kafka` is Synced and Healthy: its Job has made the topics, the user and the rights. Do not go on to step 14 before |
 | 6 | Set the [required checks](repository-settings.md#set-the-required-checks) of `main`, with `release / Release shape` as one more name, and a ruleset `main: history` without any exception that forbids to delete `main` and to force-push it. The check guards `deploy/chart/release.yaml`; it runs with `pull_request_target`, which this repository allows (green runs since 2026-12-27) | a new pull request lists the checks as required and all of them report |
 | 7 | Create the Environment `publish` with `main` as its only branch, before its secrets: GitHub creates a missing Environment without protection | its settings name only `main` |
 | 8 | `gh secret set COSIGN_PRIVATE_KEY --env publish -R VilnaCRM-Org/user-service < <key file>`, then `gh secret set COSIGN_PASSWORD --env publish -R VilnaCRM-Org/user-service`, which asks for the value | `gh secret list --env publish -R VilnaCRM-Org/user-service` lists both names |
@@ -258,16 +258,29 @@ VALUES ('<client-id>', 'Smoke test', '<sha256-of-client-secret>', '[]', '["clien
 
 The first start records the fingerprints of the keys, and a later start with other keys is refused ([Key change detection](secrets.md#key-change-detection)).
 
+### What a dark service may start without
+
+Without public traffic nobody uploads a picture and nobody registers. `check-config` accepts the values without these parts, and `platform-readiness.py` lets them pass once their placeholders are gone. The Cloudflare account id and an `https://` address for the avatars must stand in the values even so, because the service refuses to start on a placeholder.
+
+| Left out | How | What does not work until it is there |
+| --- | --- | --- |
+| Avatar bucket, its token and its host, production only | remove `AVATAR_S3_ACCESS_KEY_ID` and `AVATAR_S3_SECRET_ACCESS_KEY` from `sealedSecrets.secret.encryptedData` | an upload ends with an error of the storage and stores nothing |
+| Brevo, production only | remove `SMTP_USERNAME` and the sealed `SMTP_PASSWORD` | no mail is sent, so no registration and no password reset can be completed. Add it before the first user |
+| Social sign-in, passkeys for production traffic | nothing to do, both are off | the sign-in with these methods |
+| Public host and routes | nothing to do | every request from outside; the suites after a deploy |
+
+`seal-values.py --asked-only` seals the token and the SMTP key later, without new keys. In test, nothing may be left out: the gate Jobs read mails, sign in as the smoke client and call the avatar operations, and an error of the storage could fail the Schemathesis Job.
+
 ### Steps of the owner for production
 
 They follow after a good week in test. Until item 15 of [the list](#what-the-platform-still-has-to-add) is done, nothing can be promoted, so production waits for the platform.
 
 | # | Do | Must be seen |
 | --- | --- | --- |
-| 1 | Merge the same switch-on changes of the platform for production, in the same order: first Sealed Secrets, then you seal only the passwords of the databases, Kafka and Valkey ([the block for the platform](secrets.md#seal-all-values-of-an-environment)), then the add-ons that need three of these blobs. The databases run PostgreSQL 19 there too, which the add-on refuses for the release 19.0 until `cluster.allowFirstRelease` is `true` | the add-ons are Healthy in production |
+| 1 | Merge the same switch-on changes of the platform for production, in the same order: first Sealed Secrets, then the add-ons that need three of the blobs of `python3 scripts/service/seal-values.py --env prod --cert sealed-secrets-prod.pem`. The databases run PostgreSQL 19 there too, which the add-on refuses for the release 19.0 until `cluster.allowFirstRelease` is `true` | the add-ons are Healthy in production |
 | 2 | Create the Brevo account, verify the domain `vilnacrm.com` and make an SMTP key (`mail-relay.md` of bootstrap-infrastructure) | SPF, DKIM and DMARC pass for a mail from `noreply@vilnacrm.com` |
 | 3 | Create the R2 bucket `user-service-avatars` with a token and a custom domain of its own, as in step 2 for test | the custom domain is active, and `r2.dev` is off |
-| 4 | Add the ruleset that requires your review for `deploy/flags/availability-record.yaml`. Then have one pull request prepared, and **do not merge it yet**. Somebody else opens it, because GitHub does not count an approval of your own pull request. It holds: the blobs of step 1 for `user-service` and all other values, sealed now that steps 2 and 3 are done, never those of test; `vilna-service.kafka.enabled: true` with its password sealed in step 1 ([Switching on Kafka](#switching-on-kafka)); the Cloudflare account id in place of `<account>`, the host of step 3 in place of `<avatar-host>` and the SMTP login of Brevo in place of `<brevo-login>` in `values-prod.yaml`; and the completed availability record, which you sign with your review | `python3 scripts/service/platform-readiness.py --env prod` passes on its branch |
+| 4 | Add the ruleset that requires your review for `deploy/flags/availability-record.yaml`. Then have one pull request prepared, and **do not merge it yet**. Somebody else opens it, because GitHub does not count an approval of your own pull request. It holds the completed availability record, which you sign with your review, and what `values-prod.yaml` still lacks: the blobs of step 1, never those of test; the Cloudflare account id in place of `<account>`, the host of step 3 in place of `<avatar-host>` and the SMTP login of Brevo in place of `<brevo-login>`. The values may also come earlier, because nothing reads them before step 8 | `python3 scripts/service/platform-readiness.py --env prod` passes on its branch |
 | 5 | Switch on the release report in test and create the label `hold-prod` here (both in `service-release.md`). Then let the promotion see the release that runs in test: `gh variable set USER_SERVICE_PROMOTION_AUTOMATION_ENABLED -R VilnaCRM-Org/bootstrap-infrastructure --body true`, then start **Promote** for `user-service` | the run says `test serves` this release. Only a release that follows such a one can be promoted |
 | 6 | Now merge the pull request of step 4, then the release pull request that follows from it, and nothing else until this release is promoted. The record counts only when it is signed in the released commit itself and still on `main` | the canary of this release has ended well in test |
 | 7 | Start **Promote** again after test has served it for 30 minutes | the branch of the production deploys exists in this repository and names this digest |

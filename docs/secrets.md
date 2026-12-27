@@ -61,104 +61,21 @@ The test and production values files carry placeholder blobs for `AVATAR_S3_ACCE
 
 ### Seal all values of an environment
 
-Run the blocks in one Bash session; another shell, such as the zsh of macOS, reads a prompt differently. The first block refuses any other shell. Its lines with `cert` and `cluster` are for test; production takes `ns=user-service`, `valkey=valkey`, `kafka=kafka`, `cluster=main` and its own certificate. The block also ends when the certificate is not the one of the cluster, because `kubeseal` accepts any certificate and the cluster could then open nothing. Each output line is the name of a value and its sealed blob, which is no secret; a line with `FAILED` means that this value must be made again. The last block also shows the identifier of the smoke client and the SHA-256 of its secret. No secret value is shown, stored in a file or put on a command line.
+One command makes and seals every value of an environment. It needs `python3`, `openssl` and `kubeseal`, and nothing that runs in the cluster: the public certificate is enough.
 
-```bash
-bash
+```sh
+python3 scripts/service/seal-values.py --env test --cert sealed-secrets-test.pem
 ```
 
-```bash
-[ -n "$BASH_VERSION" ] || exit 1
-set -o pipefail
-cert=sealed-secrets-test.pem ns=user-service-test valkey=valkey-test kafka=kafka-test
-cluster=rehearsal
-# The certificate must have the SHA-256 that bootstrap-infrastructure names for this cluster
-settings=https://raw.githubusercontent.com/VilnaCRM-Org/bootstrap-infrastructure/main/pulumi/clusters/Pulumi.$cluster.yaml
-want=$(curl -fsS "$settings" | sed -n 's/.*sealingCertSha256: *//p')
-have=$(openssl x509 -in "$cert" -outform DER | openssl dgst -sha256 -r | cut -d ' ' -f 1)
-if [ "${#want}" -ne 64 ] || [ "$want" != "$have" ]; then echo "$cert is not the certificate of the cluster" >&2; exit 1; fi
-# seal <namespace> <name of the Secret> <name of the value>: reads the value from the standard input
-seal() {
-  local plain blob
-  IFS= read -rd '' plain
-  [ -n "$plain" ] || { echo "$3: FAILED, the value is empty" >&2; return 1; }
-  blob=$(printf '%s' "$plain" | kubeseal --raw --scope strict --cert "$cert" --namespace "$1" --name "$2" --from-file=/dev/stdin) \
-    || { echo "$3: FAILED" >&2; return 1; }
-  printf '%s: %s\n' "$3" "$blob"
-}
+```sh
+python3 scripts/service/seal-values.py --env prod --cert sealed-secrets-prod.pem
 ```
 
-The values that nobody has to know:
+It first compares the certificate with the `sealingCertSha256` that bootstrap-infrastructure names for the cluster, because `kubeseal` accepts any certificate and the cluster could then open nothing. Then it asks for the token of the avatar bucket and, for production, for the SMTP key of Brevo, and makes all other values. It prints the path and the sealed blob of each value, in two parts: the first belongs in `values-<environment>.yaml` here, the second in the values of the add-ons of bootstrap-infrastructure. The line `Secret valkey-acl` is the key `user-service` of the SealedSecret `valkey-acl`, which the person who switches Valkey on creates together with the other keys of it (`valkey.md` of bootstrap-infrastructure). No secret value is shown, stored in a file or put on a command line. When one value fails, nothing is printed.
 
-```bash
-for value in APP_SECRET OAUTH_ENCRYPTION_KEY MAIL_PAYLOAD_ENCRYPTION_KEY; do
-  openssl rand -base64 48 | tr -d '\n' | seal "$ns" user-service "$value"
-done
-openssl rand -base64 32 | tr -d '\n' | seal "$ns" user-service TWO_FACTOR_ENCRYPTION_KEY
-for pair in jwt oauth; do
-  if key=$(openssl genrsa 2> /dev/null) && [ -n "$key" ]; then
-    printf '%s\n' "$key" | seal "$ns" "user-service-$pair-keys" "$pair private.pem"
-    printf '%s\n' "$key" | openssl rsa -pubout 2> /dev/null | seal "$ns" "user-service-$pair-keys" "$pair public.pem"
-  else
-    echo "$pair: FAILED, no key was made" >&2
-  fi
-  unset key
-done
-```
+An empty answer leaves a value out: the service then starts without it ([What a dark service may start without](platform.md#what-a-dark-service-may-start-without)). Add it later with `--asked-only`, which makes no new keys and passwords. Each run without this option makes everything new, so use the output of one run as a whole.
 
-The passwords that the platform must know too. The two lines `add-on databases` go into the values of that add-on in bootstrap-infrastructure. The line `Secret valkey-acl` is the key `user-service` of the SealedSecret `valkey-acl`, which the person who switches Valkey on creates together with the other keys of it (`valkey.md` of bootstrap-infrastructure):
-
-```bash
-# fresh <name>: makes a password, and says so when that fails
-fresh() { password=$(openssl rand -hex 32) && [ "${#password}" -eq 64 ] || { echo "$1: FAILED, no password was made" >&2; return 1; }; }
-if fresh databases; then
-  printf '%s' "$password" | seal databases users-login 'add-on databases, databases.users.encryptedPassword'
-  printf '%s' "$password" | seal "$ns" pg-role-users 'add-on databases, databases.users.copy.encryptedPassword'
-  printf 'postgres://users:%s@pg-pooler.databases.svc:5432/users?sslmode=require' "$password" | seal "$ns" user-service DATABASE_URL
-fi
-if fresh Kafka; then
-  printf '%s' "$password" | seal "$kafka" kafka-user-user-service sealedUsers.platform.user-service
-  printf '%s' "$password" | seal "$ns" user-service KAFKA_SASL_PASSWORD
-fi
-if fresh Valkey; then
-  printf '%s' "$password" | sha256sum | cut -d ' ' -f 1 | tr -d '\n' | seal "$valkey" valkey-acl 'Secret valkey-acl, key user-service'
-  scheme=rediss host=valkey-0.valkey-test.svc.cluster.local:6379 store=0
-  [ "$valkey" = valkey-test ] || { scheme=rediss+sentinel store=valkey; host=valkey-sentinel.valkey.svc.cluster.local:26379; }
-  printf '%s://user-service:%s@%s/%s' "$scheme" "$password" "$host" "$store" | seal "$ns" user-service VALKEY_URL
-fi
-unset password
-```
-
-The values that Cloudflare and Brevo show. Run the lines one at a time: each one asks for its value and does not show it. The last one is for production only.
-
-```bash
-ask() { read -rsp "$1: " value; echo; printf '%s' "$value" | seal "$ns" user-service "$1"; unset value; }
-```
-
-```bash
-ask AVATAR_S3_ACCESS_KEY_ID
-```
-
-```bash
-ask AVATAR_S3_SECRET_ACCESS_KEY
-```
-
-```bash
-ask SMTP_PASSWORD
-```
-
-The OAuth client of the smoke test, for test only. Keep the identifier and the sum for the database ([Order of the first deploy](platform.md#order-of-the-first-deploy)):
-
-```bash
-if id=$(openssl rand -hex 8) && secret=$(openssl rand -hex 32) && [ "${#id}/${#secret}" = 16/64 ]; then
-  printf 'smoke-%s' "$id" | seal "$ns" user-service-smoke-oauth-client client-id
-  printf '%s' "$secret" | seal "$ns" user-service-smoke-oauth-client client-secret
-  printf 'identifier: smoke-%s, SHA-256 of the secret: %s\n' "$id" "$(printf '%s' "$secret" | sha256sum | cut -d ' ' -f 1)"
-else
-  echo 'smoke client: FAILED, no value was made' >&2
-fi
-unset secret
-```
+For test it also seals the OAuth client of the smoke test and prints its identifier and the SHA-256 of its secret. Keep both for the database ([Order of the first deploy](platform.md#order-of-the-first-deploy)).
 
 `SMTP_USERNAME` in `values-prod.yaml` is the SMTP login that Brevo shows next to the key. It is no secret and is not sealed.
 

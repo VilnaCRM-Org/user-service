@@ -7,6 +7,14 @@ apiBaseUrl: https://api.vilnacrm.com
 vilna-service:
   image:
     digest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+  # The second Application makes the topics, the user and the rights from this declaration (docs/platform.md, "Switching on
+  # Kafka"). The password is the one of KAFKA_SASL_PASSWORD below, sealed for the namespace kafka.
+  kafka:
+    enabled: true
+    sealedUsers:
+      platform:
+        # Longer than the other placeholders: the library refuses a blob below 64 characters.
+        user-service: AgPlaceholderReplaceWithKubesealOutputAgPlaceholderReplaceWithKubesealOutput
 
 priorityClassName: vilna-prod
 jobPriorityClassName: vilna-batch
