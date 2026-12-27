@@ -1,0 +1,3 @@
+# The owner reviews the signature of the availability record, and this file, which says so.
+/deploy/flags/availability-record.yaml @Kravalg
+/.github/CODEOWNERS @Kravalg

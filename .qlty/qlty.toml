@@ -116,3 +116,8 @@ name = "yamllint"
 
 [[plugin]]
 name = "zizmor"
+
+# Written only by release-pr.yml of bootstrap-infrastructure, as in .prettierignore
+[[exclude]]
+plugins = ["prettier"]
+file_patterns = ["deploy/chart/release.yaml"]

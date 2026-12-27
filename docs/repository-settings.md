@@ -223,7 +223,7 @@ The two publishing jobs are the only pull-request jobs with a write scope: `secu
 
 The template does not ship the following. Each is a decision for the owners of a repository, and each is listed here so that none is forgotten:
 
-- CODEOWNERS, so that reviews are requested from the right people (Dependabot has no `reviewers` key any more).
+- CODEOWNERS for the code, so that reviews are requested from the right people (Dependabot has no `reviewers` key any more). `.github/CODEOWNERS` names an owner for the availability record and for itself only.
 - Rulesets, as an alternative or a complement to classic branch protection, including a rule for the release identity.
 - Auto-merge for pull requests whose required checks passed.
 - A stale bot for abandoned issues and pull requests.

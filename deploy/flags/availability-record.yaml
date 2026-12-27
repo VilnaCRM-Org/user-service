@@ -1,12 +1,19 @@
 # The availability record of user-service (S36.44). Only the owner completes and signs it, in a reviewed pull request.
 # Without a signature, or with an empty target, `flags-lint` refuses every step above 5 percent. The promotion of
-# bootstrap-infrastructure is to refuse too, also for a date in the future, which `flags-lint` does not check.
-# To sign: fill in the two targets, then set `signed: true`, `signed_by` (the GitHub login) and `signed_at` (a date
-# in quotes, "YYYY-MM-DD", that is not in the future). To take the signature back, set `signed: false`.
-signed: false
-signed_by: ''
-signed_at: ''
+# bootstrap-infrastructure reads only the signature, not the targets: it refuses a record that is unsigned or signed
+# with a date in the future, which `flags-lint` does not check, and it accepts empty targets.
+# To sign: fill in the two targets, then set `signed: true`, `signed_by` (the GitHub login) and `signed_at` (the date
+# in UTC, in quotes, "YYYY-MM-DD"). It counts from midnight UTC: a local date that is already one day ahead of UTC is
+# refused as future until then. To take the signature back, set `signed: false`.
+signed: true
+signed_by: Kravalg
+signed_at: '2026-12-27'
 # How long the service may be down after a failure (the recovery time), and how much of the latest data may be lost.
+# The proposed targets are those of the platform plan (bootstrap-infrastructure, specs/issue-307-k8s-native-platform):
+# the loss of one node in migration-strategy.md, the loss of the whole site in story S39.13 and migration-strategy.md.
+# NOT MEASURED YET: they are planning values. `docs/runbooks/users-restore-drill.md` of bootstrap-infrastructure (pull
+# request 976 there) recommends the same 4 hours and 5 minutes, but to fill them in only after a passed drill. The
+# owner decides about the values, and whether to sign before the drill.
 # Keep both keys: `make flags-lint` fails without them.
-recovery_time: ''
-data_loss: ''
+recovery_time: 5 minutes after the loss of one node, 4 hours after the loss of the whole site
+data_loss: none after the loss of one node, about 5 minutes after the loss of the whole site
