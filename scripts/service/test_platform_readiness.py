@@ -40,6 +40,14 @@ class Readiness(unittest.TestCase):
         self.assertEqual(result.returncode, 1)
         self.assertNotIn("a-plaintext-password", result.stdout + result.stderr)
 
+    def test_the_kafka_password_must_be_sealed_too(self):
+        for blob, status in (("NotSealed" * 8, 1), ("Ag" + "A" * 700, 0)):
+            with self.subTest(status):
+                complete = {**values(), "vilna-service": {"kafka": {"sealedUsers": {"platform": {"user-service": blob}}}}}
+                result = run("platform-readiness.py", complete, "--env", "test")
+                self.assertEqual(result.returncode, status, result.stderr)
+                self.assertNotIn(blob, result.stdout + result.stderr)
+
     def test_a_setting_with_a_placeholder_is_refused(self):
         self.assertEqual(self.check(endpoint="https://<account>.r2.example").returncode, 1)
 

@@ -524,7 +524,7 @@ The subscriber `account_notifications` of `service consume` turns the account ev
 
 **Cleartext is refused in production** (SEC-08, SEC-17). `service serve` and every worker command refuse to start with `APP_ENV=prod` when a connection they use is not encrypted: `DATABASE_URL` without `sslmode=require`, `verify-ca` or `verify-full`; `VALKEY_URL` or `VALKEY_LOCKOUT_URL` with `redis://`; `SMTP_ENCRYPTION=none`; `KAFKA_SECURITY_PROTOCOL` `plaintext` or `sasl_plaintext`; an `http://` `AVATAR_S3_ENDPOINT` with the s3 driver. There is no switch for it. The production values of the chart (`values-prod.yaml`) set `KAFKA_SECURITY_PROTOCOL=sasl_ssl` with `SCRAM-SHA-512` on the TLS listener (9093, also the `networkPolicy.egress.kafka` port), `SMTP_ENCRYPTION=starttls` on port 587; the sealed `DATABASE_URL` and `VALKEY_URL` of the environment must carry `sslmode=require` (or stricter) and `rediss://`. The platform must offer these listeners: the brokers a TLS listener with SASL, Valkey a TLS port, the SMTP relay STARTTLS, PgBouncer and PostgreSQL TLS. Adapt `KAFKA_BOOTSTRAP_SERVERS` and the port of the policy when the platform names them otherwise. `docker-compose.prod.yml` defaults `KAFKA_SECURITY_PROTOCOL` to `ssl` and `SMTP_ENCRYPTION` to `starttls`; its `DATABASE_URL` and `VALKEY_URL` come from the environment file and must follow the same rules. `service migrate` reads `APP_ENV` as well (default `prod`) and applies the same `sslmode` rule, and the development-password rule, to the URL it uses (`DATABASE_MIGRATION_URL`, else `DATABASE_URL`); the chart sets `APP_ENV` and `sslmode=require` in the migrate Job (`migrate.database.sslMode`, which prod restricts to `require`, `verify-ca` and `verify-full`). `docker-compose.prod.yml` takes a separate, direct `DATABASE_MIGRATION_URL` for its `migrate` service. **One exception:** `FEATURE_FLAGS_OFREP_URL` is not checked for TLS; `values-prod.yaml` uses `http://` for the in-cluster flag relay (see the note under the timeouts table), and that is the only cleartext connection left in production.
 
-**Kafka ACLs.** The topics are in `deploy/kafka/topics.yaml`; the repository does not create ACLs, and this list is documentation for the platform team (it was not applied or tested here). For the principal of `KAFKA_SASL_USERNAME` (`User:user-service`) grant:
+**Kafka ACLs.** The topics are in `deploy/kafka/topics.yaml`; the rights are in `vilna-service.kafka` of `deploy/chart/values.yaml`, which the chart applies in the namespace of Kafka once it is switched on ([platform.md](platform.md#switching-on-kafka)); do not grant them by hand on the platform. They were not tried on a real broker yet. This list says what each right is for. The principal is `KAFKA_SASL_USERNAME` (`User:user-service`):
 
 | Resource | Operations | Used by |
 | --- | --- | --- |
@@ -534,9 +534,10 @@ The subscriber `account_notifications` of `service consume` turns the account ev
 | topic `user.events.v1.retry` | `Read`, `Write`, `Describe` | `consume` |
 | topic `user.events.v1.dlq` | `Read`, `Write`, `Describe` | `consume` (parks), `redrive` (reads) |
 | group `user-service` and `user-service.redrive` (`KAFKA_CONSUMER_GROUP` and `<group>.redrive`; one prefixed ACL on `user-service`) | `Read` | `consume`, `redrive` |
-| cluster | `Describe` | the start check of `outbox-relay` (the metadata request) |
 
-**Topics belong to the platform.** The service has no right to create a topic and the chart renders no topic Job: the platform creates the topics of `deploy/kafka/topics.yaml` with its own admin credentials, with the partitions and `retention.ms` listed there and the replication factor of the environment. The compose service `kafka-init` creates them for the local broker only. Create them before the first release: `consume` and the relay fail on a missing topic.
+There is no right on the cluster: the start check of `outbox-relay` lists the topics, which needs only `Describe` on them, and `Describe` on the cluster would also show the topics and groups of other services.
+
+**Topics belong to the platform.** The service has no right to create a topic. The chart declares the topics of `deploy/kafka/topics.yaml` in `vilna-service.kafka`; in the namespace of Kafka it renders a Job that creates them with the admin credentials of the platform and the replication factor of the environment ([platform.md](platform.md#switching-on-kafka)). The compose service `kafka-init` creates them for the local broker only. They must exist before the first release: `consume` and the relay fail on a missing topic.
 
 **The gateway network** (SEC-09). The chart refuses to render with `appEnv` `prod` or `test` unless `config.GATEWAY_TRUSTED_CIDRS` is set, because without it the service reads the address of the gateway as the client address and every rate limit acts on the gateway. `values-prod.yaml` and `values-test.yaml` set `10.42.0.0/16`, the default pod network of k3s, where the gateway pods of the `gateway` namespace run; only they reach the API port (`networkPolicy.ingress.gateway`). It is a placeholder that the deployer must check: replace it with the pod CIDR of the gateway when the cluster uses another network, and narrow it to the gateway pods when the CNI gives them a range of their own (`kubectl -n gateway get pods -o wide`).
 
@@ -898,6 +899,8 @@ A finding of a scanner is fixed, not accepted, unless no fix exists. An accepted
 # The vulnerable function is not reachable from the service. Review by 2027-02-10.
 CVE-2026-00000
 ```
+
+The publish workflow on `main` scans the image again and refuses every CRITICAL finding, with or without a fix. It reads only the file `.trivyignore.yaml` (`id`, `statement` and `expired_at`, at most 90 days ahead), which this repository does not have: an accepted CRITICAL finding needs an entry there too.
 
 `.gitleaksignore` lists fingerprints of accepted secret-scan findings, one fingerprint per line, with a dated comment above it. Take the fingerprint from the finding that `make secrets-scan` prints (`<commit>:<file>:<rule>:<line>` for a history finding, `<file>:<rule>:<line>` for a working file):
 

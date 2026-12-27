@@ -59,7 +59,17 @@ vilna-service:
       - user: user-service
         type: topic
         name: user.events.v1
-        pattern: prefixed
+        pattern: literal
+        operations: [Read, Write, Describe]
+      - user: user-service
+        type: topic
+        name: user.events.v1.retry
+        pattern: literal
+        operations: [Read, Write, Describe]
+      - user: user-service
+        type: topic
+        name: user.events.v1.dlq
+        pattern: literal
         operations: [Read, Write, Describe]
       - user: user-service
         type: topic
@@ -71,11 +81,6 @@ vilna-service:
         name: user-service
         pattern: prefixed
         operations: [Read]
-      - user: user-service
-        type: cluster
-        name: kafka-cluster
-        pattern: literal
-        operations: [Describe]
 
 # A local or throw-away cluster only: allowUnpinned with a tag runs repository:tag instead of the released digest.
 # Never in test or production, where the admission policy refuses an image without a digest.

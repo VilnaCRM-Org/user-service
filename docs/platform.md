@@ -1,6 +1,6 @@
 # The service on the VilnaCRM platform
 
-What the k3s platform of `VilnaCRM-Org/bootstrap-infrastructure` accepts, how the chart in `deploy/chart/` meets it, and what must exist before the first serve in the test cluster (epic E14, issue 573). The comparison is with bootstrap-infrastructure at commit `caf8b9e9f6796e8dcf684f681eb6f73360b67bdc` and the library chart `vilna-service` 0.9.1, and with the open pull requests [902](https://github.com/VilnaCRM-Org/bootstrap-infrastructure/pull/902) (Kafka, Valkey), [904](https://github.com/VilnaCRM-Org/bootstrap-infrastructure/pull/904) (flags), [905](https://github.com/VilnaCRM-Org/bootstrap-infrastructure/pull/905) (databases), [910](https://github.com/VilnaCRM-Org/bootstrap-infrastructure/pull/910) (tenants of the services) and [926](https://github.com/VilnaCRM-Org/bootstrap-infrastructure/pull/926) (suites after a deploy) as of 2026-12-25. Pull request [906](https://github.com/VilnaCRM-Org/bootstrap-infrastructure/pull/906) (observability, Argo CD, the tunnel and the edge) comes before the others.
+What the k3s platform of `VilnaCRM-Org/bootstrap-infrastructure` accepts, how the chart in `deploy/chart/` meets it, and what must exist before the first serve in the test cluster (epic E14, issue 573). The comparison was made on 2026-12-25 with bootstrap-infrastructure at commit `caf8b9e9f6796e8dcf684f681eb6f73360b67bdc` and with the pull requests [902](https://github.com/VilnaCRM-Org/bootstrap-infrastructure/pull/902) (Kafka, Valkey), [904](https://github.com/VilnaCRM-Org/bootstrap-infrastructure/pull/904) (flags), [905](https://github.com/VilnaCRM-Org/bootstrap-infrastructure/pull/905) (databases), [910](https://github.com/VilnaCRM-Org/bootstrap-infrastructure/pull/910) (tenants of the services) and [926](https://github.com/VilnaCRM-Org/bootstrap-infrastructure/pull/926) (suites after a deploy). Since then the chart moved to the library chart `vilna-service` 0.9.1, and the add-ons came to `main` (v0.83.0): Kafka and Valkey with 902, the databases with 905, the flags and observability with [924](https://github.com/VilnaCRM-Org/bootstrap-infrastructure/pull/924). Kafka, Valkey, the databases and the flags are switched off in test and prod.
 
 ## Contents
 
@@ -88,7 +88,7 @@ Everything below is for the test cluster. Nothing of it exists today. The chart 
 | Secret | `pg-role-users` with `username` and `password`, in `user-service-test` before the first sync, because the migrate Job runs before the objects of this chart. The owner seals one password three times: for the login, for this Secret and inside `DATABASE_URL`. The databases add-on writes the Secret; it needs the namespace, and Sealed Secrets in it, first |
 | Connections | at most 52 clients at the pooler, when every role is replaced at once: web 2 x 8, relays 2 x (3 + 10), consumer 2 x 4, reaper 2; one more on the direct service for the migrate Job. In test the pooler accepts 400 clients and opens at most 25 server connections for the login `users`; the login may have 30 |
 
-The names and sizes are those of the databases add-on, [bootstrap-infrastructure pull request 905](https://github.com/VilnaCRM-Org/bootstrap-infrastructure/pull/905), which is not merged yet.
+The names and sizes are those of the databases add-on, [bootstrap-infrastructure pull request 905](https://github.com/VilnaCRM-Org/bootstrap-infrastructure/pull/905), which is on `main` and switched off.
 
 ### Kafka
 
@@ -158,7 +158,7 @@ This is the whole list, measured against the open pull requests named above. Wha
 
 | # | Open item | Where | Needed for |
 | --- | --- | --- | --- |
-| 1 | Merge and switch on 906, 905, 902, 904 and 910, in this order | bootstrap-infrastructure | the first serve |
+| 1 | Switch on the add-ons `databases`, `kafka`, `valkey` and `flags` in test, and merge 910 | bootstrap-infrastructure | the first serve |
 | 2 | Lift TN001 and create the second Application `user-service-test-kafka`, which installs `deploy/chart` into `kafka-test` with the release name `user-service` | after 902 | topics and rights |
 | 3 | The certificate of the Kafka authority in `authorities.kafka` of `platform/tenancy/values.yaml` | after 902 | the start of a pod |
 | 4 | The certificate of the Valkey authority in `authorities.valkey` of the same file | after 902 | the start of a pod |
@@ -176,6 +176,7 @@ This is the whole list, measured against the open pull requests named above. Wha
 | 16 | More than 100 MB for Valkey before a second service uses it | 902 | the second service |
 | 17 | An exception of the policy `vilna-tenancy-load-cronjobs` for the CronJob `user-service-reap` (its name, its schedule, `concurrencyPolicy: Forbid`, only in the two namespaces of the service). The policy also checks the image, arguments, account, volumes, variables and labels of a CronJob, so the exception covers these rules too. Today the policy refuses it, so **the first sync fails** | proposed in the text of 910, waits for the owner | the first serve |
 | 18 | An archive of the audit log for 400 days | planned nowhere | S14.18 in production |
+| 19 | The commit of v0.83.0 (`036cfaf8e260906fcd76efee54c4fb06645e1bb3`), which signs the images of this service, in `platform/signing/workflow-commits.txt`, and `user-service` with that commit in the values of `policy-controller` | bootstrap-infrastructure | before the signature policy is set to `enforce`; it is off today |
 
 The bucket `user-service-avatars-test` with its token, the sealed values, the Environment `publish` and the OAuth client of the gate are steps of the owner ([Order of the first deploy](#order-of-the-first-deploy)).
 
@@ -196,10 +197,10 @@ Argo CD installs the chart a second time in the namespace of Kafka. There it ren
 For one environment, first `values-test.yaml` and later `values-prod.yaml`:
 
 1. The platform runs Kafka in that environment (items 2 and 3 of [the list](#what-the-platform-still-has-to-add)).
-2. The owner seals the password of the user `user-service` twice: for the namespace of Kafka as the Secret `kafka-user-user-service`, and for the namespace of the service as `KAFKA_SASL_PASSWORD` ([secrets.md](secrets.md#sealing-a-value)).
-3. Set `vilna-service.kafka.sealedUsers.platform.user-service` to the first one and `vilna-service.kafka.enabled` to `true`, in one pull request: the library refuses the one without the other.
+2. The owner seals the password of the user `user-service` twice: for the namespace of Kafka as the Secret `kafka-user-user-service`, and for the namespace of the service as `KAFKA_SASL_PASSWORD` ([secrets.md](secrets.md#sealing-a-value)). In the first one the key is `user-service`. The password has 24 to 128 letters and digits, for example from `openssl rand -hex 32`: the Job refuses any other character, so a base64 value fails.
+3. Set `vilna-service.kafka.sealedUsers.platform.user-service` to the first one and `vilna-service.kafka.enabled` to `true`, in one pull request: the library refuses the switch without the password.
 
-`make platform-activation` fails when the declaration and the topics of the local broker (`deploy/kafka/topics.yaml`) differ.
+`make platform-activation` fails when the declaration and the topics of the local broker (`deploy/kafka/topics.yaml`) differ, or when the values of an environment hold more of the declaration than these two keys.
 
 ## Workflow callers
 

@@ -13,29 +13,24 @@ tests:
     asserts:
       - hasDocuments:
           count: 0
-  - it: refuses the namespace of Kafka while it is switched off, as it is in test
+  - it: refuses the namespace of Kafka while it is switched off, in test
     release:
       namespace: kafka-test
+    set:
+      vilna-service.kafka.enabled: false
     asserts:
       - failedTemplate:
           errorPattern: the namespace kafka-test belongs to Kafka
-  - it: refuses the namespace of Kafka while it is switched off, as it is in production
+  - it: refuses the namespace of Kafka while it is switched off, in production
     release:
       namespace: kafka
     values:
       - ../values-prod.yaml
+    set:
+      vilna-service.kafka.enabled: false
     asserts:
       - failedTemplate:
           errorPattern: the namespace kafka belongs to Kafka
-  - it: cannot be switched on without the sealed password
-    release:
-      name: user-service
-      namespace: kafka-test
-    set:
-      vilna-service.kafka.enabled: true
-    asserts:
-      - failedTemplate:
-          errorPattern: kafka.sealedUsers.platform has no password of user-service
   - it: renders the declaration, the sealed password and the Job, once it is switched on
     release:
       name: user-service
@@ -57,10 +52,11 @@ tests:
             topic user.events.v1.dlq 3 retention.ms=2592000000
             topic notifications 1 max.message.bytes=131072,retention.ms=604800000
             user user-service 10485760 10485760
-            acl user-service topic prefixed user.events.v1 Read,Write,Describe
+            acl user-service topic literal user.events.v1 Read,Write,Describe
+            acl user-service topic literal user.events.v1.retry Read,Write,Describe
+            acl user-service topic literal user.events.v1.dlq Read,Write,Describe
             acl user-service topic literal notifications Write,Describe
             acl user-service group prefixed user-service Read
-            acl user-service cluster literal kafka-cluster Describe
         documentIndex: 0
       - isKind:
           of: SealedSecret

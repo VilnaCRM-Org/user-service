@@ -5,7 +5,8 @@ Usage: platform-activation.py [--root DIR]   (default: the repository of this sc
 
 The declaration waits for the Kafka of the platform, so nothing else would notice that it became stale: vilna-service.kafka
 of deploy/chart/values.yaml has exactly the topics of deploy/kafka/topics.yaml, with their partitions and settings; it may
-add settings that the local broker does not need. That every *.patch of deploy/platform-activation still applies is
+add settings that the local broker does not need. The values of an environment may only switch it on and hold the sealed
+password: Helm replaces a list as a whole, so topics or rights there would replace the declaration. That every *.patch of deploy/platform-activation still applies is
 checked by prepared-patches.sh.
 
 Exit status: 0 everything fits, 1 a difference (one line each), 2 a file that cannot be read.
@@ -18,6 +19,8 @@ import yaml
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 VALUES = "deploy/chart/values.yaml"
+ENVIRONMENTS = ("deploy/chart/values-test.yaml", "deploy/chart/values-prod.yaml")
+ENVIRONMENT_KEYS = {"enabled", "sealedUsers"}
 
 
 def loaded(path):
@@ -41,6 +44,14 @@ def topic_problems(wanted, given):
     return problems
 
 
+def environment_problems(root):
+    problems = []
+    for name in ENVIRONMENTS:
+        kafka = (loaded(root / name).get("vilna-service") or {}).get("kafka") or {}
+        problems += [f"{name}: vilna-service.kafka.{key} belongs in {VALUES}" for key in sorted(set(kafka) - ENVIRONMENT_KEYS)]
+    return problems
+
+
 def kafka_problems(root):
     listed = loaded(root / "deploy/kafka/topics.yaml")["topics"]
     wanted = {row["name"]: {key: str(value) for key, value in row.items() if key != "name"} for row in listed}
@@ -53,8 +64,8 @@ def main(argv):
     parser.add_argument("--root", type=pathlib.Path, default=ROOT)
     root = parser.parse_args(argv).root
     try:
-        problems = kafka_problems(root)
-    except (OSError, KeyError, TypeError, yaml.YAMLError) as error:
+        problems = kafka_problems(root) + environment_problems(root)
+    except (OSError, AttributeError, KeyError, TypeError, yaml.YAMLError) as error:
         print(f"platform-activation: {type(error).__name__}: {error}", file=sys.stderr)
         return 2
     for problem in problems:

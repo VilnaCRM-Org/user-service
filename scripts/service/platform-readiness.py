@@ -14,6 +14,8 @@ from pathlib import Path
 import yaml
 
 CHART = Path(__file__).resolve().parents[2] / "deploy/chart"
+# The sealed credentials of the chart and the sealed Kafka password of the library chart.
+SEALED_KEYS = {"encryptedData", "sealedUsers"}
 PLACEHOLDER_BLOB = re.compile(r"placeholder", re.IGNORECASE)
 PLACEHOLDER_SETTING = re.compile(r"<[a-z][a-z0-9-]*>")
 # A blob of kubeseal is base64 and holds at least a 4096-bit wrapped key.
@@ -36,7 +38,7 @@ def findings(values):
     for path, value in leaves(values):
         name = ".".join(path)
         text = "" if value is None else str(value)
-        if "encryptedData" in path:
+        if SEALED_KEYS.intersection(path):
             if PLACEHOLDER_BLOB.search(text):
                 found.append(f"{name} is a placeholder: seal the value")
             elif not BLOB.fullmatch(text):
