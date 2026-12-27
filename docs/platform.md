@@ -123,7 +123,7 @@ The user `user-service` of the service `valkey-acl` in `docker-compose.yml` has 
 | Flag relay | `flags.flags.svc:1031` in both environments, which reads `deploy/flags/test.yaml` once items 9 and 10 of [the list](#what-the-platform-still-has-to-add) are done. The service itself evaluates no flag today: the callers do ([exposure-ladder.md](exposure-ladder.md)) |
 | Routes | the entries of `deploy/routes/user-service.json` in the gateway, with the upstream `http://user-service-web.user-service-test.svc:8080` and the origin `https://app.vilnacrmtest.com` in place of the two placeholders of the file. `GET /version.json` is not in that file, because it is no operation of the API: the gateway needs one more anonymous route for it, never cached |
 | Hosts | `api.vilnacrmtest.com` to the gateway, `app.vilnacrmtest.com` to the frontend, with certificates |
-| Smoke client | an OAuth client for the last gate Job; see step 7 of [Order of the first deploy](#order-of-the-first-deploy) |
+| Smoke client | an OAuth client for the last gate Job; see step 15 of [Order of the first deploy](#order-of-the-first-deploy) |
 
 ### Observability
 
@@ -192,7 +192,7 @@ The suites after a deploy hold no secret, so they cover readiness, the refusals 
 
 ## Switching on Kafka
 
-Argo CD installs the chart a second time in the namespace of Kafka. There it renders only the declaration of the topics, the user and the rights, the sealed password and the Job that applies them; `deploy/chart/tests/kafka_test.yaml` proves that no other template renders there. The declaration is `vilna-service.kafka` in `deploy/chart/values.yaml`. It is off in every environment, because the Kafka of the platform does not run yet; while it is off, an installation in the namespace of Kafka fails.
+Argo CD installs the chart a second time in the namespace of Kafka. There it renders only the declaration of the topics, the user and the rights, the sealed password and the Job that applies them; `deploy/chart/tests/kafka_test.yaml` proves that no other template renders there. The declaration is `vilna-service.kafka` in `deploy/chart/values.yaml`. It is on in test and off in production, where the Kafka of the platform does not run yet; while it is off, an installation in the namespace of Kafka fails.
 
 For one environment, first `values-test.yaml` and later `values-prod.yaml`:
 
