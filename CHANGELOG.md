@@ -2,6 +2,15 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## v2.16.0 (2026-12-27)
+
+### Features
+
+- **#573:** prepare the switch-on values for test and production (#642) (6eeb0a4)
+
+
+- - -
+
 ## v2.15.0 (2026-12-27)
 
 ### Features
