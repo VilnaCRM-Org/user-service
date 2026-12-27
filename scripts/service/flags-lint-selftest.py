@@ -202,6 +202,7 @@ CASES = [
     ("a step of 5 per cent passes without a record", case_step_5_without_record),
     ("a step above 5 per cent fails without a signed record", case_step_25_without_record),
     ("a step above 5 per cent fails with an unsigned record", case_step_25_unsigned_record),
+    ("a signed record with an empty target counts as unsigned", case_step_25_signed_record_with_an_empty_target),
     ("a step above 5 per cent passes with a signed record", case_step_25_signed_record),
     ("every step of the exposure ladder passes", case_every_step_of_the_ladder),
     ("the way back to zero passes", case_back_to_zero),
