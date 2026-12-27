@@ -181,6 +181,9 @@ tests:
       - equal:
           path: spec.groups[3].rules[8].expr
           value: time() - max(user_service_consumer_backlog_last_success_timestamp_seconds{ namespace="users", app_kubernetes_io_instance="rel", app_kubernetes_io_component="worker-events" }) > 600
+      - equal:
+          path: spec.groups[3].rules[9].expr
+          value: sum(increase(user_service_consumer_messages_dropped_total{ namespace="users" }[1h])) > 0 or sum(user_service_consumer_messages_dropped_total{ namespace="users" } unless user_service_consumer_messages_dropped_total{ namespace="users" } offset 1h) > 0
 
   - it: copies the labels of the release and of the role onto the series of the workers
     template: servicemonitor.yaml.txt
