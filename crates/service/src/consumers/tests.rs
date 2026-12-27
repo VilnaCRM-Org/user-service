@@ -200,6 +200,7 @@ fn record(event_id: u128, event_type: &str, data: &serde_json::Value) -> Incomin
         .to_string()
         .into_bytes(),
         headers: Vec::new(),
+        published_at: None,
     }
 }
 

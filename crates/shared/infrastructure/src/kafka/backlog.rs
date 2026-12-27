@@ -135,6 +135,19 @@ async fn offsets(
     Ok(listed)
 }
 
+/// For each partition of `topics`, the offset that the next record will get.
+pub(crate) async fn end_offsets(
+    kafka: &Kafka,
+    topics: &[String],
+) -> Result<Vec<(i32, i64)>, Failure> {
+    let partitions = partitions(kafka, topics).await?;
+    let ends = offsets(kafka, &partitions, OffsetSpec::Latest).await?;
+    partitions
+        .iter()
+        .map(|partition| Ok((partition.partition, answered(ends.get(partition))?.offset)))
+        .collect()
+}
+
 /// The offsets of one partition: the oldest record kept, the end, and the commit of the group.
 struct Position {
     start: i64,

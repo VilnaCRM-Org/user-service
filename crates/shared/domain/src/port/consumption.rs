@@ -1,7 +1,7 @@
 //! Consumption ports: the records a worker reads, the log of the messages it applied and the
 //! offsets it commits.
 
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 use crate::port::messaging::MessagingError;
 use crate::value_object::uuid::Uuid;
@@ -21,6 +21,8 @@ pub struct IncomingRecord {
     pub payload: Vec<u8>,
     /// Headers, in order.
     pub headers: Vec<(String, Vec<u8>)>,
+    /// When the record was written to its topic, when the broker says.
+    pub published_at: Option<SystemTime>,
 }
 
 impl IncomingRecord {
@@ -61,6 +63,9 @@ pub trait DeadLetterSource: MessageSource {
 
     /// Whether the member holds a partition.
     async fn assigned(&self) -> bool;
+
+    /// For each partition of the topic, the offset that the next record will get.
+    async fn end_offsets(&self) -> Result<Vec<(i32, i64)>, MessagingError>;
 
     /// Leaves the group, so that the next member gets the partitions at once.
     async fn close(&self);

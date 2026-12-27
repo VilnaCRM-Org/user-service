@@ -4,6 +4,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use krafka::KrafkaError;
+use krafka::error::ErrorCode;
 use krafka::testing::FakeBroker;
 use rstest::rstest;
 
@@ -151,6 +152,26 @@ fn a_failure_is_logged_as_a_fixed_word_and_is_unavailable(
 ) {
     assert_eq!(failure.word(), word);
     assert_eq!(failure.log("publish"), MessagingError::Unavailable);
+}
+
+#[rstest]
+#[case(ErrorCode::CorruptMessage)]
+#[case(ErrorCode::MessageTooLarge)]
+#[case(ErrorCode::RecordListTooLarge)]
+#[case(ErrorCode::InvalidRecord)]
+fn a_refused_record_is_rejected_and_not_unavailable(#[case] code: ErrorCode) {
+    let refused = Failure::of(&KrafkaError::broker(code, "refused"));
+
+    assert_eq!(refused, Failure::Rejected);
+    assert_eq!(refused.word(), "record");
+    assert_eq!(refused.log("publish"), MessagingError::Rejected);
+}
+
+#[test]
+fn another_broker_error_stays_unavailable() {
+    let other = KrafkaError::broker(ErrorCode::NotEnoughReplicas, "wait");
+
+    assert_eq!(Failure::of(&other), Failure::Broker);
 }
 
 #[tokio::test]
