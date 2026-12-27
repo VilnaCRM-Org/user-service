@@ -8,7 +8,8 @@ use shared_domain::port::messaging::{
 };
 
 use super::dead_letter::{
-    HEADER_ATTEMPTS, HEADER_ERROR_CLASS, HEADER_PAYLOAD_OMITTED, redriven_record,
+    HEADER_ATTEMPTS, HEADER_ERROR_CLASS, HEADER_PAYLOAD_OMITTED, HEADER_SOURCE_OFFSET,
+    HEADER_SOURCE_PARTITION, HEADER_SOURCE_TOPIC, redriven_record,
 };
 
 /// How long one poll of the dead-letter topic waits: a topic with nothing left ends the redrive.
@@ -47,6 +48,17 @@ pub struct RedriveEntry {
     pub error_class: Option<String>,
     /// The header `x-attempts`.
     pub attempts: Option<String>,
+    /// Set when the dead letter was parked without its value, which a redrive cannot republish.
+    pub omitted: Option<Omitted>,
+}
+
+/// Where the value of a dead letter that was parked without it is, as its headers say.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Omitted {
+    /// The header `x-payload-omitted`: the size of the value in bytes.
+    pub bytes: String,
+    /// The headers `x-source-topic`, `x-source-partition` and `x-source-offset`, `-` when missing.
+    pub source: (String, String, String),
 }
 
 impl RedriveEntry {
@@ -59,8 +71,30 @@ impl RedriveEntry {
             event_type: text(HEADER_EVENT_TYPE),
             error_class: text(HEADER_ERROR_CLASS),
             attempts: text(HEADER_ATTEMPTS),
+            omitted: text(HEADER_PAYLOAD_OMITTED).map(|bytes| {
+                let at = |name: &str| text(name).unwrap_or_else(|| "-".to_owned());
+                Omitted {
+                    bytes,
+                    source: (
+                        at(HEADER_SOURCE_TOPIC),
+                        at(HEADER_SOURCE_PARTITION),
+                        at(HEADER_SOURCE_OFFSET),
+                    ),
+                }
+            }),
         }
     }
+}
+
+/// Format characters that reorder or hide the text around them on a terminal.
+const fn reorders_or_hides(character: char) -> bool {
+    matches!(
+        character,
+        '\u{200b}'..='\u{200f}'
+            | '\u{2028}'..='\u{202e}'
+            | '\u{2060}'..='\u{2069}'
+            | '\u{feff}'
+    )
 }
 
 /// A header value as it may reach a terminal: any producer wrote it, so it keeps no control
@@ -68,7 +102,7 @@ impl RedriveEntry {
 fn shown(value: &str) -> String {
     value
         .chars()
-        .filter(|character| !character.is_control())
+        .filter(|character| !character.is_control() && !reorders_or_hides(*character))
         .take(SHOWN_LIMIT)
         .collect()
 }
@@ -82,6 +116,8 @@ pub struct RedriveReport {
     pub republished: usize,
     /// The group holds no committed offset, so the read started at the oldest record.
     pub never_committed: bool,
+    /// Dead letters without a value that were committed past.
+    pub skipped: usize,
 }
 
 /// Why a redrive stopped.
@@ -221,6 +257,9 @@ async fn republish(
         confirmed = confirmed.saturating_add(1);
     }
     report.republished = report.republished.saturating_add(sent);
+    report.skipped = report
+        .skipped
+        .saturating_add(confirmed.saturating_sub(sent));
     if let Some(done) = records.get(..confirmed).filter(|done| !done.is_empty()) {
         source.commit(done).await?;
     }

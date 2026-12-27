@@ -160,10 +160,19 @@ pub fn dead_letter_record(
 /// the event: the rest is read at the place the source headers name.
 #[must_use]
 pub fn without_payload(mut parked: OutgoingRecord, record: &IncomingRecord) -> OutgoingRecord {
+    // One header of each identity: a producer may repeat them until the copy is refused again.
+    let mut kept = Vec::new();
     parked.headers.retain(|(name, value)| {
-        FAILURE_HEADERS.contains(&name.as_str())
-            || ([HEADER_EVENT_ID, HEADER_EVENT_TYPE].contains(&name.as_str())
-                && value.len() <= IDENTITY_LIMIT)
+        if FAILURE_HEADERS.contains(&name.as_str()) {
+            return true;
+        }
+        let identity = [HEADER_EVENT_ID, HEADER_EVENT_TYPE].contains(&name.as_str())
+            && value.len() <= IDENTITY_LIMIT
+            && !kept.contains(name);
+        if identity {
+            kept.push(name.clone());
+        }
+        identity
     });
     parked.headers.push((
         HEADER_PAYLOAD_OMITTED.to_owned(),

@@ -27,6 +27,7 @@ The alerts need kube-state-metrics. `UserServiceWebNotReady`, `UserServicePodRes
 | [UserServiceEventSubscriberFailures](UserServiceEventSubscriberFailures.md)                 | warning  | a subscriber of the event consumer keeps failing                                        |
 | [UserServiceConsumerLag](UserServiceConsumerLag.md)                                         | warning  | the event consumer is behind its topics                                                 |
 | [UserServiceDeadLetters](UserServiceDeadLetters.md)                                         | warning  | dead letters of the events topic wait for a redrive                                     |
+| [UserServiceDeadLettersDropped](UserServiceDeadLettersDropped.md)                           | critical | the consumer committed past a record that no dead-letter topic would take               |
 | [UserServiceConsumerBacklogStale](UserServiceConsumerBacklogStale.md)                       | warning  | the event consumer has not read its backlog from the broker                             |
 
 ## Signals without an alert

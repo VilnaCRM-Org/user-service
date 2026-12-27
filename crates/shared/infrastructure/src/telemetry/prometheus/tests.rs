@@ -274,6 +274,7 @@ fn the_exposed_metric_names_are_this_literal_catalogue() {
             "gauge",
         ),
         ("user_service_consumer_messages_consumed_total", "counter"),
+        ("user_service_consumer_messages_dropped_total", "counter"),
         ("user_service_consumer_messages_failed_total", "counter"),
         ("user_service_db_pool_idle_connections", "gauge"),
         ("user_service_db_pool_in_use_connections", "gauge"),

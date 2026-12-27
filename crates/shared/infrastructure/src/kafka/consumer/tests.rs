@@ -92,6 +92,19 @@ async fn the_end_of_each_partition_is_the_offset_of_the_next_record() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn the_end_of_the_topic_cannot_be_read_without_a_broker() {
+    let down = Connector::with_builder(settings(KafkaSecurity::Plaintext), || {
+        krafka::Kafka::builder("127.0.0.1:1")
+    });
+    let source = KrafkaSource::on(down, config());
+
+    let ends = bounded_test(source.end_offsets()).await;
+
+    assert_eq!(ends, Err(MessagingError::Unavailable));
+    drop(source);
+}
+
+#[tokio::test(start_paused = true)]
 async fn committed_records_are_not_read_again_by_the_group() {
     let broker = Broker::start(&[TOPIC]);
     produce(&broker, &["one", "two"]).await;

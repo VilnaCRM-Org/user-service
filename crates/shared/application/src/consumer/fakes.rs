@@ -135,6 +135,8 @@ pub(super) struct RecordingPublisher {
     pub(super) refused: Mutex<Vec<&'static str>>,
     /// The broker refuses a value longer than this.
     pub(super) longest: Mutex<Option<usize>>,
+    /// The broker goes away once it refused a record.
+    pub(super) down_after_refusal: Mutex<bool>,
 }
 
 #[async_trait::async_trait]
@@ -156,6 +158,8 @@ impl MessagePublisher for RecordingPublisher {
                 .iter()
                 .any(|suffix| record.topic.ends_with(suffix))
         {
+            let gone = *self.down_after_refusal.lock().unwrap();
+            *self.fail.lock().unwrap() = gone;
             return Err(MessagingError::Rejected);
         }
         self.published.lock().unwrap().push(record);

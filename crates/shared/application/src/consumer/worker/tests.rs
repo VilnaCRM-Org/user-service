@@ -620,7 +620,11 @@ async fn a_retry_the_broker_refuses_is_parked() {
 async fn a_dead_letter_refused_for_its_value_is_parked_without_it() {
     let big = record(
         vec![b'x'; 100],
-        &[("x-event-id", EVENT_ID), ("x-foreign", "kept elsewhere")],
+        &[
+            ("x-event-id", EVENT_ID),
+            ("x-event-id", "repeated"),
+            ("x-foreign", "kept elsewhere"),
+        ],
     );
     let key = big.key.clone();
     let fixture = fixture(vec![Ok(vec![big])], ScriptedHandler::default());
@@ -642,6 +646,14 @@ async fn a_dead_letter_refused_for_its_value_is_parked_without_it() {
     assert_eq!(
         published_header(&fixture, 0, "x-event-id").as_deref(),
         Some(EVENT_ID)
+    );
+    assert_eq!(
+        parked
+            .headers
+            .iter()
+            .filter(|(name, _)| name == "x-event-id")
+            .count(),
+        1
     );
     assert_eq!(published_header(&fixture, 0, "x-foreign"), None);
 }
@@ -800,6 +812,22 @@ async fn a_dead_letter_that_cannot_be_published_ends_the_round(#[case] payload: 
         ScriptedHandler::default(),
     );
     *fixture.publisher.fail.lock().unwrap() = true;
+
+    let outcome = fixture.consumer.run_once().await;
+
+    assert_eq!(
+        outcome,
+        Err(ConsumerError::Broker(MessagingError::Unavailable))
+    );
+    assert_eq!(fixture.source.commits.lock().unwrap().len(), 0);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_broker_that_goes_away_before_the_value_is_dropped_ends_the_round() {
+    let invalid = record(b"not an envelope".to_vec(), &[]);
+    let fixture = fixture(vec![Ok(vec![invalid])], ScriptedHandler::default());
+    *fixture.publisher.refused.lock().unwrap() = vec![".dlq"];
+    *fixture.publisher.down_after_refusal.lock().unwrap() = true;
 
     let outcome = fixture.consumer.run_once().await;
 

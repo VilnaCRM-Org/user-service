@@ -155,7 +155,6 @@ fn a_failure_is_logged_as_a_fixed_word_and_is_unavailable(
 }
 
 #[rstest]
-#[case(ErrorCode::CorruptMessage)]
 #[case(ErrorCode::MessageTooLarge)]
 #[case(ErrorCode::RecordListTooLarge)]
 #[case(ErrorCode::InvalidRecord)]

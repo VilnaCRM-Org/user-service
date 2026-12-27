@@ -48,6 +48,7 @@ async fn a_dry_run_lists_the_messages_and_changes_nothing() {
                 event_type: Some("thing.created".to_owned()),
                 error_class: Some("transient".to_owned()),
                 attempts: Some("3".to_owned()),
+                omitted: None,
             },
             RedriveEntry {
                 position: (0, 5),
@@ -377,9 +378,15 @@ async fn a_dead_letter_without_its_payload_is_committed_and_not_republished() {
     .unwrap();
 
     assert_eq!(report.entries.len(), 2);
-    assert_eq!(report.republished, 1);
+    assert_eq!((report.republished, report.skipped), (1, 1));
     assert_eq!(publisher.published.lock().unwrap().len(), 1);
     assert_eq!(source.commits.lock().unwrap()[0].len(), 2);
+    let omitted = report.entries[0].omitted.clone().unwrap();
+    assert_eq!(omitted.bytes, "70000");
+    assert_eq!(
+        omitted.source,
+        ("-".to_owned(), "-".to_owned(), "-".to_owned())
+    );
 }
 
 /// A consumer that runs beside the redrive parks a bad record again while the redrive reads on.
@@ -442,7 +449,10 @@ async fn a_redrive_that_cannot_read_the_end_of_the_topic_republishes_nothing() {
 async fn header_values_are_shown_without_control_characters_and_cut() {
     let mut hostile = dead_letter(4);
     hostile.headers = vec![
-        ("x-event-id".to_owned(), b"a\x1b[2J\r\nb\x07".to_vec()),
+        (
+            "x-event-id".to_owned(),
+            "a\x1b[2J\r\n\u{202e}b\x07".as_bytes().to_vec(),
+        ),
         ("x-event-type".to_owned(), "t".repeat(500).into_bytes()),
     ];
     let source = ScriptedSource::with(vec![Ok(vec![hostile])]);

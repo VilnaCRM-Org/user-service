@@ -167,10 +167,7 @@ impl Failure {
 const fn refuses_the_record(code: ErrorCode) -> bool {
     matches!(
         code,
-        ErrorCode::CorruptMessage
-            | ErrorCode::MessageTooLarge
-            | ErrorCode::RecordListTooLarge
-            | ErrorCode::InvalidRecord
+        ErrorCode::MessageTooLarge | ErrorCode::RecordListTooLarge | ErrorCode::InvalidRecord
     )
 }
 

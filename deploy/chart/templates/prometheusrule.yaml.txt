@@ -210,6 +210,17 @@ spec:
             summary: "Dead letters wait for an operator"
             description: "The dead-letter topic has held records that no redrive has republished for 15 minutes; they are dropped when their retention ends."
             runbook_url: {{ $base }}/UserServiceDeadLetters.md
+        - alert: UserServiceDeadLettersDropped
+          # The second term catches the first drop of a topic, whose series increase() cannot see.
+          expr: >-
+            sum(increase(user_service_consumer_messages_dropped_total{ {{ $bgSel }} }[1h])) > 0
+            or (sum(user_service_consumer_messages_dropped_total{ {{ $bgSel }} }) unless sum(user_service_consumer_messages_dropped_total{ {{ $bgSel }} } offset 1h)) > 0
+          labels:
+            severity: critical
+          annotations:
+            summary: "The consumer dropped records"
+            description: "The broker refused the dead letter of at least one record in the last hour, so the consumer committed past it. The record is in no dead-letter topic."
+            runbook_url: {{ $base }}/UserServiceDeadLettersDropped.md
         - alert: UserServiceConsumerBacklogStale
           # Every process exports the gauge as 0; only the event consumer sets it.
           expr: >-

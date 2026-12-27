@@ -35,7 +35,7 @@ kubectl -n $NS logs "${EVENTS:?}" -c consume --tail=200 | grep -i 'dead letter'
 - A transient cause that is fixed: redrive, as below.
 - A bug: ship the fix first, then redrive.
 - A record that must never be applied: do not run the command below; follow the section at the end.
-- A record with the header `x-payload-omitted` has no value left: a redrive commits past it without publishing it. Read the original from `x-source-topic`, `x-source-partition` and `x-source-offset` while its retention lasts.
+- A record with the header `x-payload-omitted` has no value left: a redrive commits past it without publishing it. The dry run shows it as `payload_omitted=<bytes> source=<topic>[<partition>]@<offset>`; read the original there while the retention of that topic lasts (14 days for `user.events.v1` and its retry topic).
 
 ```sh
 kubectl -n $NS exec "${EVENTS:?}" -- /app/service redrive --topic user.events.v1 --limit 50
