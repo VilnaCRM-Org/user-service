@@ -6,8 +6,6 @@ import unittest
 import yaml
 from script_runner import run_script
 
-SEALED = "AD005 SealedSecret/user-service: bitnami.com/v1alpha1 SealedSecret is not an admitted kind\n"
-
 
 def workload(kind="Rollout", name="web", limit="256Mi", replicas=1, priority="vilna-test", labels=None):
     resources = {"requests": {"cpu": "100m", "memory": "96Mi"}, "limits": {"memory": limit}}
@@ -32,13 +30,14 @@ class PlatformChartCheck(unittest.TestCase):
         self.assertIn(text, result.stderr)
 
     def test_a_chart_inside_the_limits_passes(self):
-        result = run(workload(labels={"vilna.io/egress-kafka": "true"}), findings=SEALED)
+        result = run(workload(labels={"vilna.io/egress-kafka": "true"}))
         self.assertEqual(result.returncode, 0, result.stderr)
 
-    def test_every_other_finding_of_the_admission_checker_fails(self):
+    def test_every_finding_of_the_admission_checker_fails(self):
         for finding in ("AD001 Job/x container x: image 'x' must be repository@sha256:<64 hex>",
-                        "AD006 SealedSecret/user-service: wrong namespace", "error: ValueError: broken"):
-            self.assert_refused(run(workload(), findings=SEALED + finding + "\n"), finding)
+                        "AD005 SealedSecret/user-service: bitnami.com/v1alpha1 SealedSecret is not an admitted kind",
+                        "error: ValueError: broken"):
+            self.assert_refused(run(workload(), findings=finding + "\n"), finding)
 
     def test_the_quota_counts_the_canary_pod(self):
         self.assertEqual(run(workload(limit="512Mi")).returncode, 0)

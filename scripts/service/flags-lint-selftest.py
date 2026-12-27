@@ -84,6 +84,13 @@ def case_repository_passes(tree):
     return expect(code, output, 0, exact="")
 
 
+def case_record_of_the_repository_names_both_targets(_tree):
+    """flags-lint accepts a signed record without the keys, so the record of the repository must keep them."""
+    with open(ROOT / "deploy" / "flags" / "availability-record.yaml", encoding="utf-8") as handle:
+        missing = {"recovery_time", "data_loss"} - set(yaml.safe_load(handle))
+    return f"the availability record lacks {sorted(missing)}" if missing else None
+
+
 def case_off_by_default_with_ladder(tree):
     with open(ROOT / "deploy" / "flags" / "prod.yaml", encoding="utf-8") as handle:
         flag = yaml.safe_load(handle)[FLAG]
@@ -152,6 +159,14 @@ def case_step_25_unsigned_record(tree):
     return run_tree(tree, 1)
 
 
+def case_step_25_signed_record_with_an_empty_target(tree):
+    tree.add_step(25)
+    tree.sign_record()
+    record = tree.path / "deploy/flags/availability-record.yaml"
+    record.write_text(record.read_text(encoding="utf-8") + "recovery_time: 1 hour\ndata_loss: ''\n", encoding="utf-8")
+    return run_tree(tree, 1, "a step above 5 % needs a signed availability record")
+
+
 def case_step_25_signed_record(tree):
     tree.add_step(25)
     tree.sign_record()
@@ -182,6 +197,7 @@ def case_missing_file(tree):
 
 CASES = [
     ("the files of the repository pass", case_repository_passes),
+    ("the availability record of the repository names both targets", case_record_of_the_repository_names_both_targets),
     ("the exposure flag is off by default and declares the ladder", case_off_by_default_with_ladder),
     ("a flag whose default rule serves the on variation fails", case_default_serves_on),
     ("a flag without a default rule fails", case_no_default_rule),
@@ -194,6 +210,7 @@ CASES = [
     ("a step of 5 per cent passes without a record", case_step_5_without_record),
     ("a step above 5 per cent fails without a signed record", case_step_25_without_record),
     ("a step above 5 per cent fails with an unsigned record", case_step_25_unsigned_record),
+    ("a signed record with an empty target counts as unsigned", case_step_25_signed_record_with_an_empty_target),
     ("a step above 5 per cent passes with a signed record", case_step_25_signed_record),
     ("every step of the exposure ladder passes", case_every_step_of_the_ladder),
     ("the way back to zero passes", case_back_to_zero),

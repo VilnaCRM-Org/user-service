@@ -43,8 +43,8 @@ if ! command -v "${docker_cmd}" > /dev/null 2>&1; then
 fi
 
 # The checker of the commit that docs/platform.md compares the chart with; raise both values together.
-ADMISSION_CHECKER_COMMIT=caf8b9e9f6796e8dcf684f681eb6f73360b67bdc
-ADMISSION_CHECKER_SHA256=59fcbc0a9343501ab35fa8edddcdf98c26cfd0b305230a62021fa41a4fb1b107
+ADMISSION_CHECKER_COMMIT=537ec850e54998a12e8a98cfef8a37f98b21268d
+ADMISSION_CHECKER_SHA256=a5c1809abb8f5d698858bfe5a1430449a3c48d71695ffffe9b2bf9d8c5b9588a
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "${root}"

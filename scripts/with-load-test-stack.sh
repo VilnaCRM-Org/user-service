@@ -48,6 +48,13 @@ if [ "$BUILD_IMAGE" != 0 ]; then
   "${DOCKER:-docker}" build --target prod --tag "$APP_IMAGE" .
 fi
 
+# A registry can refuse a download for a short time (toomanyrequests). `up` gives up at once and would report an unhealthy
+# environment, so the missing images are pulled first, with up to two repeats; `up` still fails when one is missing.
+for pause in 15 45 0; do
+  compose pull --quiet --policy missing --ignore-buildable && break
+  [ "$pause" -eq 0 ] || { echo "with-load-test-stack.sh: an image could not be pulled, trying again in ${pause} s" >&2; sleep "$pause"; }
+done
+
 compose up --detach --wait --wait-timeout 120 --no-build || unhealthy
 scripts/setup-load-test-db.sh || unhealthy
 # setup-load-test-db.sh dropped the database that the compose seed step filled while the stack came up: seed it again

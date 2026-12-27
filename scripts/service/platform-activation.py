@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
-"""Fail when a prepared file of deploy/platform-activation no longer fits the repository.
+"""Fail when the Kafka declaration of the chart does not name the topics of the local broker.
 
 Usage: platform-activation.py [--root DIR]   (default: the repository of this script)
 
-The files wait for a change of the platform, so nothing else would notice that they became stale. kafka-values.yaml
-declares exactly the topics of deploy/kafka/topics.yaml, with their partitions and settings; it may add settings that the
-local broker does not need. That every *.patch still applies is checked by prepared-patches.sh.
+The declaration waits for the Kafka of the platform, so nothing else would notice that it became stale: vilna-service.kafka
+of deploy/chart/values.yaml has exactly the topics of deploy/kafka/topics.yaml, with their partitions and settings; it may
+add settings that the local broker does not need. The values of an environment may only switch it on and hold the sealed
+password: Helm replaces a list as a whole, so topics or rights there would replace the declaration. That every *.patch of deploy/platform-activation still applies is
+checked by prepared-patches.sh.
 
 Exit status: 0 everything fits, 1 a difference (one line each), 2 a file that cannot be read.
 """
@@ -16,7 +18,9 @@ import sys
 import yaml
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
-FOLDER = "deploy/platform-activation"
+VALUES = "deploy/chart/values.yaml"
+ENVIRONMENTS = ("deploy/chart/values-test.yaml", "deploy/chart/values-prod.yaml")
+ENVIRONMENT_KEYS = {"enabled", "sealedUsers"}
 
 
 def loaded(path):
@@ -32,7 +36,7 @@ def topic_problems(wanted, given):
     problems = []
     for name in sorted(set(wanted) | set(given)):
         if name not in given or name not in wanted:
-            problems.append(f"the topic {name} is only in {'topics.yaml' if name in wanted else 'kafka-values.yaml'}")
+            problems.append(f"the topic {name} is only in {'topics.yaml' if name in wanted else 'values.yaml'}")
             continue
         for key, value in wanted[name].items():
             if given[name].get(key) != value:
@@ -40,29 +44,34 @@ def topic_problems(wanted, given):
     return problems
 
 
+def environment_problems(root):
+    problems = []
+    for name in ENVIRONMENTS:
+        kafka = (loaded(root / name).get("vilna-service") or {}).get("kafka") or {}
+        problems += [f"{name}: vilna-service.kafka.{key} belongs in {VALUES}" for key in sorted(set(kafka) - ENVIRONMENT_KEYS)]
+    return problems
+
+
 def kafka_problems(root):
-    path = root / FOLDER / "kafka-values.yaml"
-    if not path.is_file():
-        return []
     listed = loaded(root / "deploy/kafka/topics.yaml")["topics"]
     wanted = {row["name"]: {key: str(value) for key, value in row.items() if key != "name"} for row in listed}
-    given = {row["name"]: declared(row) for row in loaded(path)["vilna-service"]["kafka"]["topics"]}
-    return [f"{FOLDER}/kafka-values.yaml: {problem}" for problem in topic_problems(wanted, given)]
+    given = {row["name"]: declared(row) for row in loaded(root / VALUES)["vilna-service"]["kafka"]["topics"]}
+    return [f"{VALUES}: {problem}" for problem in topic_problems(wanted, given)]
 
 
 def main(argv):
-    parser = argparse.ArgumentParser(description="Check the files that wait for the platform.")
+    parser = argparse.ArgumentParser(description="Compare the Kafka declaration with the local topics.")
     parser.add_argument("--root", type=pathlib.Path, default=ROOT)
     root = parser.parse_args(argv).root
     try:
-        problems = kafka_problems(root)
-    except (OSError, KeyError, TypeError, yaml.YAMLError) as error:
+        problems = kafka_problems(root) + environment_problems(root)
+    except (OSError, AttributeError, KeyError, TypeError, yaml.YAMLError) as error:
         print(f"platform-activation: {type(error).__name__}: {error}", file=sys.stderr)
         return 2
     for problem in problems:
         print(problem, file=sys.stderr)
     if not problems:
-        print("platform-activation: the prepared values fit")
+        print("platform-activation: the Kafka declaration fits")
     return 1 if problems else 0
 
 

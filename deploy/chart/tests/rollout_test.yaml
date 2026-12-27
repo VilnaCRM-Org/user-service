@@ -375,6 +375,9 @@ tests:
     template: rollout.yaml.txt
     release:
       name: users-production-eu-central-accounts-01
+    set:
+      # The library allows 50 characters with Kafka, which is below the limit of this case.
+      vilna-service.kafka.enabled: false
     asserts:
       - hasDocuments:
           count: 2

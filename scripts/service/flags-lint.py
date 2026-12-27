@@ -29,6 +29,7 @@ PREFIX = "user-service."
 LADDER = ["qa", 1, 5, 25, 50, 100]
 MAX_UNSIGNED_PERCENT = 5
 RECORD = "deploy/flags/availability-record.yaml"
+TARGETS = ("recovery_time", "data_loss")  # a signature under an empty target promises nothing
 DEFAULT_FILES = ["deploy/flags/test.yaml", "deploy/flags/prod.yaml"]
 LOCAL_FILE = "scripts/compose/goff/flags.yaml"
 FLAG_IN_CODE = re.compile(r'Flag::off\(\s*"([^"]+)"\s*\)')
@@ -87,6 +88,7 @@ def is_signed(root):
         and record.get("signed") is True
         and bool(record.get("signed_by"))
         and bool(record.get("signed_at"))
+        and all(record[target] for target in TARGETS if target in record)
     )
 
 

@@ -1,0 +1,12 @@
+# The availability record of user-service (S36.44). Only the owner completes and signs it, in a reviewed pull request.
+# Without a signature, or with an empty target, `flags-lint` refuses every step above 5 percent. The promotion of
+# bootstrap-infrastructure is to refuse too, also for a date in the future, which `flags-lint` does not check.
+# To sign: fill in the two targets, then set `signed: true`, `signed_by` (the GitHub login) and `signed_at` (a date
+# in quotes, "YYYY-MM-DD", that is not in the future). To take the signature back, set `signed: false`.
+signed: false
+signed_by: ''
+signed_at: ''
+# How long the service may be down after a failure (the recovery time), and how much of the latest data may be lost.
+# Keep both keys: `make flags-lint` fails without them.
+recovery_time: ''
+data_loss: ''

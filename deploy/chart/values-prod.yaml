@@ -53,6 +53,9 @@ config:
   AVATAR_S3_ENDPOINT: https://<account>.r2.cloudflarestorage.com
   AVATAR_S3_REGION: auto
   AVATAR_S3_BUCKET: user-service-avatars
+  # The public host of the bucket (its custom domain in Cloudflare), which every avatar link of the API points to.
+  # Replace <avatar-host>: the service refuses to start on the placeholder.
+  AVATAR_PUBLIC_BASE_URL: https://<avatar-host>
   # The in-cluster services of the platform namespaces (the `egress` classes open the same namespaces).
   # SEC-08: production refuses every cleartext connection (docs/environment.md, "Transport security"). Kafka is reached
   # over TLS with SASL on the TLS listener (9093) of the platform broker; SMTP over STARTTLS on the submission port.
@@ -65,13 +68,16 @@ config:
   SMTP_HOST: smtp-relay.brevo.com
   SMTP_PORT: 587
   SMTP_ENCRYPTION: starttls
+  # The sender is on the domain that the relay signs for (DKIM). The user name is the SMTP login that Brevo shows, no secret.
+  SMTP_USERNAME: <brevo-login>
+  MAIL_SENDER: VilnaCRM <noreply@vilnacrm.com>
   # The one exception to the rule that production refuses every cleartext connection (SEC-08), and a deliberate one. Plain
   # http on purpose: the GO Feature Flag relay is an in-cluster service (the `flags` namespace) and the only path the
   # network policy opens for it is egress to that namespace on port 1031 (egress class `flags`, web only). The
   # request carries no credential, the cluster network does not leave the node mesh, and the relay serves no TLS. If the
   # relay moves out of the cluster, change this to https:// (docs/operations.md).
   FEATURE_FLAGS_OFREP_URL: http://flags.flags.svc:1031
-  # The pod network of the k3s cluster (its default is 10.42.0.0/16), where the gateway pods of the `gateway` namespace run. Only
+  # The pod network of the k3s cluster (its default is 10.42.0.0/16), where the gateway pods of the `api-gateway` namespace run. Only
   # they may reach the API port (the `ingress` of the tenant entry). The chart refuses to render without a value. Replace it
   # with the pod CIDR of the gateway when the cluster uses another network, and narrow it where the CNI allows (docs/operations.md).
   GATEWAY_TRUSTED_CIDRS: 10.42.0.0/16

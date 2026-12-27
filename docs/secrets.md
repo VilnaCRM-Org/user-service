@@ -53,15 +53,108 @@ read -rs value
 printf '%s' "$value" | kubeseal --raw --cert sealed-secrets-<environment>.pem \
   --namespace <namespace> --name user-service --scope strict --from-file=/dev/stdin
 unset value
-
-# A key pair: seal each PEM file for its own Secret.
-kubeseal --raw --cert sealed-secrets-<environment>.pem --namespace <namespace> \
-  --name user-service-jwt-keys --scope strict --from-file=private.pem
 ```
 
 Paste the printed blob under the name of the variable in `sealedSecrets.secret.encryptedData` (or `private.pem` and `public.pem` under `sealedSecrets.keys.<jwt|oauth>.encryptedData`) in `values-test.yaml` or `values-prod.yaml`. Generate a fresh random value (`openssl rand -base64 48`; at least 32 bytes is required in prod) for `APP_SECRET`, `OAUTH_ENCRYPTION_KEY` and `MAIL_PAYLOAD_ENCRYPTION_KEY`, a fresh key of exactly 32 bytes (`openssl rand -base64 32`) for `TWO_FACTOR_ENCRYPTION_KEY` and a fresh RSA pair (`openssl genrsa`) for each key pair; never reuse a value between environments, and never reuse a development value.
 
-The test and production values files carry placeholder blobs for `AVATAR_S3_ACCESS_KEY_ID` and `AVATAR_S3_SECRET_ACCESS_KEY` next to the required credentials; the plain settings that go with them (`AVATAR_S3_ENDPOINT` as `https://<account>.r2.cloudflarestorage.com`, `AVATAR_S3_REGION=auto`, `AVATAR_S3_BUCKET`, `KAFKA_BOOTSTRAP_SERVERS`, `SMTP_HOST` and `FEATURE_FLAGS_OFREP_URL`) are in `config` of the same files. Replace `<account>` with the Cloudflare account id before a release: the service refuses to start on the placeholder. `SMTP_HOST` is the mail catcher in test and `smtp-relay.brevo.com` in production; `SMTP_PASSWORD` is needed in production only, and `KAFKA_SASL_PASSWORD` in both. `scripts/service/platform-readiness.py --env test` names every placeholder that is left. A mail that a wrong host cannot take stays in `mail_deliveries` and is retried (see `docs/operations.md`).
+The test and production values files carry placeholder blobs for `AVATAR_S3_ACCESS_KEY_ID` and `AVATAR_S3_SECRET_ACCESS_KEY` next to the required credentials; the plain settings that go with them (`AVATAR_S3_ENDPOINT` as `https://<account>.r2.cloudflarestorage.com`, `AVATAR_S3_REGION=auto`, `AVATAR_S3_BUCKET`, `KAFKA_BOOTSTRAP_SERVERS`, `SMTP_HOST` and `FEATURE_FLAGS_OFREP_URL`) are in `config` of the same files. Replace `<account>` with the Cloudflare account id and `<avatar-host>` in `AVATAR_PUBLIC_BASE_URL` with the public host of the bucket before a release: the service refuses to start on a placeholder. `SMTP_HOST` is the mail catcher in test and `smtp-relay.brevo.com` in production; `SMTP_PASSWORD` is needed in production only, and `KAFKA_SASL_PASSWORD` in both. `scripts/service/platform-readiness.py --env test` names every placeholder that is left. A mail that a wrong host cannot take stays in `mail_deliveries` and is retried (see `docs/operations.md`).
+
+### Seal all values of an environment
+
+Run the blocks in one Bash session; another shell, such as the zsh of macOS, reads a prompt differently. The first block refuses any other shell. Its line with `cert` is for test; production takes `ns=user-service`, `valkey=valkey`, `kafka=kafka` and its own certificate. Each output line is the name of a value and its sealed blob, which is no secret; a line with `FAILED` means that this value must be made again. The last block also shows the identifier of the smoke client and the SHA-256 of its secret. No secret value is shown, stored in a file or put on a command line.
+
+```bash
+bash
+```
+
+```bash
+[ -n "$BASH_VERSION" ] || exit 1
+set -o pipefail
+cert=sealed-secrets-test.pem ns=user-service-test valkey=valkey-test kafka=kafka-test
+# seal <namespace> <name of the Secret> <name of the value>: reads the value from the standard input
+seal() {
+  local plain blob
+  IFS= read -rd '' plain
+  [ -n "$plain" ] || { echo "$3: FAILED, the value is empty" >&2; return 1; }
+  blob=$(printf '%s' "$plain" | kubeseal --raw --scope strict --cert "$cert" --namespace "$1" --name "$2" --from-file=/dev/stdin) \
+    || { echo "$3: FAILED" >&2; return 1; }
+  printf '%s: %s\n' "$3" "$blob"
+}
+```
+
+The values that nobody has to know:
+
+```bash
+for value in APP_SECRET OAUTH_ENCRYPTION_KEY MAIL_PAYLOAD_ENCRYPTION_KEY; do
+  openssl rand -base64 48 | tr -d '\n' | seal "$ns" user-service "$value"
+done
+openssl rand -base64 32 | tr -d '\n' | seal "$ns" user-service TWO_FACTOR_ENCRYPTION_KEY
+for pair in jwt oauth; do
+  if key=$(openssl genrsa 2> /dev/null) && [ -n "$key" ]; then
+    printf '%s\n' "$key" | seal "$ns" "user-service-$pair-keys" "$pair private.pem"
+    printf '%s\n' "$key" | openssl rsa -pubout 2> /dev/null | seal "$ns" "user-service-$pair-keys" "$pair public.pem"
+  else
+    echo "$pair: FAILED, no key was made" >&2
+  fi
+  unset key
+done
+```
+
+The passwords that the platform must know too. The two lines `add-on databases` go into the values of that add-on in bootstrap-infrastructure. The line `Secret valkey-acl` is the key `user-service` of the SealedSecret `valkey-acl`, which the person who switches Valkey on creates together with the other keys of it (`valkey.md` of bootstrap-infrastructure):
+
+```bash
+# fresh <name>: makes a password, and says so when that fails
+fresh() { password=$(openssl rand -hex 32) && [ "${#password}" -eq 64 ] || { echo "$1: FAILED, no password was made" >&2; return 1; }; }
+if fresh databases; then
+  printf '%s' "$password" | seal databases users-login 'add-on databases, databases.users.encryptedPassword'
+  printf '%s' "$password" | seal "$ns" pg-role-users 'add-on databases, databases.users.copy.encryptedPassword'
+  printf 'postgres://users:%s@pg-pooler.databases.svc:5432/users?sslmode=require' "$password" | seal "$ns" user-service DATABASE_URL
+fi
+if fresh Kafka; then
+  printf '%s' "$password" | seal "$kafka" kafka-user-user-service sealedUsers.platform.user-service
+  printf '%s' "$password" | seal "$ns" user-service KAFKA_SASL_PASSWORD
+fi
+if fresh Valkey; then
+  printf '%s' "$password" | sha256sum | cut -d ' ' -f 1 | tr -d '\n' | seal "$valkey" valkey-acl 'Secret valkey-acl, key user-service'
+  scheme=rediss host=valkey-0.valkey-test.svc.cluster.local:6379 store=0
+  [ "$valkey" = valkey-test ] || { scheme=rediss+sentinel store=valkey; host=valkey-sentinel.valkey.svc.cluster.local:26379; }
+  printf '%s://user-service:%s@%s/%s' "$scheme" "$password" "$host" "$store" | seal "$ns" user-service VALKEY_URL
+fi
+unset password
+```
+
+The values that Cloudflare and Brevo show. Run the lines one at a time: each one asks for its value and does not show it. The last one is for production only.
+
+```bash
+ask() { read -rsp "$1: " value; echo; printf '%s' "$value" | seal "$ns" user-service "$1"; unset value; }
+```
+
+```bash
+ask AVATAR_S3_ACCESS_KEY_ID
+```
+
+```bash
+ask AVATAR_S3_SECRET_ACCESS_KEY
+```
+
+```bash
+ask SMTP_PASSWORD
+```
+
+The OAuth client of the smoke test, for test only. Keep the identifier and the sum for the database ([Order of the first deploy](platform.md#order-of-the-first-deploy)):
+
+```bash
+if id=$(openssl rand -hex 8) && secret=$(openssl rand -hex 32) && [ "${#id}/${#secret}" = 16/64 ]; then
+  printf 'smoke-%s' "$id" | seal "$ns" user-service-smoke-oauth-client client-id
+  printf '%s' "$secret" | seal "$ns" user-service-smoke-oauth-client client-secret
+  printf 'identifier: smoke-%s, SHA-256 of the secret: %s\n' "$id" "$(printf '%s' "$secret" | sha256sum | cut -d ' ' -f 1)"
+else
+  echo 'smoke client: FAILED, no value was made' >&2
+fi
+unset secret
+```
+
+`SMTP_USERNAME` in `values-prod.yaml` is the SMTP login that Brevo shows next to the key. It is no secret and is not sealed.
 
 ## Secret register and rotation cadence
 
@@ -79,7 +172,7 @@ Every variable of `docs/environment.md` that holds a credential, with the team t
 | `VALKEY_URL` | Valkey cache and rate-limit state | Platform | 90 days | The password is in the URL; in prod it must be `rediss://`, or `rediss+sentinel://` when it names the Sentinels, as on the platform |
 | `VALKEY_LOCKOUT_URL` | Valkey of the sign-in lockout counters | Platform | 90 days | Omit when it equals `VALKEY_URL` |
 | `SMTP_PASSWORD` | Login at the SMTP relay | Platform | 180 days | Rotate at the provider, then reseal |
-| `KAFKA_SASL_PASSWORD` | SASL login to Kafka | Platform | 90 days | The consumer groups reconnect on the rolling restart |
+| `KAFKA_SASL_PASSWORD` | SASL login to Kafka | Platform | 90 days | Sealed twice, also for the user at the brokers: that one first, then the rolling restart, in which the consumer groups reconnect |
 | `OAUTH_GITHUB_CLIENT_SECRET` | Client secret of the GitHub sign-in application | Service team | 365 days | Rotate in the provider console; on compromise at once |
 | `OAUTH_GOOGLE_CLIENT_SECRET` | Client secret of the Google sign-in application | Service team | 365 days | As above |
 | `OAUTH_FACEBOOK_CLIENT_SECRET` | Client secret of the Facebook sign-in application | Service team | 365 days | As above |

@@ -43,6 +43,7 @@ spec:
     - port: management
       path: /metrics
       scheme: http
+      followRedirects: false
       interval: {{ .Values.observability.serviceMonitor.interval }}
       scrapeTimeout: {{ .Values.observability.serviceMonitor.scrapeTimeout }}
 {{- /* One management port per container: outbox-relay and mail-relay share a pod, so the second takes the next port. */}}
@@ -112,6 +113,7 @@ spec:
     - port: {{ $name }}
       path: /metrics
       scheme: http
+      followRedirects: false
       interval: {{ $.Values.observability.serviceMonitor.interval }}
       scrapeTimeout: {{ $.Values.observability.serviceMonitor.scrapeTimeout }}
     {{- end }}
