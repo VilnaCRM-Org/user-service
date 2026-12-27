@@ -33,7 +33,7 @@ CASES = (
         r"(name: End-to-end tests\n    needs: changes\n    if: .*)$",
         r"\1 && !github.event.pull_request.draft",
     ),
-    ("a nightly suite that does not run", SCHEDULED, r"^( +)- run: make bats .*$", r"\1- run: echo"),
+    ("a nightly suite that does not run", SCHEDULED, r"^( +)make bats BATS_ARGS=.*$", r"\1echo"),
     ("a mutation shard that is switched off", SCHEDULED, r"count != '0'", "count == '0'"),
     ("a target removed from make ci", "Makefile", r"^(CI_TESTS_TARGETS :=.*) e2e-tests", r"\1"),
 )
