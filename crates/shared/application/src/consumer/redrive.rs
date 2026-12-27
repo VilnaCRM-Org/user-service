@@ -244,7 +244,7 @@ fn was_there(record: &IncomingRecord, ends: &[(i32, i64)]) -> bool {
 fn log_skipped(omitted: &Omitted) {
     let (source, partition, offset) = &omitted.source;
     let bytes = &omitted.bytes;
-    let message = "a dead letter without its value is committed past";
+    let message = "skipping a dead letter without its value";
     tracing::warn!(source, partition, offset, bytes, "{message}");
 }
 

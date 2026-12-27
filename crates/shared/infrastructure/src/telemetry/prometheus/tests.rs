@@ -9,6 +9,23 @@ fn lines(metrics: &PrometheusMetrics) -> Vec<String> {
 }
 
 #[test]
+fn a_declared_series_is_exported_at_zero_and_keeps_what_it_counted() {
+    let metrics = PrometheusMetrics::new();
+    let labels = [(Label::Topic, "user.events.v1")];
+    let line = |count: u32| {
+        format!("user_service_consumer_messages_dropped_total{{topic=\"user.events.v1\"}} {count}")
+    };
+
+    metrics.declare(Counter::ConsumerMessagesDropped, &labels);
+    let declared = metrics.render();
+    metrics.increment(Counter::ConsumerMessagesDropped, &labels);
+    metrics.declare(Counter::ConsumerMessagesDropped, &labels);
+
+    assert!(declared.lines().any(|seen| seen == line(0)));
+    assert!(metrics.render().lines().any(|seen| seen == line(1)));
+}
+
+#[test]
 fn exposes_every_metric_of_the_catalogue_from_the_start() {
     let text = PrometheusMetrics::new().render();
 

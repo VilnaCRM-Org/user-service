@@ -359,7 +359,7 @@ tests:
     name: a record whose dead letter was refused
     input_series:
       - series: 'user_service_consumer_messages_dropped_total{namespace="users",pod="rel-user-service-worker-events-a",topic="user.events.v1"}'
-        values: '_x10 1x80'
+        values: '0x10 1x80'
     alert_rule_test:
       - eval_time: 5m
         alertname: UserServiceDeadLettersDropped
@@ -383,7 +383,7 @@ tests:
       - series: 'user_service_consumer_messages_dropped_total{namespace="users",pod="rel-user-service-worker-events-a",topic="user.events.v1"}'
         values: '1x200'
       - series: 'user_service_consumer_messages_dropped_total{namespace="users",pod="rel-user-service-worker-events-b",topic="user.events.v1"}'
-        values: '_x100 1x100'
+        values: '0x100 1x100'
     alert_rule_test:
       - eval_time: 90m
         alertname: UserServiceDeadLettersDropped
@@ -397,6 +397,38 @@ tests:
               summary: The consumer dropped records
               description: The broker refused the dead letter of at least one record in the last hour, so the consumer committed past it. The record is in no dead-letter topic.
               runbook_url: https://github.com/VilnaCRM-Org/user-service/blob/main/docs/runbooks/UserServiceDeadLettersDropped.md
+
+  - interval: 1m
+    name: a drop after a restart that had dropped as often before
+    input_series:
+      - series: 'user_service_consumer_messages_dropped_total{namespace="users",pod="rel-user-service-worker-events-a",topic="user.events.v1"}'
+        values: '1x60 0x10 1x80'
+    alert_rule_test:
+      - eval_time: 65m
+        alertname: UserServiceDeadLettersDropped
+        exp_alerts: []
+      - eval_time: 80m
+        alertname: UserServiceDeadLettersDropped
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+            exp_annotations:
+              summary: The consumer dropped records
+              description: The broker refused the dead letter of at least one record in the last hour, so the consumer committed past it. The record is in no dead-letter topic.
+              runbook_url: https://github.com/VilnaCRM-Org/user-service/blob/main/docs/runbooks/UserServiceDeadLettersDropped.md
+
+  - interval: 1m
+    name: a scrape gap after an old drop
+    input_series:
+      - series: 'user_service_consumer_messages_dropped_total{namespace="users",pod="rel-user-service-worker-events-a",topic="user.events.v1"}'
+        values: '1x79 stale _x9 1x100'
+    alert_rule_test:
+      - eval_time: 145m
+        alertname: UserServiceDeadLettersDropped
+        exp_alerts: []
+      - eval_time: 180m
+        alertname: UserServiceDeadLettersDropped
+        exp_alerts: []
 
   - interval: 1m
     name: a consumer worker that never read the broker

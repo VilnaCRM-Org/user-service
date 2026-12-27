@@ -222,10 +222,8 @@ spec:
             description: "No event consumer has read the backlog from the broker for more than 10 minutes, so the lag and dead-letter gauges are stale or were never set."
             runbook_url: {{ $base }}/UserServiceConsumerBacklogStale.md
         - alert: UserServiceDeadLettersDropped
-          # The second term catches the first drop of a pod and topic: increase() cannot see a new series.
-          expr: >-
-            sum(increase(user_service_consumer_messages_dropped_total{ {{ $bgSel }} }[1h])) > 0
-            or sum(user_service_consumer_messages_dropped_total{ {{ $bgSel }} } unless user_service_consumer_messages_dropped_total{ {{ $bgSel }} } offset 1h) > 0
+          # The consumer exports the counter at 0 from its start, so increase() sees the first drop.
+          expr: sum(increase(user_service_consumer_messages_dropped_total{ {{ $bgSel }} }[1h])) > 0
           labels:
             severity: critical
           annotations:

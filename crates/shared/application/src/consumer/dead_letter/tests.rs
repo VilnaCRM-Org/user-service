@@ -197,3 +197,41 @@ fn a_forged_original_topic_never_chooses_the_target(#[case] topic: &str) {
     assert_eq!(header(&retry, "x-original-topic"), Some("user.events.v1"));
     assert_eq!(header(&parked, "x-original-topic"), Some("user.events.v1"));
 }
+
+#[rstest::rstest]
+#[case::at_the_limit(256, true)]
+#[case::above_the_limit(257, false)]
+fn a_copy_without_its_value_keeps_a_key_and_identity_up_to_the_limit(
+    #[case] length: usize,
+    #[case] kept: bool,
+) {
+    let long = "k".repeat(length);
+    let failed = IncomingRecord {
+        key: Some(long.clone()),
+        ..record(
+            b"value".to_vec(),
+            &[("x-event-id", &long), ("x-event-type", &long)],
+        )
+    };
+    let parked = dead_letter_record(&failed, 1, "invalid", "no envelope");
+
+    let copy = without_payload(parked, &failed);
+
+    assert_eq!(copy.key.is_some(), kept);
+    assert_eq!(header(&copy, "x-event-id").is_some(), kept);
+    assert_eq!(header(&copy, "x-event-type").is_some(), kept);
+}
+
+#[test]
+fn an_identity_header_that_is_too_long_does_not_hide_a_later_one() {
+    let long = "i".repeat(257);
+    let failed = record(
+        b"value".to_vec(),
+        &[("x-event-id", &long), ("x-event-id", "e1")],
+    );
+    let parked = dead_letter_record(&failed, 1, "invalid", "no envelope");
+
+    let copy = without_payload(parked, &failed);
+
+    assert_eq!(header(&copy, "x-event-id"), Some("e1"));
+}

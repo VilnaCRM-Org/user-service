@@ -386,7 +386,7 @@ async fn a_dead_letter_without_its_payload_is_committed_and_not_republished() {
     assert_eq!(publisher.published.lock().unwrap().len(), 1);
     assert_eq!(source.commits.lock().unwrap()[0].len(), 2);
     assert!(recorder.lines().iter().any(|line| {
-        line.message == "a dead letter without its value is committed past"
+        line.message == "skipping a dead letter without its value"
             && line.field("bytes") == Some("70000")
     }));
     let omitted = report.entries[0].omitted.clone().unwrap();
