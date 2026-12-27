@@ -1,6 +1,6 @@
 # The service on the VilnaCRM platform
 
-What the k3s platform of `VilnaCRM-Org/bootstrap-infrastructure` accepts, how the chart in `deploy/chart/` meets it, and what must exist before the first serve in the test cluster (epic E14, issue 573). The comparison is with bootstrap-infrastructure at commit `caf8b9e9f6796e8dcf684f681eb6f73360b67bdc` and the library chart `vilna-service` 0.8.0, and with the open pull requests [902](https://github.com/VilnaCRM-Org/bootstrap-infrastructure/pull/902) (Kafka, Valkey), [904](https://github.com/VilnaCRM-Org/bootstrap-infrastructure/pull/904) (flags), [905](https://github.com/VilnaCRM-Org/bootstrap-infrastructure/pull/905) (databases), [910](https://github.com/VilnaCRM-Org/bootstrap-infrastructure/pull/910) (tenants of the services) and [926](https://github.com/VilnaCRM-Org/bootstrap-infrastructure/pull/926) (suites after a deploy) as of 2026-12-25. Pull request [906](https://github.com/VilnaCRM-Org/bootstrap-infrastructure/pull/906) (observability, Argo CD, the tunnel and the edge) comes before the others.
+What the k3s platform of `VilnaCRM-Org/bootstrap-infrastructure` accepts, how the chart in `deploy/chart/` meets it, and what must exist before the first serve in the test cluster (epic E14, issue 573). The comparison is with bootstrap-infrastructure at commit `caf8b9e9f6796e8dcf684f681eb6f73360b67bdc` and the library chart `vilna-service` 0.9.1, and with the open pull requests [902](https://github.com/VilnaCRM-Org/bootstrap-infrastructure/pull/902) (Kafka, Valkey), [904](https://github.com/VilnaCRM-Org/bootstrap-infrastructure/pull/904) (flags), [905](https://github.com/VilnaCRM-Org/bootstrap-infrastructure/pull/905) (databases), [910](https://github.com/VilnaCRM-Org/bootstrap-infrastructure/pull/910) (tenants of the services) and [926](https://github.com/VilnaCRM-Org/bootstrap-infrastructure/pull/926) (suites after a deploy) as of 2026-12-25. Pull request [906](https://github.com/VilnaCRM-Org/bootstrap-infrastructure/pull/906) (observability, Argo CD, the tunnel and the edge) comes before the others.
 
 ## Contents
 
@@ -9,6 +9,7 @@ What the k3s platform of `VilnaCRM-Org/bootstrap-infrastructure` accepts, how th
 - [Prerequisites before the first serve](#prerequisites-before-the-first-serve)
 - [What the platform still has to add](#what-the-platform-still-has-to-add)
 - [Prepared files](#prepared-files)
+- [Switching on Kafka](#switching-on-kafka)
 - [Workflow callers](#workflow-callers)
 - [Differences from the texts of the epic](#differences-from-the-texts-of-the-epic)
 - [Order of the first deploy](#order-of-the-first-deploy)
@@ -87,7 +88,7 @@ Everything below is for the test cluster. Nothing of it exists today. The chart 
 | Secret | `pg-role-users` with `username` and `password`, in `user-service-test` before the first sync, because the migrate Job runs before the objects of this chart. The owner seals one password three times: for the login, for this Secret and inside `DATABASE_URL`. The databases add-on writes the Secret; it needs the namespace, and Sealed Secrets in it, first |
 | Connections | at most 52 clients at the pooler, when every role is replaced at once: web 2 x 8, relays 2 x (3 + 10), consumer 2 x 4, reaper 2; one more on the direct service for the migrate Job. In test the pooler accepts 400 clients and opens at most 25 server connections for the login `users`; the login may have 30 |
 
-The names and sizes are those of the databases add-on, [bootstrap-infrastructure pull request 905](https://github.com/VilnaCRM-Org/bootstrap-infrastructure/pull/905), which is not merged yet. Its library chart 0.8.1 changes only the network policies that a chart renders itself; this chart renders none on the platform, so it stays on 0.8.0.
+The names and sizes are those of the databases add-on, [bootstrap-infrastructure pull request 905](https://github.com/VilnaCRM-Org/bootstrap-infrastructure/pull/905), which is not merged yet.
 
 ### Kafka
 
@@ -96,7 +97,7 @@ The names and sizes are those of the databases add-on, [bootstrap-infrastructure
 | Listener | `kafka.kafka-test.svc:9093`, SASL_SSL |
 | Login | SCRAM-SHA-512, user `user-service` |
 | Authority | ConfigMap `kafka-ca` with the key `ca.crt`. The tenancy creates it for every tenant with the class `kafka`, once the certificate is in `authorities.kafka` of `platform/tenancy/values.yaml` (pull request 902) |
-| Topics, user and rights | the declaration in `deploy/platform-activation/kafka-values.yaml` ([Prepared files](#prepared-files)); the service creates no topic |
+| Topics, user and rights | the declaration `vilna-service.kafka` in `deploy/chart/values.yaml`, switched off ([Switching on Kafka](#switching-on-kafka)); the service creates no topic |
 
 ### Valkey
 
@@ -176,8 +177,6 @@ This is the whole list, measured against the open pull requests named above. Wha
 | 17 | An exception of the policy `vilna-tenancy-load-cronjobs` for the CronJob `user-service-reap` (its name, its schedule, `concurrencyPolicy: Forbid`, only in the two namespaces of the service). The policy also checks the image, arguments, account, volumes, variables and labels of a CronJob, so the exception covers these rules too. Today the policy refuses it, so **the first sync fails** | proposed in the text of 910, waits for the owner | the first serve |
 | 18 | An archive of the audit log for 400 days | planned nowhere | S14.18 in production |
 
-**One version, two contents.** The pull requests 902 and 926 both give the library chart the version 0.9.0, and only the one of 902 knows `kafka`. The second to merge needs a new number.
-
 The bucket `user-service-avatars-test` with its token, the sealed values, the Environment `publish` and the OAuth client of the gate are steps of the owner ([Order of the first deploy](#order-of-the-first-deploy)).
 
 ## Prepared files
@@ -186,20 +185,29 @@ The folder `deploy/platform-activation/` holds what cannot be active yet. `make 
 
 | File | Waits for | How to switch it on |
 | --- | --- | --- |
-| `kafka-values.yaml` | the first published version of the library chart that contains pull request 902 | raise the version in `deploy/chart/Chart.yaml` and the digest in `deploy/chart/vilna-service.digest`; copy the block `kafka` into `values-test.yaml` and, later, `values-prod.yaml`; add `sealedUsers.platform.user-service`, sealed for the namespace of Kafka; then delete the file |
 | `deployed-verify.patch` | the reusable workflow of pull request 926 on `main` of bootstrap-infrastructure | replace both `<COMMIT>` by one full commit of its `main`, `git apply` the patch and delete it. It changes the protected file `scripts/check-invariants.sh`, so the pull request needs the label `approved-config-change`. Last, set the variable `DEPLOYED_VERIFY_ENABLED` to `true` |
-
-Argo CD installs the chart a second time in the namespace of Kafka. There it renders only the declaration, and fails while the library knows none; `deploy/chart/tests/kafka_test.yaml` proves that no other template renders there. The declaration was rendered with the library of pull request 902.
 
 The suites after a deploy hold no secret, so they cover readiness, the refusals of the sign-in and token endpoints, and the `GET` operations. Registration, mail and sign-in with a real account stay in the gate Jobs in the cluster, where the mail catcher is reachable.
 
+## Switching on Kafka
+
+Argo CD installs the chart a second time in the namespace of Kafka. There it renders only the declaration of the topics, the user and the rights, the sealed password and the Job that applies them; `deploy/chart/tests/kafka_test.yaml` proves that no other template renders there. The declaration is `vilna-service.kafka` in `deploy/chart/values.yaml`. It is off in every environment, because the Kafka of the platform does not run yet; while it is off, an installation in the namespace of Kafka fails.
+
+For one environment, first `values-test.yaml` and later `values-prod.yaml`:
+
+1. The platform runs Kafka in that environment (items 2 and 3 of [the list](#what-the-platform-still-has-to-add)).
+2. The owner seals the password of the user `user-service` twice: for the namespace of Kafka as the Secret `kafka-user-user-service`, and for the namespace of the service as `KAFKA_SASL_PASSWORD` ([secrets.md](secrets.md#sealing-a-value)).
+3. Set `vilna-service.kafka.sealedUsers.platform.user-service` to the first one and `vilna-service.kafka.enabled` to `true`, in one pull request: the library refuses the one without the other.
+
+`make platform-activation` fails when the declaration and the topics of the local broker (`deploy/kafka/topics.yaml`) differ.
+
 ## Workflow callers
 
-Two workflows call the shared workflows of bootstrap-infrastructure, pinned to the commit of v0.53.0.
+Two workflows call the shared workflows of bootstrap-infrastructure, pinned to the commit of v0.83.0.
 
 | File | What it does | When |
 | --- | --- | --- |
-| `.github/workflows/publish.yml` | builds, signs and pushes the image and the chart, then verifies the signature and starts the image | on a push to `main`, only when the variable `USER_SERVICE_PUBLISH_ENABLED` is `true`; it is not set today, so every job is skipped |
+| `.github/workflows/publish.yml` | builds the image, refuses a critical vulnerability, signs and pushes the image and the chart, then verifies the signature and starts the image | on a push to `main`, only when the variable `USER_SERVICE_PUBLISH_ENABLED` is `true`; it is not set today, so every job is skipped |
 | `.github/workflows/service-ci.yml` | the check `release / Release shape`: only the release App may change `deploy/chart/release.yaml` | on every pull request, from the first one after this file is on `main` |
 
 GitHub refuses `timeout-minutes` and `environment:` in a job that calls a workflow. The owner allowed one narrow exception for each rule: the workflow is on a list by file name, belongs to `VilnaCRM-Org/bootstrap-infrastructure` and is pinned by a full commit SHA, and the job has no steps. `make validate-invariants` lists `service-ci.yml` and `service-publish.yml` for the timeout; `make secret-isolation` lists only `service-publish.yml` for the Environment, wants every secret by name and keeps the condition on `main`. It also refuses every call, with or without a secret, that is neither in this repository nor on the list, and reads the parsed YAML for that. `tests/CLI/bats/called_workflows.bats` tests what stays refused.

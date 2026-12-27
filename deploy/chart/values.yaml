@@ -22,6 +22,60 @@ vilna-service:
   name: user-service-web
   image:
     repository: ghcr.io/vilnacrm-org/user-service
+  # The topics, the user and the rights in Kafka. A second installation of this chart in the namespace of Kafka renders
+  # them, and nothing else does (templates/kafka.yaml.txt). Off until the platform runs Kafka: switch it on in the values
+  # of one environment, together with sealedUsers.platform.user-service (docs/platform.md, "Switching on Kafka").
+  # `make platform-activation` compares the topics with deploy/kafka/topics.yaml.
+  kafka:
+    enabled: false
+    # The library derives the prefix from the name, which is the one of the web workload here.
+    topicPrefixes: [user.]
+    # The one topic whose name has no version; the notification-service reads it under this name.
+    legacyTopics: [notifications]
+    topics:
+      - name: user.events.v1
+        partitions: 3
+        config:
+          retention.ms: '1209600000'
+      - name: user.events.v1.retry
+        partitions: 3
+        config:
+          retention.ms: '1209600000'
+      - name: user.events.v1.dlq
+        partitions: 3
+        config:
+          retention.ms: '2592000000'
+      - name: notifications
+        partitions: 1
+        config:
+          retention.ms: '604800000'
+          max.message.bytes: '131072'
+    users:
+      - name: user-service
+        producerByteRate: 10485760
+        consumerByteRate: 10485760
+    # The rights of docs/operations.md, "Kafka ACLs", and nothing more.
+    acls:
+      - user: user-service
+        type: topic
+        name: user.events.v1
+        pattern: prefixed
+        operations: [Read, Write, Describe]
+      - user: user-service
+        type: topic
+        name: notifications
+        pattern: literal
+        operations: [Write, Describe]
+      - user: user-service
+        type: group
+        name: user-service
+        pattern: prefixed
+        operations: [Read]
+      - user: user-service
+        type: cluster
+        name: kafka-cluster
+        pattern: literal
+        operations: [Describe]
 
 # A local or throw-away cluster only: allowUnpinned with a tag runs repository:tag instead of the released digest.
 # Never in test or production, where the admission policy refuses an image without a digest.

@@ -1,6 +1,6 @@
 dependencies:
 - name: vilna-service
   repository: oci://ghcr.io/vilnacrm-org/charts
-  version: 0.8.0
-digest: sha256:aaaa9f163907cdac1775c7f67dd06d79278d1615efc490f3706f20aec5ebfb4e
+  version: 0.9.1
+digest: sha256:84c2a189069275031b2182169691889f3a071949228049f96d9190e551c409a5
 generated: "2026-12-23T00:00:00Z"

@@ -52,7 +52,7 @@ toolchain-copies: ## Fail when .qlty/qlty.toml names another Rust than rust-tool
 release-ci-check-selftest: ## Prove that the publish precondition of release-image.yml fails closed and requires the checks of docs/repository-settings.md
 	python3 scripts/service/test_release_ci_check.py
 
-platform-activation: ## Fail when a prepared file of deploy/platform-activation no longer fits the repository, then self-test the check
+platform-activation: ## Fail when the Kafka declaration differs from the local topics or a prepared patch no longer applies, then self-test
 	python3 scripts/service/platform-activation.py
 	scripts/service/test_prepared_patches.sh
 	scripts/service/prepared-patches.sh

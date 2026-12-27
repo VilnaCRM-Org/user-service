@@ -12,7 +12,7 @@ SPEC = importlib.util.spec_from_file_location("activation", REPO / "scripts/serv
 ACTIVATION = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(ACTIVATION)
 
-VALUES = "deploy/platform-activation/kafka-values.yaml"
+VALUES = "deploy/chart/values.yaml"
 TOPICS = "deploy/kafka/topics.yaml"
 
 
