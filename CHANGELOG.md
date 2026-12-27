@@ -2,6 +2,15 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## v2.15.0 (2026-12-27)
+
+### Features
+
+- **#573:** make the service ready for the platform (library 0.12.0) (#637) (5107469)
+
+
+- - -
+
 ## v2.14.2 (2026-12-27)
 
 ### Bug Fixes
