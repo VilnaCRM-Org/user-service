@@ -160,9 +160,15 @@ tests:
       - notExists:
           path: data.SMTP_PASSWORD
 
+  # The values are set here, because production may start without them (docs/platform.md, "What a dark service may start
+  # without").
   - it: takes the object-store and SMTP credentials from the sealed secret
     template: secrets.yaml.txt
     documentIndex: 0
+    set:
+      sealedSecrets.secret.encryptedData.AVATAR_S3_ACCESS_KEY_ID: AgPlaceholderReplaceWithKubesealOutput
+      sealedSecrets.secret.encryptedData.AVATAR_S3_SECRET_ACCESS_KEY: AgPlaceholderReplaceWithKubesealOutput
+      sealedSecrets.secret.encryptedData.SMTP_PASSWORD: AgPlaceholderReplaceWithKubesealOutput
     asserts:
       - exists:
           path: spec.encryptedData.AVATAR_S3_ACCESS_KEY_ID

@@ -113,7 +113,13 @@ class Sealing(unittest.TestCase):
                         elif "encryptedData" in path:
                             wanted.add(f"{path}.{key}")
                 _, found, _, _ = self.seal(environment)
-                self.assertEqual({name for name in found if name.startswith("sealedSecrets.")}, wanted)
+                made = {name for name in found if name.startswith("sealedSecrets.")}
+                # Production may start without the values that are asked for (docs/platform.md, "What a dark service may
+                # start without"); platform-readiness.py checks that no half of a pair is left.
+                asked = ("AVATAR_S3_ACCESS_KEY_ID", "AVATAR_S3_SECRET_ACCESS_KEY", "SMTP_PASSWORD")
+                optional = {"sealedSecrets.secret.encryptedData." + name for name in asked if environment == "prod"}
+                self.assertEqual(made - optional, wanted - optional)
+                self.assertLessEqual(wanted, made)
 
     def test_the_smoke_client_is_for_test_only(self):
         _, found, out, _ = self.seal("test")

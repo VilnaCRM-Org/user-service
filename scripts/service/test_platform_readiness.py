@@ -52,6 +52,15 @@ class Readiness(unittest.TestCase):
     def test_a_setting_with_a_placeholder_is_refused(self):
         self.assertEqual(self.check(endpoint="https://<account>.r2.example").returncode, 1)
 
+    def test_the_avatar_bucket_needs_both_parts_of_its_token_or_neither(self):
+        names = ("AVATAR_S3_ACCESS_KEY_ID", "AVATAR_S3_SECRET_ACCESS_KEY")
+        for given, status in ((names, 0), (names[:1], 1), (names[1:], 1)):
+            with self.subTest(given):
+                changed = values()
+                changed["sealedSecrets"]["secret"]["encryptedData"].update(dict.fromkeys(given, BLOB))
+                result = run("platform-readiness.py", changed, "--env", "prod")
+                self.assertEqual(result.returncode, status, result.stderr)
+
     def test_the_sender_of_the_mails_must_be_set(self):
         incomplete = values()
         del incomplete["config"]["MAIL_SENDER"]
