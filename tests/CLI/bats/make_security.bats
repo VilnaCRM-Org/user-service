@@ -459,7 +459,7 @@ LISTING
     && data.services.database.environment.DB_NAME === "bats_probe_db"' <<<"${rendered}"
   assert_success
   run json_query 'data.services.database.healthcheck.test[0] === "CMD-SHELL"
-    && /^pg_isready -U postgres -d "[$]+POSTGRES_DB"$/.test(data.services.database.healthcheck.test[1])' \
+    && /^pg_isready -h 127[.]0[.]0[.]1 -U postgres -d "[$]+POSTGRES_DB"$/.test(data.services.database.healthcheck.test[1])' \
     <<<"${rendered}"
   assert_success
   # Compose prints durations as Go durations (5s, 1m0s); the interval must be at most 10 s.
