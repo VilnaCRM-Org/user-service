@@ -154,7 +154,7 @@ Each class of the network policies is proven by a request that cannot succeed wi
 
 ## What the platform still has to add
 
-This is the whole list, measured against the open pull requests named above. What they bring already is not repeated.
+This is the whole list, measured against the pull requests named above. What they bring already is not repeated.
 
 | # | Open item | Where | Needed for |
 | --- | --- | --- | --- |
@@ -167,7 +167,7 @@ This is the whole list, measured against the open pull requests named above. Wha
 | 7 | `user-service` in `SITES` (file `_site_probe.py`), with `api.vilnacrmtest.com` and `api.vilnacrm.com` | 926 | the suites after a deploy, the promotion |
 | 8 | The metrics of the service: `user-service-test` in `workloads`, `watch`, `victoria-metrics-operator.watchNamespaces` and `targets` (ports 9090 and 9091), and `argo-rollouts-user-service` in `metrics.clients` (and with port 8090 in `targets`, for the metrics of the controller itself). `clients` replaces the list of the base values, so it repeats the entries that are there | the add-on `observability`, after 910 | the canary, whose analysis reads the metrics; the alerts |
 | 9 | Access of a test namespace to the relay: `shared: true` in the class `flags`, in `platform/tenancy/values.yaml` and in `_networkpolicy.tpl` of the library chart, with a release of that chart | described in 904, not in its code | the callers of the flag |
-| 10 | `deploy/flags/<env>.yaml` of this repository in `retriever.sources`, and a token for the relay that reads this repository too | the add-on `flags`, after 904; the token is made by the owner | the exposure ladder |
+| 10 | `deploy/flags/<env>.yaml` of this repository in `retriever.sources`, and a token for the relay that reads this repository too | the add-on `flags`, which came with 924; the token is made by the owner | the exposure ladder |
 | 11 | The routes of `deploy/routes/user-service.json` and an anonymous, uncached `GET /version.json`, on the host `api` | api-gateway-service and the edge | public traffic, item 7 |
 | 12 | A pass at Cloudflare for the runners of GitHub to the host `api`, which answered them with 403 on 2026-12-23 | the edge | the suites after a deploy |
 | 13 | The commit status of the suites (`deploy` / `verify`): the permission "Commit statuses: write" of the release App, then the variable `DEPLOY_STATUS_ENABLED` | 926 and the owner | S14.14 |
@@ -196,7 +196,7 @@ Argo CD installs the chart a second time in the namespace of Kafka. There it ren
 
 For one environment, first `values-test.yaml` and later `values-prod.yaml`:
 
-1. The platform runs Kafka in that environment (items 2 and 3 of [the list](#what-the-platform-still-has-to-add)).
+1. The platform runs Kafka in that environment (items 1 to 3 of [the list](#what-the-platform-still-has-to-add)).
 2. The owner seals the password of the user `user-service` twice: for the namespace of Kafka as the Secret `kafka-user-user-service`, and for the namespace of the service as `KAFKA_SASL_PASSWORD` ([secrets.md](secrets.md#sealing-a-value)). In the first one the key is `user-service`. The password has 24 to 128 letters and digits, for example from `openssl rand -hex 32`: the Job refuses any other character, so a base64 value fails.
 3. Set `vilna-service.kafka.sealedUsers.platform.user-service` to the first one and `vilna-service.kafka.enabled` to `true`, in one pull request: the library refuses the switch without the password.
 
