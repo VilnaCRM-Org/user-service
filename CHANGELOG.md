@@ -2,6 +2,15 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## v2.16.1 (2026-12-27)
+
+### Bug Fixes
+
+- **#573:** let the gate jobs of the test environment pass (#644) (7d593f8)
+
+
+- - -
+
 ## v2.16.0 (2026-12-27)
 
 ### Features
