@@ -68,6 +68,8 @@ def findings(values):
             found.append(f"{name} holds a placeholder")
     if not any("encryptedData" in path[:-1] for path, _ in leaves(values)):
         found.append("sealedSecrets holds no encrypted data")
+    if (values.get("sealedSecrets") or {}).get("enabled") is not True:
+        found.append("sealedSecrets.enabled is not true: the chart would create no Secret")
     return [*found, *mail_findings(values)]
 
 

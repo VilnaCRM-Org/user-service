@@ -157,8 +157,8 @@ This is the whole list, measured against v0.84.0. What is there already is not r
 
 | # | Open item | Where | Needed for |
 | --- | --- | --- | --- |
-| 1 | Switch on, in this order, Sealed Secrets, `argo-rollouts-user-service` and `mail-test`, then `databases`, `kafka`, `valkey` and `flags` in test | bootstrap-infrastructure, the order in its document `backend-launch.md` | the first serve |
-| 2 | Let the policy `vilna-kafka-tenant` admit the rights of Sealed Secrets, lift TN001 and create the second Application `user-service-test-kafka`, which installs `deploy/chart` into `kafka-test` with the release name `user-service` | bootstrap-infrastructure | topics and rights |
+| 1 | Switch on in test, first Sealed Secrets, cert-manager, the replicator, `argo-rollouts-user-service` and `mail-test`, and then, with the sealed passwords, `databases`, `kafka`, `valkey` and `flags` | bootstrap-infrastructure, the order in its document `backend-launch.md` | the first serve |
+| 2 | Let Sealed Secrets work in `kafka-test` and `valkey-test`: both are missing in its `additionalNamespaces`, and the policy `vilna-kafka-tenant` refuses its Role. Then lift TN001 and create the second Application `user-service-test-kafka`, which installs `deploy/chart` into `kafka-test` with the release name `user-service` | bootstrap-infrastructure | topics and rights |
 | 3 | The certificate of the Kafka authority in `authorities.kafka` of `platform/tenancy/values.yaml` | tenancy; empty today | the start of a pod |
 | 4 | The certificate of the Valkey authority in `authorities.valkey` of the same file | tenancy; empty today | the start of a pod |
 | 5 | `kafka: true` and `deploy.test: true` in the tenant entry | tenancy | the first serve |
@@ -231,22 +231,23 @@ One line is one step, in this order. Every secret value is read from the standar
 
 | # | Do | Must be seen |
 | --- | --- | --- |
-| 1 | Merge the switch-on changes of the platform, items 1 to 5 of [the list](#what-the-platform-still-has-to-add), as its document `backend-launch.md` orders them | Sealed Secrets, Kafka, Valkey, the databases and the mail catcher are Healthy in test |
+| 1 | Merge the first part of item 1 of [the list](#what-the-platform-still-has-to-add): Sealed Secrets, cert-manager, the replicator, the Rollouts controller and the mail catcher | they are Healthy in test, and the namespace `user-service-test` exists |
 | 2 | Create the private R2 bucket `user-service-avatars-test` in Cloudflare, and an R2 token with "Object Read & Write" for this bucket only | the bucket has no public address |
-| 3 | Seal the values for `user-service-test` and put the Cloudflare account id in place of `<account>` in `values-test.yaml` | `python3 scripts/service/platform-readiness.py --env test` passes |
-| 4 | In the pull request of step 3 also set `vilna-service.kafka.enabled` to `true` ([Switching on Kafka](#switching-on-kafka)) and merge it | the checks are green |
-| 5 | Have a green run of `soak.yml` on `main` that is at most 14 days old: `gh workflow run soak.yml -R VilnaCRM-Org/user-service` | `gh run list -R VilnaCRM-Org/user-service --workflow soak.yml --branch main` shows `success` |
-| 6 | Make `release / Release shape` a required check of `main`. It guards `deploy/chart/release.yaml` | a new pull request lists it as required |
+| 3 | Seal the values for `user-service-test`; three of the blobs are for the platform | each value has its blob, and no line says `FAILED` |
+| 4 | Merge the rest of item 1 with these three blobs, and items 2 to 4 | the databases, Kafka, Valkey and the flags are Healthy in test; `pg-role-users`, `kafka-ca` and `valkey-ca` are in `user-service-test` |
+| 5 | Merge one pull request here: the blobs, the Cloudflare account id in place of `<account>` in `values-test.yaml`, and `vilna-service.kafka.enabled: true` ([Switching on Kafka](#switching-on-kafka)) | `python3 scripts/service/platform-readiness.py --env test` passes |
+| 6 | Set the [required checks](repository-settings.md#set-the-required-checks) of `main`, with `release / Release shape` as one more name, and a ruleset `main: history` without any exception that forbids to delete `main` and to force-push it. The check guards `deploy/chart/release.yaml`; it runs with `pull_request_target`, which this repository allows (green runs since 2026-12-27) | a new pull request lists the checks as required and all of them report |
 | 7 | Create the Environment `publish` with `main` as its only branch, before its secrets: GitHub creates a missing Environment without protection | its settings name only `main` |
 | 8 | `gh secret set COSIGN_PRIVATE_KEY --env publish -R VilnaCRM-Org/user-service < <key file>`, then `gh secret set COSIGN_PASSWORD --env publish -R VilnaCRM-Org/user-service`, which asks for the value | `gh secret list --env publish -R VilnaCRM-Org/user-service` lists both names |
-| 9 | Review the whole repository, then `gh variable set USER_SERVICE_PUBLISH_ENABLED -R VilnaCRM-Org/user-service --body true` and merge one more pull request | `publish.yml` is green and names a digest |
-| 10 | Install the App `vilna-release` on this repository, and at once create its five rulesets (`service-release.md`, "Rulesets for the App", with `user-service` in place of `website`) | as a person, `git push origin main:refs/heads/release/test` is refused |
-| 11 | Only now make the packages `user-service` and `charts/user-service` public | `docker pull` of the digest works without a login |
-| 12 | Name the commit of step 9 as the first reviewed commit (item 6) | a run of `Release PR` does not say `has no reviewed first commit` |
-| 13 | Merge `kafka: true` and `deploy.test: true` for the tenant, then start the first release: `gh workflow run release-pr.yml -R VilnaCRM-Org/bootstrap-infrastructure -f service=user-service` | the Jobs `migrate`, `smoke` and `schemathesis` pass. `k6-smoke` **fails this once**, because its OAuth client cannot exist before the tables do |
-| 14 | Create that client in the database of test and sync again | `k6-smoke` passes |
+| 9 | Have a green run of `soak.yml` on `main` that is at most 14 days old: `gh workflow run soak.yml -R VilnaCRM-Org/user-service` | `gh run list -R VilnaCRM-Org/user-service --workflow soak.yml --branch main` shows `success` |
+| 10 | Review the whole repository, then `gh variable set USER_SERVICE_PUBLISH_ENABLED -R VilnaCRM-Org/user-service --body true` and merge one more pull request | `publish.yml` is green and names a digest |
+| 11 | Without a break: install the App `vilna-release` on this repository, then create its five rulesets (`service-release.md`, "Rulesets for the App", with `user-service` in place of `website`) | as a person, `git push origin main:refs/heads/release/test` is refused |
+| 12 | Only now make the packages `user-service` and `charts/user-service` public | `docker pull` of the digest works without a login |
+| 13 | Name the commit of step 10 as the first reviewed commit (item 6) | a run of `Release PR` does not say `has no reviewed first commit` |
+| 14 | Merge `kafka: true` and `deploy.test: true` for the tenant (item 5) and its metrics (item 8), then start the first release: `gh workflow run release-pr.yml -R VilnaCRM-Org/bootstrap-infrastructure -f service=user-service` | the Jobs `migrate`, `smoke` and `schemathesis` pass. `k6-smoke` **fails this once**, because its OAuth client cannot exist before the tables do |
+| 15 | Create that client in the database of test and sync again | `k6-smoke` passes |
 
-The client of step 14 has at most 32 characters in its identifier (a UUID with dashes is too long). The identifier and the secret are the two values sealed under `sealedSecrets.smokeClient`; the table takes the SHA-256 of the secret in lower-case hexadecimal, never the secret:
+The client of step 15 has at most 32 characters in its identifier (a UUID with dashes is too long). The identifier and the secret are the two values sealed under `sealedSecrets.smokeClient`; the table takes the SHA-256 of the secret in lower-case hexadecimal, never the secret:
 
 ```sql
 INSERT INTO oauth2_clients (identifier, name, secret, redirect_uris, grants, scopes, active, allow_plain_text_pkce)
@@ -261,11 +262,12 @@ They follow after a good week in test. Until item 15 of [the list](#what-the-pla
 
 | # | Do | Must be seen |
 | --- | --- | --- |
-| 1 | Merge the same switch-on changes of the platform for production. The databases run PostgreSQL 19 there too, which the add-on refuses for the release 19.0 until `cluster.allowFirstRelease` is `true` | the add-ons are Healthy in production |
+| 1 | Merge the same switch-on changes of the platform for production, in the same order: first Sealed Secrets, then the add-ons that need the blobs of step 4. The databases run PostgreSQL 19 there too, which the add-on refuses for the release 19.0 until `cluster.allowFirstRelease` is `true` | the add-ons are Healthy in production |
 | 2 | Create the Brevo account, verify the domain `vilnacrm.com` and make an SMTP key (`mail-relay.md` of bootstrap-infrastructure) | SPF, DKIM and DMARC pass for a mail from `noreply@vilnacrm.com` |
 | 3 | Create the private R2 bucket `user-service-avatars` with a token of its own | the bucket has no public address |
 | 4 | Seal fresh values for `user-service`, never those of test; put the Cloudflare account id in place of `<account>` and the SMTP login of Brevo in place of `<brevo-login>` in `values-prod.yaml` | `python3 scripts/service/platform-readiness.py --env prod` passes |
-| 5 | Sign the availability record and set `deploy.prod: true` for the tenant | the promotion of the digest that runs in test is offered |
+| 5 | Sign the availability record and promote the digest that runs in test | the branch of the production deploys exists in this repository and names this digest |
+| 6 | Only then set `deploy.prod: true` for the tenant. While that branch is missing, this would stop the updates of every service | the Application `user-service` is Healthy |
 
 `publish.yml` checks the values of test only, because the image goes to test first. The same script checks production in step 4, with the same rules.
 

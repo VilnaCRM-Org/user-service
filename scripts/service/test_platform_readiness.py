@@ -19,7 +19,7 @@ def run(script, values, *arguments, option="--values"):
 
 def values(blob=BLOB, endpoint="https://abc.r2.example"):
     config = {"AVATAR_S3_ENDPOINT": endpoint, "MAIL_SENDER": "noreply@vilna.example"}
-    return {"config": config, "sealedSecrets": {"secret": {"encryptedData": {"APP_SECRET": blob}}}}
+    return {"config": config, "sealedSecrets": {"enabled": True, "secret": {"encryptedData": {"APP_SECRET": blob}}}}
 
 
 class Readiness(unittest.TestCase):
@@ -67,6 +67,11 @@ class Readiness(unittest.TestCase):
                 relay["sealedSecrets"]["secret"]["encryptedData"].update({"SMTP_PASSWORD": password} if password else {})
                 result = run("platform-readiness.py", relay, "--env", "prod")
                 self.assertEqual(result.returncode, status, result.stderr)
+
+    def test_sealed_secrets_must_be_switched_on(self):
+        incomplete = values()
+        incomplete["sealedSecrets"]["enabled"] = False
+        self.assertEqual(run("platform-readiness.py", incomplete, "--env", "prod").returncode, 1)
 
     def test_values_without_sealed_data_are_refused(self):
         self.assertEqual(run("platform-readiness.py", {"config": {}}, "--env", "test").returncode, 1)

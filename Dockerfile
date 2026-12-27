@@ -27,9 +27,10 @@ FROM chef AS cook
 # `build.target` in the configuration of cargo holds for every cargo call below, so all of them write to target/<triple>/.
 ARG BUILDARCH
 ARG TARGETARCH
-# hadolint ignore=DL3008 # build stage only, never shipped: the cross compiler follows the Debian suite of the base image, and an exact version would break the build when the mirror drops it
+# hadolint ignore=DL3008 # build stage only: the cross compiler follows the Debian suite of the base image, and an exact version would break the build when the mirror drops it
 RUN case "${TARGETARCH}" in amd64) arch=x86_64 ;; arm64) arch=aarch64 ;; *) echo "unsupported platform: ${TARGETARCH}" >&2; exit 1 ;; esac \
  && target="${arch}-unknown-linux-gnu" \
+ && echo "${target}" > /rust-target \
  && printf '[build]\ntarget = "%s"\n' "${target}" > "${CARGO_HOME}/config.toml" \
  && if [ "${TARGETARCH}" != "${BUILDARCH}" ]; then \
       apt-get update \
@@ -48,7 +49,8 @@ ARG RELEASE_LTO=fat
 ARG RELEASE_CODEGEN_UNITS=1
 ENV CARGO_PROFILE_RELEASE_LTO=${RELEASE_LTO} \
     CARGO_PROFILE_RELEASE_CODEGEN_UNITS=${RELEASE_CODEGEN_UNITS}
-RUN cargo chef cook --release --locked --package service --recipe-path recipe.json
+# cargo-chef does not read `build.target`: without the option it leaves its dummy libraries in target/<triple>/.
+RUN cargo chef cook --release --locked --package service --recipe-path recipe.json --target "$(cat /rust-target)"
 
 FROM cook AS builder
 # Application layer. `.sqlx/` and `migrations/` arrive with this COPY.

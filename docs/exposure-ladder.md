@@ -16,7 +16,7 @@ The flag is in `deploy/flags/test.yaml`. It is off by default, and the cohort `q
 
 ## Steps
 
-Each step is one pull request that changes `deploy/flags/test.yaml`. `make flags-lint` must pass, and the relay reads the file from `main` every 30 seconds (its setting in pull request 904 of bootstrap-infrastructure).
+Each step is one pull request that changes `deploy/flags/test.yaml`. `make flags-lint` must pass, and the relay reads the file from `main` every 30 seconds (the setting of the add-on `flags`).
 
 The default rule stays off in every step, as the lint demands. The share is a `scheduledRollout` beside it, with a date in the past, and each step replaces the entry of the step before:
 

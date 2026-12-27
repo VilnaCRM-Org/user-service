@@ -61,12 +61,25 @@ The test and production values files carry placeholder blobs for `AVATAR_S3_ACCE
 
 ### Seal all values of an environment
 
-Run the blocks in one shell. The first line is for test; production takes `ns=user-service`, `valkey=valkey`, `kafka=kafka` and its own certificate. Each output line is the name of a value and its sealed blob, which is no secret. The last block also shows the identifier of the smoke client and the SHA-256 of its secret. No secret value is shown, stored in a file or put on a command line.
+Run the blocks in one Bash session; another shell, such as the zsh of macOS, reads a prompt differently. The first block refuses any other shell. Its line with `cert` is for test; production takes `ns=user-service`, `valkey=valkey`, `kafka=kafka` and its own certificate. Each output line is the name of a value and its sealed blob, which is no secret; a line with `FAILED` means that this value must be made again. The last block also shows the identifier of the smoke client and the SHA-256 of its secret. No secret value is shown, stored in a file or put on a command line.
 
 ```bash
+bash
+```
+
+```bash
+[ -n "$BASH_VERSION" ] || exit 1
+set -o pipefail
 cert=sealed-secrets-test.pem ns=user-service-test valkey=valkey-test kafka=kafka-test
 # seal <namespace> <name of the Secret> <name of the value>: reads the value from the standard input
-seal() { printf '%s: %s\n' "$3" "$(kubeseal --raw --scope strict --cert "$cert" --namespace "$1" --name "$2" --from-file=/dev/stdin)"; }
+seal() {
+  local plain blob
+  IFS= read -rd '' plain
+  [ -n "$plain" ] || { echo "$3: FAILED, the value is empty" >&2; return 1; }
+  blob=$(printf '%s' "$plain" | kubeseal --raw --scope strict --cert "$cert" --namespace "$1" --name "$2" --from-file=/dev/stdin) \
+    || { echo "$3: FAILED" >&2; return 1; }
+  printf '%s: %s\n' "$3" "$blob"
+}
 ```
 
 The values that nobody has to know:
@@ -84,7 +97,7 @@ for pair in jwt oauth; do
 done
 ```
 
-The passwords that the platform must know too. The lines that start with the name of an add-on go into its values in bootstrap-infrastructure:
+The passwords that the platform must know too. The two lines `add-on databases` go into the values of that add-on in bootstrap-infrastructure. The line `Secret valkey-acl` is the key `user-service` of the SealedSecret `valkey-acl`, which the person who switches Valkey on creates together with the other keys of it (`valkey.md` of bootstrap-infrastructure):
 
 ```bash
 password=$(openssl rand -hex 32)
@@ -95,10 +108,10 @@ password=$(openssl rand -hex 32)
 printf '%s' "$password" | seal "$kafka" kafka-user-user-service sealedUsers.platform.user-service
 printf '%s' "$password" | seal "$ns" user-service KAFKA_SASL_PASSWORD
 password=$(openssl rand -hex 32)
-printf '%s' "$password" | sha256sum | cut -d ' ' -f 1 | tr -d '\n' | seal "$valkey" valkey-acl 'add-on valkey, key user-service of valkey-acl'
-scheme=rediss host=valkey-0.valkey-test.svc.cluster.local:6379 path=0
-[ "$valkey" = valkey-test ] || { scheme=rediss+sentinel path=valkey; host=valkey-sentinel.valkey.svc.cluster.local:26379; }
-printf '%s://user-service:%s@%s/%s' "$scheme" "$password" "$host" "$path" | seal "$ns" user-service VALKEY_URL
+printf '%s' "$password" | sha256sum | cut -d ' ' -f 1 | tr -d '\n' | seal "$valkey" valkey-acl 'Secret valkey-acl, key user-service'
+scheme=rediss host=valkey-0.valkey-test.svc.cluster.local:6379 store=0
+[ "$valkey" = valkey-test ] || { scheme=rediss+sentinel store=valkey; host=valkey-sentinel.valkey.svc.cluster.local:26379; }
+printf '%s://user-service:%s@%s/%s' "$scheme" "$password" "$host" "$store" | seal "$ns" user-service VALKEY_URL
 unset password
 ```
 

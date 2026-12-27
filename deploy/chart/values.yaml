@@ -571,7 +571,7 @@ networkPolicy:
     gateway:
       namespaceSelector:
         matchLabels:
-          kubernetes.io/metadata.name: gateway
+          kubernetes.io/metadata.name: api-gateway
       podSelector:
     # Prometheus scrapes /metrics on managementPort.
     prometheus:
