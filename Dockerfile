@@ -3,7 +3,9 @@
 #         cook -> fixtures-build -> fixtures                          (seed image of the Schemathesis run, never shipped)
 #         base -> dev                                                 (development image)
 # The tag of this image is the toolchain version: it equals rust-toolchain.toml and rust-version (G31 rule (c)).
-FROM rust:1.100.1-slim-trixie@sha256:391b75c3f92c9be38199a8c5b93a4e05394f1b33e288aac99f327706f918a578 AS base
+# The compiler always runs on the platform of the builder, also for an image of another platform (stage cook): emulated, the
+# arm64 build does not end within the 60 minutes of the publish workflow (docs/platform.md).
+FROM --platform=$BUILDPLATFORM rust:1.100.1-slim-trixie@sha256:391b75c3f92c9be38199a8c5b93a4e05394f1b33e288aac99f327706f918a578 AS base
 WORKDIR /app
 ENV CARGO_TERM_COLOR=always \
     CARGO_NET_RETRY=10 \
@@ -21,6 +23,21 @@ COPY . .
 RUN cargo chef prepare --recipe-path recipe.json
 
 FROM chef AS cook
+# The Rust target of the image. For another platform than that of the builder it also installs the C cross compiler.
+# `build.target` in the configuration of cargo holds for every cargo call below, so all of them write to target/<triple>/.
+ARG BUILDARCH
+ARG TARGETARCH
+# hadolint ignore=DL3008 # build stage only, never shipped: the cross compiler follows the Debian suite of the base image, and an exact version would break the build when the mirror drops it
+RUN case "${TARGETARCH}" in amd64) arch=x86_64 ;; arm64) arch=aarch64 ;; *) echo "unsupported platform: ${TARGETARCH}" >&2; exit 1 ;; esac \
+ && target="${arch}-unknown-linux-gnu" \
+ && printf '[build]\ntarget = "%s"\n' "${target}" > "${CARGO_HOME}/config.toml" \
+ && if [ "${TARGETARCH}" != "${BUILDARCH}" ]; then \
+      apt-get update \
+      && apt-get install -y --no-install-recommends "crossbuild-essential-${TARGETARCH}" \
+      && rm -rf /var/lib/apt/lists/* \
+      && rustup target add "${target}" \
+      && printf '[target.%s]\nlinker = "%s-linux-gnu-gcc"\n' "${target}" "${arch}" >> "${CARGO_HOME}/config.toml"; \
+    fi
 COPY --from=planner /app/recipe.json recipe.json
 # Dependency layer: rebuilt only when a manifest or Cargo.lock changes. The production and the fixtures build both
 # start here, so they run side by side in CI and share this layer.
@@ -37,7 +54,7 @@ FROM cook AS builder
 # Application layer. `.sqlx/` and `migrations/` arrive with this COPY.
 COPY . .
 RUN cargo build --release --locked --package service --bin service \
- && install -D target/release/service /out/service
+ && install -D target/*/release/service /out/service
 
 FROM base AS dev
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
@@ -74,7 +91,7 @@ CMD ["watchexec", "--restart", "--stop-signal", "SIGTERM", "--watch", "crates", 
 FROM cook AS fixtures-build
 COPY . .
 RUN cargo build --release --locked --package service --bin service --features test-fixtures \
- && install -D target/release/service /out/service
+ && install -D target/*/release/service /out/service
 
 FROM gcr.io/distroless/cc-debian13:nonroot@sha256:147226966a55b5d45e282d5c504872f2b0abcc2ef2a3a7eba44f8e175f872bdd AS fixtures
 COPY --from=fixtures-build --chown=0:0 --chmod=0555 /out/service /app/service

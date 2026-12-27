@@ -18,7 +18,8 @@ def run(script, values, *arguments, option="--values"):
 
 
 def values(blob=BLOB, endpoint="https://abc.r2.example"):
-    return {"config": {"AVATAR_S3_ENDPOINT": endpoint}, "sealedSecrets": {"secret": {"encryptedData": {"APP_SECRET": blob}}}}
+    config = {"AVATAR_S3_ENDPOINT": endpoint, "MAIL_SENDER": "noreply@vilna.example"}
+    return {"config": config, "sealedSecrets": {"secret": {"encryptedData": {"APP_SECRET": blob}}}}
 
 
 class Readiness(unittest.TestCase):
@@ -50,6 +51,22 @@ class Readiness(unittest.TestCase):
 
     def test_a_setting_with_a_placeholder_is_refused(self):
         self.assertEqual(self.check(endpoint="https://<account>.r2.example").returncode, 1)
+
+    def test_the_sender_of_the_mails_must_be_set(self):
+        incomplete = values()
+        del incomplete["config"]["MAIL_SENDER"]
+        result = run("platform-readiness.py", incomplete, "--env", "prod")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("MAIL_SENDER", result.stderr)
+
+    def test_the_relay_needs_the_user_name_and_the_password_or_neither(self):
+        for user, password, status in (("login", BLOB, 0), ("login", None, 1), (None, BLOB, 1), (None, None, 0)):
+            with self.subTest(user=user, password=bool(password)):
+                relay = values()
+                relay["config"].update({"SMTP_USERNAME": user} if user else {})
+                relay["sealedSecrets"]["secret"]["encryptedData"].update({"SMTP_PASSWORD": password} if password else {})
+                result = run("platform-readiness.py", relay, "--env", "prod")
+                self.assertEqual(result.returncode, status, result.stderr)
 
     def test_values_without_sealed_data_are_refused(self):
         self.assertEqual(run("platform-readiness.py", {"config": {}}, "--env", "test").returncode, 1)

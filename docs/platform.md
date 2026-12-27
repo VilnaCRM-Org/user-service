@@ -1,6 +1,6 @@
 # The service on the VilnaCRM platform
 
-What the k3s platform of `VilnaCRM-Org/bootstrap-infrastructure` accepts, how the chart in `deploy/chart/` meets it, and what must exist before the first serve in the test cluster (epic E14, issue 573). The comparison was made on 2026-12-25 with bootstrap-infrastructure at commit `caf8b9e9f6796e8dcf684f681eb6f73360b67bdc` and with the pull requests [902](https://github.com/VilnaCRM-Org/bootstrap-infrastructure/pull/902) (Kafka, Valkey), [904](https://github.com/VilnaCRM-Org/bootstrap-infrastructure/pull/904) (flags), [905](https://github.com/VilnaCRM-Org/bootstrap-infrastructure/pull/905) (databases), [910](https://github.com/VilnaCRM-Org/bootstrap-infrastructure/pull/910) (tenants of the services) and [926](https://github.com/VilnaCRM-Org/bootstrap-infrastructure/pull/926) (suites after a deploy). Since then the chart moved to the library chart `vilna-service` 0.9.1, and the add-ons came to `main` (v0.83.0): Kafka and Valkey with 902, the databases with 905, the flags and observability with [924](https://github.com/VilnaCRM-Org/bootstrap-infrastructure/pull/924). Kafka, Valkey, the databases and the flags are switched off in test and prod.
+What the k3s platform of `VilnaCRM-Org/bootstrap-infrastructure` accepts, how the chart in `deploy/chart/` meets it, and what must exist before the first serve in the test cluster (epic E14, issue 573). The comparison was last made on 2026-12-27 with bootstrap-infrastructure at v0.84.0 (commit `537ec850e54998a12e8a98cfef8a37f98b21268d`) and the library chart `vilna-service` 0.12.0. That commit holds the pull requests [902](https://github.com/VilnaCRM-Org/bootstrap-infrastructure/pull/902) (Kafka, Valkey), [904](https://github.com/VilnaCRM-Org/bootstrap-infrastructure/pull/904) (flags), [905](https://github.com/VilnaCRM-Org/bootstrap-infrastructure/pull/905) (databases), [910](https://github.com/VilnaCRM-Org/bootstrap-infrastructure/pull/910) (tenants of the services) and [926](https://github.com/VilnaCRM-Org/bootstrap-infrastructure/pull/926) (suites after a deploy). Kafka, Valkey, the databases, the flags, Sealed Secrets and the mail catcher are switched off in test and prod.
 
 ## Contents
 
@@ -34,7 +34,7 @@ What the k3s platform of `VilnaCRM-Org/bootstrap-infrastructure` accepts, how th
 | S14.11 Dump and import rehearsal | outdated (greenfield) | nothing |
 | S14.12 Exposure ladder | runbook written: [exposure-ladder.md](exposure-ladder.md) | the rehearsal needs a running cluster and a caller that reads the flag |
 | S14.13 Dark promotion, budgets, egress | done as far as code can: the soak runs weekly and fails above 80 % of the smaller memory limit of test and production; `publish.yml` publishes nothing without a green soak of the last 14 days and green checks of the commit. **Open:** an unsigned availability record stops a flag step above 5 %, but not a dark promotion to production (item 15 of [the list](#what-the-platform-still-has-to-add)) | the promotion, and the egress proof of the gate Jobs ([Egress](#egress)), need a running cluster |
-| S14.14 Post-deploy gate | done as far as code can: the gate Jobs in the cluster, `make test-deployed-smoke` and `make test-deployed-schemathesis` against the public address, `GET /version.json`, and the caller as a [prepared file](#prepared-files) | the caller needs the reusable workflow of pull request 926 on `main`, and the owner applies the prepared change of a protected file |
+| S14.14 Post-deploy gate | done as far as code can: the gate Jobs in the cluster, `make test-deployed-smoke` and `make test-deployed-schemathesis` against the public address, `GET /version.json`, and the caller as a [prepared file](#prepared-files) | the owner applies the prepared change of a protected file; the first deploy does not need it |
 | S14.15 Operability pack | done: alerts and runbooks for failed sign-ins, lockouts and slow token endpoints | three alerts wait for metrics of the platform ([Observability](#observability)) |
 | S14.16 Valkey lost | done by the rewrite | nothing |
 | S14.17 Redrive and dead letters | done by the rewrite; a test now proves that a redriven event is applied once | nothing |
@@ -54,34 +54,33 @@ What the k3s platform of `VilnaCRM-Org/bootstrap-infrastructure` accepts, how th
 | Quota, size `small` | test: 500m CPU, 512Mi requested, 1Gi limit, 10 pods; prod: 1 CPU, 1Gi, 2Gi, 20 pods | the peak during a canary with one Job, in test 300m, 352Mi, 1024Mi (all of the limit quota) and 5 pods; in prod 525m, 768Mi, 1920Mi and 8 pods (`scripts/service/platform-chart-check.py`). The surge pod of a worker is not in these numbers: when it does not fit beside a canary, it waits for the canary to end |
 | Priority | `vilna-test`; in prod `vilna-prod` and `vilna-batch` | the same |
 | Commit of the running release | `https://<host>/version.json` with `Cache-Control: no-store` | `GET /version.json` answers `{"commit":"<40 hexadecimal digits>"}`, without a token and without any dependency; the image build sets it (`COMMIT_SHA`) |
-| Metrics | scraped on ports 9090 and 9091 | ServiceMonitors for web and workers, no PodMonitor |
-| Admission | the offline checker `platform_chart_admission.py` | no finding except `AD005` for the `SealedSecret` objects: the offline checker admits no such kind yet. The sealed values need it, so `platform-chart-check.py` accepts this one finding and no other |
+| Metrics | scraped on ports 9090 and 9091; a scrape must not follow a redirect | ServiceMonitors for web and workers with `followRedirects: false`, no PodMonitor |
+| Admission | the offline checker `platform_chart_admission.py` | no finding; `platform-chart-check.py` fails on every one |
 
 `make helm-test` repeats the comparison: it renders both environments as Argo CD does and runs the admission checker of the pinned commit.
 
 ## Prerequisites before the first serve
 
-Everything below is for the test cluster. Nothing of it exists today. The chart is written against these names; where the platform picks another one, change `values-test.yaml`.
+Everything below is for the test cluster. The code of the platform is on `main`, but nothing of it runs today unless a row says so. The chart is written against these names; where the platform picks another one, change `values-test.yaml`.
 
 ### Tenant
 
 | Item | Value |
 | --- | --- |
-| Tenant entry | `name: user-service`, `size: small`, `kafka: true`, `gateway: false`; the catalogue refuses `kafka: true` (TN001) until pull request 902 is switched on |
+| Tenant entry | `name: user-service`, `size: small`, `gateway: false`. It is on `main` with `kafka: false`; the catalogue refuses `kafka: true` (TN001) until item 2 of [the list](#what-the-platform-still-has-to-add) is done |
 | Ingress | from the API gateway to port 8080 |
 | Scrape ports | 9090 and 9091 |
-| Egress classes | `databases`, `kafka`, `valkey`, `flags`, `external` and a new class `mail` for the mail catcher |
-| Deploy switch | `deploy.test: true` in the tenant entry, so that the ApplicationSet creates `user-service-test`; the platform refuses it (TN016) until its admission policies enforce |
-| Sealed Secrets | `user-service-test` in `additionalNamespaces` of the add-on and its Role and RoleBinding in `platform/rbac/sealed-secrets.yaml`; without them no `SealedSecret` here is ever unsealed |
-| Offline checker | `SealedSecret` as an admitted kind (`AD005` today) |
-| Observability | the namespace in the watched namespaces, the targets and the RBAC of the observability add-on |
-| Admission | the image `docker.io/schemathesis/schemathesis@sha256:ddf8b3c9e0b3ee7edfa65dad4d0c0e05c53fb5d92f99db379d40da01883474c7` in the list of service images (the k6 image is admitted already) |
+| Egress classes | `databases`, `kafka`, `valkey`, `flags`, `external` and `mail`: all are in the tenant entry |
+| Deploy switch | `deploy.test: true` in the tenant entry, so that the ApplicationSet creates `user-service-test`; it is `false` today |
+| Sealed Secrets | the add-on in test. Its rights in `user-service-test` are on `main` |
+| Observability | the namespace in the watched namespaces, the targets and the RBAC of the observability add-on (item 8) |
+| Admission | nothing: the images of the k6 and the Schemathesis Jobs and the CronJob `user-service-reap` are admitted |
 
 ### Database
 
 | Item | Value |
 | --- | --- |
-| Cluster | CloudNativePG `pg` in the namespace `databases`, which has this name in both environments, PostgreSQL 19 |
+| Cluster | CloudNativePG `pg` in the namespace `databases`, which has this name in both environments, PostgreSQL 19: 19.0 today, and later minor versions of 19 without a change here |
 | Database and login | `users`, owned by the login `users` |
 | Pooler | `pg-pooler.databases.svc:5432` with `sslmode=require`: this address goes into the sealed `DATABASE_URL`. PgBouncer 1.21 or later in transaction mode, `max_prepared_statements` 200 (at least 100), and `track_extra_parameters` with `statement_timeout`, `lock_timeout` and `idle_in_transaction_session_timeout`: without it the service runs **without these limits and gets no error**, because CloudNativePG lets the pooler ignore unknown `options` ([operations.md](operations.md#pooler-parameters)) |
 | Direct service | `pg-rw.databases.svc:5432` with `sslmode=require`, for the migrate Job only |
@@ -128,7 +127,7 @@ The user `user-service` of the service `valkey-acl` in `docker-compose.yml` has 
 
 ### Observability
 
-The alerts below need metrics of kube-state-metrics with the plain labels `namespace` and `pod`. Pull request 910 brings all of them, for each namespace that `workloads` names (item 8 of [the list](#what-the-platform-still-has-to-add)). Until then these alerts never fire:
+The alerts below need metrics of kube-state-metrics with the plain labels `namespace` and `pod`. The platform copies all of them for each namespace that `workloads` names (item 8 of [the list](#what-the-platform-still-has-to-add)). Until then these alerts never fire:
 
 | Alert | Metrics |
 | --- | --- |
@@ -154,29 +153,28 @@ Each class of the network policies is proven by a request that cannot succeed wi
 
 ## What the platform still has to add
 
-This is the whole list, measured against the pull requests named above. What they bring already is not repeated.
+This is the whole list, measured against v0.84.0. What is there already is not repeated, and the number of a finished item is not used again.
 
 | # | Open item | Where | Needed for |
 | --- | --- | --- | --- |
-| 1 | Switch on the add-ons `databases`, `kafka`, `valkey` and `flags` in test, and merge 910 | bootstrap-infrastructure | the first serve |
-| 2 | Lift TN001 and create the second Application `user-service-test-kafka`, which installs `deploy/chart` into `kafka-test` with the release name `user-service` | after 902 | topics and rights |
-| 3 | The certificate of the Kafka authority in `authorities.kafka` of `platform/tenancy/values.yaml` | after 902 | the start of a pod |
-| 4 | The certificate of the Valkey authority in `authorities.valkey` of the same file | after 902 | the start of a pod |
+| 1 | Switch on, in this order, Sealed Secrets, `argo-rollouts-user-service` and `mail-test`, then `databases`, `kafka`, `valkey` and `flags` in test | bootstrap-infrastructure, the order in its document `backend-launch.md` | the first serve |
+| 2 | Let the policy `vilna-kafka-tenant` admit the rights of Sealed Secrets, lift TN001 and create the second Application `user-service-test-kafka`, which installs `deploy/chart` into `kafka-test` with the release name `user-service` | bootstrap-infrastructure | topics and rights |
+| 3 | The certificate of the Kafka authority in `authorities.kafka` of `platform/tenancy/values.yaml` | tenancy; empty today | the start of a pod |
+| 4 | The certificate of the Valkey authority in `authorities.valkey` of the same file | tenancy; empty today | the start of a pod |
 | 5 | `kafka: true` and `deploy.test: true` in the tenant entry | tenancy | the first serve |
-| 6 | The first reviewed commit in `BASELINES` and the mergers in `MERGERS` (file `_release_origin.py`) | release scripts | a release record |
-| 7 | `user-service` in `SITES` (file `_site_probe.py`), with `api.vilnacrmtest.com` and `api.vilnacrm.com` | 926 | the suites after a deploy, the promotion |
-| 8 | The metrics of the service: `user-service-test` in `workloads`, `watch`, `victoria-metrics-operator.watchNamespaces` and `targets` (ports 9090 and 9091), and `argo-rollouts-user-service` in `metrics.clients` (and with port 8090 in `targets`, for the metrics of the controller itself). `clients` replaces the list of the base values, so it repeats the entries that are there | the add-on `observability`, after 910 | the canary, whose analysis reads the metrics; the alerts |
-| 9 | Access of a test namespace to the relay: `shared: true` in the class `flags`, in `platform/tenancy/values.yaml` and in `_networkpolicy.tpl` of the library chart, with a release of that chart | described in 904, not in its code | the callers of the flag |
-| 10 | `deploy/flags/<env>.yaml` of this repository in `retriever.sources`, and a token for the relay that reads this repository too | the add-on `flags`, which came with 924; the token is made by the owner | the exposure ladder |
+| 6 | The first reviewed commit in `BASELINES` and the merger in `MERGERS` (file `_release_origin.py`). The owner decided: the commit of `main` that switches the publishing on, after a review of the whole repository, and `@Kravalg` alone | release scripts | a release record |
+| 7 | `user-service` in `SITES` (file `_site_probe.py`), with `api.vilnacrmtest.com` and `api.vilnacrm.com` | the probe scripts | the suites after a deploy, the promotion |
+| 8 | The metrics of the service: `user-service-test` in `workloads`, `watch`, `victoria-metrics-operator.watchNamespaces` and `targets` (ports 9090 and 9091), and `argo-rollouts-user-service` in `metrics.clients` (and with port 8090 in `targets`, for the metrics of the controller itself). `clients` replaces the list of the base values, so it repeats the entries that are there | the add-on `observability`; the lines are ready in the values `backend.yaml` of its chart tests | the canary, whose analysis reads the metrics; the alerts |
+| 9 | Access of a test namespace to the relay: `shared: true` in the class `flags`, in `platform/tenancy/values.yaml` and in `_networkpolicy.tpl` of the library chart, with a release of that chart | not on `main` yet; part of the switch-on of the flags | the callers of the flag |
+| 10 | `deploy/flags/<env>.yaml` of this repository in `retriever.sources`, and a token for the relay that reads this repository too | the add-on `flags`; the token is made by the owner | the exposure ladder |
 | 11 | The routes of `deploy/routes/user-service.json` and an anonymous, uncached `GET /version.json`, on the host `api` | api-gateway-service and the edge | public traffic, item 7 |
 | 12 | A pass at Cloudflare for the runners of GitHub to the host `api`, which answered them with 403 on 2026-12-23 | the edge | the suites after a deploy |
-| 13 | The commit status of the suites (`deploy` / `verify`): the permission "Commit statuses: write" of the release App, then the variable `DEPLOY_STATUS_ENABLED` | 926 and the owner | S14.14 |
-| 14 | `user-service` in the variable `DEPLOYED_VERIFY_REQUIRED`, after a few green runs. Without it a red suite stops no promotion | 926 and the owner | S14.14, production |
+| 13 | The commit status of the suites (`deploy` / `verify`): the permission "Commit statuses: write" of the release App, then the variable `DEPLOY_STATUS_ENABLED` | the owner | S14.14 |
+| 14 | `user-service` in the variable `DEPLOYED_VERIFY_REQUIRED`, after a few green runs. Without it a red suite stops no promotion | the owner | S14.14, production |
 | 15 | `promote.yml` and `service-rollback.yml` for `user-service`; both offer only `website` and `crm`. The promotion also refuses while the availability record of the service is not signed: nothing checks that today | release scripts | S14.13, production |
-| 16 | More than 100 MB for Valkey before a second service uses it | 902 | the second service |
-| 17 | An exception of the policy `vilna-tenancy-load-cronjobs` for the CronJob `user-service-reap` (its name, its schedule, `concurrencyPolicy: Forbid`, only in the two namespaces of the service). The policy also checks the image, arguments, account, volumes, variables and labels of a CronJob, so the exception covers these rules too. Today the policy refuses it, so **the first sync fails** | proposed in the text of 910, waits for the owner | the first serve |
+| 16 | More than 100 MB for Valkey before a second service uses it | the add-on `valkey` | the second service |
 | 18 | An archive of the audit log for 400 days | planned nowhere | S14.18 in production |
-| 19 | The commit of v0.83.0 (`036cfaf8e260906fcd76efee54c4fb06645e1bb3`), which signs the images of this service, in `platform/signing/workflow-commits.txt`, and `user-service` with that commit in the values of `policy-controller` | bootstrap-infrastructure | before the signature policy is set to `enforce`; it is off today |
+| 19 | The commit of v0.84.0 (`537ec850e54998a12e8a98cfef8a37f98b21268d`), which signs the images of this service, in `platform/signing/workflow-commits.txt` and in `workflowCommits` of `policy-controller`. Only the commit of an older version is there | bootstrap-infrastructure | before the signature policy is set to `enforce`; it is off today |
 
 The bucket `user-service-avatars-test` with its token, the sealed values, the Environment `publish` and the OAuth client of the gate are steps of the owner ([Order of the first deploy](#order-of-the-first-deploy)).
 
@@ -186,7 +184,7 @@ The folder `deploy/platform-activation/` holds what cannot be active yet. `make 
 
 | File | Waits for | How to switch it on |
 | --- | --- | --- |
-| `deployed-verify.patch` | the reusable workflow of pull request 926 on `main` of bootstrap-infrastructure | replace both `<COMMIT>` by one full commit of its `main`, `git apply` the patch and delete it. It changes the protected file `scripts/check-invariants.sh`, so the pull request needs the label `approved-config-change`. Last, set the variable `DEPLOYED_VERIFY_ENABLED` to `true` |
+| `deployed-verify.patch` | the owner; the reusable workflow is on `main` of bootstrap-infrastructure | replace both `<COMMIT>` by one full commit of its `main`, `git apply` the patch and delete it. It changes the protected file `scripts/check-invariants.sh`, so the pull request needs the label `approved-config-change`. Last, set the variable `DEPLOYED_VERIFY_ENABLED` to `true` |
 
 The suites after a deploy hold no secret, so they cover readiness, the refusals of the sign-in and token endpoints, and the `GET` operations. Registration, mail and sign-in with a real account stay in the gate Jobs in the cluster, where the mail catcher is reachable.
 
@@ -204,7 +202,7 @@ For one environment, first `values-test.yaml` and later `values-prod.yaml`:
 
 ## Workflow callers
 
-Two workflows call the shared workflows of bootstrap-infrastructure, pinned to the commit of v0.83.0.
+Two workflows call the shared workflows of bootstrap-infrastructure, pinned to the commit of v0.84.0.
 
 | File | What it does | When |
 | --- | --- | --- |
@@ -215,40 +213,69 @@ GitHub refuses `timeout-minutes` and `environment:` in a job that calls a workfl
 
 A full SHA does not prove that a commit belongs to the organisation. Who approves a new pin checks that the commit is on `main` or a release tag of bootstrap-infrastructure.
 
-`publish.yml` starts with `scripts/service/platform-readiness.py`, which refuses to publish while `values-test.yaml` holds a placeholder. `publish.yml` then refuses without a green run of `soak.yml` on `main` that is at most 14 days old and covers every scenario (`scripts/service/soak-check.py`), and waits in two jobs, 80 minutes at most, until every required check of the commit is green (`scripts/service/release-ci-check.py`, as `release-image.yml` does). `release-image.yml` publishes on tags today; when `publish.yml` is switched on, one of the two should go.
+`publish.yml` starts with `scripts/service/platform-readiness.py`, which refuses to publish while `values-test.yaml` holds a placeholder, has no sender for the mails, or names a user of the mail relay without a password. `publish.yml` then refuses without a green run of `soak.yml` on `main` that is at most 14 days old and covers every scenario (`scripts/service/soak-check.py`), and waits in two jobs, 80 minutes at most, until every required check of the commit is green (`scripts/service/release-ci-check.py`, as `release-image.yml` does). `release-image.yml` publishes on tags today; when `publish.yml` is switched on, one of the two should go.
 
 ## Differences from the texts of the epic
 
-- `promote.yml` and `service-rollback.yml` of bootstrap-infrastructure offer only `website` and `crm`. Pull request 910 adds this service to `release-pr.yml`, so a release can be recorded after it, but not promoted yet (item 15 of [the list](#what-the-platform-still-has-to-add)).
-- The release check on `main` of bootstrap-infrastructure lets the version bot change only `CHANGELOG.md` and the version in `package.json`. The bot of this repository changes `CHANGELOG.md`, `Cargo.toml` and `Cargo.lock`, which only pull request 910 accepts: without it **the first version commit after the baseline blocks every later release**.
+- `promote.yml` and `service-rollback.yml` of bootstrap-infrastructure offer only `website` and `crm`. `release-pr.yml` serves this service, so a release can be recorded, but not promoted yet (item 15 of [the list](#what-the-platform-still-has-to-add)).
 - The sealed values are in the values files, not in a folder of their own as in website, because the chart checks there that none is missing or in plain text.
 - The outbox relay and the mail relay share one Deployment with two containers, as the rewrite decided. The consumer has its own.
 - The canary is judged by metrics, because the admission policy refuses a k6 Job of the Rollouts controller. The k6 and Schemathesis Jobs run after the sync.
-- The image is built for arm64 under emulation by the org workflow. A full Rust build may come near its limit of 60 minutes; this was not measured.
+- The org workflow builds the images for amd64 and arm64 in one job of at most 60 minutes and emulates arm64. Measured on 2026-12-27 on 4 CPUs without publishing: the first of three compile steps took 1,333 s emulated and 84 s natively, so the whole build would take hours. So the compiler of the `Dockerfile` always runs on the platform of the builder and cross-compiles: both images together took 15 minutes.
 
 ## Order of the first deploy
 
-1. The platform provides the prerequisites above.
-2. The owner seals the values and replaces `<account>` ([secrets.md](secrets.md#sealing-a-value)). `python3 scripts/service/platform-readiness.py --env test` must pass.
-3. The owner creates the Environment `publish` (only `main`) with `COSIGN_PRIVATE_KEY` and `COSIGN_PASSWORD`, and only then sets the variable `USER_SERVICE_PUBLISH_ENABLED` to `true`: GitHub creates a missing Environment without protection.
-4. The next merge to `main` publishes a digest. Then the owner, in this order: creates the rulesets for the App (its release branches, the branch of the production deploys and the production tags, as its document `service-release.md` lists them) and makes `release / Release shape` a required check of `main`, which guards `deploy/chart/release.yaml`; installs the App `vilna-release` on this repository; makes the two new packages, image and chart, public. The launch guide of pull request 910 has these steps (step 6).
-5. The release App records it in `deploy/chart/release.yaml`, and Argo CD deploys it.
-6. The migrate Job runs, the pods start and the gate Jobs run. The first start records the fingerprints of the keys. The Jobs `smoke` and `schemathesis` pass; `k6-smoke` **fails this once**, because its OAuth client cannot exist before the tables do.
-7. A maintainer creates that client in the database of test and syncs again. The identifier has at most 32 characters (a UUID with dashes is too long). The identifier and the secret are the two values sealed under `sealedSecrets.smokeClient`; the table takes the SHA-256 of the secret in lower-case hexadecimal, never the secret:
+### Steps of the owner for test
 
-   ```sql
-   INSERT INTO oauth2_clients (identifier, name, secret, redirect_uris, grants, scopes, active, allow_plain_text_pkce)
-   VALUES ('<client-id>', 'Smoke test', '<sha256-of-client-secret>', '[]', '["client_credentials"]', '["email"]', TRUE, FALSE);
-   ```
+One line is one step, in this order. Every secret value is read from the standard input or made by a command that does not show it; [Seal all values of an environment](secrets.md#seal-all-values-of-an-environment) has the commands.
+
+| # | Do | Must be seen |
+| --- | --- | --- |
+| 1 | Merge the switch-on changes of the platform, items 1 to 5 of [the list](#what-the-platform-still-has-to-add), as its document `backend-launch.md` orders them | Sealed Secrets, Kafka, Valkey, the databases and the mail catcher are Healthy in test |
+| 2 | Create the private R2 bucket `user-service-avatars-test` in Cloudflare, and an R2 token with "Object Read & Write" for this bucket only | the bucket has no public address |
+| 3 | Seal the values for `user-service-test` and put the Cloudflare account id in place of `<account>` in `values-test.yaml` | `python3 scripts/service/platform-readiness.py --env test` passes |
+| 4 | In the pull request of step 3 also set `vilna-service.kafka.enabled` to `true` ([Switching on Kafka](#switching-on-kafka)) and merge it | the checks are green |
+| 5 | Have a green run of `soak.yml` on `main` that is at most 14 days old: `gh workflow run soak.yml -R VilnaCRM-Org/user-service` | `gh run list -R VilnaCRM-Org/user-service --workflow soak.yml --branch main` shows `success` |
+| 6 | Make `release / Release shape` a required check of `main`. It guards `deploy/chart/release.yaml` | a new pull request lists it as required |
+| 7 | Create the Environment `publish` with `main` as its only branch, before its secrets: GitHub creates a missing Environment without protection | its settings name only `main` |
+| 8 | `gh secret set COSIGN_PRIVATE_KEY --env publish -R VilnaCRM-Org/user-service < <key file>`, then `gh secret set COSIGN_PASSWORD --env publish -R VilnaCRM-Org/user-service`, which asks for the value | `gh secret list --env publish -R VilnaCRM-Org/user-service` lists both names |
+| 9 | Review the whole repository, then `gh variable set USER_SERVICE_PUBLISH_ENABLED -R VilnaCRM-Org/user-service --body true` and merge one more pull request | `publish.yml` is green and names a digest |
+| 10 | Install the App `vilna-release` on this repository, and at once create its five rulesets (`service-release.md`, "Rulesets for the App", with `user-service` in place of `website`) | as a person, `git push origin main:refs/heads/release/test` is refused |
+| 11 | Only now make the packages `user-service` and `charts/user-service` public | `docker pull` of the digest works without a login |
+| 12 | Name the commit of step 9 as the first reviewed commit (item 6) | a run of `Release PR` does not say `has no reviewed first commit` |
+| 13 | Merge `kafka: true` and `deploy.test: true` for the tenant, then start the first release: `gh workflow run release-pr.yml -R VilnaCRM-Org/bootstrap-infrastructure -f service=user-service` | the Jobs `migrate`, `smoke` and `schemathesis` pass. `k6-smoke` **fails this once**, because its OAuth client cannot exist before the tables do |
+| 14 | Create that client in the database of test and sync again | `k6-smoke` passes |
+
+The client of step 14 has at most 32 characters in its identifier (a UUID with dashes is too long). The identifier and the secret are the two values sealed under `sealedSecrets.smokeClient`; the table takes the SHA-256 of the secret in lower-case hexadecimal, never the secret:
+
+```sql
+INSERT INTO oauth2_clients (identifier, name, secret, redirect_uris, grants, scopes, active, allow_plain_text_pkce)
+VALUES ('<client-id>', 'Smoke test', '<sha256-of-client-secret>', '[]', '["client_credentials"]', '["email"]', TRUE, FALSE);
+```
+
+The first start records the fingerprints of the keys, and a later start with other keys is refused ([Key change detection](secrets.md#key-change-detection)).
+
+### Steps of the owner for production
+
+They follow after a good week in test. Until item 15 of [the list](#what-the-platform-still-has-to-add) is done, nothing can be promoted, so production waits for the platform.
+
+| # | Do | Must be seen |
+| --- | --- | --- |
+| 1 | Merge the same switch-on changes of the platform for production. The databases run PostgreSQL 19 there too, which the add-on refuses for the release 19.0 until `cluster.allowFirstRelease` is `true` | the add-ons are Healthy in production |
+| 2 | Create the Brevo account, verify the domain `vilnacrm.com` and make an SMTP key (`mail-relay.md` of bootstrap-infrastructure) | SPF, DKIM and DMARC pass for a mail from `noreply@vilnacrm.com` |
+| 3 | Create the private R2 bucket `user-service-avatars` with a token of its own | the bucket has no public address |
+| 4 | Seal fresh values for `user-service`, never those of test; put the Cloudflare account id in place of `<account>` and the SMTP login of Brevo in place of `<brevo-login>` in `values-prod.yaml` | `python3 scripts/service/platform-readiness.py --env prod` passes |
+| 5 | Sign the availability record and set `deploy.prod: true` for the tenant | the promotion of the digest that runs in test is offered |
+
+`publish.yml` checks the values of test only, because the image goes to test first. The same script checks production in step 4, with the same rules.
 
 ## Decisions for the owner
 
 | Decision | Recommendation |
 | --- | --- |
-| May the CronJob `user-service-reap` run (item 17)? | yes, exactly this one. It deletes expired rows every five minutes in one short process; the other way is a loop in one of the workers, which is new code in a pod that must do something else |
 | Does a dark promotion to production need the signed availability record, as S14.13 says? | yes, checked by `promote.yml` (item 15): the service then runs in production, also without traffic. Until that check exists, do not promote |
 | Is the free plan of the mail relay (300 mails a day) enough for production? | yes for the start; take a paid plan before the exposure passes 5 %, because a registration, a reset and every changed address send a mail |
 | Which workflow publishes: `publish.yml` or `release-image.yml`? | `publish.yml`; remove `release-image.yml` after its first green run |
 | May a red or old soak stop a release for up to a day? | yes: a run takes hours, but memory above its budget ends in restarts of the pods. The way out is a new green run, not a switch |
 | Who may reach `api.vilnacrmtest.com`? | only requests that pass the access rules of the test environment, with an exception for `/version.json` and the runners of the suites; without the exception the suites cannot run |
-| Is the prepared change of `scripts/check-invariants.sh` accepted? It adds two workflows of the organisation to the list of callable ones, and one job that may write issues | yes, together with pull request 926 |
+| Is the prepared change of `scripts/check-invariants.sh` accepted? It adds two workflows of the organisation to the list of callable ones, and one job that may write issues | yes; the first deploy does not need it |

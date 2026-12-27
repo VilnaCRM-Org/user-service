@@ -41,6 +41,9 @@ tests:
           path: spec.endpoints[0].path
           value: /metrics
       - equal:
+          path: spec.endpoints[0].followRedirects
+          value: false
+      - equal:
           path: spec.namespaceSelector.matchNames
           value: [users]
       - equal:
@@ -147,6 +150,15 @@ tests:
       - equal:
           path: spec.endpoints[2].port
           value: events-metrics
+      - equal:
+          path: spec.endpoints[0].followRedirects
+          value: false
+      - equal:
+          path: spec.endpoints[1].followRedirects
+          value: false
+      - equal:
+          path: spec.endpoints[2].followRedirects
+          value: false
       - equal:
           path: spec.selector.matchExpressions[0].values
           value: [worker-outbox, worker-events]
