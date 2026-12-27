@@ -134,6 +134,9 @@ tests:
       - equal:
           path: data.SMTP_HOST
           value: smtp-relay.brevo.com
+      - matchRegex:
+          path: data.SMTP_USERNAME
+          pattern: ^[^@]+@smtp-brevo\.com$
       - equal:
           path: data.KAFKA_SECURITY_PROTOCOL
           value: sasl_ssl
@@ -166,7 +169,7 @@ tests:
       - notExists:
           path: data.SMTP_PASSWORD
 
-  # The values are set here, because production may start without them (docs/platform.md, "What a dark service may start
+  # The avatar token is set here, because production may start without it (docs/platform.md, "What a dark service may start
   # without").
   - it: takes the object-store and SMTP credentials from the sealed secret
     template: secrets.yaml.txt
@@ -174,7 +177,6 @@ tests:
     set:
       sealedSecrets.secret.encryptedData.AVATAR_S3_ACCESS_KEY_ID: AgPlaceholderReplaceWithKubesealOutput
       sealedSecrets.secret.encryptedData.AVATAR_S3_SECRET_ACCESS_KEY: AgPlaceholderReplaceWithKubesealOutput
-      sealedSecrets.secret.encryptedData.SMTP_PASSWORD: AgPlaceholderReplaceWithKubesealOutput
     asserts:
       - exists:
           path: spec.encryptedData.AVATAR_S3_ACCESS_KEY_ID

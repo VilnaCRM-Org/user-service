@@ -253,17 +253,16 @@ The first start records the fingerprints of the keys, and a later start with oth
 
 ### What a dark service may start without
 
-Without public traffic nobody uploads a picture and nobody registers. `check-config` accepts the values without these parts, and `platform-readiness.py` lets them pass once their placeholders are gone. Both environments start without the token of the avatar bucket, and production without Brevo: their values files hold no line for them.
+Without public traffic nobody uploads a picture and nobody registers. `check-config` accepts the values without these parts, and `platform-readiness.py` lets them pass once their placeholders are gone. Both environments start without the token of the avatar bucket: their values files hold no line for it.
 
 | Left out | How it is added | What does not work until it is there |
 | --- | --- | --- |
 | Avatar bucket and its token, production | seal the token with `--asked-only` and add `AVATAR_S3_ACCESS_KEY_ID` and `AVATAR_S3_SECRET_ACCESS_KEY` to `sealedSecrets.secret.encryptedData`, always both | an upload ends with an error of the storage and stores nothing |
 | Avatar bucket and its token, test | the same two keys, and `AVATAR_STORAGE_DRIVER: s3` in place of `local` (delete `AVATAR_STORAGE_PATH`) | the pod keeps a picture in its memory, so that the gate can upload and delete one. It is gone after a restart, and its link opens nothing. **The way to R2 is not tested in the cluster until then**; the suites of this repository test it against MinIO |
-| Brevo, production | seal the SMTP key with `--asked-only`, add `SMTP_PASSWORD` to `sealedSecrets.secret.encryptedData` and the SMTP login that Brevo shows as `SMTP_USERNAME` to `config`, always both | no mail is sent, so no registration and no password reset can be completed. Add it before the first user |
 | Social sign-in, passkeys for production traffic | nothing to do, both are off | the sign-in with these methods |
 | Public host and routes | nothing to do | every request from outside; the suites after a deploy |
 
-`seal-values.py --asked-only` seals the token and the SMTP key later, without new keys. In test nothing else may be left out: the gate Jobs read mails, sign in as the smoke client and upload a picture.
+`seal-values.py --asked-only` seals the token later, and a new SMTP key of Brevo, without new keys. Without `SMTP_USERNAME` and `SMTP_PASSWORD` no mail is sent, so no registration and no password reset can be completed. In test nothing else may be left out: the gate Jobs read mails, sign in as the smoke client and upload a picture.
 
 ### Steps of the owner for production
 
