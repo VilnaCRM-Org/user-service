@@ -18,7 +18,8 @@ def run(script, values, *arguments, option="--values"):
 
 
 def values(blob=BLOB, endpoint="https://abc.r2.example"):
-    return {"config": {"AVATAR_S3_ENDPOINT": endpoint}, "sealedSecrets": {"secret": {"encryptedData": {"APP_SECRET": blob}}}}
+    config = {"AVATAR_S3_ENDPOINT": endpoint, "MAIL_SENDER": "noreply@vilna.example"}
+    return {"config": config, "sealedSecrets": {"enabled": True, "secret": {"encryptedData": {"APP_SECRET": blob}}}}
 
 
 class Readiness(unittest.TestCase):
@@ -40,8 +41,47 @@ class Readiness(unittest.TestCase):
         self.assertEqual(result.returncode, 1)
         self.assertNotIn("a-plaintext-password", result.stdout + result.stderr)
 
+    def test_the_kafka_password_must_be_sealed_too(self):
+        for blob, status in (("NotSealed" * 8, 1), ("Ag" + "A" * 700, 0)):
+            with self.subTest(status):
+                complete = {**values(), "vilna-service": {"kafka": {"sealedUsers": {"platform": {"user-service": blob}}}}}
+                result = run("platform-readiness.py", complete, "--env", "test")
+                self.assertEqual(result.returncode, status, result.stderr)
+                self.assertNotIn(blob, result.stdout + result.stderr)
+
     def test_a_setting_with_a_placeholder_is_refused(self):
         self.assertEqual(self.check(endpoint="https://<account>.r2.example").returncode, 1)
+
+    def test_the_sender_of_the_mails_must_be_set(self):
+        incomplete = values()
+        del incomplete["config"]["MAIL_SENDER"]
+        result = run("platform-readiness.py", incomplete, "--env", "prod")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("MAIL_SENDER", result.stderr)
+
+    def test_the_public_address_of_the_avatars_must_be_set(self):
+        for address, status in ((None, 1), ("https://<avatar-host>", 1), ("http://avatars.vilna.example", 1), ("https://avatars.vilna.example", 0)):
+            with self.subTest(address=address):
+                store = values()
+                store["config"].update({"AVATAR_STORAGE_DRIVER": "s3"})
+                store["config"].update({"AVATAR_PUBLIC_BASE_URL": address} if address else {})
+                result = run("platform-readiness.py", store, "--env", "prod")
+                self.assertEqual(result.returncode, status, result.stderr)
+                self.assertEqual("AVATAR_PUBLIC_BASE_URL" in result.stderr, status == 1)
+
+    def test_the_relay_needs_the_user_name_and_the_password_or_neither(self):
+        for user, password, status in (("login", BLOB, 0), (0, BLOB, 0), ("", BLOB, 1), ("login", None, 1), (None, BLOB, 1), (None, None, 0)):
+            with self.subTest(user=user, password=bool(password)):
+                relay = values()
+                relay["config"].update({} if user is None else {"SMTP_USERNAME": user})
+                relay["sealedSecrets"]["secret"]["encryptedData"].update({"SMTP_PASSWORD": password} if password else {})
+                result = run("platform-readiness.py", relay, "--env", "prod")
+                self.assertEqual(result.returncode, status, result.stderr)
+
+    def test_sealed_secrets_must_be_switched_on(self):
+        incomplete = values()
+        incomplete["sealedSecrets"]["enabled"] = False
+        self.assertEqual(run("platform-readiness.py", incomplete, "--env", "prod").returncode, 1)
 
     def test_values_without_sealed_data_are_refused(self):
         self.assertEqual(run("platform-readiness.py", {"config": {}}, "--env", "test").returncode, 1)

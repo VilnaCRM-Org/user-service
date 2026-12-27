@@ -4,8 +4,7 @@
 Usage: helm template ... | platform-chart-check.py --env test|prod [--findings FILE]
 
 `--findings` is the output of the offline admission checker of bootstrap-infrastructure (platform_chart_admission.py) for
-the same render. It rejects a SealedSecret, although the platform delivers the secrets of a service as SealedSecrets, so
-that one finding is expected; every other one fails. The rest is what that checker does not look at:
+the same render; every finding fails. The rest is what that checker does not look at:
 
   * no object that the project of the service may not write (NetworkPolicy, ResourceQuota, LimitRange, Argo CD objects);
   * no AnalysisTemplate that creates a Job: the policies refuse a Job of the Rollouts controller;
@@ -18,7 +17,6 @@ Exit status: 0 clean, 1 findings, 2 usage error.
 """
 import argparse
 import math
-import re
 import sys
 
 import yaml
@@ -27,9 +25,8 @@ import yaml
 QUOTA = {"test": (500, 512, 1024, 10), "prod": (1000, 1024, 2048, 20)}
 PRIORITY = {"test": {"vilna-test"}, "prod": {"vilna-prod", "vilna-batch"}}
 FORBIDDEN = {"NetworkPolicy", "ResourceQuota", "LimitRange", "Namespace", "AppProject", "Application", "ApplicationSet"}
-# `mail` is a class that the platform has yet to add for the mail catcher of the test environment (docs/platform.md).
+# `mail` leads to the mail catcher, which only the test environment has.
 CLASSES = {"test": {"databases", "valkey", "kafka", "flags", "mail"}, "prod": {"databases", "valkey", "kafka", "flags"}}
-EXPECTED = re.compile(r"^AD005 SealedSecret/[a-z0-9-]+: bitnami\.com/v1alpha1 SealedSecret is not an admitted kind$")
 UNITS = {"Ki": 1 / 1024, "Mi": 1, "Gi": 1024}
 
 
@@ -93,7 +90,7 @@ def peak(items):
 
 
 def check(items, env, findings):
-    problems = [line for line in findings if line.strip() and not EXPECTED.match(line.strip())]
+    problems = [line for line in findings if line.strip()]
     for item in items:
         name = f"{item['kind']}/{item['metadata']['name']}"
         if item["kind"] in FORBIDDEN:
