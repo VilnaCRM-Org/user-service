@@ -5,7 +5,7 @@ use std::io::Write;
 use std::process::ExitCode;
 
 use shared_application::consumer::dead_letter::dead_letter_topic;
-use shared_application::consumer::{RedriveEntry, RedriveReport, RedriveRequest, redrive};
+use shared_application::consumer::{Omitted, RedriveEntry, RedriveReport, RedriveRequest, redrive};
 use shared_domain::BoxError;
 use shared_infrastructure::kafka::{KrafkaPublisher, dead_letter_source};
 
@@ -17,7 +17,7 @@ use crate::telemetry;
 /// The line of one dead letter: where it is and what the headers say, `-` for a missing one.
 fn line(entry: &RedriveEntry) -> String {
     let text = |value: &Option<String>| value.as_deref().unwrap_or("-").to_owned();
-    format!(
+    let line = format!(
         "{}[{}]@{} event_id={} type={} class={} attempts={}",
         entry.topic,
         entry.position.0,
@@ -26,7 +26,24 @@ fn line(entry: &RedriveEntry) -> String {
         text(&entry.event_type),
         text(&entry.error_class),
         text(&entry.attempts),
-    )
+    );
+    match &entry.omitted {
+        Some(Omitted {
+            bytes,
+            source: (topic, partition, offset),
+        }) => format!("{line} payload_omitted={bytes} source={topic}[{partition}]@{offset}"),
+        None => line,
+    }
+}
+
+/// The summary of a redrive.
+fn redriven(report: &RedriveReport) -> String {
+    let summary = format!("redriven {} message(s)", report.republished);
+    if report.skipped == 0 {
+        summary
+    } else {
+        format!("{summary}, skipped {} without a value", report.skipped)
+    }
 }
 
 /// What the command prints: a line per message and a summary.
@@ -35,7 +52,7 @@ fn render(report: &RedriveReport, dry_run: bool) -> String {
     lines.push(if dry_run {
         format!("listed {} message(s)", report.entries.len())
     } else {
-        format!("redriven {} message(s)", report.republished)
+        redriven(report)
     });
     if dry_run && report.never_committed {
         lines.push(

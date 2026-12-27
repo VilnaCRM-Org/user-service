@@ -144,6 +144,7 @@ fn message(event_id: Uuid, event_type: &str, data: &Value) -> ConsumedMessage {
         .to_string()
         .into_bytes(),
         headers: Vec::new(),
+        published_at: None,
     })
     .unwrap()
 }

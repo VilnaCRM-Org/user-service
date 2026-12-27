@@ -1,14 +1,16 @@
 use std::sync::atomic::Ordering;
 
+use test_support::log::LogRecorder;
+
 use super::*;
 use crate::consumer::fakes::{EVENT_ID, RecordingPublisher, ScriptedSource, envelope, record};
 
 fn dead_letter(offset: i64) -> IncomingRecord {
     let mut parked = record(
-        envelope(EVENT_ID, "user.registered"),
+        envelope(EVENT_ID, "thing.created"),
         &[
             ("x-event-id", EVENT_ID),
-            ("x-event-type", "user.registered"),
+            ("x-event-type", "thing.created"),
             ("x-attempts", "3"),
             ("x-error-class", "transient"),
             ("x-error-message", "down"),
@@ -45,9 +47,10 @@ async fn a_dry_run_lists_the_messages_and_changes_nothing() {
                 topic: "user.events.v1.dlq".to_owned(),
                 position: (0, 4),
                 event_id: Some(EVENT_ID.to_owned()),
-                event_type: Some("user.registered".to_owned()),
+                event_type: Some("thing.created".to_owned()),
                 error_class: Some("transient".to_owned()),
                 attempts: Some("3".to_owned()),
+                omitted: None,
             },
             RedriveEntry {
                 position: (0, 5),
@@ -84,7 +87,7 @@ async fn a_redrive_republishes_with_the_same_identity_and_commits_what_it_took()
         sent[0].headers,
         vec![
             ("x-event-id".to_owned(), EVENT_ID.as_bytes().to_vec()),
-            ("x-event-type".to_owned(), b"user.registered".to_vec()),
+            ("x-event-type".to_owned(), b"thing.created".to_vec()),
         ]
     );
     drop(sent);
@@ -352,4 +355,128 @@ async fn a_batch_is_committed_before_the_next_poll() {
     // A run that is stopped while it waits for more has committed all it published.
     assert_eq!(*source.commits_at_poll.lock().unwrap(), [0, 1, 2, 2, 2]);
     assert_eq!(source.commits.lock().unwrap().len(), 2);
+}
+
+/// A dead letter that lost its value cannot be applied; publishing it would only park it again.
+#[tokio::test]
+async fn a_dead_letter_without_its_payload_is_committed_and_not_republished() {
+    let mut omitted = dead_letter(4);
+    omitted
+        .headers
+        .push(("x-payload-omitted".to_owned(), b"70000".to_vec()));
+    let source = ScriptedSource::with(vec![Ok(vec![omitted, dead_letter(5)])]);
+    let publisher = RecordingPublisher::default();
+
+    let (recorder, _guard) = LogRecorder::install();
+
+    let report = redrive(
+        &source,
+        &publisher,
+        RedriveRequest {
+            limit: 10,
+            dry_run: false,
+            from_oldest: false,
+        },
+    )
+    .await
+    .unwrap();
+
+    assert_eq!(report.entries.len(), 2);
+    assert_eq!((report.republished, report.skipped), (1, 1));
+    assert_eq!(publisher.published.lock().unwrap().len(), 1);
+    assert_eq!(source.commits.lock().unwrap()[0].len(), 2);
+    assert!(recorder.lines().iter().any(|line| {
+        line.message == "skipping a dead letter without its value"
+            && line.field("bytes") == Some("70000")
+    }));
+    let omitted = report.entries[0].omitted.clone().unwrap();
+    assert_eq!(omitted.bytes, "70000");
+    assert_eq!(
+        omitted.source,
+        ("-".to_owned(), "-".to_owned(), "-".to_owned())
+    );
+}
+
+/// A consumer that runs beside the redrive parks a bad record again while the redrive reads on.
+#[tokio::test]
+async fn what_arrived_after_the_start_is_left_for_the_next_run() {
+    let source = ScriptedSource::with(vec![
+        Ok(vec![dead_letter(4)]),
+        Ok(vec![dead_letter(5)]),
+        Ok(vec![dead_letter(6)]),
+    ]);
+    *source.ends.lock().unwrap() = Some(vec![(0, 5)]);
+    let publisher = RecordingPublisher::default();
+
+    let report = redrive(
+        &source,
+        &publisher,
+        RedriveRequest {
+            limit: 100,
+            dry_run: false,
+            from_oldest: false,
+        },
+    )
+    .await
+    .unwrap();
+
+    assert_eq!((report.entries.len(), report.republished), (1, 1));
+    assert_eq!(source.commits.lock().unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn a_redrive_that_cannot_read_the_end_of_the_topic_republishes_nothing() {
+    let source = ScriptedSource::with(vec![Ok(vec![dead_letter(4)])]);
+    *source.never_committed.lock().unwrap() = false;
+    *source.fail_ends.lock().unwrap() = true;
+    let publisher = RecordingPublisher::default();
+
+    let outcome = redrive(
+        &source,
+        &publisher,
+        RedriveRequest {
+            limit: 100,
+            dry_run: false,
+            from_oldest: false,
+        },
+    )
+    .await;
+
+    assert_eq!(
+        outcome,
+        Err(RedriveError::Broker {
+            republished: 0,
+            cause: MessagingError::Unavailable
+        })
+    );
+    assert_eq!(publisher.published.lock().unwrap().len(), 0);
+}
+
+/// Any producer writes these headers, and the operator reads them in a terminal.
+#[tokio::test]
+async fn header_values_are_shown_without_control_characters_and_cut() {
+    let mut hostile = dead_letter(4);
+    hostile.headers = vec![
+        (
+            "x-event-id".to_owned(),
+            "a\x1b[2J\r\n\u{202e}b\x07".as_bytes().to_vec(),
+        ),
+        ("x-event-type".to_owned(), "t".repeat(500).into_bytes()),
+    ];
+    let source = ScriptedSource::with(vec![Ok(vec![hostile])]);
+
+    let report = redrive(
+        &source,
+        &RecordingPublisher::default(),
+        RedriveRequest {
+            limit: 10,
+            dry_run: true,
+            from_oldest: false,
+        },
+    )
+    .await
+    .unwrap();
+
+    assert_eq!(report.entries[0].event_id.as_deref(), Some("a[2Jb"));
+    assert_eq!(report.entries[0].event_type, Some("t".repeat(100)));
 }

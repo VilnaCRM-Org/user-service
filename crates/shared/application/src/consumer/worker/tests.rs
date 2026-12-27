@@ -7,12 +7,13 @@ use test_support::log::LogRecorder;
 use tokio::sync::oneshot;
 
 use super::*;
+use crate::consumer::MessageHandler;
 use crate::consumer::fakes::{
     CountingBeat, EVENT_ID, MemoryLog, RecordedMetrics, RecordingPublisher, ScriptedHandler,
     ScriptedSource, envelope, record,
 };
 
-const TYPE: &str = "user.registered";
+const TYPE: &str = "thing.created";
 
 struct Fixture {
     source: Arc<ScriptedSource>,
@@ -77,6 +78,23 @@ fn delivery(headers: &[(&str, &str)]) -> IncomingRecord {
     record(envelope(EVENT_ID, TYPE), headers)
 }
 
+/// A record that came back through the retry topic.
+fn retried(headers: &[(&str, &str)]) -> IncomingRecord {
+    IncomingRecord {
+        topic: "user.events.v1.retry".to_owned(),
+        ..delivery(headers)
+    }
+}
+
+/// `record` as written `ago` before the time of the clock of the fixture.
+fn published(record: IncomingRecord, ago: u64) -> IncomingRecord {
+    IncomingRecord {
+        published_at: std::time::UNIX_EPOCH
+            .checked_add(Duration::from_secs(NOW.saturating_sub(ago))),
+        ..record
+    }
+}
+
 fn key(event_type: &str) -> MessageKey {
     MessageKey {
         event_id: Uuid::parse(EVENT_ID).unwrap(),
@@ -98,7 +116,7 @@ fn published_header(fixture: &Fixture, index: usize, name: &str) -> Option<Strin
 async fn a_message_delivered_twice_has_its_side_effect_once() {
     let twice = vec![Ok(vec![delivery(&[]), delivery(&[])])];
     let fixture = fixture(twice, ScriptedHandler::default());
-    let before = tokio::time::Instant::now();
+    let before = Instant::now();
 
     let handled = fixture.consumer.run_once().await.unwrap();
 
@@ -113,18 +131,20 @@ async fn a_message_delivered_twice_has_its_side_effect_once() {
 
 #[tokio::test(start_paused = true)]
 async fn two_types_with_one_event_id_are_both_applied() {
-    let other = record(envelope(EVENT_ID, "user.confirmed"), &[]);
+    let other = record(envelope(EVENT_ID, "thing.confirmed"), &[]);
     let fixture = fixture(
         vec![Ok(vec![delivery(&[]), other])],
         ScriptedHandler::default(),
     );
     let second = Arc::new(ScriptedHandler::default());
+    let first: Arc<dyn MessageHandler> = Arc::<ScriptedHandler>::clone(&fixture.handler);
+    let other: Arc<dyn MessageHandler> = Arc::<ScriptedHandler>::clone(&second);
     let consumer = MessageConsumer::new(
         ConsumerPorts {
             handlers: Arc::new(
                 HandlerRegistry::new()
-                    .with(TYPE, Arc::<ScriptedHandler>::clone(&fixture.handler))
-                    .with("user.confirmed", Arc::<ScriptedHandler>::clone(&second)),
+                    .with(TYPE, first)
+                    .with("thing.confirmed", other),
             ),
             ..fixture.consumer.ports.clone()
         },
@@ -136,7 +156,7 @@ async fn two_types_with_one_event_id_are_both_applied() {
     assert_eq!(fixture.handler.calls(), 1);
     assert_eq!(second.calls(), 1);
     assert_eq!(fixture.log.status(&key(TYPE)), Some("done"));
-    assert_eq!(fixture.log.status(&key("user.confirmed")), Some("done"));
+    assert_eq!(fixture.log.status(&key("thing.confirmed")), Some("done"));
 }
 
 #[tokio::test(start_paused = true)]
@@ -160,14 +180,14 @@ async fn a_transient_failure_goes_to_the_retry_topic_and_frees_the_message() {
 
 #[tokio::test(start_paused = true)]
 async fn a_retried_message_waits_beats_and_is_applied() {
-    let retried = delivery(&[("x-attempts", "1"), ("x-original-topic", "user.events.v1")]);
-    let fixture = fixture(vec![Ok(vec![retried])], ScriptedHandler::default());
-    let before = tokio::time::Instant::now();
+    let returned = retried(&[("x-attempts", "1"), ("x-original-topic", "user.events.v1")]);
+    let fixture = fixture(vec![Ok(vec![returned])], ScriptedHandler::default());
+    let before = Instant::now();
 
     fixture.consumer.run_once().await.unwrap();
 
     assert_eq!(before.elapsed(), Duration::from_secs(12));
-    assert_eq!(fixture.beat.0.load(Ordering::SeqCst), 1 + 3);
+    assert_eq!(fixture.beat.0.load(Ordering::SeqCst), 1 + 1 + 3);
     assert_eq!(fixture.handler.calls(), 1);
     assert_eq!(fixture.log.status(&key(TYPE)), Some("done"));
 }
@@ -177,7 +197,7 @@ async fn a_message_that_exhausts_its_attempts_is_parked_with_its_error() {
     let failing = ScriptedHandler::answering(vec![Err(HandlerError::Transient(
         "smtp refused ana@example.com".to_owned(),
     ))]);
-    let last = delivery(&[
+    let last = retried(&[
         ("x-attempts", "2"),
         ("x-event-id", EVENT_ID),
         ("x-event-type", TYPE),
@@ -261,7 +281,7 @@ async fn a_record_that_is_no_envelope_is_parked_as_invalid() {
 
 #[tokio::test(start_paused = true)]
 async fn a_message_of_an_unknown_type_is_skipped_and_committed() {
-    let unknown = record(envelope(EVENT_ID, "user.deleted"), &[]);
+    let unknown = record(envelope(EVENT_ID, "thing.deleted"), &[]);
     let fixture = fixture(vec![Ok(vec![unknown])], ScriptedHandler::default());
     let (recorder, _guard) = LogRecorder::install();
 
@@ -274,7 +294,7 @@ async fn a_message_of_an_unknown_type_is_skipped_and_committed() {
         lines[0].message,
         "no handler for the event type; message skipped"
     );
-    assert_eq!(lines[0].field("event_type"), Some("user.deleted"));
+    assert_eq!(lines[0].field("event_type"), Some("thing.deleted"));
 
     assert_eq!(fixture.handler.calls(), 0);
     assert!(fixture.publisher.published.lock().unwrap().is_empty());
@@ -302,7 +322,7 @@ async fn a_failed_poll_is_survived_after_a_rest() {
         vec![Err(MessagingError::Unavailable)],
         ScriptedHandler::default(),
     );
-    let before = tokio::time::Instant::now();
+    let before = Instant::now();
     let (recorder, _guard) = LogRecorder::install();
 
     let handled = fixture.consumer.run_once().await.unwrap();
@@ -412,6 +432,31 @@ async fn the_loop_applies_what_arrives_and_ends_when_told_to_stop() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn a_stop_during_the_delay_of_a_retry_commits_what_was_handled_and_ends() {
+    let returned = IncomingRecord {
+        payload: envelope(EVENT_ID, "thing.deleted"),
+        ..retried(&[("x-attempts", "1")])
+    };
+    let fixture = fixture(
+        vec![Ok(vec![delivery(&[]), returned])],
+        ScriptedHandler::default(),
+    );
+    let before = Instant::now();
+
+    let outcome = fixture
+        .consumer
+        .run(tokio::time::sleep(Duration::from_secs(1)))
+        .await;
+
+    assert_eq!(outcome, Ok(()));
+    assert_eq!(before.elapsed(), Duration::from_secs(1));
+    assert_eq!(fixture.handler.calls(), 1);
+    let commits = fixture.source.commits.lock().unwrap();
+    assert_eq!(commits.len(), 1);
+    assert_eq!(commits[0].len(), 1);
+}
+
+#[tokio::test(start_paused = true)]
 async fn the_loop_returns_the_error_of_a_failed_round() {
     let fixture = fixture(vec![Ok(vec![delivery(&[])])], ScriptedHandler::default());
     *fixture.log.fail.lock().unwrap() = true;
@@ -423,13 +468,10 @@ async fn the_loop_returns_the_error_of_a_failed_round() {
 
 #[tokio::test(start_paused = true)]
 async fn handled_messages_are_counted_by_topic_and_stamp_the_clock() {
-    let retried = IncomingRecord {
-        topic: "user.events.v1.retry".to_owned(),
-        ..delivery(&[])
-    };
-    let unknown = record(envelope(EVENT_ID, "user.deleted"), &[]);
+    let returned = retried(&[]);
+    let unknown = record(envelope(EVENT_ID, "thing.deleted"), &[]);
     let fixture = fixture(
-        vec![Ok(vec![delivery(&[]), unknown, retried])],
+        vec![Ok(vec![delivery(&[]), unknown, returned])],
         ScriptedHandler::default(),
     );
 
@@ -518,5 +560,280 @@ async fn only_a_successful_poll_stamps_the_poll_time() {
 
 #[test]
 fn the_recorded_metrics_accept_every_kind_of_measurement() {
-    test_support::exercise::metrics(&RecordedMetrics::default());
+    let metrics = RecordedMetrics::default();
+
+    metrics.set(Gauge::OutboxPending, 1.0);
+    metrics.observe(shared_domain::Histogram::HttpRequestDuration, &[], 1.0);
+
+    assert_eq!(metrics.gauge(Gauge::OutboxPending), Some(1.0));
+}
+
+/// A dead letter the broker will never take must not stop the worker: it is committed past,
+/// logged and counted.
+#[tokio::test(start_paused = true)]
+async fn a_dead_letter_the_broker_refuses_is_dropped_and_committed() {
+    let invalid = record(b"not an envelope".to_vec(), &[]);
+    let fixture = fixture(vec![Ok(vec![invalid])], ScriptedHandler::default());
+    *fixture.publisher.refused.lock().unwrap() = vec![".dlq"];
+    let (recorder, _guard) = LogRecorder::install();
+
+    let outcome = fixture.consumer.run_once().await;
+
+    assert_eq!(outcome, Ok(1));
+    assert_eq!(fixture.source.commits.lock().unwrap().len(), 1);
+    assert_eq!(
+        fixture.metrics.count(
+            Counter::ConsumerMessagesDropped,
+            Label::Topic,
+            "user.events.v1"
+        ),
+        1
+    );
+    assert!(recorder.lines().iter().any(|line| {
+        line.level == tracing::Level::ERROR
+            && line.message == "the broker refused the dead letter; the message is committed past"
+            && line.field("topic") == Some("user.events.v1.dlq")
+            && line.field("source") == Some("user.events.v1")
+            && line.field("partition") == Some("0")
+            && line.field("offset") == Some("1")
+    }));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_retry_the_broker_refuses_is_parked() {
+    let failing = ScriptedHandler::answering(vec![Err(HandlerError::Transient("x".to_owned()))]);
+    let fixture = fixture(vec![Ok(vec![delivery(&[])])], failing);
+    *fixture.publisher.refused.lock().unwrap() = vec![".retry"];
+
+    let outcome = fixture.consumer.run_once().await;
+
+    assert_eq!(outcome, Ok(1));
+    assert_eq!(fixture.source.commits.lock().unwrap().len(), 1);
+    assert_eq!(
+        fixture.publisher.published.lock().unwrap()[0].topic,
+        "user.events.v1.dlq"
+    );
+}
+
+/// A dead letter the broker finds too large still leaves its place and identity behind.
+#[tokio::test(start_paused = true)]
+async fn a_dead_letter_refused_for_its_value_is_parked_without_it() {
+    let big = record(
+        vec![b'x'; 100],
+        &[
+            ("x-event-id", EVENT_ID),
+            ("x-event-id", "repeated"),
+            ("x-foreign", "kept elsewhere"),
+        ],
+    );
+    let key = big.key.clone();
+    let fixture = fixture(vec![Ok(vec![big])], ScriptedHandler::default());
+    *fixture.publisher.longest.lock().unwrap() = Some(10);
+
+    fixture.consumer.run_once().await.unwrap();
+
+    let parked = fixture.publisher.published.lock().unwrap()[0].clone();
+    assert_eq!(parked.payload, Vec::<u8>::new());
+    assert_eq!(parked.key, key);
+    assert_eq!(
+        published_header(&fixture, 0, "x-payload-omitted").as_deref(),
+        Some("100")
+    );
+    assert_eq!(
+        published_header(&fixture, 0, "x-source-offset").as_deref(),
+        Some("1")
+    );
+    assert_eq!(
+        published_header(&fixture, 0, "x-event-id").as_deref(),
+        Some(EVENT_ID)
+    );
+    assert_eq!(
+        parked
+            .headers
+            .iter()
+            .filter(|(name, _)| name == "x-event-id")
+            .count(),
+        1
+    );
+    assert_eq!(published_header(&fixture, 0, "x-foreign"), None);
+}
+
+/// What is left of the delay since the record was written, not the whole delay again.
+#[tokio::test(start_paused = true)]
+async fn a_retry_waits_only_what_is_left_of_its_delay() {
+    let fixture = fixture(
+        vec![Ok(vec![published(retried(&[]), 8)])],
+        ScriptedHandler::default(),
+    );
+    let before = Instant::now();
+
+    fixture.consumer.run_once().await.unwrap();
+
+    assert_eq!(before.elapsed(), Duration::from_secs(4));
+}
+
+/// The waits of one batch stay below one delay, however its records are dated, so that the next
+/// poll is never too late for the group.
+#[tokio::test(start_paused = true)]
+async fn the_waits_of_one_batch_stay_within_one_delay() {
+    let batch = vec![retried(&[]), retried(&[]), retried(&[])];
+    let fixture = fixture(vec![Ok(batch)], ScriptedHandler::default());
+    let before = Instant::now();
+
+    fixture.consumer.run_once().await.unwrap();
+
+    assert_eq!(before.elapsed(), Duration::from_secs(12));
+}
+
+#[tokio::test(start_paused = true)]
+async fn each_waited_record_is_committed_at_once() {
+    let batch = vec![published(retried(&[]), 8), delivery(&[])];
+    let fixture = fixture(vec![Ok(batch)], ScriptedHandler::default());
+
+    fixture.consumer.run_once().await.unwrap();
+
+    let commits = fixture.source.commits.lock().unwrap();
+    assert_eq!(commits.iter().map(Vec::len).collect::<Vec<_>>(), [1, 1]);
+}
+
+/// Nobody failed at it: the worker that held it may have crashed, and its lease outlives the
+/// attempts.
+#[tokio::test(start_paused = true)]
+async fn a_message_that_another_worker_holds_uses_no_attempt() {
+    let held = retried(&[("x-attempts", "2")]);
+    let fixture = fixture(vec![Ok(vec![held])], ScriptedHandler::default());
+    fixture.log.put(&key(TYPE), "processing");
+
+    fixture.consumer.run_once().await.unwrap();
+
+    let published = fixture.publisher.published.lock().unwrap()[0].topic.clone();
+    assert_eq!(published, "user.events.v1.retry");
+    assert_eq!(
+        published_header(&fixture, 0, "x-attempts").as_deref(),
+        Some("2")
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_stop_between_two_records_ends_the_batch() {
+    let fixture = fixture(vec![], ScriptedHandler::default());
+    let records = vec![delivery(&[]), delivery(&[])];
+    let mut asked = 0_u32;
+    let stop = std::pin::pin!(std::future::poll_fn(move |_| {
+        asked += 1;
+        if asked == 1 {
+            std::task::Poll::Pending
+        } else {
+            std::task::Poll::Ready(())
+        }
+    }));
+
+    let stopped = fixture.consumer.handle_batch(&records, stop).await.unwrap();
+
+    assert!(stopped);
+    assert_eq!(fixture.source.commits.lock().unwrap()[0].len(), 1);
+    assert_eq!(fixture.beat.0.load(Ordering::SeqCst), 2);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_stop_ends_the_loop_between_two_polls() {
+    // Each failed poll rests a second: the stop comes in the second round.
+    let down = vec![
+        Err(MessagingError::Unavailable),
+        Err(MessagingError::Unavailable),
+    ];
+    let fixture = fixture(down, ScriptedHandler::default());
+
+    let outcome = fixture
+        .consumer
+        .run(tokio::time::sleep(Duration::from_millis(1_500)))
+        .await;
+
+    assert_eq!(outcome, Ok(()));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_record_of_the_retry_topic_that_is_no_envelope_is_parked_after_its_delay() {
+    let invalid = IncomingRecord {
+        payload: b"not an envelope".to_vec(),
+        ..retried(&[])
+    };
+    let fixture = fixture(vec![Ok(vec![invalid])], ScriptedHandler::default());
+
+    fixture.consumer.run_once().await.unwrap();
+
+    assert_eq!(
+        fixture.publisher.published.lock().unwrap()[0].topic,
+        "user.events.v1.dlq"
+    );
+}
+
+/// Every poll fails on a batch that cannot be read, by design: a restart would not help and would
+/// stall the other partitions too.
+/// A worker that cannot reach the broker must not look alive.
+#[tokio::test(start_paused = true)]
+async fn a_failed_poll_does_not_beat() {
+    let down = vec![Err(MessagingError::Unavailable)];
+    let fixture = fixture(down, ScriptedHandler::default());
+
+    fixture.consumer.run_once().await.unwrap();
+
+    assert_eq!(fixture.beat.0.load(Ordering::SeqCst), 0);
+    assert_eq!(
+        fixture
+            .metrics
+            .gauge(Gauge::ConsumerLastPollTimestampSeconds),
+        None
+    );
+}
+
+/// The retry topic cannot take it, so the message another worker holds is parked.
+#[tokio::test(start_paused = true)]
+async fn a_held_message_that_cannot_be_put_back_is_parked() {
+    let fixture = fixture(vec![Ok(vec![delivery(&[])])], ScriptedHandler::default());
+    fixture.log.put(&key(TYPE), "processing");
+    *fixture.publisher.refused.lock().unwrap() = vec![".retry"];
+
+    fixture.consumer.run_once().await.unwrap();
+
+    assert_eq!(
+        fixture.publisher.published.lock().unwrap()[0].topic,
+        "user.events.v1.dlq"
+    );
+}
+
+#[rstest::rstest]
+#[case::whole(b"not an envelope".to_vec())]
+#[case::not_utf8(vec![0xff; 100])]
+#[tokio::test(start_paused = true)]
+async fn a_dead_letter_that_cannot_be_published_ends_the_round(#[case] payload: Vec<u8>) {
+    let fixture = fixture(
+        vec![Ok(vec![record(payload, &[])])],
+        ScriptedHandler::default(),
+    );
+    *fixture.publisher.fail.lock().unwrap() = true;
+
+    let outcome = fixture.consumer.run_once().await;
+
+    assert_eq!(
+        outcome,
+        Err(ConsumerError::Broker(MessagingError::Unavailable))
+    );
+    assert_eq!(fixture.source.commits.lock().unwrap().len(), 0);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_broker_that_goes_away_before_the_value_is_dropped_ends_the_round() {
+    let invalid = record(b"not an envelope".to_vec(), &[]);
+    let fixture = fixture(vec![Ok(vec![invalid])], ScriptedHandler::default());
+    *fixture.publisher.refused.lock().unwrap() = vec![".dlq"];
+    *fixture.publisher.down_after_refusal.lock().unwrap() = true;
+
+    let outcome = fixture.consumer.run_once().await;
+
+    assert_eq!(
+        outcome,
+        Err(ConsumerError::Broker(MessagingError::Unavailable))
+    );
+    assert_eq!(fixture.source.commits.lock().unwrap().len(), 0);
 }

@@ -6,7 +6,7 @@ Severity: warning. Alert defined in `deploy/chart/templates/prometheusrule.yaml.
 
 ## Meaning
 
-`user_service_dead_letter_messages` has been above 0 for 15 minutes: `user.events.v1.dlq` holds records that the redrive group (`<KAFKA_CONSUMER_GROUP>.redrive`) has not republished. A redrive commits what it republished, so the gauge falls to 0 once everything was redriven. A redriven record that fails again is parked again and counts again. If the gauge counts records that were redriven before, the broker dropped the offsets of the idle redrive group (`offsets.retention.minutes` below the retention of the topic, `docs/operations.md`): compare the event ids with the earlier redrive before you publish anything.
+`user_service_dead_letter_messages` has been above 0 for 15 minutes: `user.events.v1.dlq` holds records that the redrive group (`<KAFKA_CONSUMER_GROUP>.redrive`) has not republished. The gauge counts the records the redrive group has not committed. A redrive commits what it republished and what it skipped for having no value (`x-payload-omitted`), so 0 does not say that every event was republished. A redriven record that fails again is parked again and counts again. A run stops at what the topic held when it began. If the gauge counts records that were redriven before, the broker dropped the offsets of the idle redrive group (`offsets.retention.minutes` below the retention of the topic, `docs/operations.md`): compare the event ids with the earlier redrive before you publish anything.
 
 `user_service_consumer_backlog_last_success_timestamp_seconds` says when the worker last read the broker; an old value means this gauge is stale.
 
@@ -35,6 +35,8 @@ kubectl -n $NS logs "${EVENTS:?}" -c consume --tail=200 | grep -i 'dead letter'
 - A transient cause that is fixed: redrive, as below.
 - A bug: ship the fix first, then redrive.
 - A record that must never be applied: do not run the command below; follow the section at the end.
+- Before a rollback to a release whose redrive does not know `x-payload-omitted`, redrive what waits with the current one, until a dry run lists nothing (records that must never be applied: see the section at the end): the older command would publish such a record with an empty value and commit it.
+- A record with the header `x-payload-omitted` has no value left: a redrive commits past it without publishing it. The dry run shows it as `payload_omitted=<bytes> source=<topic>[<partition>]@<offset>`; read the original there while the retention of that topic lasts (14 days for `user.events.v1` and its retry topic).
 
 ```sh
 kubectl -n $NS exec "${EVENTS:?}" -- /app/service redrive --topic user.events.v1 --limit 50

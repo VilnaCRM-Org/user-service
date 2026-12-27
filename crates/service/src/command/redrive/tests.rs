@@ -32,6 +32,7 @@ fn entry(event_id: Option<&str>) -> RedriveEntry {
         event_type: event_id.map(|_| "user.registered".to_owned()),
         error_class: Some("transient".to_owned()),
         attempts: None,
+        omitted: None,
     }
 }
 
@@ -53,11 +54,33 @@ fn a_dry_run_ends_with_the_number_listed_and_a_redrive_with_the_number_republish
         entries: vec![entry(Some("e1")), entry(Some("e2"))],
         republished: 2,
         never_committed: false,
+        skipped: 0,
     };
 
     assert!(render(&report, true).ends_with("\nlisted 2 message(s)"));
     assert!(render(&report, false).ends_with("\nredriven 2 message(s)"));
     assert_eq!(render(&report, true).lines().count(), 3);
+}
+
+#[test]
+fn a_dead_letter_without_its_value_names_where_the_value_is_and_is_counted_as_skipped() {
+    let omitted = RedriveEntry {
+        omitted: Some(Omitted {
+            bytes: "70000".to_owned(),
+            source: ("user.events.v1".to_owned(), "1".to_owned(), "9".to_owned()),
+        }),
+        ..entry(Some("e1"))
+    };
+    let report = RedriveReport {
+        entries: vec![omitted],
+        skipped: 1,
+        ..RedriveReport::default()
+    };
+
+    let shown = render(&report, false);
+
+    assert!(shown.contains("attempts=- payload_omitted=70000 source=user.events.v1[1]@9\n"));
+    assert!(shown.ends_with("\nredriven 0 message(s), skipped 1 without a value"));
 }
 
 #[test]
@@ -109,6 +132,7 @@ fn a_report_is_printed_and_a_closed_output_is_status_1() {
         entries: vec![entry(Some("e1"))],
         republished: 1,
         never_committed: false,
+        skipped: 0,
     };
     let mut stdout = Vec::new();
     let mut stderr = Vec::new();
@@ -132,6 +156,7 @@ fn a_dry_run_of_a_group_without_a_commit_explains_the_flag() {
         entries: vec![entry(Some("e1"))],
         republished: 0,
         never_committed: true,
+        skipped: 0,
     };
 
     assert!(render(&report, true).ends_with("needs --from-oldest"));

@@ -7,7 +7,10 @@ use shared_domain::port::messaging::{
     HEADER_EVENT_ID, HEADER_EVENT_TYPE, MessagePublisher, MessagingError,
 };
 
-use super::dead_letter::{HEADER_ATTEMPTS, HEADER_ERROR_CLASS, redriven_record};
+use super::dead_letter::{
+    HEADER_ATTEMPTS, HEADER_ERROR_CLASS, HEADER_PAYLOAD_OMITTED, HEADER_SOURCE_OFFSET,
+    HEADER_SOURCE_PARTITION, HEADER_SOURCE_TOPIC, redriven_record,
+};
 
 /// How long one poll of the dead-letter topic waits: a topic with nothing left ends the redrive.
 const POLL_WAIT: Duration = Duration::from_secs(2);
@@ -27,6 +30,9 @@ pub struct RedriveRequest {
     pub from_oldest: bool,
 }
 
+/// The longest header value of an entry, in characters.
+const SHOWN_LIMIT: usize = 100;
+
 /// A dead letter, as the operator sees it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RedriveEntry {
@@ -42,11 +48,22 @@ pub struct RedriveEntry {
     pub error_class: Option<String>,
     /// The header `x-attempts`.
     pub attempts: Option<String>,
+    /// Set when the dead letter was parked without its value, which a redrive cannot republish.
+    pub omitted: Option<Omitted>,
+}
+
+/// Where the value of a dead letter that was parked without it is, as its headers say.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Omitted {
+    /// The header `x-payload-omitted`: the size of the value in bytes.
+    pub bytes: String,
+    /// The headers `x-source-topic`, `x-source-partition` and `x-source-offset`, `-` when missing.
+    pub source: (String, String, String),
 }
 
 impl RedriveEntry {
     fn of(record: &IncomingRecord) -> Self {
-        let text = |name: &str| record.header_text(name).map(str::to_owned);
+        let text = |name: &str| record.header_text(name).map(shown);
         Self {
             topic: record.topic.clone(),
             position: (record.partition, record.offset),
@@ -54,8 +71,44 @@ impl RedriveEntry {
             event_type: text(HEADER_EVENT_TYPE),
             error_class: text(HEADER_ERROR_CLASS),
             attempts: text(HEADER_ATTEMPTS),
+            omitted: text(HEADER_PAYLOAD_OMITTED).map(|bytes| {
+                let at = |name: &str| text(name).unwrap_or_else(|| "-".to_owned());
+                Omitted {
+                    bytes,
+                    source: (
+                        at(HEADER_SOURCE_TOPIC),
+                        at(HEADER_SOURCE_PARTITION),
+                        at(HEADER_SOURCE_OFFSET),
+                    ),
+                }
+            }),
         }
     }
+}
+
+/// Format characters that reorder or hide the text around them on a terminal.
+const fn reorders_or_hides(character: char) -> bool {
+    matches!(
+        character,
+        '\u{00ad}'
+            | '\u{061c}'
+            | '\u{180e}'
+            | '\u{200b}'..='\u{200f}'
+            | '\u{2028}'..='\u{202e}'
+            | '\u{2060}'..='\u{2069}'
+            | '\u{feff}'
+            | '\u{e0000}'..='\u{e007f}'
+    )
+}
+
+/// A header value as it may reach a terminal: any producer wrote it, so it keeps no control
+/// character and at most [`SHOWN_LIMIT`] characters.
+fn shown(value: &str) -> String {
+    value
+        .chars()
+        .filter(|character| !character.is_control() && !reorders_or_hides(*character))
+        .take(SHOWN_LIMIT)
+        .collect()
 }
 
 /// What a redrive found and did.
@@ -67,6 +120,8 @@ pub struct RedriveReport {
     pub republished: usize,
     /// The group holds no committed offset, so the read started at the oldest record.
     pub never_committed: bool,
+    /// Dead letters without a value that were committed past.
+    pub skipped: usize,
 }
 
 /// Why a redrive stopped.
@@ -134,7 +189,14 @@ async fn run(
         never_committed,
         ..RedriveReport::default()
     };
-    let outcome = take(source, publisher, request, &mut report).await;
+    let ends = source
+        .end_offsets()
+        .await
+        .map_err(|cause| RedriveError::Broker {
+            republished: 0,
+            cause,
+        })?;
+    let outcome = take(source, publisher, (request, &ends), &mut report).await;
     let republished = report.republished;
     outcome.map_err(|cause| RedriveError::Broker { republished, cause })?;
     if report.entries.is_empty() && !source.assigned().await {
@@ -143,18 +205,20 @@ async fn run(
     Ok(report)
 }
 
-/// Reads and republishes until the limit is reached or the topic has nothing more. Each batch is
-/// committed once the broker confirmed its publishes, so a run that is stopped later does not
-/// publish it again.
+/// Reads and republishes until the limit is reached or the topic has nothing more that it held at
+/// the start: a record that a running consumer parks again meanwhile is left for the next run,
+/// or a bad one would go round until the limit. Each batch is committed once the broker confirmed
+/// its publishes, so a run that is stopped later does not publish it again.
 async fn take(
     source: &dyn DeadLetterSource,
     publisher: &dyn MessagePublisher,
-    request: RedriveRequest,
+    (request, ends): (RedriveRequest, &[(i32, i64)]),
     report: &mut RedriveReport,
 ) -> Result<(), MessagingError> {
     let mut empty_polls = 0_usize;
     while report.entries.len() < request.limit && empty_polls < EMPTY_POLLS {
         let mut records = source.poll(POLL_WAIT).await?;
+        records.retain(|record| was_there(record, ends));
         if records.is_empty() {
             empty_polls = empty_polls.saturating_add(1);
             continue;
@@ -169,7 +233,23 @@ async fn take(
     Ok(())
 }
 
+/// Whether the record was in the topic when the redrive started.
+fn was_there(record: &IncomingRecord, ends: &[(i32, i64)]) -> bool {
+    ends.iter()
+        .any(|(partition, end)| *partition == record.partition && record.offset < *end)
+}
+
+/// Records where the value of a skipped dead letter is, also when the run fails later and prints
+/// no report.
+fn log_skipped(omitted: &Omitted) {
+    let (source, partition, offset) = &omitted.source;
+    let bytes = &omitted.bytes;
+    let message = "skipping a dead letter without its value";
+    tracing::warn!(source, partition, offset, bytes, "{message}");
+}
+
 /// Republishes `records` and commits those that the broker confirmed, also when a later one fails.
+/// A dead letter without its value has nothing to republish: it is committed past.
 async fn republish(
     source: &dyn DeadLetterSource,
     publisher: &dyn MessagePublisher,
@@ -177,15 +257,24 @@ async fn republish(
     report: &mut RedriveReport,
 ) -> Result<(), MessagingError> {
     let mut confirmed = 0_usize;
+    let mut sent = 0_usize;
     let mut outcome = Ok(());
     for record in records {
-        outcome = publisher.publish(redriven_record(record)).await;
-        if outcome.is_err() {
-            break;
+        if let Some(omitted) = RedriveEntry::of(record).omitted {
+            log_skipped(&omitted);
+        } else {
+            outcome = publisher.publish(redriven_record(record)).await;
+            if outcome.is_err() {
+                break;
+            }
+            sent = sent.saturating_add(1);
         }
         confirmed = confirmed.saturating_add(1);
     }
-    report.republished = report.republished.saturating_add(confirmed);
+    report.republished = report.republished.saturating_add(sent);
+    report.skipped = report
+        .skipped
+        .saturating_add(confirmed.saturating_sub(sent));
     if let Some(done) = records.get(..confirmed).filter(|done| !done.is_empty()) {
         source.commit(done).await?;
     }

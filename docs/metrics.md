@@ -40,6 +40,7 @@ pods and take the `max` over them, because every web pod samples the same tables
 | `user_service_rate_limit_store_failures_total` | none | rate-limit middleware | requests for which the bucket store (Valkey) did not answer: `503`, except for `/api/health`, which is served without limit |
 | `user_service_consumer_messages_consumed_total` | `topic` | `consume` | messages applied, already applied or without a handler; the `.retry` suffix is dropped from the topic |
 | `user_service_consumer_messages_failed_total` | `topic` | `consume` | messages sent to the retry or dead-letter topic |
+| `user_service_consumer_messages_dropped_total` | `topic` | `consume` | messages committed past because the broker refused the dead letter |
 
 `operation` is the HTTP method in lower case, `endpoint` the route template (`/api/users/{id}`),
 `status` the class of the response status (`2xx`, `3xx`, `4xx`, `5xx`). Adding `operation` to

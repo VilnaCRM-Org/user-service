@@ -135,6 +135,8 @@ The alerts below need metrics of kube-state-metrics with the plain labels `names
 | `UserServiceWorkerUnavailable` | `kube_deployment_status_replicas_available` |
 | `UserServicePodRestarting` | `kube_pod_container_status_restarts_total` with the plain labels |
 
+`UserServiceDeadLettersDropped` fires without them, but reads `kube_pod_start_time` and `kube_pod_container_status_restarts_total` to see a drop made before the first scrape of a new pod or container.
+
 ### Memory
 
 The service needs 352Mi requested and 1024Mi of limits at its peak, which is the whole limit quota of the size `small`: any higher limit in test needs a larger tenant size; its share of Valkey is about 100 MB. The databases, Kafka and the mail catcher have budgets of their own.
