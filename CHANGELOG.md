@@ -2,6 +2,15 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## v2.17.0 (2026-12-27)
+
+### Features
+
+- **#573:** propose the availability record of user-service (#643) (51e487b)
+
+
+- - -
+
 ## v2.16.1 (2026-12-27)
 
 ### Bug Fixes
