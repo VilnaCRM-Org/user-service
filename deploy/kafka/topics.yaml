@@ -1,7 +1,7 @@
 # The Kafka topics of user-service. The compose service `kafka-init` creates them on the local broker through
-# scripts/compose/kafka-init.sh: create if absent, never alter. In the cluster the platform owns topic creation
-# (docs/operations.md, "Kafka ACLs"): the chart renders no topic Job, and the platform team declares these topics with
-# this retention and the replication factor of the environment (1 locally, 3 in production).
+# scripts/compose/kafka-init.sh: create if absent, never alter. In the cluster a Job of the
+# chart creates them in the namespace of Kafka (docs/platform.md, "Switching on Kafka"), from vilna-service.kafka in
+# deploy/chart/values.yaml, which `make platform-activation` compares with this file.
 # The format is read by a line parser: keep one `- name:` per topic and one `key: value` per line below it.
 topics:
   - name: user.events.v1

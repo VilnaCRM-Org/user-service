@@ -64,7 +64,7 @@ tests:
       - equal:
           path: spec.ingress[0].from[0].namespaceSelector.matchLabels
           value:
-            kubernetes.io/metadata.name: gateway
+            kubernetes.io/metadata.name: api-gateway
       - equal:
           path: spec.ingress[1].ports
           value:

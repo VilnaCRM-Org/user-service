@@ -31,6 +31,6 @@ kubectl -n $NS get pods -l app.kubernetes.io/component=worker-outbox
 
 ## Mitigation
 
-- The first row is the same for several minutes and the log names it: a message the broker rejects (too large, unknown topic). Fix the topic (`deploy/kafka/topics.yaml`), then the relay resumes.
+- The first row is the same for several minutes and the log names it: a message the broker rejects (too large, unknown topic). Fix the topic in `vilna-service.kafka` of `deploy/chart/values.yaml` and, in the same change, in `deploy/kafka/topics.yaml` (`make platform-activation` fails while they differ), and sync the Kafka Application of the service, then the relay resumes.
 - Relay down or heartbeat stale: follow `UserServiceWorkerUnavailable`.
 - Broker unreachable: follow `UserServiceOutboxPublishFailures`.

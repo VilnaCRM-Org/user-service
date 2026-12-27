@@ -7,12 +7,68 @@ tests:
   - it: is absent in the namespace of the service
     release:
       namespace: user-service-test
+    set:
+      vilna-service.kafka.enabled: true
+      vilna-service.kafka.sealedUsers.platform.user-service: c2VhbGVkc2VhbGVkc2VhbGVkc2VhbGVkc2VhbGVkc2VhbGVkc2VhbGVkc2VhbGVk
     asserts:
       - hasDocuments:
           count: 0
-  - it: refuses the namespace of Kafka while the library knows no declaration
+  - it: refuses the namespace of Kafka while it is switched off, in test
     release:
       namespace: kafka-test
+    set:
+      vilna-service.kafka.enabled: false
     asserts:
       - failedTemplate:
           errorPattern: the namespace kafka-test belongs to Kafka
+  - it: refuses the namespace of Kafka while it is switched off, in production
+    release:
+      namespace: kafka
+    values:
+      - ../values-prod.yaml
+    set:
+      vilna-service.kafka.enabled: false
+    asserts:
+      - failedTemplate:
+          errorPattern: the namespace kafka belongs to Kafka
+  - it: renders the declaration, the sealed password and the Job, once it is switched on
+    release:
+      name: user-service
+      namespace: kafka-test
+    set:
+      vilna-service.kafka.enabled: true
+      vilna-service.kafka.sealedUsers.platform.user-service: c2VhbGVkc2VhbGVkc2VhbGVkc2VhbGVkc2VhbGVkc2VhbGVkc2VhbGVkc2VhbGVk
+    asserts:
+      - hasDocuments:
+          count: 3
+      - isKind:
+          of: ConfigMap
+        documentIndex: 0
+      - equal:
+          path: data.declaration
+          value: |
+            topic user.events.v1 3 retention.ms=1209600000
+            topic user.events.v1.retry 3 retention.ms=1209600000
+            topic user.events.v1.dlq 3 retention.ms=2592000000
+            topic notifications 1 max.message.bytes=131072,retention.ms=604800000
+            user user-service 10485760 10485760
+            acl user-service topic literal user.events.v1 Read,Write,Describe
+            acl user-service topic literal user.events.v1.retry Read,Write,Describe
+            acl user-service topic literal user.events.v1.dlq Read,Write,Describe
+            acl user-service topic literal notifications Write,Describe
+            acl user-service group prefixed user-service Read
+        documentIndex: 0
+      - isKind:
+          of: SealedSecret
+        documentIndex: 1
+      - equal:
+          path: metadata.name
+          value: kafka-user-user-service
+        documentIndex: 1
+      - isKind:
+          of: Job
+        documentIndex: 2
+      - equal:
+          path: metadata.name
+          value: provision-user-service
+        documentIndex: 2

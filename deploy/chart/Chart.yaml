@@ -12,7 +12,7 @@ kubeVersion: '>=1.30.0-0'
 # compares its digest with vilna-service.digest. `make helm-test` downloads it to charts/, which git ignores.
 dependencies:
   - name: vilna-service
-    version: 0.8.0
+    version: 0.12.0
     repository: oci://ghcr.io/vilnacrm-org/charts
 keywords:
   - user

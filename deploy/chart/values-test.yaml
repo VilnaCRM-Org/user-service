@@ -64,14 +64,18 @@ config:
   AVATAR_S3_ENDPOINT: https://<account>.r2.cloudflarestorage.com
   AVATAR_S3_REGION: auto
   AVATAR_S3_BUCKET: user-service-avatars-test
+  # The public host of the bucket (its custom domain in Cloudflare), which every avatar link of the API points to.
+  # Replace <avatar-host>: the service refuses to start on the placeholder.
+  AVATAR_PUBLIC_BASE_URL: https://<avatar-host>
   # The in-cluster services of the platform namespaces (the `egress` classes open the same namespaces).
   KAFKA_BOOTSTRAP_SERVERS: kafka.kafka-test.svc:9093
   KAFKA_SECURITY_PROTOCOL: sasl_ssl
   KAFKA_SASL_MECHANISM: SCRAM-SHA-512
   KAFKA_SASL_USERNAME: user-service
   SMTP_HOST: mailpit.mail-test.svc
+  MAIL_SENDER: VilnaCRM <noreply@vilnacrmtest.com>
   FEATURE_FLAGS_OFREP_URL: http://flags.flags.svc:1031
-  # The pod network of the k3s cluster (its default is 10.42.0.0/16), where the gateway pods of the `gateway` namespace run. Only
+  # The pod network of the k3s cluster (its default is 10.42.0.0/16), where the gateway pods of the `api-gateway-test` namespace run. Only
   # they may reach the API port (the `ingress` of the tenant entry). The chart refuses to render without a value. Replace it
   # with the pod CIDR of the gateway when the cluster uses another network, and narrow it where the CNI allows (docs/operations.md).
   GATEWAY_TRUSTED_CIDRS: 10.42.0.0/16

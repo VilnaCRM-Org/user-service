@@ -12,7 +12,7 @@ SPEC = importlib.util.spec_from_file_location("activation", REPO / "scripts/serv
 ACTIVATION = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(ACTIVATION)
 
-VALUES = "deploy/platform-activation/kafka-values.yaml"
+VALUES = "deploy/chart/values.yaml"
 TOPICS = "deploy/kafka/topics.yaml"
 
 
@@ -21,8 +21,8 @@ class Activation(unittest.TestCase):
         scratch = tempfile.TemporaryDirectory()
         self.addCleanup(scratch.cleanup)
         self.root = pathlib.Path(scratch.name)
-        for name in (VALUES, TOPICS):
-            (self.root / name).parent.mkdir(parents=True)
+        for name in (VALUES, TOPICS, *ACTIVATION.ENVIRONMENTS):
+            (self.root / name).parent.mkdir(parents=True, exist_ok=True)
             (self.root / name).write_text((REPO / name).read_text(encoding="utf-8"), encoding="utf-8")
 
     def status(self):
@@ -48,6 +48,12 @@ class Activation(unittest.TestCase):
     def test_a_topic_on_one_side_only_is_found(self):
         self.replace(TOPICS, "name: notifications", "name: letters")
         self.assertEqual(self.status(), 1)
+
+    def test_an_environment_only_switches_the_declaration_on(self):
+        for text, status in (("{enabled: true, sealedUsers: {platform: {user-service: blob}}}", 0), ("{topics: []}", 1)):
+            with self.subTest(text):
+                (self.root / ACTIVATION.ENVIRONMENTS[0]).write_text(f"vilna-service: {{kafka: {text}}}\n", encoding="utf-8")
+                self.assertEqual(self.status(), status)
 
     def test_an_unreadable_file_is_no_pass(self):
         (self.root / TOPICS).write_text("topics:\n", encoding="utf-8")
