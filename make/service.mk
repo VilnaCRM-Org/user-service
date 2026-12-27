@@ -1,6 +1,6 @@
 # Targets of this service that the template does not have. Documented in docs/make-targets-service.md.
 
-.PHONY: pooler-safety migration-lint integration-tests-pooler no-emf no-legacy no-legacy-selftest secret-isolation service-checks flags-lint image-runtime-test helm-test observability-lint check-gate-lanes routes-drift dlq-retention dlq-retention-selftest release-ci-check-selftest image-findings-issue-selftest test-modules toolchain-copies ensure-secured-valkey schema-compat schema-compat-selftest test-deployed-smoke test-deployed-smoke-prod-safe test-deployed-schemathesis test-deployed-schemathesis-prod-safe soak-check-selftest deployed-suite-selftest platform-activation
+.PHONY: pooler-safety migration-lint integration-tests-pooler no-emf no-legacy no-legacy-selftest secret-isolation service-checks flags-lint image-runtime-test helm-test chart-schemas observability-lint check-gate-lanes routes-drift dlq-retention dlq-retention-selftest release-ci-check-selftest image-findings-issue-selftest test-modules toolchain-copies ensure-secured-valkey schema-compat schema-compat-selftest test-deployed-smoke test-deployed-smoke-prod-safe test-deployed-schemathesis test-deployed-schemathesis-prod-safe soak-check-selftest deployed-suite-selftest platform-activation
 
 pooler-safety: ## Fail when SQL in the sources or migrations needs session state behind a transaction pooler, then self-test the exception
 	python3 scripts/service/pooler-safety.py
@@ -22,6 +22,10 @@ image-runtime-test: ## Prove the hardening of the production image: uid 10001, r
 helm-test: ## Lint, unit-test (helm-unittest) and schema-check (kubeconform) the Helm chart for its three values files
 	$(REQUIRE_DOCKER)
 	scripts/service/helm-test.sh "$(HELM_CHART_DIR)"
+
+chart-schemas: ## Refresh the schemas that helm-test checks the chart with (after a new kind or Kubernetes version)
+	$(REQUIRE_DOCKER)
+	scripts/service/chart-schemas.sh "$(HELM_CHART_DIR)"
 
 observability-lint: ## Check the alerts (promtool check and test), runbooks, metric names and dashboards of the observability pack
 	$(REQUIRE_DOCKER)
@@ -114,7 +118,7 @@ NO_EMF_PATTERN := cloudwatch|\bemf\b|embedded[ -]metric[ -]format|"_aws"|aws_emf
 
 
 no-emf: ## Fail on an EMF or CloudWatch string anywhere in the repository (the planning folders excluded)
-	@if git grep --untracked -n -I -i -E '$(NO_EMF_PATTERN)' -- . ':(exclude)specs' ':(exclude)_bmad' ':(exclude)bmalph' ':(exclude)make/service.mk' ':(exclude)CHANGELOG.md' ':(exclude)*.dat' ':(exclude)docs/make-targets.md' ':(exclude)docs/make-targets-service.md'; then \
+	@if git grep --untracked -n -I -i -E '$(NO_EMF_PATTERN)' -- . ':(exclude)specs' ':(exclude)_bmad' ':(exclude)bmalph' ':(exclude)make/service.mk' ':(exclude)CHANGELOG.md' ':(exclude)*.dat' ':(exclude)scripts/service/chart-schemas/*/analysistemplate-argoproj-v1alpha1.schema' ':(exclude)docs/make-targets.md' ':(exclude)docs/make-targets-service.md'; then \
 		echo 'no-emf: the lines above name EMF or CloudWatch; metrics are exposed as Prometheus text (FR-18)' >&2; \
 		exit 1; \
 	fi
@@ -123,12 +127,13 @@ no-emf: ## Fail on an EMF or CloudWatch string anywhere in the repository (the p
 # API, EMF and ECR. `aws-lc-rs`, the TLS crate, is no AWS service and does not match.
 NO_LEGACY_PATTERN := mongo|\baws-(config|sdk|smithy|load-tests|cli)|aws_cli|\bAWS_(SQS|SES|CLI)|localstack|\bsqs\b|\bses(v2)?\b|amazonses|\becr\b|$(NO_EMF_PATTERN)
 # The exception list of the leftovers is empty. What stays out of the scan is not a leftover:
-# the public suffix list (third-party data), the planning folders, the changelog, this file and the two make-target
+# the public suffix list and the schema of an Argo AnalysisTemplate (third-party data; the schema has a CloudWatch
+# provider), the planning folders, the changelog, this file and the two make-target
 # pages (they name the target no-emf) and the fixture of the
 # architecture gate that tests the glob `aws-*` (protected, see xtask/src/arch/config/tests.rs) and the passkeys
 # migration, whose comment names the old TTL index (an applied migration is immutable: its checksum must not change),
 # and deny.toml, whose ban list names the AWS SDK crates to keep them out.
-NO_LEGACY_OUT_OF_SCOPE := crates/identity/user/infrastructure/data/public_suffix_list.dat specs _bmad bmalph CHANGELOG.md make/service.mk xtask/src/arch/config/tests.rs migrations/20271001000000_create_passkeys.up.sql docs/make-targets.md docs/make-targets-service.md deny.toml
+NO_LEGACY_OUT_OF_SCOPE := crates/identity/user/infrastructure/data/public_suffix_list.dat scripts/service/chart-schemas/*/analysistemplate-argoproj-v1alpha1.schema specs _bmad bmalph CHANGELOG.md make/service.mk xtask/src/arch/config/tests.rs migrations/20271001000000_create_passkeys.up.sql docs/make-targets.md docs/make-targets-service.md deny.toml
 NO_LEGACY_PHP_FILES := '*.php' 'composer.json' 'composer.lock' 'symfony.lock' 'phpunit.xml*' 'phpstan*.neon' 'deptrac.yaml'
 
 no-legacy: ## Fail on a PHP file or a MongoDB, AWS, LocalStack, SQS, SES, EMF or ECR reference; no exception list
@@ -176,4 +181,4 @@ HELM_LIBRARY := $(HELM_CHART_DIR)/charts/vilna-service-$(HELM_LIBRARY_VERSION).t
 $(HELM_LIBRARY): $(HELM_CHART_DIR)/vilna-service.digest $(HELM_CHART_DIR)/Chart.yaml
 	scripts/service/chart-library.sh "$(HELM_CHART_DIR)"
 
-helm-test observability-lint: $(HELM_LIBRARY)
+helm-test chart-schemas observability-lint: $(HELM_LIBRARY)
