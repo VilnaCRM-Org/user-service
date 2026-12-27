@@ -53,9 +53,13 @@ async fn the_consumer_is_built_without_contacting_anything() {
     let worker = settings();
     let pool = connect_lazy(&worker.database).unwrap();
 
-    let built = consumer(&worker, pool, Arc::new(PrometheusMetrics::new()));
+    let metrics = Arc::new(PrometheusMetrics::new());
+
+    let built = consumer(&worker, pool, Arc::clone(&metrics));
 
     assert!(built.is_ok());
+    let dropped = r#"user_service_consumer_messages_dropped_total{topic="user.events.v1"} 0"#;
+    assert!(metrics.render().lines().any(|line| line == dropped));
 }
 
 #[tokio::test]

@@ -222,8 +222,15 @@ spec:
             description: "No event consumer has read the backlog from the broker for more than 10 minutes, so the lag and dead-letter gauges are stale or were never set."
             runbook_url: {{ $base }}/UserServiceConsumerBacklogStale.md
         - alert: UserServiceDeadLettersDropped
-          # The consumer exports the counter at 0 from its start, so increase() sees the first drop.
-          expr: sum(increase(user_service_consumer_messages_dropped_total{ {{ $bgSel }} }[1h])) > 0
+          # increase() needs the 0 that the consumer exports at its start to have been scraped. A pod or container
+          # that dropped before its first scrape has no such sample: whatever it counts within an hour of starting
+          # was dropped within that hour.
+          expr: >-
+            sum(increase(user_service_consumer_messages_dropped_total{ {{ $bgSel }} }[1h])) > 0
+            or sum(user_service_consumer_messages_dropped_total{ {{ $bgSel }} }
+            and on (namespace, pod) (time() - kube_pod_start_time{namespace="{{ $ns }}"} < 3600)) > 0
+            or sum(user_service_consumer_messages_dropped_total{ {{ $bgSel }} }
+            and on (namespace, pod) (increase(kube_pod_container_status_restarts_total{namespace="{{ $ns }}"}[1h]) > 0)) > 0
           labels:
             severity: critical
           annotations:

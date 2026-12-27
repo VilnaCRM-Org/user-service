@@ -422,11 +422,60 @@ tests:
     input_series:
       - series: 'user_service_consumer_messages_dropped_total{namespace="users",pod="rel-user-service-worker-events-a",topic="user.events.v1"}'
         values: '1x79 stale _x9 1x100'
+      - series: 'kube_pod_start_time{namespace="users",pod="rel-user-service-worker-events-a"}'
+        values: '0x200'
     alert_rule_test:
       - eval_time: 145m
         alertname: UserServiceDeadLettersDropped
         exp_alerts: []
       - eval_time: 180m
+        alertname: UserServiceDeadLettersDropped
+        exp_alerts: []
+
+  - interval: 1m
+    name: a new pod that dropped before its first scrape
+    input_series:
+      - series: 'user_service_consumer_messages_dropped_total{namespace="users",pod="rel-user-service-worker-events-b",topic="user.events.v1"}'
+        values: '_x100 1x100'
+      - series: 'kube_pod_start_time{namespace="users",pod="rel-user-service-worker-events-b"}'
+        values: '_x100 6000x100'
+    alert_rule_test:
+      - eval_time: 110m
+        alertname: UserServiceDeadLettersDropped
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+            exp_annotations:
+              summary: The consumer dropped records
+              description: The broker refused the dead letter of at least one record in the last hour, so the consumer committed past it. The record is in no dead-letter topic.
+              runbook_url: https://github.com/VilnaCRM-Org/user-service/blob/main/docs/runbooks/UserServiceDeadLettersDropped.md
+      - eval_time: 170m
+        alertname: UserServiceDeadLettersDropped
+        exp_alerts: []
+
+  - interval: 1m
+    name: a restarted container that dropped before its first scrape, as often as before
+    input_series:
+      - series: 'user_service_consumer_messages_dropped_total{namespace="users",pod="rel-user-service-worker-events-a",topic="user.events.v1"}'
+        values: '1x200'
+      - series: 'kube_pod_start_time{namespace="users",pod="rel-user-service-worker-events-a"}'
+        values: '0x200'
+      - series: 'kube_pod_container_status_restarts_total{namespace="users",pod="rel-user-service-worker-events-a",container="consume"}'
+        values: '0x100 1x100'
+    alert_rule_test:
+      - eval_time: 90m
+        alertname: UserServiceDeadLettersDropped
+        exp_alerts: []
+      - eval_time: 110m
+        alertname: UserServiceDeadLettersDropped
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+            exp_annotations:
+              summary: The consumer dropped records
+              description: The broker refused the dead letter of at least one record in the last hour, so the consumer committed past it. The record is in no dead-letter topic.
+              runbook_url: https://github.com/VilnaCRM-Org/user-service/blob/main/docs/runbooks/UserServiceDeadLettersDropped.md
+      - eval_time: 170m
         alertname: UserServiceDeadLettersDropped
         exp_alerts: []
 
