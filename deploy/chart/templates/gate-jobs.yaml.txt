@@ -18,7 +18,7 @@
 {{- else if eq $lane "schemathesis" }}
 # lane: schemathesis
 {{- $image = $g.images.schemathesis }}
-{{- $args = concat (list "run" "/scripts/openapi-spec.yaml" "--url" $base) ($cfg.args | default list) }}
+{{- $args = concat (list "--config-file=/scripts/schemathesis.toml" "run" "/scripts/openapi-spec.yaml" "--url" $base) ($cfg.args | default list) }}
 {{- else if eq $lane "k6-smoke" }}
 # lane: k6-smoke
 {{- $image = $g.images.k6 }}

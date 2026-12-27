@@ -19,7 +19,7 @@ import {
   resetToken,
   signIn,
 } from './account.js';
-import { expectStatus, get, requireBaseUrl } from './common.js';
+import { expectStatus, get, requireBaseUrl, waitForService } from './common.js';
 
 export const options = {
   vus: 1,
@@ -33,6 +33,7 @@ const completed = new Counter('completed_iterations');
 export function setup() {
   requireBaseUrl();
   requireMailCatcher();
+  waitForService();
 }
 
 export default function accountLifecycle() {
