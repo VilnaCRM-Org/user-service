@@ -16,7 +16,6 @@ use std::process::ExitCode;
 use clap::Args;
 use oauth_domain::client::{Client, ClientId};
 use oauth_domain::grant::Grant;
-use oauth_domain::repository::ClientRepository;
 use oauth_domain::scope::Scope;
 use oauth_domain::secret::ClientSecretHasher;
 use oauth_infrastructure::persistence::client::PgClientRepository;
@@ -125,18 +124,12 @@ pub fn requested(
 }
 
 /// Stores the client and returns its identifier.
-async fn register(
-    clients: &dyn ClientRepository,
-    mut client: Client,
-) -> Result<ClientId, BoxError> {
-    if let Some(known) = clients.find(&client.id).await? {
-        if known.name != client.name {
-            return Err(OtherClient.into());
-        }
-        client.active = known.active;
+async fn register(clients: &PgClientRepository, client: Client) -> Result<ClientId, BoxError> {
+    if clients.register(&client).await? {
+        Ok(client.id)
+    } else {
+        Err(OtherClient.into())
     }
-    clients.save(&client).await?;
-    Ok(client.id)
 }
 
 fn execute(settings: &PostgresSettings, client: Client) -> Result<ClientId, BoxError> {

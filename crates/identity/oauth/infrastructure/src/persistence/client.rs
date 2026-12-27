@@ -87,6 +87,42 @@ impl PgClientRepository {
         Self { pool }
     }
 
+    /// Stores a client in one statement, unless its identifier belongs to a client with another name.
+    ///
+    /// Returns whether the client is stored. A known client keeps its `active` flag, so a client
+    /// that was switched off stays off, also when that happens at the same moment.
+    ///
+    /// # Errors
+    ///
+    /// [`OAuthStoreError`] when the database fails.
+    pub async fn register(&self, client: &Client) -> Result<bool, OAuthStoreError> {
+        self.upsert_same_name(client)
+            .await
+            .map_err(|error| store_failed(&error))
+    }
+
+    async fn upsert_same_name(&self, client: &Client) -> Result<bool, sqlx::Error> {
+        let stored = sqlx::query(
+            "INSERT INTO oauth2_clients (identifier, name, secret, redirect_uris, grants, scopes, \
+             active, allow_plain_text_pkce) VALUES ($1, $2, $3, $4::jsonb, $5::jsonb, $6::jsonb, $7, $8) \
+             ON CONFLICT (identifier) DO UPDATE SET secret = EXCLUDED.secret, \
+             redirect_uris = EXCLUDED.redirect_uris, grants = EXCLUDED.grants, \
+             scopes = EXCLUDED.scopes, allow_plain_text_pkce = EXCLUDED.allow_plain_text_pkce \
+             WHERE oauth2_clients.name = EXCLUDED.name",
+        )
+        .bind(client.id.as_str())
+        .bind(&client.name)
+        .bind(client.secret.as_ref().map(ClientSecretHash::as_str))
+        .bind(json::encode_redirect_uris(&client.redirect_uris))
+        .bind(json::encode_grants(&client.grants))
+        .bind(json::encode_scopes(&client.scopes))
+        .bind(client.active)
+        .bind(client.allow_plain_text_pkce)
+        .execute(&self.pool)
+        .await?;
+        Ok(stored.rows_affected() == 1)
+    }
+
     async fn lookup(&self, id: &ClientId) -> Result<Option<Client>, sqlx::Error> {
         let row = sqlx::query(concat!(
             "SELECT ",

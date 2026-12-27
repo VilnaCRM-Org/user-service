@@ -80,7 +80,7 @@ class Sealing(unittest.TestCase):
         scheme, store = ("rediss", "6379/0") if valkey == "valkey-test" else ("rediss+sentinel", "26379/valkey")
         address = found[data + "VALKEY_URL"][2]
         self.assertTrue(address.startswith(f"{scheme}://") and address.endswith(f"cluster.local:{store}"), address)
-        there = found["Secret valkey-acl, key user-service"]
+        there = found["valkey, sealed.acl.user-service"]
         self.assertEqual(there, (valkey, "valkey-acl", hashlib.sha256(password.encode()).hexdigest()))
 
     def test_every_value_is_sealed_for_its_place(self):
@@ -125,9 +125,20 @@ class Sealing(unittest.TestCase):
         _, found, out, _ = self.seal("test")
         identifier = found["sealedSecrets.smokeClient.encryptedData.client-id"][2]
         secret = found["sealedSecrets.smokeClient.encryptedData.client-secret"][2]
-        self.assertLessEqual(len(identifier), 32)
+        self.assertEqual(identifier, "post-deploy-gate")
+        again = self.seal("test")[1]
+        self.assertEqual(again["sealedSecrets.smokeClient.encryptedData.client-id"][2], identifier)
+        self.assertNotEqual(again["sealedSecrets.smokeClient.encryptedData.client-secret"][2], secret)
         self.assertNotIn(secret, out)
         self.assertNotIn("smoke", self.seal("prod")[2])
+
+    def test_a_file_with_a_second_certificate_seals_nothing(self):
+        path = pathlib.Path(self.cert)
+        path.write_text(path.read_text(encoding="utf-8") * 2, encoding="utf-8")
+        status, _, out, err = self.seal("prod")
+        self.assertNotEqual(status, 0)
+        self.assertEqual(out, "")
+        self.assertIn("one certificate and nothing else", err)
 
     def test_a_certificate_of_another_cluster_seals_nothing(self):
         status, found, _, err = self.seal("test", wanted="0" * 64)
