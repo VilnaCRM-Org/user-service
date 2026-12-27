@@ -14,9 +14,10 @@ tests:
       - equal:
           path: data.AVATAR_STORAGE_DRIVER
           value: s3
-      - equal:
+      # The placeholder or a Cloudflare account id; platform-readiness.py refuses to publish the placeholder.
+      - matchRegex:
           path: data.AVATAR_S3_ENDPOINT
-          value: https://<account>.r2.cloudflarestorage.com
+          pattern: ^https://(<account>|[0-9a-f]{32})\.r2\.cloudflarestorage\.com$
       - equal:
           path: data.AVATAR_S3_REGION
           value: auto
@@ -107,9 +108,10 @@ tests:
       - equal:
           path: data.AVATAR_STORAGE_DRIVER
           value: s3
-      - equal:
+      # The placeholder or a Cloudflare account id; platform-readiness.py refuses to publish the placeholder.
+      - matchRegex:
           path: data.AVATAR_S3_ENDPOINT
-          value: https://<account>.r2.cloudflarestorage.com
+          pattern: ^https://(<account>|[0-9a-f]{32})\.r2\.cloudflarestorage\.com$
       - equal:
           path: data.AVATAR_S3_REGION
           value: auto

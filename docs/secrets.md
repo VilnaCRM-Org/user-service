@@ -61,7 +61,7 @@ The test and production values files carry placeholder blobs for `AVATAR_S3_ACCE
 
 ### Seal all values of an environment
 
-Run the blocks in one Bash session; another shell, such as the zsh of macOS, reads a prompt differently. The first block refuses any other shell. Its line with `cert` is for test; production takes `ns=user-service`, `valkey=valkey`, `kafka=kafka` and its own certificate. Each output line is the name of a value and its sealed blob, which is no secret; a line with `FAILED` means that this value must be made again. The last block also shows the identifier of the smoke client and the SHA-256 of its secret. No secret value is shown, stored in a file or put on a command line.
+Run the blocks in one Bash session; another shell, such as the zsh of macOS, reads a prompt differently. The first block refuses any other shell. Its lines with `cert` and `cluster` are for test; production takes `ns=user-service`, `valkey=valkey`, `kafka=kafka`, `cluster=main` and its own certificate. The block also ends when the certificate is not the one of the cluster, because `kubeseal` accepts any certificate and the cluster could then open nothing. Each output line is the name of a value and its sealed blob, which is no secret; a line with `FAILED` means that this value must be made again. The last block also shows the identifier of the smoke client and the SHA-256 of its secret. No secret value is shown, stored in a file or put on a command line.
 
 ```bash
 bash
@@ -71,6 +71,12 @@ bash
 [ -n "$BASH_VERSION" ] || exit 1
 set -o pipefail
 cert=sealed-secrets-test.pem ns=user-service-test valkey=valkey-test kafka=kafka-test
+cluster=rehearsal
+# The certificate must have the SHA-256 that bootstrap-infrastructure names for this cluster
+settings=https://raw.githubusercontent.com/VilnaCRM-Org/bootstrap-infrastructure/main/pulumi/clusters/Pulumi.$cluster.yaml
+want=$(curl -fsS "$settings" | sed -n 's/.*sealingCertSha256: *//p')
+have=$(openssl x509 -in "$cert" -outform DER | openssl dgst -sha256 -r | cut -d ' ' -f 1)
+if [ "${#want}" -ne 64 ] || [ "$want" != "$have" ]; then echo "$cert is not the certificate of the cluster" >&2; exit 1; fi
 # seal <namespace> <name of the Secret> <name of the value>: reads the value from the standard input
 seal() {
   local plain blob
@@ -190,7 +196,7 @@ The sealing key is owned by Platform and kept in escrow outside the cluster. The
 
 1. Create the new value at its source (database role, provider console, `openssl`).
 2. Seal it for each environment as above and replace the blob in the values file of that environment.
-3. Merge the change; Argo CD applies the `SealedSecret`, the controller updates the `Secret`. The pods read the environment at start, so the rolling update that the chart's checksum or a restart triggers picks the value up. A pod can start before the controller has updated the `Secret`: check that the `Secret` is newer than the merge and that the pods are newer than the `Secret`, and restart the Rollout and the workers if not.
+3. Merge the change; Argo CD applies the `SealedSecret`, the controller updates the `Secret`. The pods read the environment at start, so the rolling update that the chart's checksum or a restart triggers picks the value up. A pod can start before the controller has updated the `Secret`: check that the `Secret` is newer than the merge and that the pods are newer than the `Secret`, and restart the Rollout and the workers if not. Valkey reads the hashes of its passwords only at its start: after a new password for `VALKEY_URL`, first restart Valkey as `valkey.md` of bootstrap-infrastructure describes, then the Rollout and the workers. In between, the service cannot use Valkey, so choose a quiet hour.
 4. Only after that check: watch the sign-in and registration outcomes of the dashboard for one hour, then revoke the old value at its source.
 
 ## Key change detection
