@@ -108,6 +108,7 @@ password=$(openssl rand -hex 32)
 printf '%s' "$password" | seal "$kafka" kafka-user-user-service sealedUsers.platform.user-service
 printf '%s' "$password" | seal "$ns" user-service KAFKA_SASL_PASSWORD
 password=$(openssl rand -hex 32)
+[ -n "$password" ] || echo 'FAILED, no password for Valkey: run this block again' >&2
 printf '%s' "$password" | sha256sum | cut -d ' ' -f 1 | tr -d '\n' | seal "$valkey" valkey-acl 'Secret valkey-acl, key user-service'
 scheme=rediss host=valkey-0.valkey-test.svc.cluster.local:6379 store=0
 [ "$valkey" = valkey-test ] || { scheme=rediss+sentinel store=valkey; host=valkey-sentinel.valkey.svc.cluster.local:26379; }
