@@ -157,13 +157,13 @@ impl ValkeyStore {
     }
 
     async fn connected(&self) -> Result<(u64, MultiplexedConnection), KeyValueError> {
-        let mut failures = Vec::new();
+        // Declared before the lock is taken, so it is dropped, and written, after the lock is free:
+        // a slow log sink holds no other caller back, and a caller that gives up loses nothing.
+        let mut failures = Failures::default();
         let connected = {
             let mut slot = self.slot.lock().await;
-            self.cached_or_new(&mut slot, &mut failures).await
+            self.cached_or_new(&mut slot, &mut failures.0).await
         };
-        // Written after the lock is free: a slow log sink holds no other caller back.
-        failures.iter().for_each(Failure::log);
         connected.ok_or_else(|| self.unavailable())
     }
 
@@ -417,6 +417,16 @@ impl Failure {
             .map(|error| tracing::field::debug(error.kind()));
         let elapsed_ms = u64::try_from(self.elapsed.as_millis()).unwrap_or(u64::MAX);
         tracing::warn!(stage, reason, error_kind, elapsed_ms, "valkey call failed");
+    }
+}
+
+/// Failures that are logged when this is dropped, also by a caller that cancels.
+#[derive(Default)]
+struct Failures(Vec<Failure>);
+
+impl Drop for Failures {
+    fn drop(&mut self) {
+        self.0.iter().for_each(Failure::log);
     }
 }
 

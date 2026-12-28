@@ -1,5 +1,5 @@
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use shared_domain::port::kv::{FailureLimits, KeyValueError, KeyValueStore as _};
@@ -471,6 +471,55 @@ async fn the_first_call_after_a_stall_works_again() {
     stalled.store(false, Ordering::SeqCst);
 
     assert_eq!(store.get("k").await, Ok(None));
+}
+
+/// What the log of a test writes, kept in memory.
+#[derive(Clone, Default)]
+struct Log(Arc<Mutex<Vec<u8>>>);
+
+impl std::io::Write for Log {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        self.0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .extend_from_slice(bytes);
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+#[tokio::test]
+async fn a_failed_ping_is_logged_when_the_caller_gives_up_during_the_reconnect() {
+    let log = Log::default();
+    let writer = log.clone();
+    let _guard = tracing::subscriber::set_default(
+        tracing_subscriber::fmt()
+            .with_ansi(false)
+            .with_writer(move || writer.clone())
+            .finish(),
+    );
+    let (url, stalled) = stalling_group().await;
+    let store = ValkeyStore::new(ValkeySettings {
+        url,
+        connect_timeout: Duration::from_millis(1500),
+        command_timeout: Duration::from_millis(250),
+        retry_after: Duration::from_secs(1),
+        ca_pem: None,
+    })
+    .unwrap();
+    assert_eq!(store.get("k").await, Ok(None));
+    // Longer than a connection may idle before it is checked with `PING`.
+    tokio::time::sleep(Duration::from_millis(1100)).await;
+
+    stalled.store(true, Ordering::SeqCst);
+    let given_up = tokio::time::timeout(Duration::from_millis(600), store.get("k")).await;
+
+    assert!(given_up.is_err());
+    let written = String::from_utf8(log.0.lock().unwrap().clone()).unwrap();
+    assert!(written.contains("stage=\"ping\""), "{written}");
 }
 
 #[tokio::test]
