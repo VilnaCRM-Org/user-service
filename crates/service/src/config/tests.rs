@@ -820,6 +820,28 @@ fn the_probe_timeout_below_the_valkey_command_timeout_is_reported() {
     );
 }
 
+fn with_valkey_connect_timeout(connect: &str) -> ServeArgs {
+    let mut args = timeouts("2s", "2s", "3s", "10s");
+    args.valkey.connect_timeout = some(connect);
+    args
+}
+
+#[test]
+fn the_probe_timeout_may_equal_the_valkey_connect_timeout() {
+    assert!(Config::from_args(with_valkey_connect_timeout("3s")).is_ok());
+}
+
+#[test]
+fn the_probe_timeout_below_the_valkey_connect_timeout_is_reported() {
+    assert_eq!(
+        problems(with_valkey_connect_timeout("3001ms")),
+        [(
+            "HEALTH_PROBE_TIMEOUT",
+            "must not be shorter than VALKEY_CONNECT_TIMEOUT".to_owned()
+        )]
+    );
+}
+
 #[test]
 fn the_request_timeout_must_exceed_the_probe_timeout() {
     assert_eq!(
