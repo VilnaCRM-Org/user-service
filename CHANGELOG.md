@@ -2,6 +2,15 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## v2.18.0 (2026-12-28)
+
+### Features
+
+- **#573:** sign the access tokens with a new key pair (#651) (fd3a210)
+
+
+- - -
+
 ## v2.17.1 (2026-12-28)
 
 ### Bug Fixes

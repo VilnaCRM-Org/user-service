@@ -184,6 +184,17 @@ The price of the longer budget shows when Valkey accepts no connection and does 
 
 `GET /api/health` can wait for Valkey twice. It first passes the rate limiter (`limit_rate`), which takes a token from the global bucket in Valkey outside `HEALTH_PROBE_TIMEOUT` and lets the health check through when the store cannot answer; the probes run after it. When Valkey hangs, the limiter spends up to 0.25 seconds on the `PING` of an idle connection and 1.5 seconds on the connect, and the cache probe another 1.5 seconds: about 3.25 seconds, against the 5 seconds of the kubelet's readiness probe. With the probe at its full deadline of 3 seconds the answer takes about 4.75 seconds, and about 5 seconds when the limiter's connect succeeds late and its script then times out too. A caller that also waits for other callers to connect first can exceed the 5 seconds.
 
+`VALKEY_COMMAND_TIMEOUT` stays at the default 250 milliseconds in production. One TCP retransmission takes at least about 200 milliseconds, which leaves about 50 milliseconds of it for the command itself, so a single lost packet can still count as a store failure. 500 milliseconds would leave more room, but the sums for `/api/health` with a connect timeout of 1.5 seconds then no longer fit. "Limiter" is what the rate limiter waits before the probes start:
+
+| Case | Sum with 250 ms | Sum with 500 ms | Limit |
+| --- | --- | --- | --- |
+| Cache probe on a new connection: connect, `SET`, `GET` | 1.5 + 0.25 + 0.25 = 2 s | 1.5 + 0.5 + 0.5 = 2.5 s | `HEALTH_PROBE_TIMEOUT`, 3 s |
+| Valkey hangs: limiter (`PING`, connect), then the connect of the cache probe | 0.25 + 1.5 + 1.5 = 3.25 s | 0.5 + 1.5 + 1.5 = 3.5 s | kubelet readiness, 5 s |
+| Limiter (`PING`, connect), then a probe that uses its whole deadline | 0.25 + 1.5 + 3 = 4.75 s | 0.5 + 1.5 + 3 = 5 s | kubelet readiness, 5 s |
+| Limiter (`PING`, late connect, script that times out), then the same | 0.25 + 1.5 + 0.25 + 3 = 5 s | 0.5 + 1.5 + 0.5 + 3 = 5.5 s | kubelet readiness, 5 s |
+
+All cases stay below `HTTP_REQUEST_TIMEOUT` (10 seconds). The kubelet limit is the one that 500 milliseconds breaks. The default already reaches it in the last case, so a longer command timeout first needs a longer readiness timeout or a shorter wait in the limiter.
+
 The configuration rejects a start in which the request timeout is not above the probe timeout, or the probe timeout below the database or Valkey timeouts, so that an outer limit never hides the real cause of an inner one.
 
 ### The database pool and the pooler
