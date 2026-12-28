@@ -37,6 +37,14 @@ tests:
           count: 0
         template: web.yaml.txt
 
+  - it: keeps the resolver options of the web pods in the Rollout
+    template: rollout.yaml.txt
+    documentIndex: 0
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: { name: RES_OPTIONS, value: 'ndots:3 timeout:1 attempts:3' }
+
   - it: renders the plain Deployment when rollout.enabled is false
     set:
       rollout.enabled: false

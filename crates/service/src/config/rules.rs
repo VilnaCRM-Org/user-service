@@ -524,6 +524,11 @@ fn timeouts(collector: &mut Collector, config: &Config) {
         ("HEALTH_PROBE_TIMEOUT", config.health_probe_timeout),
         ("VALKEY_COMMAND_TIMEOUT", config.valkey.command_timeout),
     );
+    at_least(
+        collector,
+        ("HEALTH_PROBE_TIMEOUT", config.health_probe_timeout),
+        ("VALKEY_CONNECT_TIMEOUT", config.valkey.connect_timeout),
+    );
     if config.request_timeout <= config.health_probe_timeout {
         collector.reject(
             "HTTP_REQUEST_TIMEOUT",

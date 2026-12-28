@@ -14,6 +14,17 @@ release:
   name: rel
   namespace: users
 tests:
+  # Only the web pods reach Valkey, so only they change the resolver options.
+  - it: leaves the name resolution of the workers at the default of the cluster
+    templates:
+      - worker-outbox.yaml.txt
+      - worker-events.yaml.txt
+    asserts:
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          any: true
+          content: { name: RES_OPTIONS }
+
   - it: runs the outbox relay and the mail relay in worker-outbox
     template: worker-outbox.yaml.txt
     asserts:

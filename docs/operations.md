@@ -114,7 +114,7 @@ Likely causes:
 
 Checks:
 
-1. Read the `cause` of the `health probe failed` line with `dependency` equal to `cache`.
+1. Read the `cause` of the `health probe failed` line with `dependency` equal to `cache`. The line `valkey call failed` before it tells why: `stage` (`connect`, `command` or `ping`), `reason` (`timeout` or `error`), `error_kind` (absent when the limit of the service passed first) and `elapsed_ms`. The same line explains `user_service_rate_limit_store_failures_total`.
 2. From the service's network connect with `valkey-cli` using the host and port of `VALKEY_URL` and run `SET` and `GET` on a key that begins with `us:`, the only prefix that the login of the service may use. Never paste the URL into a ticket: it can contain the password.
 3. Check that the Valkey connection and command timeouts are below `HEALTH_PROBE_TIMEOUT`; configuration validation enforces this.
 4. After Valkey is back, the connection is opened again by itself; no restart is needed.
@@ -175,6 +175,25 @@ Every call to a dependency has a timeout, and a lost dependency has a defined be
 | Shutdown | `SHUTDOWN_GRACE_PERIOD` | 10 seconds | Requests still running are cut off and the process exits with status 1. | `timeouts.rs` |
 
 The feature-flag relay is reached over plain `http://` in production (`FEATURE_FLAGS_OFREP_URL=http://flags.flags.svc:1031` in `values-prod.yaml`). That is a deliberate choice, not an omission: the relay is a service of the `flags` namespace of the same cluster, only the web pods carry the label that opens the way to it (`vilna.io/egress-flags`; the network policies of the platform read it, [platform.md](platform.md)), and the request holds no credential. If the relay is moved outside the cluster, switch the URL to `https://` and ask the platform for a way to the new address.
+
+#### Name lookups and the Valkey connection budget
+
+`VALKEY_CONNECT_TIMEOUT` is one budget for the whole of opening a connection: with a Sentinel URL that is the lookup of the Sentinel name, TCP, TLS and login there, the question for the primary, and the lookup, TCP, TLS and login of the primary. Production sets `1500ms` (`values-prod.yaml`); the default stays 500 milliseconds. The web pods, the only ones that reach Valkey, set `RES_OPTIONS` to `ndots:3 timeout:1 attempts:3` (the chart sets the variable and not `dnsConfig`, which the offline admission checker of the platform refuses). The image is Debian (glibc), which reads it over `/etc/resolv.conf`: a lost DNS packet is sent again after 1 second instead of 5, so one loss still fits the budget; the full names of the cluster (`*.svc.cluster.local`) are asked as they are; a name with fewer than 3 dots, such as `pg-pooler.databases.svc`, still goes through the search domains first. These options hold for every name that the web pods resolve.
+
+The price of the longer budget shows when Valkey accepts no connection and does not refuse it either: the callers of one process connect one after another, so each waits up to 1.5 seconds per caller ahead of it, up to `HTTP_REQUEST_TIMEOUT`.
+
+`GET /api/health` can wait for Valkey twice. It first passes the rate limiter (`limit_rate`), which takes a token from the global bucket in Valkey outside `HEALTH_PROBE_TIMEOUT` and lets the health check through when the store cannot answer; the probes run after it. When Valkey hangs, the limiter spends up to 0.25 seconds on the `PING` of an idle connection and 1.5 seconds on the connect, and the cache probe another 1.5 seconds: about 3.25 seconds, against the 5 seconds of the kubelet's readiness probe. With the probe at its full deadline of 3 seconds the answer takes about 4.75 seconds, and about 5 seconds when the limiter's connect succeeds late and its script then times out too. A caller that also waits for other callers to connect first can exceed the 5 seconds.
+
+`VALKEY_COMMAND_TIMEOUT` stays at the default 250 milliseconds in production. One TCP retransmission takes at least about 200 milliseconds, which leaves about 50 milliseconds of it for the command itself, so a single lost packet can still count as a store failure. 500 milliseconds would leave more room, but the sums for `/api/health` with a connect timeout of 1.5 seconds then no longer fit. "Limiter" is what the rate limiter waits before the probes start:
+
+| Case | Sum with 250 ms | Sum with 500 ms | Limit |
+| --- | --- | --- | --- |
+| Cache probe on a new connection: connect, `SET`, `GET` | 1.5 + 0.25 + 0.25 = 2 s | 1.5 + 0.5 + 0.5 = 2.5 s | `HEALTH_PROBE_TIMEOUT`, 3 s |
+| Valkey hangs: limiter (`PING`, connect), then the connect of the cache probe | 0.25 + 1.5 + 1.5 = 3.25 s | 0.5 + 1.5 + 1.5 = 3.5 s | kubelet readiness, 5 s |
+| Limiter (`PING`, connect), then a probe that uses its whole deadline | 0.25 + 1.5 + 3 = 4.75 s | 0.5 + 1.5 + 3 = 5 s | kubelet readiness, 5 s |
+| Limiter (`PING`, late connect, script that times out), then the same | 0.25 + 1.5 + 0.25 + 3 = 5 s | 0.5 + 1.5 + 0.5 + 3 = 5.5 s | kubelet readiness, 5 s |
+
+All cases stay below `HTTP_REQUEST_TIMEOUT` (10 seconds). The kubelet limit is the one that 500 milliseconds breaks. The default already reaches it in the last case, so a longer command timeout first needs a longer readiness timeout or a shorter wait in the limiter.
 
 The configuration rejects a start in which the request timeout is not above the probe timeout, or the probe timeout below the database or Valkey timeouts, so that an outer limit never hides the real cause of an inner one.
 
