@@ -178,6 +178,25 @@ app.kubernetes.io/managed-by: {{ .root.Release.Service }}
 {{- end -}}
 
 {{/*
+The name of a hook Job: <release>-<component>-<10 hexadecimal digits>, other digits for every release. Argo CD finds the
+result of a hook by its name and can read the Job of an earlier sync, so a fixed name can hide a failed migration
+(VilnaCRM-Org/bootstrap-infrastructure#923; what this guarantees is in docs/operations.md, "Names of the hook Jobs").
+The digits are a hash of the full name, the chart version, all values, the manifests of the calling template and `files`,
+what the Job mounts from the chart. For the manifests the template renders itself once more, with `hookHash` set: the
+names have no digits in that pass. Call with (dict "root" . "component" "migrate" "files" <text, optional>).
+*/}}
+{{- define "user-service.hookJobName" -}}
+{{- $base := printf "%s-%s" (include "user-service.fullname" .root) .component -}}
+{{- if .root.hookHash -}}
+{{- $base -}}
+{{- else -}}
+{{- $manifests := include .root.Template.Name (merge (dict "hookHash" true) .root) -}}
+{{- $hash := list $base .root.Chart.Version .root.Values $manifests .files | mustToJson | sha256sum | trunc 10 -}}
+{{- printf "%s-%s" ($base | trunc 52 | trimSuffix "-") $hash -}}
+{{- end -}}
+{{- end -}}
+
+{{/*
 Kubernetes names are cut at 63 characters, so a long release name cuts two Deployments of the chart to one name and the
 second replaces the first. Refused; a release whose names still differ keeps them. Call with the root context.
 */}}

@@ -9,17 +9,17 @@
 apiVersion: batch/v1
 kind: Job
 metadata:
-  name: {{ include "user-service.roleName" $ctx }}
+  name: {{ include "user-service.hookJobName" $ctx }}
   labels:
     {{- include "user-service.roleLabels" $ctx | nindent 4 }}
   annotations:
     # After the sync, when the tables and the Secrets of the release exist, and before the first lane (wave 1).
     argocd.argoproj.io/hook: PostSync
-    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
+    argocd.argoproj.io/hook-delete-policy: HookSucceeded,BeforeHookCreation
     argocd.argoproj.io/sync-wave: "0"
     helm.sh/hook: post-install,post-upgrade
     helm.sh/hook-weight: "0"
-    helm.sh/hook-delete-policy: before-hook-creation
+    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
 spec:
   # The command can run again without harm, and the pooler may be starting.
   backoffLimit: 2

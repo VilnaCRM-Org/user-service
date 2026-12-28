@@ -27,17 +27,17 @@ tests:
     asserts:
       - hasDocuments:
           count: 3
-      - equal:
+      - matchRegex:
           path: metadata.name
-          value: rel-user-service-gate-k6-smoke
+          pattern: ^rel-user-service-gate-k6-smoke-[0-9a-f]{10}$
         documentIndex: 0
-      - equal:
+      - matchRegex:
           path: metadata.name
-          value: rel-user-service-gate-schemathesis
+          pattern: ^rel-user-service-gate-schemathesis-[0-9a-f]{10}$
         documentIndex: 1
-      - equal:
+      - matchRegex:
           path: metadata.name
-          value: rel-user-service-gate-smoke
+          pattern: ^rel-user-service-gate-smoke-[0-9a-f]{10}$
         documentIndex: 2
       - equal:
           path: metadata.annotations["argocd.argoproj.io/hook"]
@@ -47,6 +47,28 @@ tests:
           path: metadata.annotations["helm.sh/hook"]
           value: post-install,post-upgrade
         documentIndex: 1
+
+  - it: removes a Job that succeeded and keeps a failed one with its log until its time is over
+    template: gate-jobs.yaml.txt
+    asserts:
+      - equal:
+          path: metadata.annotations["argocd.argoproj.io/hook-delete-policy"]
+          value: HookSucceeded,BeforeHookCreation
+      - equal:
+          path: metadata.annotations["helm.sh/hook-delete-policy"]
+          value: before-hook-creation,hook-succeeded
+      - equal:
+          path: spec.ttlSecondsAfterFinished
+          value: 3600
+
+  - it: keeps the hash of a name in the 63 characters that Kubernetes allows
+    template: gate-jobs.yaml.txt
+    release:
+      name: users-test-eu-central-accounts-01
+    asserts:
+      - matchRegex:
+          path: metadata.name
+          pattern: ^users-test-eu-central-accounts-01-user-service-gate-[0-9a-f]{10}$
 
   - it: runs one lane after the other, the account lifecycle first
     template: gate-jobs.yaml.txt
