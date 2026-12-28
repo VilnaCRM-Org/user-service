@@ -61,6 +61,12 @@ spec:
           value: {{ .Values.database.maxConnections.web | quote }}
         - name: DATABASE_POOLED
           value: {{ .Values.database.pooled | quote }}
+        # A new Valkey connection resolves the Sentinel and then the primary inside VALKEY_CONNECT_TIMEOUT: glibc sends a
+        # lost DNS packet again after 1 s, not 5 s. ndots:3 asks for the full cluster names (4 dots) as they are; short
+        # names such as pg-pooler.databases.svc still use the search domains first. The variable and not dnsConfig,
+        # which the admission checker of the platform refuses (docs/operations.md, "Name lookups").
+        - name: RES_OPTIONS
+          value: "ndots:3 timeout:1 attempts:3"
         {{- with .Values.extraEnv }}
         {{- toYaml . | nindent 8 }}
         {{- end }}

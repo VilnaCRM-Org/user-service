@@ -15,6 +15,22 @@ release:
   name: rel
   namespace: users
 tests:
+  - it: keeps the name lookups of the Valkey connection short (ndots 3, so short service names still use the search list)
+    template: web.yaml.txt
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: { name: RES_OPTIONS, value: 'ndots:3 timeout:1 attempts:3' }
+      - notExists:
+          path: spec.template.spec.dnsConfig
+
+  - it: gives the Valkey connection time for one lost DNS packet in prod
+    template: configmap.yaml.txt
+    asserts:
+      - equal:
+          path: data.VALKEY_CONNECT_TIMEOUT
+          value: 1500ms
+
   - it: renders the three environments (this suite runs on prod; the others are rendered by make helm-test)
     template: web.yaml.txt
     asserts:

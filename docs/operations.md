@@ -176,6 +176,12 @@ Every call to a dependency has a timeout, and a lost dependency has a defined be
 
 The feature-flag relay is reached over plain `http://` in production (`FEATURE_FLAGS_OFREP_URL=http://flags.flags.svc:1031` in `values-prod.yaml`). That is a deliberate choice, not an omission: the relay is a service of the `flags` namespace of the same cluster, only the web pods carry the label that opens the way to it (`vilna.io/egress-flags`; the network policies of the platform read it, [platform.md](platform.md)), and the request holds no credential. If the relay is moved outside the cluster, switch the URL to `https://` and ask the platform for a way to the new address.
 
+#### Name lookups and the Valkey connection budget
+
+`VALKEY_CONNECT_TIMEOUT` is one budget for the whole of opening a connection: with a Sentinel URL that is the lookup of the Sentinel name, TCP, TLS and login there, the question for the primary, and the lookup, TCP, TLS and login of the primary. Production sets `1500ms` (`values-prod.yaml`); the default stays 500 milliseconds. The web pods, the only ones that reach Valkey, set `RES_OPTIONS` to `ndots:3 timeout:1 attempts:3` (the chart sets the variable and not `dnsConfig`, which the offline admission checker of the platform refuses). The image is Debian (glibc), which reads it over `/etc/resolv.conf`: a lost DNS packet is sent again after 1 second instead of 5, so one loss still fits the budget; the full names of the cluster (`*.svc.cluster.local`) are asked as they are; a name with fewer than 3 dots, such as `pg-pooler.databases.svc`, still goes through the search domains first. These options hold for every name that the web pods resolve.
+
+The price of the longer budget shows when Valkey accepts no connection and does not refuse it either: the callers of one process connect one after another, so each waits up to 1.5 seconds per caller ahead of it, up to `HTTP_REQUEST_TIMEOUT`. `HEALTH_PROBE_TIMEOUT` (3 seconds) and the readiness probe of the kubelet (5 seconds) hold one connect of 1.5 seconds with its commands; a probe that needs two slow connects, or waits behind other callers, ends as `timed out after 3s`.
+
 The configuration rejects a start in which the request timeout is not above the probe timeout, or the probe timeout below the database or Valkey timeouts, so that an outer limit never hides the real cause of an inner one.
 
 ### The database pool and the pooler

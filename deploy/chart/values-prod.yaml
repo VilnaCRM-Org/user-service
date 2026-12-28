@@ -51,6 +51,9 @@ keys:
 
 config:
   LOG_LEVEL: info
+  # One budget for DNS, TCP, TLS and login at a Sentinel, the lookup of the primary and the same again at the primary. It
+  # must outlast one lost DNS packet (the pods send it again after 1 s): docs/operations.md, "Name lookups".
+  VALKEY_CONNECT_TIMEOUT: 1500ms
   CORS_ALLOW_ORIGIN: '^https://app\.vilnacrm\.com$'
   PASSKEY_RP_ID: vilnacrm.com
   PASSKEY_ALLOWED_ORIGINS: https://app.vilnacrm.com
