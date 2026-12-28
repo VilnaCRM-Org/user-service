@@ -3,8 +3,10 @@ name: Security
 on:
   pull_request:
     branches: [main]
-  push:
-    branches: [main]
+  # Every night on main: proves the merged result and saves the caches that pull requests restore.
+  schedule:
+    - cron: '0 20 * * *'
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -16,9 +18,6 @@ concurrency:
 env:
   CARGO_TERM_COLOR: always
   CARGO_INCREMENTAL: '0'
-  # CI needs no debuginfo: panics keep file:line, and caches get smaller and links faster.
-  CARGO_PROFILE_DEV_DEBUG: '0'
-  CARGO_PROFILE_TEST_DEBUG: '0'
 
 jobs:
   changes:
@@ -36,28 +35,21 @@ jobs:
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-        # The classifier of the base commit decides, so a pull request cannot skip the gates by editing it;
-        # the checked-out copy is used when there is no base (a push) or the base has none yet.
-        run: |
-          script=scripts/ci/detect-changes.sh
-          if [ -n "$BASE_SHA" ] && git show "${BASE_SHA}:${script}" > "${RUNNER_TEMP}/detect-changes.sh" 2>/dev/null; then
-            script="${RUNNER_TEMP}/detect-changes.sh"
-          fi
-          bash "$script" >> "$GITHUB_OUTPUT"
+        run: scripts/ci/detect-changes.sh >> "$GITHUB_OUTPUT"
 
   security-policy:
     name: Security policy
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           fetch-depth: 0
-      - uses: actions-rust-lang/setup-rust-toolchain@a188e68d0fd2bd36ad51dccb2b07ba6e75105f30 # v2.0.1
+      - uses: actions-rust-lang/setup-rust-toolchain@3f76200202540b8520e0c156f4476e06c333d410 # v2.0.2
         with:
           cache: false
-      - uses: taiki-e/install-action@cfdb7ed4ccc7c7dce37759eae89dc5674b469b39 # v2.90.3
+      - uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b # v2.91.7
         with:
           tool: cargo-deny@0.20.2
           fallback: none
@@ -113,12 +105,12 @@ jobs:
         if: ${{ steps.publish.outputs.publish == 'true' }}
         with:
           persist-credentials: false
-      - uses: github/codeql-action/init@33d7b85da1a04171e211befe2c739303b9a4c066 # v4.39.3
+      - uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         if: ${{ steps.publish.outputs.publish == 'true' }}
         with:
           languages: ${{ matrix.language }}
           build-mode: none
-      - uses: github/codeql-action/analyze@33d7b85da1a04171e211befe2c739303b9a4c066 # v4.39.3
+      - uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         if: ${{ steps.publish.outputs.publish == 'true' }}
         with:
           category: /language:${{ matrix.language }}

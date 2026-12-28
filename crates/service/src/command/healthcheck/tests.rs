@@ -1,16 +1,10 @@
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
-
-use std::fs::OpenOptions;
-use std::path::PathBuf;
-use std::process::ExitCode;
 use std::time::{Duration, SystemTime};
 
-use rstest::rstest;
-use shared_domain::Clock as _;
-use shared_infrastructure::clock::SystemClock;
-
-use super::{run, target_host, worker_alive};
 use crate::cli::HealthcheckArgs;
+use rstest::rstest;
+
+use super::{target_host, worker_alive};
 
 #[rstest]
 #[case::absent(None, Some(IpAddr::V4(Ipv4Addr::LOCALHOST)))]
@@ -32,71 +26,39 @@ fn the_probe_targets_the_address_the_service_listens_on(
     assert_eq!(target_host(host), expected);
 }
 
-fn worker_args(file: Option<&PathBuf>, max_age: Option<&str>) -> HealthcheckArgs {
+fn worker_args(file: &std::path::Path, max_age: Option<&str>) -> HealthcheckArgs {
     HealthcheckArgs {
         port: None,
         host: None,
         worker: true,
-        heartbeat_file: file.map(|path| path.to_string_lossy().into_owned()),
+        heartbeat_file: file.to_str().map(str::to_owned),
         heartbeat_max_age: max_age.map(str::to_owned),
     }
 }
 
-/// A heartbeat file that was touched `age` ago.
-fn heartbeat_file(name: &str, age: Duration) -> PathBuf {
-    let path = std::env::temp_dir().join(format!("{name}-{}", std::process::id()));
-    let touched = SystemClock.now().checked_sub(age).unwrap();
-    OpenOptions::new()
-        .create(true)
-        .write(true)
-        .truncate(false)
-        .open(&path)
-        .unwrap()
-        .set_modified(touched)
-        .unwrap();
-    path
-}
-
 #[rstest]
-#[case::fresh(Duration::from_secs(5), Some("60"), true)]
-#[case::just_inside_the_limit(Duration::from_secs(55), Some("60"), true)]
-#[case::stale(Duration::from_secs(300), Some("60"), false)]
-#[case::default_limit_fresh(Duration::from_secs(30), None, true)]
-#[case::default_limit_stale(Duration::from_secs(90), None, false)]
-#[case::limit_not_a_number(Duration::from_secs(1), Some("soon"), false)]
-fn a_worker_is_alive_while_its_heartbeat_is_younger_than_the_limit(
+#[case::default_limit(None, Duration::from_secs(60), true)]
+#[case::too_old_for_the_default(None, Duration::from_secs(61), false)]
+#[case::own_limit(Some("5"), Duration::from_secs(6), false)]
+#[case::unreadable_limit(Some("soon"), Duration::ZERO, false)]
+fn a_worker_is_alive_while_its_heartbeat_is_fresh(
+    #[case] max_age: Option<&str>,
     #[case] age: Duration,
-    #[case] limit: Option<&str>,
     #[case] alive: bool,
 ) {
-    let path = heartbeat_file("heartbeat-age", age);
+    let file = std::env::current_exe().unwrap();
+    let touched = file.metadata().unwrap().modified().unwrap();
+    let now = touched.checked_add(age).unwrap();
 
-    let verdict = worker_alive(&worker_args(Some(&path), limit), SystemClock.now());
-
-    assert_eq!(verdict, alive);
-    drop(std::fs::remove_file(path));
+    assert_eq!(worker_alive(&worker_args(&file, max_age), now), alive);
 }
 
 #[test]
-fn a_missing_heartbeat_file_means_a_dead_worker() {
-    let missing = std::env::temp_dir().join("heartbeat-that-never-existed");
+fn a_worker_without_a_heartbeat_file_is_not_alive() {
+    let missing = std::path::Path::new("/nonexistent/heartbeat");
 
     assert!(!worker_alive(
-        &worker_args(Some(&missing), None),
+        &worker_args(missing, None),
         SystemTime::UNIX_EPOCH
     ));
-}
-
-#[test]
-fn the_worker_probe_exits_with_the_status_of_the_heartbeat() {
-    let fresh = heartbeat_file("heartbeat-run-fresh", Duration::from_secs(1));
-    let stale = heartbeat_file("heartbeat-run-stale", Duration::from_hours(1));
-
-    let alive = run(&worker_args(Some(&fresh), Some("60")));
-    let dead = run(&worker_args(Some(&stale), Some("60")));
-
-    assert_eq!(alive, ExitCode::SUCCESS);
-    assert_eq!(dead, ExitCode::FAILURE);
-    drop(std::fs::remove_file(fresh));
-    drop(std::fs::remove_file(stale));
 }

@@ -2,11 +2,13 @@
 //!
 //! A failed call is logged as a fixed reason (`tls`, `credentials`, `timeout`, `record` or
 //! `broker`), never as the message of the client, which can name a host or a user. The port's error
-//! is [`MessagingError::Rejected`] for a record the broker refuses and
+//! is [`MessagingError::Rejected`] for a record the broker refuses,
+//! [`MessagingError::Unreadable`] for a batch that cannot be read and
 //! [`MessagingError::Unavailable`] for everything else.
 
 pub mod backlog;
 pub mod consumer;
+pub mod health;
 pub mod metadata;
 pub mod producer;
 pub mod redrive;
@@ -26,6 +28,7 @@ use tokio::time::error::Elapsed;
 
 pub use backlog::{BacklogTarget, KrafkaBacklog};
 pub use consumer::{KrafkaSource, SourceConfig};
+pub use health::{BrokerMonitor, BrokerState};
 pub use metadata::KrafkaMetadata;
 pub use producer::KrafkaPublisher;
 pub use redrive::dead_letter_source;
@@ -88,11 +91,11 @@ pub struct KafkaSettings {
     pub client_id: String,
     /// The security protocol and its credentials.
     pub security: KafkaSecurity,
-    /// The PEM file of the certificate authority of the brokers. Only it is trusted, in place of the
-    /// public authorities; `None` keeps those. Unused by a protocol without TLS.
-    pub ca_file: Option<String>,
     /// How long a produced message may take to be acknowledged, and how long a request may take.
     pub request_timeout: Duration,
+    /// PEM file of the certificate authority that signed the brokers. When set, only this
+    /// authority is trusted; when `None`, the public roots are.
+    pub tls_ca_file: Option<String>,
 }
 
 /// Why a client call failed, as a fixed word for the log.
@@ -106,6 +109,8 @@ pub(crate) enum Failure {
     Timeout,
     /// The broker refused the record itself.
     Rejected,
+    /// A record batch at the position of a consumer cannot be decoded.
+    Undecodable,
     /// Any other failure of the broker or the connection.
     Broker,
 }
@@ -113,6 +118,9 @@ pub(crate) enum Failure {
 /// The start of the message of a failed TLS handshake (`KrafkaError::Auth`, whose other messages
 /// are failed SASL exchanges).
 const TLS_HANDSHAKE_FAILED: &str = "TLS handshake failed";
+
+/// The start of the message of a batch that is corrupt or decompresses above the limit.
+const UNDECODABLE_BATCH: &str = "undecodable record batch";
 
 impl Failure {
     /// The value of the field `reason` of the log entry.
@@ -123,6 +131,7 @@ impl Failure {
             Self::Credentials => "credentials",
             Self::Timeout => "timeout",
             Self::Rejected => "record",
+            Self::Undecodable => "batch",
             Self::Broker => "broker",
         }
     }
@@ -130,20 +139,12 @@ impl Failure {
     /// The failure that a client error means.
     pub(crate) fn of(error: &KrafkaError) -> Self {
         if let KrafkaError::Auth { message, .. } = error {
-            return if message.contains(TLS_HANDSHAKE_FAILED) {
-                Self::Tls
-            } else {
-                Self::Credentials
-            };
+            return of_authentication(message);
         }
         if matches!(error, KrafkaError::Timeout { .. }) {
             return Self::Timeout;
         }
-        if matches!(error, KrafkaError::Broker { code, .. } if refuses_the_record(*code)) {
-            Self::Rejected
-        } else {
-            Self::Broker
-        }
+        of_refusal(error).unwrap_or(Self::Broker)
     }
 
     /// Logs the failure of `operation` and answers the port's error.
@@ -156,6 +157,7 @@ impl Failure {
     const fn answer(self) -> MessagingError {
         match self {
             Self::Rejected => MessagingError::Rejected,
+            Self::Undecodable => MessagingError::Unreadable,
             Self::Tls | Self::Credentials | Self::Timeout | Self::Broker => {
                 MessagingError::Unavailable
             }
@@ -163,11 +165,32 @@ impl Failure {
     }
 }
 
+/// Whether the TLS handshake or the SASL exchange failed.
+fn of_authentication(message: &str) -> Failure {
+    if message.contains(TLS_HANDSHAKE_FAILED) {
+        Failure::Tls
+    } else {
+        Failure::Credentials
+    }
+}
+
+/// The failure of a record or of a batch that is itself the reason.
+fn of_refusal(error: &KrafkaError) -> Option<Failure> {
+    if matches!(error, KrafkaError::Broker { code, .. } if refuses_the_record(*code)) {
+        return Some(Failure::Rejected);
+    }
+    matches!(error, KrafkaError::Protocol { message, .. } if message.starts_with(UNDECODABLE_BATCH))
+        .then_some(Failure::Undecodable)
+}
+
 /// Whether the broker's code says that this record can never be written.
 const fn refuses_the_record(code: ErrorCode) -> bool {
     matches!(
         code,
-        ErrorCode::MessageTooLarge | ErrorCode::RecordListTooLarge | ErrorCode::InvalidRecord
+        ErrorCode::CorruptMessage
+            | ErrorCode::MessageTooLarge
+            | ErrorCode::RecordListTooLarge
+            | ErrorCode::InvalidRecord
     )
 }
 
@@ -226,7 +249,7 @@ impl Connector {
         let connect = (self.handles)()
             .client_id(settings.client_id.as_str())
             .metadata_max_age(METADATA_MAX_AGE)
-            .security(auth_config(&settings.security, settings.ca_file.as_deref()))
+            .security(auth_config(settings))
             .request_timeout(settings.request_timeout)
             .connect_timeout(settings.request_timeout)
             .connect();
@@ -237,22 +260,22 @@ impl Connector {
     }
 }
 
-/// The security configuration of the client for `security`; TLS trusts `ca_file` when it is given.
-fn auth_config(security: &KafkaSecurity, ca_file: Option<&str>) -> AuthConfig {
-    match security {
+/// The security configuration of the client for the settings.
+fn auth_config(settings: &KafkaSettings) -> AuthConfig {
+    match &settings.security {
         KafkaSecurity::Plaintext => AuthConfig::plaintext(),
-        KafkaSecurity::Ssl => AuthConfig::ssl(tls(ca_file)),
+        KafkaSecurity::Ssl => AuthConfig::ssl(tls_config(settings)),
         KafkaSecurity::SaslPlaintext(credentials) => sasl(credentials),
-        KafkaSecurity::SaslSsl(credentials) => sasl(credentials).with_tls(tls(ca_file)),
+        KafkaSecurity::SaslSsl(credentials) => sasl(credentials).with_tls(tls_config(settings)),
     }
 }
 
-/// TLS that verifies the brokers against `ca_file`, or against the public authorities.
-fn tls(ca_file: Option<&str>) -> TlsConfig {
-    let config = TlsConfig::new();
-    match ca_file {
-        Some(path) => config.with_ca_cert(path),
-        None => config,
+/// The TLS configuration: the CA file of the settings alone, or the public roots.
+fn tls_config(settings: &KafkaSettings) -> TlsConfig {
+    let tls = TlsConfig::new();
+    match settings.tls_ca_file.as_deref() {
+        Some(path) => tls.with_ca_cert(path),
+        None => tls,
     }
 }
 

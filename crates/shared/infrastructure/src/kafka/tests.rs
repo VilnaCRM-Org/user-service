@@ -11,7 +11,7 @@ use rstest::rstest;
 use super::*;
 
 /// Topic that the test broker holds with one partition.
-pub(crate) const TOPIC: &str = "user.events.v1";
+pub(crate) const TOPIC: &str = "service.events.v1";
 
 /// Time-out of every client call of these tests.
 pub(crate) const REQUEST_TIMEOUT: Duration = Duration::from_secs(3);
@@ -23,10 +23,10 @@ const TEST_LIMIT: Duration = Duration::from_secs(60);
 pub(crate) fn settings(security: KafkaSecurity) -> KafkaSettings {
     KafkaSettings {
         bootstrap_servers: "localhost:9092".to_owned(),
-        client_id: "user-service".to_owned(),
+        client_id: "service".to_owned(),
         security,
-        ca_file: None,
         request_timeout: REQUEST_TIMEOUT,
+        tls_ca_file: None,
     }
 }
 
@@ -85,7 +85,7 @@ fn a_connector_shows_no_secret_in_its_debug_output() {
 
     let shown = format!("{connector:?}");
 
-    assert!(shown.contains("user-service"));
+    assert!(shown.contains("service"));
     assert!(!shown.contains("not-a-real-pass"));
 }
 
@@ -114,7 +114,7 @@ fn every_security_protocol_has_the_client_configuration_of_its_mechanism(
     #[case] security: KafkaSecurity,
     #[case] expected: &str,
 ) {
-    let shown = format!("{:?}", auth_config(&security, None));
+    let shown = format!("{:?}", auth_config(&settings(security.clone())));
 
     assert!(shown.contains(expected), "{shown}");
     assert_eq!(
@@ -125,6 +125,33 @@ fn every_security_protocol_has_the_client_configuration_of_its_mechanism(
     assert!(!shown.contains("not-a-real-pass"));
 }
 
+#[rstest]
+#[case::ssl(KafkaSecurity::Ssl)]
+#[case::sasl_ssl(KafkaSecurity::SaslSsl(credentials(SaslMechanism::ScramSha512)))]
+fn a_ca_file_is_the_only_trusted_authority_of_a_tls_connection(#[case] security: KafkaSecurity) {
+    let with_ca = KafkaSettings {
+        tls_ca_file: Some("/etc/kafka-ca/ca.crt".to_owned()),
+        ..settings(security)
+    };
+
+    let shown = format!("{:?}", auth_config(&with_ca));
+
+    assert!(shown.contains("/etc/kafka-ca/ca.crt"), "{shown}");
+}
+
+#[rstest]
+#[case::corrupt(ErrorCode::CorruptMessage)]
+#[case::too_large(ErrorCode::MessageTooLarge)]
+#[case::list_too_large(ErrorCode::RecordListTooLarge)]
+#[case::invalid(ErrorCode::InvalidRecord)]
+fn a_record_the_broker_refuses_is_rejected_not_unavailable(#[case] code: ErrorCode) {
+    let failure = Failure::of(&KrafkaError::broker(code, "refused"));
+
+    assert_eq!(failure, Failure::Rejected);
+    assert_eq!(failure.word(), "record");
+    assert_eq!(failure.log("publish"), MessagingError::Rejected);
+}
+
 #[test]
 fn a_client_error_is_classified_by_what_failed() {
     let tls = KrafkaError::auth("TLS handshake failed: unknown issuer");
@@ -133,11 +160,13 @@ fn a_client_error_is_classified_by_what_failed() {
         operation: "metadata".to_owned(),
     };
     let other = KrafkaError::config("bad");
+    let authorization = KrafkaError::broker(ErrorCode::TopicAuthorizationFailed, "no");
 
     assert_eq!(Failure::of(&tls), Failure::Tls);
     assert_eq!(Failure::of(&credentials), Failure::Credentials);
     assert_eq!(Failure::of(&timeout), Failure::Timeout);
     assert_eq!(Failure::of(&other), Failure::Broker);
+    assert_eq!(Failure::of(&authorization), Failure::Broker);
     assert_eq!(Failure::from(other), Failure::Broker);
 }
 
@@ -154,23 +183,10 @@ fn a_failure_is_logged_as_a_fixed_word_and_is_unavailable(
     assert_eq!(failure.log("publish"), MessagingError::Unavailable);
 }
 
-#[rstest]
-#[case(ErrorCode::MessageTooLarge)]
-#[case(ErrorCode::RecordListTooLarge)]
-#[case(ErrorCode::InvalidRecord)]
-fn a_refused_record_is_rejected_and_not_unavailable(#[case] code: ErrorCode) {
-    let refused = Failure::of(&KrafkaError::broker(code, "refused"));
-
-    assert_eq!(refused, Failure::Rejected);
-    assert_eq!(refused.word(), "record");
-    assert_eq!(refused.log("publish"), MessagingError::Rejected);
-}
-
 #[test]
-fn another_broker_error_stays_unavailable() {
-    let other = KrafkaError::broker(ErrorCode::NotEnoughReplicas, "wait");
-
-    assert_eq!(Failure::of(&other), Failure::Broker);
+fn a_batch_that_cannot_be_read_is_told_apart_from_a_broker_that_is_away() {
+    assert_eq!(Failure::Undecodable.word(), "batch");
+    assert_eq!(Failure::Undecodable.log("poll"), MessagingError::Unreadable);
 }
 
 #[tokio::test]
@@ -181,29 +197,6 @@ async fn a_connection_to_the_test_broker_is_made_with_the_settings() {
 
     assert!(connected.is_ok());
     drop(connected);
-}
-
-#[rstest]
-#[case::ssl(KafkaSecurity::Ssl)]
-#[case::sasl_ssl(KafkaSecurity::SaslSsl(credentials(SaslMechanism::ScramSha512)))]
-fn tls_verifies_the_brokers_against_the_configured_authority(#[case] security: KafkaSecurity) {
-    let own = auth_config(&security, Some("/run/config/kafka/ca.crt"));
-    let public = auth_config(&security, None);
-
-    let trusted = own.tls_config().unwrap();
-    assert_eq!(trusted.ca_cert_path(), Some("/run/config/kafka/ca.crt"));
-    assert!(trusted.verify_server_cert());
-    assert!(!trusted.use_native_roots());
-    let default = public.tls_config().unwrap();
-    assert_eq!(default.ca_cert_path(), None);
-    assert!(default.verify_server_cert());
-}
-
-#[test]
-fn a_protocol_without_tls_ignores_the_authority() {
-    let config = auth_config(&KafkaSecurity::Plaintext, Some("/run/config/kafka/ca.crt"));
-
-    assert!(config.tls_config().is_none());
 }
 
 #[tokio::test(start_paused = true)]

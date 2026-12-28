@@ -3,11 +3,11 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use shared_domain::port::sampling::{
-    Backlog, BacklogUnavailable, ConsumerBacklog, ConsumerBacklogUnavailable, PoolUsage,
+    BacklogUnavailable, ConsumerBacklog, ConsumerBacklogUnavailable, OutboxBacklog,
 };
 use shared_domain::{Counter, Histogram, Label};
 
-use test_support::clock::FakeClock;
+use test_support::clock::FixedClock;
 
 use super::*;
 
@@ -27,27 +27,20 @@ impl Metrics for Gauges {
         self.0.lock().unwrap().insert(gauge, value);
     }
 
+    fn add(&self, _gauge: Gauge, _labels: &[(Label, &str)], _delta: f64) {}
+
     fn observe(&self, _histogram: Histogram, _labels: &[(Label, &str)], _value: f64) {}
-}
-
-#[derive(Debug)]
-struct Pool(PoolUsage);
-
-impl PoolProbe for Pool {
-    fn usage(&self) -> PoolUsage {
-        self.0
-    }
 }
 
 /// Answers the backlogs in order and counts the questions.
 #[derive(Debug)]
 struct Backlogs {
-    answers: Mutex<Vec<Result<Backlog, BacklogUnavailable>>>,
+    answers: Mutex<Vec<Result<OutboxBacklog, BacklogUnavailable>>>,
     asked: AtomicUsize,
 }
 
 impl Backlogs {
-    fn answering(mut answers: Vec<Result<Backlog, BacklogUnavailable>>) -> Arc<Self> {
+    fn answering(mut answers: Vec<Result<OutboxBacklog, BacklogUnavailable>>) -> Arc<Self> {
         answers.reverse();
         Arc::new(Self {
             answers: Mutex::new(answers),
@@ -57,8 +50,8 @@ impl Backlogs {
 }
 
 #[async_trait::async_trait]
-impl BacklogProbe for Backlogs {
-    async fn backlog(&self) -> Result<Backlog, BacklogUnavailable> {
+impl OutboxBacklogProbe for Backlogs {
+    async fn backlog(&self) -> Result<OutboxBacklog, BacklogUnavailable> {
         self.asked.fetch_add(1, Ordering::SeqCst);
         self.answers
             .lock()
@@ -68,12 +61,10 @@ impl BacklogProbe for Backlogs {
     }
 }
 
-fn backlog(pending: u64) -> Backlog {
-    Backlog {
-        outbox_pending: pending,
-        outbox_oldest_age: Duration::from_millis(90_500),
-        mail_pending: 4,
-        mail_failed: 2,
+fn backlog(pending: u64) -> OutboxBacklog {
+    OutboxBacklog {
+        pending,
+        oldest_age: Duration::from_millis(90_500),
     }
 }
 
@@ -91,50 +82,23 @@ async fn a_sampler_without_probes_sets_nothing() {
 }
 
 #[tokio::test]
-async fn the_pool_gauges_are_the_usage_of_the_pool() {
-    let metrics = Arc::new(Gauges::default());
-    let usage = PoolUsage {
-        max: 10,
-        open: 6,
-        idle: 4,
-    };
-
-    sampler(&metrics)
-        .with_pool(Arc::new(Pool(usage)))
-        .sample()
-        .await;
-
-    assert_eq!(metrics.get(Gauge::DbPoolMaxConnections), Some(10.0));
-    assert_eq!(metrics.get(Gauge::DbPoolOpenConnections), Some(6.0));
-    assert_eq!(metrics.get(Gauge::DbPoolIdleConnections), Some(4.0));
-    assert_eq!(metrics.get(Gauge::DbPoolInUseConnections), Some(2.0));
-    assert_eq!(metrics.get(Gauge::OutboxPending), None);
-}
-
-#[tokio::test]
 async fn the_backlog_gauges_are_the_backlog() {
     let metrics = Arc::new(Gauges::default());
 
     sampler(&metrics)
-        .with_backlog(Backlogs::answering(vec![Ok(backlog(7))]))
+        .with_outbox(Backlogs::answering(vec![Ok(backlog(7))]))
         .sample()
         .await;
 
     assert_eq!(metrics.get(Gauge::OutboxPending), Some(7.0));
     assert_eq!(metrics.get(Gauge::OutboxOldestAgeSeconds), Some(90.5));
-    assert_eq!(metrics.get(Gauge::MailDeliveryBacklog), Some(4.0));
-    assert_eq!(
-        metrics.get(Gauge::MailDeliveriesFailedUnacknowledged),
-        Some(2.0)
-    );
-    assert_eq!(metrics.get(Gauge::DbPoolMaxConnections), None);
 }
 
 #[tokio::test]
 async fn an_unreadable_backlog_keeps_the_last_values() {
     let (recorder, _guard) = test_support::log::LogRecorder::install();
     let metrics = Arc::new(Gauges::default());
-    let sampler = sampler(&metrics).with_backlog(Backlogs::answering(vec![
+    let sampler = sampler(&metrics).with_outbox(Backlogs::answering(vec![
         Ok(backlog(7)),
         Err(BacklogUnavailable),
     ]));
@@ -152,7 +116,7 @@ async fn an_unreadable_backlog_keeps_the_last_values() {
     );
     assert_eq!(
         lines[0].field("error"),
-        Some("the backlog of the outbox and of the mail deliveries could not be read")
+        Some("the backlog of the outbox could not be read")
     );
 }
 
@@ -160,7 +124,7 @@ async fn an_unreadable_backlog_keeps_the_last_values() {
 async fn the_loop_samples_at_once_and_every_interval_until_it_is_told_to_stop() {
     let metrics = Arc::new(Gauges::default());
     let probe = Backlogs::answering(vec![Ok(backlog(1)), Ok(backlog(2)), Ok(backlog(3))]);
-    let sampler = sampler(&metrics).with_backlog(Arc::<Backlogs>::clone(&probe));
+    let sampler = sampler(&metrics).with_outbox(Arc::<Backlogs>::clone(&probe));
 
     sampler
         .run(tokio::time::sleep(Duration::from_secs(20)))
@@ -193,16 +157,15 @@ impl ConsumerBacklogProbe for OnceThenDown {
 async fn an_unreadable_consumer_backlog_keeps_its_value_and_the_other_stays_fresh() {
     let (recorder, _guard) = test_support::log::LogRecorder::install();
     let metrics = Arc::new(Gauges::default());
-    let clock = Arc::new(FakeClock::at(
+    let clock = Arc::new(FixedClock::at(
         UNIX_EPOCH.checked_add(Duration::from_secs(1000)).unwrap(),
     ));
     let sampler = sampler(&metrics).with_consumer_backlog(
         Arc::new(OnceThenDown(AtomicUsize::new(0))),
-        Arc::<FakeClock>::clone(&clock),
+        Arc::<FixedClock>::clone(&clock),
     );
 
     sampler.sample().await;
-    clock.advance(Duration::from_secs(15));
     sampler.sample().await;
 
     assert_eq!(metrics.get(Gauge::ConsumerLag), Some(13.0));
@@ -220,5 +183,23 @@ async fn an_unreadable_consumer_backlog_keeps_its_value_and_the_other_stays_fres
     assert_eq!(
         lines[0].field("error"),
         Some("the offsets of the consumer or dead-letter topics could not be read")
+    );
+}
+
+/// The time of the last success says that both numbers were read, not one of them.
+#[tokio::test]
+async fn a_half_read_consumer_backlog_is_no_success() {
+    let metrics = Arc::new(Gauges::default());
+    let sampler = sampler(&metrics).with_consumer_backlog(
+        Arc::new(OnceThenDown(AtomicUsize::new(1))),
+        Arc::new(FixedClock::at(UNIX_EPOCH)),
+    );
+
+    sampler.sample().await;
+
+    assert_eq!(metrics.get(Gauge::ConsumerLag), Some(13.0));
+    assert_eq!(
+        metrics.get(Gauge::ConsumerBacklogLastSuccessTimestampSeconds),
+        None
     );
 }

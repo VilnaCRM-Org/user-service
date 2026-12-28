@@ -16,33 +16,24 @@ services:
     <<: *dev
     environment:
       IN_DEV_CONTAINER: '1'
-      # The services inside the compose network, at their in-network ports: DB_PORT and the other *_PORT variables of
-      # .env are the published host ports, and the URLs of .env and .env.test are built from these hosts and ports.
+      # The database inside the compose network, at its in-network port: DB_PORT of .env is the published host
+      # port, and the URLs of .env and .env.test are built from these two values.
       DB_HOST: database
       DB_PORT: '5432'
-      VALKEY_URL: redis://valkey:6379/0
-      VALKEY_ACL_ADDR: valkey-acl:6379
-      VALKEY_TLS_ADDR: valkey-tls:6379
-      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
-      SMTP_HOST: mailpit
-      SMTP_PORT: '1025'
-      AVATAR_S3_ENDPOINT: http://minio:9000
-      FEATURE_FLAGS_OFREP_URL: http://flags:1031
-      # The readiness probe reads the four mounted key files. The development stack signs with the test key pair of the
-      # checkout (the bind mount of ./ makes it readable here); it holds no secret, and production mounts its own pair
-      # at the default paths of the settings.
-      JWT_PRIVATE_KEY_FILE: /app/tests/support/fixtures/jwt/private.pem
-      JWT_PUBLIC_KEY_FILE: /app/tests/support/fixtures/jwt/public.pem
-      OAUTH_PRIVATE_KEY_FILE: /app/tests/support/fixtures/jwt/other-private.pem
-      OAUTH_PUBLIC_KEY_FILE: /app/tests/support/fixtures/jwt/public.pem
       # Removed so that the binary reads .env and the test targets read .env.test.
       APP_ENV: !reset null
       LOG_LEVEL: !reset null
       DATABASE_URL: !reset null
-      AVATAR_S3_BUCKET: !reset null
-      AVATAR_S3_USE_PATH_STYLE: !reset null
-      AVATAR_S3_ACCESS_KEY_ID: !reset null
-      AVATAR_S3_SECRET_ACCESS_KEY: !reset null
+      # Kafka inside the compose network; the tests read the certificates from the broker's volume.
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      KAFKA_SASL_SSL_BOOTSTRAP_SERVERS: kafka:9097
+      KAFKA_TLS_CA_FILE: /kafka-certs/ca.crt
+      KAFKA_TLS_OTHER_CA_FILE: /kafka-certs/other-ca.crt
+    volumes:
+      - ./:/app
+      - cargo_target:/cargo-target
+      - cargo_home:/cargo
+      - kafka_certs:/kafka-certs:ro
     ports: !override
       - '127.0.0.1:${APP_PORT:-8081}:8081'
     healthcheck:

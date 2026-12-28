@@ -2,6 +2,26 @@
 
 Each section names a symptom and what to do about it.
 
+## A CI job failed
+
+Each job of `repository.yml`, `multi-arch.yml` and `publish.yml` maps to one target; the other workflows name their targets in their `run:` lines. Run it on the commit of the run. There is no `ci.yml`: `service-ci.yml` calls a workflow of bootstrap-infrastructure.
+
+| Workflow and job | Target |
+| --- | --- |
+| `repository.yml` `repository-checks`, step "Repository lint" | `make lint-repo` |
+| step "Repository invariants" | `make validate-invariants` |
+| step "No AWS dependency" | `make check-no-aws` |
+| step "Delivery contract" | `make validate-delivery-contract` |
+| step "OpenAPI lint" | `make validate-openapi-spec` |
+| step "Load-script lint" | `make lint-load-tests` |
+| step "Deploy chart" | `make validate-chart`; the job also sets `PLATFORM_ADMISSION_CHECKER` ([deployment](deployment.md#check-the-chart)) |
+| step "Documentation drift" | `make docs-check` |
+| `multi-arch.yml` `changes` | none: it only decides which jobs run |
+| `multi-arch.yml` `native-image` | `make ci-delivery`, on a host of the architecture of the failed leg |
+| `multi-arch.yml` `multi-arch` | `make ci-delivery` (it only collects the result of `native-image`) |
+| `publish.yml` `release` | `make build-prod-image` (signing and pushing happen only in the workflow) |
+| `publish.yml` `smoke` | `make smoke-image IMAGE=<image>@<digest>`; for a failed signature step, the `cosign verify` command of that step |
+
 ## `make doctor` findings
 
 `make doctor` prints one line per check; the command fails (exit status 1) while a `[MISSING]` or `[OUTDATED]` line remains.
@@ -33,7 +53,7 @@ The first `make start` builds the development image and compiles the workspace i
 
 ## Port clashes
 
-The environment publishes these ports on `127.0.0.1`: the service on `APP_PORT` (8081), PostgreSQL on `DB_PORT` (5432), Valkey on `VALKEY_PORT` (6379), Kafka on `KAFKA_PORT` (9095), Mailpit on `MAILPIT_SMTP_PORT` (1025) and `MAILPIT_UI_PORT` (8025), MinIO on `MINIO_PORT` (9000), the flag relay on `FLAGS_PORT` (1031), PgBouncer on `POOLER_PORT` (6432, profile `pooler`) and the Structurizr viewer on `STRUCTURIZR_PORT` (8080). When one is taken, `make start` or `make start-deps` fails with Docker's "port is already allocated" message.
+The environment publishes five ports on `127.0.0.1`: the service on `APP_PORT` (8081), PostgreSQL on `DB_PORT` (5432), Kafka on `KAFKA_PORT` (9095, plaintext) and `KAFKA_TLS_PORT` (9096, SASL over TLS) and the Structurizr viewer on `STRUCTURIZR_PORT` (8080). When one is taken, `make start` or `make start-deps` fails with Docker's "port is already allocated" message.
 
 Pick another port for the run, for example:
 
@@ -42,6 +62,10 @@ DB_PORT=15432 make start-deps
 ```
 
 `.env` builds `DATABASE_URL` from `DB_PORT`, so the service and the tests follow the new port. To run a second environment next to the first, also give it its own project name (`PROJECT_NAME=other`), so the containers and volumes do not collide. Each project name gets its own containers, network and volumes.
+
+## The database does not start after an update
+
+PostgreSQL refuses a data directory of another major version, so a volume created by an older `DB_VERSION` stops the `database` container with "database files are incompatible with server". Remove the development data with `docker compose down --volumes` and run `make start` again, or keep the old version for one run (`DB_VERSION=16 make start`) and dump the data first.
 
 ## Stale `.sqlx`
 

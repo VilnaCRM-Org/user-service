@@ -6,14 +6,14 @@ use axum::http::header::CONTENT_TYPE;
 use axum::response::IntoResponse as _;
 use rstest::rstest;
 use serde_json::{Value, json};
-use shared_domain::{Arg, BusError};
+use shared_domain::BusError;
 use test_support::log::LogRecorder;
 use tracing::Level;
 use validator::Validate;
 
 use super::{
-    DependencyFailure, PROBLEM_CONTENT_TYPE, Problem, TITLE_ERROR, TYPE_BLANK,
-    TYPE_DEPENDENCY_UNAVAILABLE, Violation, camel_case, error_type, violation_lines,
+    DependencyFailure, PROBLEM_CONTENT_TYPE, Problem, TYPE_BLANK, TYPE_DEPENDENCY_UNAVAILABLE,
+    TYPE_VALIDATION_FAILED, Violation, camel_case,
 };
 
 async fn body_of(problem: Problem) -> (StatusCode, String, Value) {
@@ -37,43 +37,31 @@ fn violation(path: &str, code: &str) -> Violation {
     Violation {
         property_path: path.to_owned(),
         message: format!("{path} is invalid"),
-        code: Some(code.to_owned()),
+        code: code.to_owned(),
     }
 }
 
 #[rstest]
-#[case(StatusCode::BAD_REQUEST)]
-#[case(StatusCode::NOT_FOUND)]
-#[case(StatusCode::PAYLOAD_TOO_LARGE)]
-#[case(StatusCode::UNSUPPORTED_MEDIA_TYPE)]
-#[case(StatusCode::INTERNAL_SERVER_ERROR)]
+#[case(StatusCode::BAD_REQUEST, "Bad Request")]
+#[case(StatusCode::NOT_FOUND, "Not Found")]
+#[case(StatusCode::METHOD_NOT_ALLOWED, "Method Not Allowed")]
+#[case(StatusCode::PAYLOAD_TOO_LARGE, "Payload Too Large")]
+#[case(StatusCode::UNSUPPORTED_MEDIA_TYPE, "Unsupported Media Type")]
+#[case(StatusCode::UNPROCESSABLE_ENTITY, "Unprocessable Entity")]
+#[case(StatusCode::INTERNAL_SERVER_ERROR, "Internal Server Error")]
+#[case(StatusCode::SERVICE_UNAVAILABLE, "Service Unavailable")]
 #[tokio::test]
-async fn a_new_problem_is_the_api_platform_document_of_its_status(#[case] status: StatusCode) {
+async fn a_new_problem_has_the_canonical_title_and_no_detail(
+    #[case] status: StatusCode,
+    #[case] title: &str,
+) {
     let (actual, content_type, body) = body_of(Problem::new(status)).await;
 
     assert_eq!(actual, status);
     assert_eq!(content_type, PROBLEM_CONTENT_TYPE);
     assert_eq!(
         body,
-        json!({
-            "type": format!("/errors/{}", status.as_u16()),
-            "title": TITLE_ERROR,
-            "status": status.as_u16(),
-            "detail": status.canonical_reason().unwrap(),
-        })
-    );
-}
-
-#[rstest]
-#[case(StatusCode::NOT_FOUND, "Not Found")]
-#[case(StatusCode::BAD_REQUEST, "Bad Request")]
-#[tokio::test]
-async fn a_blank_problem_has_the_canonical_title(#[case] status: StatusCode, #[case] title: &str) {
-    let (_actual, _content_type, body) = body_of(Problem::blank(status)).await;
-
-    assert_eq!(
-        body,
-        json!({"type": TYPE_BLANK, "title": title, "status": status.as_u16(), "detail": title})
+        json!({"type": TYPE_BLANK, "title": title, "status": status.as_u16()})
     );
 }
 
@@ -81,65 +69,7 @@ async fn a_blank_problem_has_the_canonical_title(#[case] status: StatusCode, #[c
 fn a_status_without_a_reason_phrase_gets_a_placeholder_title() {
     let status = StatusCode::from_u16(599).unwrap();
 
-    assert_eq!(Problem::blank(status).title, "Unknown");
-}
-
-#[test]
-fn a_code_is_kept_for_graphql_and_never_serialized() {
-    let problem = Problem::new(StatusCode::CONFLICT).with_code("CONFLICT");
-
-    assert_eq!(problem.code(), Some("CONFLICT"));
-    assert_eq!(
-        serde_json::to_value(&problem).unwrap(),
-        json!({"type": "/errors/409", "title": TITLE_ERROR, "status": 409, "detail": "Conflict"})
-    );
-}
-
-#[test]
-fn a_translated_problem_names_its_entry_until_it_is_rendered() {
-    let problem = Problem::translated(
-        StatusCode::CONFLICT,
-        "error.x",
-        vec![("name", Arg::from("a"))],
-    );
-
-    assert_eq!(problem.detail.as_deref(), Some("error.x"));
-    let translation = problem.translation().unwrap();
-    assert_eq!(translation.key, "error.x");
-    assert!(!translation.title_too);
-    assert!(
-        problem
-            .into_response()
-            .extensions()
-            .get::<Problem>()
-            .is_some()
-    );
-}
-
-#[test]
-fn a_problem_without_text_to_translate_carries_no_extension() {
-    let response = Problem::new(StatusCode::CONFLICT).into_response();
-
-    assert!(response.extensions().get::<Problem>().is_none());
-}
-
-#[tokio::test]
-async fn not_found_uses_the_translated_text_for_title_and_detail() {
-    let problem = Problem::not_found();
-
-    assert_eq!(problem.title, "error.not.found.http");
-    assert_eq!(problem.detail.as_deref(), Some("error.not.found.http"));
-    assert!(problem.translation().unwrap().title_too);
-    assert_eq!(problem.status, 404);
-}
-
-#[tokio::test]
-async fn too_large_is_the_413_problem() {
-    let (status, _content_type, body) = body_of(Problem::too_large()).await;
-
-    assert_eq!(status, StatusCode::PAYLOAD_TOO_LARGE);
-    assert_eq!(body["detail"], "Request body too large.");
-    assert_eq!(body["type"], "/errors/413");
+    assert_eq!(Problem::new(status).title, "Unknown");
 }
 
 #[tokio::test]
@@ -150,7 +80,7 @@ async fn the_detail_is_serialized_when_set() {
 
     assert_eq!(
         body,
-        json!({"type": "/errors/404", "title": TITLE_ERROR, "status": 404, "detail": "gone"})
+        json!({"type": "about:blank", "title": "Not Found", "status": 404, "detail": "gone"})
     );
 }
 
@@ -180,10 +110,10 @@ async fn validation_failed_sorts_by_path_then_code() {
     assert_eq!(
         body,
         json!({
-            "type": "/errors/422",
-            "title": TITLE_ERROR,
+            "type": TYPE_VALIDATION_FAILED,
+            "title": "Unprocessable Entity",
             "status": 422,
-            "detail": "itemsPerPage: itemsPerPage is invalid\nname: name is invalid\nname: name is invalid",
+            "detail": "The request failed validation.",
             "violations": [
                 {"propertyPath": "itemsPerPage", "message": "itemsPerPage is invalid", "code": "range"},
                 {"propertyPath": "name", "message": "name is invalid", "code": "does_not_contain"},
@@ -212,7 +142,7 @@ async fn dependency_unavailable_joins_the_messages() {
         body,
         json!({
             "type": TYPE_DEPENDENCY_UNAVAILABLE,
-            "title": TITLE_ERROR,
+            "title": "Internal Server Error",
             "status": 500,
             "detail": "Database is not working; Cache is not working",
             "failures": [
@@ -224,8 +154,8 @@ async fn dependency_unavailable_joins_the_messages() {
 }
 
 #[test]
-fn a_problem_stays_below_256_bytes() {
-    assert!(size_of::<Problem>() < 256);
+fn a_problem_stays_below_128_bytes() {
+    assert!(size_of::<Problem>() < 128);
 }
 
 #[derive(Debug)]
@@ -268,7 +198,7 @@ async fn an_internal_problem_hides_the_cause_and_logs_the_chain_once() {
     let bytes = response.into_body().collect().await.unwrap().to_bytes();
     assert_eq!(
         bytes,
-        r#"{"type":"/errors/500","title":"An error occurred","status":500,"detail":"Internal Server Error"}"#
+        r#"{"type":"about:blank","title":"Internal Server Error","status":500}"#
     );
     let lines = recorder.lines();
     assert_eq!(lines.len(), 1);
@@ -285,7 +215,7 @@ async fn an_internal_problem_hides_the_cause_and_logs_the_chain_once() {
 fn a_rejection_with_a_client_status_keeps_status_and_text() {
     let (recorder, _guard) = LogRecorder::install();
 
-    let problem = Problem::rejection(StatusCode::BAD_REQUEST, "bad input", &chain());
+    let problem = Problem::rejection(StatusCode::BAD_REQUEST, "bad input".to_owned(), &chain());
 
     assert_eq!(
         problem,
@@ -298,7 +228,11 @@ fn a_rejection_with_a_client_status_keeps_status_and_text() {
 fn a_rejection_with_a_server_status_is_an_internal_problem() {
     let (recorder, _guard) = LogRecorder::install();
 
-    let problem = Problem::rejection(StatusCode::INTERNAL_SERVER_ERROR, "driver text", &chain());
+    let problem = Problem::rejection(
+        StatusCode::INTERNAL_SERVER_ERROR,
+        "driver text".to_owned(),
+        &chain(),
+    );
 
     assert_eq!(problem, Problem::new(StatusCode::INTERNAL_SERVER_ERROR));
     assert_eq!(recorder.lines().len(), 1);
@@ -343,16 +277,11 @@ fn validator_errors_become_sorted_camel_case_violations() {
     let problem = Problem::from(errors);
 
     assert_eq!(problem.status, 422);
-    assert_eq!(problem.r#type, "/errors/422");
+    assert_eq!(problem.r#type, TYPE_VALIDATION_FAILED);
     let paths: Vec<_> = problem
         .violations
         .iter()
-        .map(|violation| {
-            (
-                violation.property_path.as_str(),
-                violation.code.as_deref().unwrap_or_default(),
-            )
-        })
+        .map(|violation| (violation.property_path.as_str(), violation.code.as_str()))
         .collect();
     assert_eq!(
         paths,
@@ -428,67 +357,5 @@ fn a_missing_handler_is_an_internal_problem() {
     assert_eq!(
         lines.first().unwrap().field("error"),
         Some("no handler is registered for `Ping`")
-    );
-}
-
-#[test]
-fn the_detail_of_a_422_has_one_line_per_violation() {
-    let lines = violation_lines(&[violation("a", "x"), violation("b", "y")]);
-
-    assert_eq!(lines, "a: a is invalid\nb: b is invalid");
-}
-
-#[rstest]
-#[case(400)]
-#[case(401)]
-#[case(403)]
-#[case(404)]
-#[case(405)]
-#[case(406)]
-#[case(409)]
-#[case(410)]
-#[case(413)]
-#[case(415)]
-#[case(422)]
-#[case(423)]
-#[case(428)]
-#[case(429)]
-#[case(500)]
-#[case(501)]
-#[case(502)]
-#[case(503)]
-#[case(504)]
-fn every_status_the_service_answers_with_has_its_error_type(#[case] status: u16) {
-    assert_eq!(error_type(status), format!("/errors/{status}"));
-}
-
-#[test]
-fn another_status_is_typed_about_blank() {
-    assert_eq!(error_type(418), "about:blank");
-}
-
-#[test]
-fn a_problem_without_a_translation_drops_nothing_when_it_has_none() {
-    let plain = Problem::new(StatusCode::CONFLICT).without_translation();
-    let translated =
-        Problem::translated(StatusCode::CONFLICT, "error.x", Vec::new()).without_translation();
-
-    assert!(plain.translation().is_none());
-    assert!(translated.translation().is_none());
-}
-
-#[test]
-fn a_violation_without_a_code_serializes_a_null_code() {
-    let violation = Violation {
-        property_path: "users".to_owned(),
-        message: "batch.empty".to_owned(),
-        code: None,
-    };
-
-    let value = serde_json::to_value(&violation).unwrap();
-
-    assert_eq!(
-        value,
-        json!({"propertyPath": "users", "message": "batch.empty", "code": null})
     );
 }

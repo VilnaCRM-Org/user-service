@@ -25,8 +25,8 @@ async fn not_found_is_the_404_problem() {
     assert_eq!(
         body_of(response).await,
         json!({
-            "type": "/errors/404",
-            "title": "An error occurred",
+            "type": "about:blank",
+            "title": "Not Found",
             "status": 404,
             "detail": "No route matches the request path.",
         })
@@ -40,12 +40,7 @@ async fn method_not_allowed_is_the_405_problem() {
     assert_eq!(response.status(), StatusCode::METHOD_NOT_ALLOWED);
     assert_eq!(
         body_of(response).await,
-        json!({
-            "type": "/errors/405",
-            "title": "Method Not Allowed",
-            "status": 405,
-            "detail": "The requested HTTP method is not allowed on this resource.",
-        })
+        json!({"type": "about:blank", "title": "Method Not Allowed", "status": 405})
     );
 }
 
@@ -102,7 +97,7 @@ async fn assert_internal_problem(response: axum::response::Response) {
     );
     assert_eq!(
         body_of(response).await,
-        json!({"type": "/errors/500", "title": "An error occurred", "status": 500, "detail": "Internal Server Error"})
+        json!({"type": "about:blank", "title": "Internal Server Error", "status": 500})
     );
 }
 

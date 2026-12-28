@@ -2,19 +2,3 @@
 # with a dated comment above it.
 [extend]
 useDefault = true
-
-# The PHP tree is read-only reference material until story 16.6 deletes it; it is not scanned.
-[[allowlists]]
-description = "legacy PHP tree"
-paths = ['''^legacy/''']
-
-# 2026-12-27: Sealed Secrets values are encrypted for one cluster and made to be committed. The whole line must be one.
-[[rules]]
-id = "generic-api-key"
-
-[[rules.allowlists]]
-description = "Sealed Secrets values of the chart"
-condition = "AND"
-regexTarget = "line"
-paths = ['''^deploy/chart/values-(test|prod)[.]yaml$''']
-regexes = ['''(?m)^ +[A-Za-z][A-Za-z0-9._-]*: "?Ag[A-D][A-Za-z0-9+/]{700,}={0,2}"?$''']

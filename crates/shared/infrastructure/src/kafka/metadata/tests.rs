@@ -101,7 +101,7 @@ async fn a_failed_call_lets_the_connection_go_and_the_next_call_connects_anew() 
         .on(ApiKey::Metadata, |_request| Control::Silence);
 
     let failed = bounded_test(metadata.fetch()).await;
-    broker.fake.clear_hooks();
+    broker.fake.clear_faults();
     let recovered = bounded_test(metadata.fetch()).await;
 
     assert_eq!(failed, Err(MessagingError::Unavailable));

@@ -1,0 +1,2 @@
+# The body is in _helpers.tpl; only a comment here, so that YAML tools can read the file.
+# {{ "\n" }}{{ include "service.objects" . }}

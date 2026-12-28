@@ -1,4 +1,4 @@
-//! The feature-flag adapter: `OpenFeature`'s OFREP provider against the GO Feature Flag relay.
+//! The feature-flag adapter: `OpenFeature`'s OFREP provider against a GO Feature Flag relay (`FEATURE_FLAGS_OFREP_URL`).
 //!
 //! Evaluation never fails. A flag the relay cannot answer within the timeout (relay down, slow,
 //! unknown flag, malformed answer) takes the default of the caller, and a service without a relay
@@ -18,16 +18,19 @@ pub struct FlagsSettings {
     pub ofrep_url: Option<String>,
     /// The longest one evaluation may take, the connection included.
     pub timeout: Duration,
+    /// Who an evaluation is for when the caller names nobody: the service.
+    pub targeting_key: String,
 }
 
 /// The flag evaluator over the relay.
 #[derive(Debug)]
-pub struct OfrepFlags {
+pub struct OfrepFeatureFlags {
     provider: Option<OfrepProvider>,
     timeout: Duration,
+    targeting_key: String,
 }
 
-impl OfrepFlags {
+impl OfrepFeatureFlags {
     /// The evaluator of `settings`. A relay URL that the provider rejects is logged and then treated
     /// as no relay: a bad flag setting never stops the service.
     pub async fn new(settings: &FlagsSettings) -> Self {
@@ -38,18 +41,17 @@ impl OfrepFlags {
         Self {
             provider,
             timeout: settings.timeout,
+            targeting_key: settings.targeting_key.clone(),
         }
     }
 
-    async fn resolve(&self, key: &str, default: bool) -> bool {
+    async fn resolve(&self, key: &str, targeting_key: &str, default: bool) -> bool {
         let Some(provider) = &self.provider else {
             return default;
         };
-        let answered = tokio::time::timeout(
-            self.timeout,
-            provider.resolve_bool_value(key, &EvaluationContext::default()),
-        )
-        .await;
+        let context = EvaluationContext::default().with_targeting_key(targeting_key);
+        let answered =
+            tokio::time::timeout(self.timeout, provider.resolve_bool_value(key, &context)).await;
         match answered {
             Ok(Ok(details)) => details.value,
             _ => default,
@@ -62,22 +64,26 @@ async fn provider(url: &str) -> Option<OfrepProvider> {
         base_url: url.trim_end_matches('/').to_owned(),
         ..OfrepOptions::default()
     };
-    match OfrepProvider::new(options).await {
-        Ok(provider) => Some(provider),
-        Err(error) => {
-            warn_unusable(&error);
-            None
-        }
-    }
+    // The error of the client can repeat the URL, which is never logged.
+    let created = OfrepProvider::new(options).await;
+    created.map_or_else(|_shows_the_url| warn_unusable(), Some)
 }
 
-fn warn_unusable(error: &dyn std::fmt::Display) {
-    tracing::warn!(%error, "feature-flag relay unusable, every flag takes its default");
+fn warn_unusable() -> Option<OfrepProvider> {
+    tracing::warn!("feature-flag relay unusable, every flag takes its default");
+    None
 }
 
 #[async_trait::async_trait]
-impl FlagEvaluator for OfrepFlags {
+impl FlagEvaluator for OfrepFeatureFlags {
     async fn evaluate(&self, key: &str, default: bool) -> bool {
-        self.resolve(key, default).await
+        self.resolve(key, &self.targeting_key, default).await
+    }
+
+    async fn evaluate_for(&self, key: &str, targeting_key: &str, default: bool) -> bool {
+        self.resolve(key, targeting_key, default).await
     }
 }
+
+#[cfg(test)]
+mod tests;

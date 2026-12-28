@@ -10,13 +10,13 @@ use shared_domain::port::outbox::{OutboxStore, RelayReport};
 use shared_domain::{Counter, Label, Metrics};
 
 /// Name of the counter of messages that the broker did not take.
-pub const PUBLISH_FAILURES_METRIC: &str = "user_service_outbox_publish_failures_total";
+pub const PUBLISH_FAILURES_METRIC: &str = "outbox_publish_failures_total";
 
 /// What the relay reports about its batches.
 pub trait RelayMetrics: std::fmt::Debug + Send + Sync {
     /// `count` messages were published.
     fn published(&self, count: u64);
-    /// The broker did not take a message: `user_service_outbox_publish_failures_total` grows.
+    /// The broker did not take a message: `outbox_publish_failures_total` grows.
     fn publish_failed(&self);
     /// `count` messages were published but not marked, because the lease on them ran out and
     /// another relay claimed them: they will be published again.
@@ -44,7 +44,7 @@ impl CountingRelayMetrics {
         self.published.load(Ordering::Relaxed)
     }
 
-    /// Failed publications so far (`user_service_outbox_publish_failures_total`).
+    /// Failed publications so far (`outbox_publish_failures_total`).
     #[must_use]
     pub fn failures_total(&self) -> u64 {
         self.failures.load(Ordering::Relaxed)
@@ -91,7 +91,7 @@ impl RelayMetrics for CountingRelayMetrics {
     }
 }
 
-/// The reason of a publish failure in `user_service_outbox_publish_failures_total`: the broker did
+/// The reason of a publish failure in `outbox_publish_failures_total`: the broker did
 /// not take the message.
 pub const BROKER_REASON: &str = "broker";
 

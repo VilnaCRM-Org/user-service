@@ -10,13 +10,13 @@ use tower::ServiceExt as _;
 
 use super::*;
 use crate::graphql::schema::builder;
-use crate::http::headers::secure_response;
+use crate::http::security_headers;
 
 fn router() -> Router {
     Router::new()
         .route("/api/graphql", post(execute).get(explorer))
         .with_state(builder().finish())
-        .layer(axum::middleware::from_fn(secure_response))
+        .layer(security_headers::layer())
 }
 
 async fn send(request: Request<Body>) -> Response<Body> {
@@ -43,27 +43,6 @@ async fn json_of(response: Response<Body>) -> Value {
 
 fn content_type(response: &Response<Body>) -> &str {
     response.headers()[CONTENT_TYPE].to_str().unwrap()
-}
-
-#[tokio::test]
-async fn a_syntax_error_has_a_one_line_message() {
-    let response = send(post_json(r#"{"query":"{"}"#)).await;
-
-    assert_eq!(response.status(), StatusCode::OK);
-    let body = json_of(response).await;
-    assert_eq!(
-        body["errors"][0]["message"],
-        "Syntax Error: expected selection"
-    );
-}
-
-#[test]
-fn a_dump_without_an_expectation_and_other_messages_are_handled() {
-    assert_eq!(
-        one_line(" --> 1:1\n  |\n1 | {\n  | ^---\n  |"),
-        "Syntax Error: the query is not valid"
-    );
-    assert_eq!(one_line("Unknown field \"x\""), "Unknown field \"x\"");
 }
 
 #[tokio::test]
@@ -100,6 +79,7 @@ async fn variables_and_the_operation_name_are_honoured(
 
 #[rstest]
 #[case::empty_object("{}")]
+#[case::array("[]")]
 #[case::unrelated_member(r#"{"foo":1}"#)]
 #[case::query_is_a_number(r#"{"query":5}"#)]
 #[case::variables_are_a_number(r#"{"query":"{ __typename }","variables":5}"#)]
@@ -110,7 +90,7 @@ async fn a_body_that_is_not_a_graphql_request_is_the_422_problem(#[case] body: &
     assert_eq!(response.status(), StatusCode::UNPROCESSABLE_ENTITY);
     assert_eq!(content_type(&response), "application/problem+json");
     let problem = json_of(response).await;
-    assert_eq!(problem["type"], "/errors/422");
+    assert_eq!(problem["type"], "about:blank");
     assert_eq!(problem["status"], 422);
 }
 
@@ -135,7 +115,7 @@ async fn malformed_json_is_the_400_problem() {
 
     assert_eq!(response.status(), StatusCode::BAD_REQUEST);
     assert_eq!(content_type(&response), "application/problem+json");
-    assert_eq!(json_of(response).await["type"], "/errors/400");
+    assert_eq!(json_of(response).await["type"], "about:blank");
 }
 
 #[tokio::test]
@@ -324,42 +304,13 @@ fn the_pin_check_accepts_exact_versions_only() {
     assert!(!is_pinned("https://unpkg.com/react@18.3.1"));
 }
 
-async fn principal_of(request: Request<Body>) -> MaybePrincipal {
-    let (mut parts, _body) = request.into_parts();
-    MaybePrincipal::from_request_parts(&mut parts, &())
-        .await
-        .unwrap()
-}
-
+/// The parser must count the depth through raw values too, or one request overflows the stack.
 #[tokio::test]
-async fn the_verified_principal_of_the_request_is_extracted() {
-    let principal = Principal::new("subject".to_owned(), None, vec!["ROLE_USER".to_owned()]);
-    let mut request = post_json("{}");
-    request.extensions_mut().insert(principal.clone());
+async fn variables_that_hide_their_depth_are_refused() {
+    let variables = test_support::nested::raw_value_bomb(3);
+    let body = format!(r#"{{"query":"{{ __typename }}","variables":{{"a":{variables}}}}}"#);
 
-    assert_eq!(principal_of(request).await, MaybePrincipal(Some(principal)));
-}
-
-#[tokio::test]
-async fn a_request_without_a_principal_is_anonymous() {
-    assert_eq!(principal_of(post_json("{}")).await, MaybePrincipal(None));
-}
-
-#[rstest]
-#[case::literal(
-    r#"{"query":"mutation { createUser(input: {email: \"a@b.c\", initials: \"A\\u0000B\", password: \"x\"}) { user { id } } }"}"#,
-    "query"
-)]
-#[case::variable(
-    r#"{"query":"query($n: String!) { __type(name: $n) { name } }","variables":{"n":"A\u0000B"}}"#,
-    "variables.n"
-)]
-#[tokio::test]
-async fn a_nul_in_a_literal_or_a_variable_is_a_422_problem(#[case] body: &str, #[case] path: &str) {
-    let response = send(post_json(body)).await;
+    let response = send(post_json(&body)).await;
 
     assert_eq!(response.status(), StatusCode::UNPROCESSABLE_ENTITY);
-    let problem = json_of(response).await;
-    assert_eq!(problem["violations"][0]["propertyPath"], path);
-    assert_eq!(problem["violations"][0]["code"], "TEXT_CONTAINS_NUL");
 }

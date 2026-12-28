@@ -12,47 +12,14 @@ use std::time::Duration;
 
 use serde_json::Value;
 
-/// Every variable of a valid production configuration that has no default, or whose default is a
-/// cleartext connection that production refuses: the database, the frontend origin, the four keys,
-/// the object-store endpoint, Valkey, SMTP and Kafka.
-pub(crate) const VALID_ENVIRONMENT: [(&str, &str); 10] = [
-    (
-        "DATABASE_URL",
-        "postgres://app:integration-test-password@127.0.0.1:5432/app?sslmode=require",
-    ),
-    ("FRONTEND_BASE_URL", "https://app.example.com"),
-    ("APP_SECRET", "integration-test-application-secret"),
-    (
-        "OAUTH_ENCRYPTION_KEY",
-        "integration-test-oauth-encryption-key",
-    ),
-    (
-        "TWO_FACTOR_ENCRYPTION_KEY",
-        "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=",
-    ),
-    (
-        "MAIL_PAYLOAD_ENCRYPTION_KEY",
-        "integration-test-mail-payload-key",
-    ),
-    (
-        "AVATAR_S3_ENDPOINT",
-        "https://account.r2.cloudflarestorage.com",
-    ),
-    ("VALKEY_URL", "rediss://127.0.0.1:6380/0"),
-    ("SMTP_ENCRYPTION", "starttls"),
-    ("KAFKA_SECURITY_PROTOCOL", "ssl"),
-];
-
-/// [`VALID_ENVIRONMENT`] followed by `extra`: a variable of `extra` that is also in the valid
-/// environment wins, because the last one set is the one the process sees.
-pub(crate) fn valid_with<'a>(extra: &[(&'a str, &'a str)]) -> Vec<(&'a str, &'a str)> {
-    let mut variables = VALID_ENVIRONMENT.to_vec();
-    variables.extend_from_slice(extra);
-    variables
-}
+/// Every variable of a valid configuration that has no default: the database.
+pub(crate) const VALID_ENVIRONMENT: [(&str, &str); 1] = [(
+    "DATABASE_URL",
+    "postgres://app:local-dev-only@127.0.0.1:5432/app",
+)];
 
 /// URL that nothing listens on: the "unreachable database" case. No container is stopped.
-pub(crate) const DEAD_DATABASE_URL: &str = "postgres://app:unused@127.0.0.1:1/app?sslmode=require";
+pub(crate) const DEAD_DATABASE_URL: &str = "postgres://app:unused@127.0.0.1:1/app";
 
 static SEQUENCE: AtomicU32 = AtomicU32::new(0);
 
@@ -82,16 +49,6 @@ impl Scratch {
         fs::write(self.path.join(name), contents).unwrap();
     }
 
-    /// A copy of a key of the JWT fixtures with a comment line in front, so that it is no longer
-    /// the committed file that production refuses by its fingerprint.
-    fn key_copy(&self, name: &str) -> PathBuf {
-        let path = self.path.join(format!("copy-{name}"));
-        let mut contents = b"# a copy for the test\n".to_vec();
-        contents.extend(fs::read(jwt_fixture(name)).unwrap());
-        fs::write(&path, contents).unwrap();
-        path
-    }
-
     /// The binary with a cleared environment plus `variables`, and `LLVM_PROFILE_FILE` when the
     /// test process has it, so that coverage of the child is recorded.
     pub(crate) fn service(&self, arguments: &[&str], variables: &[(&str, &str)]) -> Command {
@@ -100,10 +57,6 @@ impl Scratch {
         if let Some(profile) = from_environment("LLVM_PROFILE_FILE") {
             command.env("LLVM_PROFILE_FILE", profile);
         }
-        command.env("JWT_PRIVATE_KEY_FILE", self.key_copy("private.pem"));
-        command.env("JWT_PUBLIC_KEY_FILE", self.key_copy("public.pem"));
-        command.env("OAUTH_PRIVATE_KEY_FILE", self.key_copy("other-private.pem"));
-        command.env("OAUTH_PUBLIC_KEY_FILE", self.key_copy("public.pem"));
         command.envs(variables.iter().copied());
         command
     }
@@ -125,15 +78,8 @@ impl Drop for Scratch {
     clippy::disallowed_methods,
     reason = "the test stack is described by the environment"
 )]
-pub(crate) fn from_environment(name: &str) -> Option<OsString> {
+fn from_environment(name: &str) -> Option<OsString> {
     std::env::var_os(name)
-}
-
-/// The path of a key file of the shared JWT fixtures.
-pub(crate) fn jwt_fixture(name: &str) -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../tests/support/fixtures/jwt")
-        .join(name)
 }
 
 /// Standard output as text.
@@ -161,20 +107,6 @@ pub(crate) async fn database_url(pool: &sqlx::PgPool) -> String {
     format!("{server}/{name}")
 }
 
-/// The URL of the database of a `#[sqlx::test]` over a direct connection, which is what `migrate`
-/// accepts: with `make integration-tests-pooler` the URL of the suite names the pooler port, so
-/// the port of the database (`DB_PORT`) takes its place.
-pub(crate) async fn direct_database_url(pool: &sqlx::PgPool) -> String {
-    let url = database_url(pool).await;
-    let port = |name: &str| from_environment(name).and_then(|value| value.into_string().ok());
-    match (port("POOLER_PORT"), port("DB_PORT")) {
-        (Some(pooler), Some(direct)) => {
-            url.replacen(&format!(":{pooler}/"), &format!(":{direct}/"), 1)
-        }
-        _ => url,
-    }
-}
-
 /// A listener on a free loopback port that accepts connections (the kernel does) and never
 /// answers: the peer connects and then waits.
 #[expect(
@@ -185,38 +117,16 @@ pub(crate) fn silent_listener() -> std::net::TcpListener {
     std::net::TcpListener::bind("127.0.0.1:0").unwrap()
 }
 
-/// The variables that let `serve` start against the compose services: the given database URL and
-/// the production keys, with long budgets so that a request that must succeed does not depend on
-/// how fast a loaded machine opens its first connection (request > probe >= acquire and the
-/// Valkey command timeout, as the configuration requires).
+/// The variables that let `serve` start against the given database, with long budgets so that a request that must succeed does
+/// not depend on how fast a loaded machine opens its first connection (request > probe >=
+/// acquire, as the configuration requires).
 pub(crate) fn stack_with(database_url: &str) -> Vec<(&'static str, String)> {
-    let mut variables = vec![
+    vec![
         ("DATABASE_URL", database_url.to_owned()),
-        ("APP_ENV", "test".to_owned()),
-    ];
-    variables.extend(
-        VALID_ENVIRONMENT
-            .iter()
-            // The test environment reaches the cleartext services of the compose stack.
-            .filter(|(name, _)| {
-                !matches!(
-                    *name,
-                    "DATABASE_URL" | "VALKEY_URL" | "SMTP_ENCRYPTION" | "KAFKA_SECURITY_PROTOCOL"
-                )
-            })
-            .map(|(name, value)| (*name, (*value).to_owned())),
-    );
-    for name in ["VALKEY_URL", "KAFKA_BOOTSTRAP_SERVERS"] {
-        if let Some(value) = from_environment(name) {
-            variables.push((name, value.into_string().unwrap()));
-        }
-    }
-    variables.extend([
         ("DATABASE_ACQUIRE_TIMEOUT", "30s".to_owned()),
         ("HEALTH_PROBE_TIMEOUT", "40s".to_owned()),
         ("HTTP_REQUEST_TIMEOUT", "60s".to_owned()),
-    ]);
-    variables
+    ]
 }
 
 /// An answer of the service to one HTTP request.
@@ -251,7 +161,6 @@ pub(crate) struct Server {
     stderr: ChildStderr,
     /// The bound port.
     pub(crate) port: u16,
-    /// The bound port of the management listener.
     pub(crate) management_port: u16,
     /// Every log line read so far.
     pub(crate) lines: Vec<Value>,
@@ -259,6 +168,9 @@ pub(crate) struct Server {
 
 /// How long a test waits for the next line of a service before it fails.
 const LINE_TIMEOUT: Duration = Duration::from_secs(20);
+
+/// How long the process may log other lines before the one a test waits for.
+const MESSAGE_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// Reads the lines of `stdout` on a thread; the channel closes when the process closes it.
 fn lines_of(stdout: BufReader<std::process::ChildStdout>) -> Receiver<String> {
@@ -293,53 +205,41 @@ impl Finished {
 }
 
 /// Starts `service serve` on `127.0.0.1` with an ephemeral port and waits for its `listening`
-/// entry. `variables` complete the configuration (`DATABASE_URL`, `FRONTEND_BASE_URL`, ..).
+/// entry. `variables` complete the configuration (`DATABASE_URL`, ..).
 pub(crate) fn serve(scratch: &Scratch, variables: &[(&str, &str)]) -> Server {
     let mut all = vec![
         ("APP_PORT", "0"),
-        ("APP_MANAGEMENT_PORT", "0"),
+        ("MANAGEMENT_PORT", "0"),
         ("APP_HOST", "127.0.0.1"),
     ];
     all.extend_from_slice(variables);
-    let mut server = spawned(scratch, "serve", &all);
+    let mut server = Server::spawn(scratch, "serve", &all);
     let listening = server.read_until("listening").pop().unwrap();
     server.port = port_of(&listening["addr"]);
     server.management_port = port_of(&listening["management_addr"]);
     server
 }
 
-/// The running `command` with its output read, and no port known yet.
-fn spawned(scratch: &Scratch, command: &str, variables: &[(&str, &str)]) -> Server {
-    let mut child = scratch
-        .service(&[command], variables)
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .unwrap();
-    let stdout = lines_of(BufReader::new(child.stdout.take().unwrap()));
-    let stderr = child.stderr.take().unwrap();
-    Server {
-        child,
-        stdout,
-        stderr,
-        port: 0,
-        management_port: 0,
-        lines: Vec::new(),
-    }
-}
-
-/// Starts a worker command with its management listener on an ephemeral port and waits for the
-/// entry that names it. The returned server has no API port.
+/// Starts `service <command>` (a worker) with a metrics listener on a free port and waits until it
+/// listens. `variables` complete the configuration.
 pub(crate) fn worker(scratch: &Scratch, command: &str, variables: &[(&str, &str)]) -> Server {
-    let mut all = vec![("APP_MANAGEMENT_PORT", "0"), ("APP_HOST", "127.0.0.1")];
+    let mut all = vec![("MANAGEMENT_PORT", "0"), ("APP_HOST", "127.0.0.1")];
     all.extend_from_slice(variables);
-    let mut server = spawned(scratch, command, &all);
+    let mut server = Server::spawn(scratch, command, &all);
     let listening = server.read_until("metrics listening").pop().unwrap();
     server.management_port = port_of(&listening["addr"]);
     server
 }
 
-/// The port of a logged socket address.
+/// The `host:port` list of the test broker.
+pub(crate) fn kafka_servers() -> String {
+    from_environment("KAFKA_BOOTSTRAP_SERVERS")
+        .expect("KAFKA_BOOTSTRAP_SERVERS is not set; run the tests through `make`")
+        .into_string()
+        .unwrap()
+}
+
+/// The port of an address as the `listening` entry writes it.
 fn port_of(address: &Value) -> u16 {
     address
         .as_str()
@@ -351,41 +251,36 @@ fn port_of(address: &Value) -> u16 {
         .unwrap()
 }
 
-/// Sends one request (path, headers, body) to `port` and reads the whole answer.
-#[expect(
-    clippy::disallowed_methods,
-    reason = "integration tests open the sockets their subject talks to"
-)]
-fn send(port: u16, method: &str, (path, headers, body): (&str, &[(&str, &str)], &str)) -> Answer {
-    let mut stream = TcpStream::connect(("127.0.0.1", port)).unwrap();
-    let extra = headers
-        .iter()
-        .map(|(name, value)| format!("{name}: {value}"))
-        .collect::<Vec<_>>()
-        .join("\r\n");
-    let extra = if extra.is_empty() {
-        extra
-    } else {
-        format!("{extra}\r\n")
-    };
-    let length = body.len();
-    let head = format!(
-        "{method} {path} HTTP/1.1\r\nhost: localhost\r\nconnection: close\r\n{extra}content-length: {length}\r\n\r\n{body}"
-    );
-    stream.write_all(head.as_bytes()).unwrap();
-    let mut raw = String::new();
-    stream.read_to_string(&mut raw).unwrap();
-    Answer::parse(&raw)
-}
-
 impl Server {
+    /// Starts `service <command>` and captures its output.
+    fn spawn(scratch: &Scratch, command: &str, variables: &[(&str, &str)]) -> Self {
+        let mut child = scratch
+            .service(&[command], variables)
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let stdout = lines_of(BufReader::new(child.stdout.take().unwrap()));
+        let stderr = child.stderr.take().unwrap();
+        Self {
+            child,
+            stdout,
+            stderr,
+            port: 0,
+            management_port: 0,
+            lines: Vec::new(),
+        }
+    }
+
     /// Reads log lines up to and including the first one with this message.
     pub(crate) fn read_until(&mut self, message: &str) -> Vec<Value> {
         let start = self.lines.len();
+        let started = tokio::time::Instant::now();
         loop {
+            let left = MESSAGE_TIMEOUT.saturating_sub(started.elapsed());
             let line = self
                 .stdout
-                .recv_timeout(LINE_TIMEOUT)
+                .recv_timeout(LINE_TIMEOUT.min(left))
                 .unwrap_or_else(|error| {
                     panic!("{message} was not logged ({error}): {:?}", self.lines)
                 });
@@ -406,12 +301,44 @@ impl Server {
         headers: &[(&str, &str)],
         body: &str,
     ) -> Answer {
-        send(self.port, method, (path, headers, body))
+        Self::request_on(self.port, method, path, headers, body)
     }
 
     /// Sends a `GET` to the management listener.
     pub(crate) fn management_get(&self, path: &str) -> Answer {
-        send(self.management_port, "GET", (path, &[], ""))
+        Self::request_on(self.management_port, "GET", path, &[], "")
+    }
+
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "integration tests open the sockets their subject talks to"
+    )]
+    fn request_on(
+        port: u16,
+        method: &str,
+        path: &str,
+        headers: &[(&str, &str)],
+        body: &str,
+    ) -> Answer {
+        let mut stream = TcpStream::connect(("127.0.0.1", port)).unwrap();
+        let extra = headers
+            .iter()
+            .map(|(name, value)| format!("{name}: {value}"))
+            .collect::<Vec<_>>()
+            .join("\r\n");
+        let extra = if extra.is_empty() {
+            extra
+        } else {
+            format!("{extra}\r\n")
+        };
+        let length = body.len();
+        let head = format!(
+            "{method} {path} HTTP/1.1\r\nhost: localhost\r\nconnection: close\r\n{extra}content-length: {length}\r\n\r\n{body}"
+        );
+        stream.write_all(head.as_bytes()).unwrap();
+        let mut raw = String::new();
+        stream.read_to_string(&mut raw).unwrap();
+        Answer::parse(&raw)
     }
 
     /// Sends a `GET`.
@@ -432,18 +359,6 @@ impl Server {
             "GET {path} HTTP/1.1\r\nhost: localhost\r\nconnection: close\r\n"
         )
         .unwrap();
-        stream.flush().unwrap();
-        stream
-    }
-
-    /// Sends a whole `GET` that leaves the connection open after the answer.
-    #[expect(
-        clippy::disallowed_methods,
-        reason = "integration tests open the sockets their subject talks to"
-    )]
-    pub(crate) fn begin_kept_alive(&self, path: &str) -> TcpStream {
-        let mut stream = TcpStream::connect(("127.0.0.1", self.port)).unwrap();
-        write!(stream, "GET {path} HTTP/1.1\r\nhost: localhost\r\n\r\n").unwrap();
         stream.flush().unwrap();
         stream
     }

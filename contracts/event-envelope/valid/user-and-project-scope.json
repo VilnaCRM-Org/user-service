@@ -1,0 +1,8 @@
+{
+  "id": "8f14e45f-ceea-467f-a8f4-3d1b5c4e1a2b",
+  "type": "crm.customer.updated",
+  "occurredAt": "2026-11-14T10:00:00Z",
+  "userId": "u_42",
+  "projectId": "p.7",
+  "data": { "fields": ["name"] }
+}

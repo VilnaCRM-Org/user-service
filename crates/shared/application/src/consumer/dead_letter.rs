@@ -1,7 +1,9 @@
 //! The records of the retry and dead-letter topics, and the scrubbing of an error message.
 
 use shared_domain::port::consumption::IncomingRecord;
-use shared_domain::port::messaging::{HEADER_EVENT_ID, HEADER_EVENT_TYPE, OutgoingRecord};
+use shared_domain::port::messaging::{
+    HEADER_EVENT_ID, HEADER_EVENT_TYPE, HEADER_TRACE_PARENT, OutgoingRecord, check_record_size,
+};
 use shared_domain::value_object::uuid::Uuid;
 
 /// Number of failed handling attempts of the message.
@@ -156,23 +158,21 @@ pub fn dead_letter_record(
     }
 }
 
+/// Whether the record is above the size every event keeps to. Publishing a copy of it could be
+/// refused.
+#[must_use]
+pub fn is_oversized(record: &IncomingRecord) -> bool {
+    check_record_size(&record.payload, record.header_text(HEADER_TRACE_PARENT)).is_err()
+}
+
 /// `parked` without the value and without the headers of the producer, but for the identity of
 /// the event: the rest is read at the place the source headers name.
 #[must_use]
 pub fn without_payload(mut parked: OutgoingRecord, record: &IncomingRecord) -> OutgoingRecord {
-    // One header of each identity: a producer may repeat them until the copy is refused again.
-    let mut kept = Vec::new();
     parked.headers.retain(|(name, value)| {
-        if FAILURE_HEADERS.contains(&name.as_str()) {
-            return true;
-        }
-        let identity = [HEADER_EVENT_ID, HEADER_EVENT_TYPE].contains(&name.as_str())
-            && value.len() <= IDENTITY_LIMIT
-            && !kept.contains(name);
-        if identity {
-            kept.push(name.clone());
-        }
-        identity
+        FAILURE_HEADERS.contains(&name.as_str())
+            || ([HEADER_EVENT_ID, HEADER_EVENT_TYPE].contains(&name.as_str())
+                && value.len() <= IDENTITY_LIMIT)
     });
     parked.headers.push((
         HEADER_PAYLOAD_OMITTED.to_owned(),
@@ -183,8 +183,7 @@ pub fn without_payload(mut parked: OutgoingRecord, record: &IncomingRecord) -> O
     parked
 }
 
-/// The record that puts a dead letter back on the topic its dead-letter topic
-/// belongs to: same key, value,
+/// The record that puts a dead letter back on the topic its dead-letter topic belongs to: same key, value,
 /// `x-event-id` and `x-event-type`, with a fresh count of attempts.
 #[must_use]
 pub fn redriven_record(record: &IncomingRecord) -> OutgoingRecord {

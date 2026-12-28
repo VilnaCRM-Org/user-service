@@ -1,0 +1,40 @@
+{
+  "routes": [
+    {
+      "anonymous": false,
+      "bodyLimitBytes": 65536,
+      "enforcement": "enforce",
+      "idleTimeoutMs": 60000,
+      "methods": ["GET", "POST"],
+      "pathPattern": "/api/example_api_resources",
+      "requestTimeoutMs": 10000,
+      "retryPolicy": "none",
+      "service": "rust-service-template",
+      "upstreamId": "UPSTREAM"
+    },
+    {
+      "anonymous": false,
+      "bodyLimitBytes": 1024,
+      "enforcement": "enforce",
+      "idleTimeoutMs": 60000,
+      "methods": ["GET"],
+      "pathPattern": "/api/example_api_resources/{id}",
+      "requestTimeoutMs": 10000,
+      "retryPolicy": "none",
+      "service": "rust-service-template",
+      "upstreamId": "UPSTREAM"
+    },
+    {
+      "anonymous": false,
+      "bodyLimitBytes": 65536,
+      "enforcement": "enforce",
+      "idleTimeoutMs": 60000,
+      "methods": ["POST"],
+      "pathPattern": "/api/graphql",
+      "requestTimeoutMs": 10000,
+      "retryPolicy": "none",
+      "service": "rust-service-template",
+      "upstreamId": "UPSTREAM"
+    }
+  ]
+}

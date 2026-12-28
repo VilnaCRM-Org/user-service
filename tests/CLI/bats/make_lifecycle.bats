@@ -13,8 +13,8 @@
 # test, `make stop` and `make down`) is tagged `slow` too, so that `--filter-tags '!slow'` skips the whole
 # group and no test that stays untagged depends on another one. The two untagged tests start only containers of
 # private projects of their own and pass on their own: the second-project test starts its own database and
-# the backing services; the start that never becomes healthy starts its own database and, all from the database image, app,
-# migrate and a stand-in for every other backing service (no service image), and stops at the failed health check
+# LocalStack; the start that never becomes healthy starts its own database and, all from the database image, app,
+# migrate and a stand-in for LocalStack (no LocalStack and no service image), and stops at the failed health check
 # of app. The rebuild test is slow by itself.
 
 bats_require_minimum_version 1.8.0
@@ -33,17 +33,7 @@ _remove_project() {
   docker compose --profile '*' -p "$1" down --volumes --remove-orphans >/dev/null 2>&1 || true
 }
 
-# The host ports of the backing services other than the database, each drawn free: the stack of a developer or of
-# another project of this file may hold the defaults of .env. One NAME=value per line.
-fresh_ports() {
-  local name
-  for name in VALKEY_PORT KAFKA_PORT MAILPIT_SMTP_PORT MAILPIT_UI_PORT MINIO_PORT FLAGS_PORT; do
-    printf '%s=%s\n' "${name}" "$(free_port)"
-  done
-}
-
 setup_file() {
-  local line
   REPO_ROOT="$(cd "${BATS_TEST_DIRNAME}/../../.." && pwd)"
   cd "${REPO_ROOT}" || return 1
   "${DOCKER:-docker}" info >/dev/null 2>&1 || return 0
@@ -55,14 +45,15 @@ setup_file() {
   export BUSY_PROJECT="bats-busy-${suffix}"
   export SICK_PROJECT="bats-sick-${suffix}"
   DB_PORT="$(free_port)"
+  KAFKA_PORT="$(free_port)"
+  KAFKA_TLS_PORT="$(free_port)"
   APP_PORT="$(free_port)"
   STRUCTURIZR_PORT="$(free_port)"
-  export DB_PORT APP_PORT STRUCTURIZR_PORT
-  while IFS= read -r line; do
-    export "${line?}"
-  done < <(fresh_ports)
+  export DB_PORT KAFKA_PORT KAFKA_TLS_PORT APP_PORT STRUCTURIZR_PORT
   ALT_DB_PORT="$(free_port)"
-  export ALT_DB_PORT
+  ALT_LOCALSTACK_PORT="$(free_port)"
+  BUSY_LOCALSTACK_PORT="$(free_port)"
+  export ALT_DB_PORT ALT_LOCALSTACK_PORT BUSY_LOCALSTACK_PORT
   # An image that an earlier `make start` of this checkout built is reused; otherwise `make start` builds it.
   if [[ -z "${DEV_IMAGE:-}" ]]; then
     if docker image inspect "$(_default_dev_image)" >/dev/null 2>&1; then
@@ -175,10 +166,10 @@ listening_entries() {
 # bats test_tags=slow
 @test "make start-deps on a running environment recreates no container" {
   local before after
-  before="$(docker inspect --format '{{.Id}} {{.State.StartedAt}}' "$(container_of database)" "$(container_of valkey)" "$(container_of minio)")"
+  before="$(docker inspect --format '{{.Id}} {{.State.StartedAt}}' "$(container_of database)" "$(container_of kafka)")"
   run make --no-print-directory start-deps
   assert_success
-  after="$(docker inspect --format '{{.Id}} {{.State.StartedAt}}' "$(container_of database)" "$(container_of valkey)" "$(container_of minio)")"
+  after="$(docker inspect --format '{{.Id}} {{.State.StartedAt}}' "$(container_of database)" "$(container_of kafka)")"
   assert_equal "${after}" "${before}"
 }
 
@@ -215,14 +206,13 @@ listening_entries() {
 # --- a second project ------------------------------------------------------------------------------------------
 
 @test "a second project creates containers named after it and is removed with its volumes" {
-  mapfile -t ports < <(fresh_ports)
-  run env PROJECT_NAME="${ALT_PROJECT}" DB_PORT="${ALT_DB_PORT}" "${ports[@]}" \
-    make --no-print-directory start-deps
+  PROJECT_NAME="${ALT_PROJECT}" DB_PORT="${ALT_DB_PORT}" KAFKA_PORT="$(free_port)" KAFKA_TLS_PORT="$(free_port)" \
+    run make --no-print-directory start-deps
   assert_success
   run docker ps --all --filter "label=com.docker.compose.project=${ALT_PROJECT}" --format '{{.Names}}'
   assert_success
   assert_line --regexp '^bats-alt-.*database'
-  assert_line --regexp '^bats-alt-.*valkey'
+  assert_line --regexp '^bats-alt-.*kafka'
   refute_output --regexp "^${PROJECT_NAME}"
   run docker compose -p "${ALT_PROJECT}" down --volumes
   assert_success
@@ -236,44 +226,29 @@ listening_entries() {
   # A third project whose app never passes its health check while every dependency is satisfied: only the wait of
   # the recipe (`--wait`) turns that into a failure; without it `up --detach` succeeds once app has started. The
   # services run the database image, so the test needs no service image and builds nothing (BUILD_IMAGE=0 gives
-  # `--no-build`): migrate exits 0 at once, every backing service but the database is a stand-in that is healthy at once, and app sleeps with a
+  # `--no-build`): migrate exits 0 at once, LocalStack is a stand-in that is healthy at once, and app sleeps with a
   # health check that always fails.
   cat >"${tmp}/unhealthy.yml" <<'OVERRIDE'
-x-stand-in: &stand-in
-  image: postgres:${DB_VERSION:-16}-alpine
-  # `sh -c` ignores the arguments after its script: should a Compose version keep the command of the service (minio's
-  # `server /data`), the stand-in still sleeps instead of exiting at once on `sleep server /data`.
-  entrypoint: ['sh', '-c', 'exec sleep 600', 'stand-in']
-  command: !reset null
-  ports: !reset []
-  volumes: !reset []
-  stop_grace_period: 1s # sleep ignores the stop signal as process 1
-  # Healthy at once and for good: a slow runner that starts nine containers must not turn a stand-in unhealthy (a
-  # timeout of one second and one retry did), or `up --wait` stops at that stand-in and not at app. `!override`:
-  # Compose v2.38 (the version of CI) merged the own health check of the minio service into this one, so the minio
-  # stand-in became unhealthy; the tag replaces the merge by this block alone.
-  healthcheck: !override
-    test: ['CMD', 'true']
-    interval: 1s
-    timeout: 10s
-    retries: 30
-    start_period: 0s
-    start_interval: 1s
 services:
   migrate:
     image: postgres:${DB_VERSION:-16}-alpine
     entrypoint: ['true']
     command: !reset null
-  valkey: *stand-in
-  kafka: *stand-in
-  kafka-init: *stand-in
-  mailpit: *stand-in
-  minio: *stand-in
-  minio-init: *stand-in
-  flags: *stand-in
-  flags-ready: *stand-in
+  localstack:
+    image: postgres:${DB_VERSION:-16}-alpine
+    entrypoint: ['sleep', '600']
+    stop_grace_period: 1s # sleep ignores the stop signal as process 1
+    healthcheck:
+      test: ['CMD', 'true']
+      interval: 1s
+      timeout: 1s
+      retries: 1
+      start_period: 0s
+      start_interval: 1s
   app:
-    <<: *stand-in
+    image: postgres:${DB_VERSION:-16}-alpine
+    entrypoint: ['sleep', '600']
+    stop_grace_period: 1s # sleep ignores the stop signal as process 1
     healthcheck:
       test: ['CMD', 'false']
       interval: 1s
@@ -283,11 +258,10 @@ services:
       start_interval: 1s
 OVERRIDE
   # Every published port is its own (the stack of the first test holds the others) and is drawn right before use.
-  mapfile -t ports < <(fresh_ports)
-  run env PROJECT_NAME="${SICK_PROJECT}" DB_PORT="$(free_port)" APP_PORT="$(free_port)" \
-    STRUCTURIZR_PORT="$(free_port)" "${ports[@]}" \
+  PROJECT_NAME="${SICK_PROJECT}" DB_PORT="$(free_port)" KAFKA_PORT="$(free_port)" KAFKA_TLS_PORT="$(free_port)" APP_PORT="$(free_port)" \
+    STRUCTURIZR_PORT="$(free_port)" \
     COMPOSE_FILE="docker-compose.yml:docker-compose.override.yml:${tmp}/unhealthy.yml" BUILD_IMAGE=0 \
-    make --no-print-directory start
+    run make --no-print-directory start
   assert_failure
   assert_output --partial "container ${SICK_PROJECT}-app-1 is unhealthy"
   _remove_project "${SICK_PROJECT}"
@@ -298,9 +272,8 @@ OVERRIDE
 # bats test_tags=slow
 @test "make start-deps with DB_PORT set to an occupied port exits non-zero" {
   # The port of the running development database is occupied; the second project cannot publish it.
-  mapfile -t ports < <(fresh_ports)
-  run env PROJECT_NAME="${BUSY_PROJECT}" DB_PORT="${DB_PORT}" "${ports[@]}" \
-    make --no-print-directory start-deps
+  PROJECT_NAME="${BUSY_PROJECT}" DB_PORT="${DB_PORT}" KAFKA_PORT="$(free_port)" KAFKA_TLS_PORT="$(free_port)" \
+    run make --no-print-directory start-deps
   assert_failure
   _remove_project "${BUSY_PROJECT}"
 }

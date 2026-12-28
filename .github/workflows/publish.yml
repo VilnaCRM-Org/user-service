@@ -1,115 +1,60 @@
-# Publishes the image and the chart for the platform (S14.7, issue #573): the build, SBOM, SLSA provenance, cosign
-# signatures and the push by digest are the org workflow `service-publish.yml` of bootstrap-infrastructure, pinned by commit.
-# The org `release-pr.yml` finds a published commit by itself and writes deploy/chart/release.yaml, so nothing here
-# dispatches it.
+# Publishes the service image and its chart (docs/deployment.md).
 #
-# The repository variable USER_SERVICE_PUBLISH_ENABLED is the switch: with any value but `true`, every job is skipped.
+# The build for both architectures, the SBOM, the provenance, the cosign signatures and the push by
+# digest are the reusable workflow `service-publish.yml` of bootstrap-infrastructure, pinned by a
+# full commit SHA. That workflow runs no smoke test; the blocking one is multi-arch.yml on the pull
+# request. This file adds only a check of the published digest, on amd64, after it is signed: a
+# failure turns the run red and does not stop a release by itself. There is no promote workflow: the organisation's `release-pr.yml` writes
+# `deploy/chart/release.yaml` and its `promote.yml` moves `deploy/prod`.
+#
+# The template never publishes. A service publishes only when the repository variable
+# SERVICE_PUBLISH_ENABLED is `true`; with any other value every job is skipped, not failed.
 name: publish
 
 on:
   push:
     branches: [main]
-    # The release pull request changes only this file; building again from it would publish a new digest every time.
-    paths-ignore:
-      - deploy/chart/release.yaml
+    # The release pull request changes only this file; building again would give every
+    # promotion a new digest.
+    paths-ignore: [deploy/chart/release.yaml]
 
 permissions:
   contents: read
 
-# Never cancel a publish on main: a run that is cancelled after the push leaves a digest that nobody signed.
+# Never cancel a publish: a run cancelled after the push leaves an unsigned digest.
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
-  readiness:
-    name: The commit may be published
-    if: ${{ github.ref == 'refs/heads/main' && vars.USER_SERVICE_PUBLISH_ENABLED == 'true' }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 45
-    permissions:
-      contents: read
-      # The check runs of the commit and the runs of soak.yml.
-      actions: read
-      checks: read
-    steps:
-      - name: Check out the commit
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      # A release with a placeholder for a sealed key would only crash in the cluster.
-      - name: Refuse a placeholder
-        run: python3 scripts/service/platform-readiness.py --env test
-
-      # S14.13: memory above its budget blocks the promotion.
-      - name: Refuse without a recent green soak
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: python3 scripts/service/soak-check.py --repo "$GITHUB_REPOSITORY"
-
-      # CI of the same push still runs, so a missing or pending check is waited for; a red one ends the run at once. A tests
-      # run can take longer than one job may, so the next job waits on (as in release-image.yml).
-      - name: Wait for the required checks of the commit
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: python3 scripts/service/release-ci-check.py --repo "$GITHUB_REPOSITORY" --commit "$GITHUB_SHA" --timeout 2400 --defer
-
-  verify-ci:
-    name: CI passed on the commit
-    needs: readiness
-    if: ${{ github.ref == 'refs/heads/main' && vars.USER_SERVICE_PUBLISH_ENABLED == 'true' }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 45
-    permissions:
-      contents: read
-      actions: read
-      checks: read
-    steps:
-      - name: Check out the commit
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Require the checks of the commit
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: python3 scripts/service/release-ci-check.py --repo "$GITHUB_REPOSITORY" --commit "$GITHUB_SHA" --timeout 2400
-
-      # Once more: a failed job can be started again days after the first one read the soak.
-      - name: Require a recent soak within the memory budgets
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: python3 scripts/service/soak-check.py --repo "$GITHUB_REPOSITORY"
-
-  # The job is named `release`, because only a release job may write packages (rule (a) of make validate-invariants).
   release:
     name: Build, sign and push
-    needs: verify-ci
-    if: ${{ github.ref == 'refs/heads/main' && vars.USER_SERVICE_PUBLISH_ENABLED == 'true' }}
+    if: ${{ !github.event.repository.is_template && vars.SERVICE_PUBLISH_ENABLED == 'true' }}
     # A called workflow cannot exceed the permissions of its caller.
     permissions:
       contents: read
       packages: write
       id-token: write
-    uses: VilnaCRM-Org/bootstrap-infrastructure/.github/workflows/service-publish.yml@537ec850e54998a12e8a98cfef8a37f98b21268d # v0.84.0
+    uses: VilnaCRM-Org/bootstrap-infrastructure/.github/workflows/service-publish.yml@538c3decaf48ed2b6a81bb24f89b85fe2085a56d # v0.68.0
     with:
       context: .
+      # The last stage of the Dockerfile is `prod`. The input `target` names the registry, not a stage.
       dockerfile: Dockerfile
       chart: deploy/chart
       build-args: |
         COMMIT_SHA=${{ github.sha }}
-    # The key exists only in the environment `publish` of this repository, which admits only `main` and which the job of the
-    # org workflow enters. GitHub gives a called workflow an environment secret only if the caller names it. Never create
-    # these two as repository or organisation secrets: a workflow of any branch could read them.
+        VERSION=${{ github.sha }}
+        SOURCE_REPOSITORY=https://github.com/${{ github.repository }}
+    # The key exists only in the environment `publish`, which admits only `main`. Never create these
+    # two as repository or organisation secrets. A called workflow gets an environment secret only
+    # when the caller names it.
     secrets:
       COSIGN_PRIVATE_KEY: ${{ secrets.COSIGN_PRIVATE_KEY }}
       COSIGN_PASSWORD: ${{ secrets.COSIGN_PASSWORD }}
 
   smoke:
-    name: Verify and start the digest
+    name: Verify and smoke-test the digest
     needs: release
-    if: ${{ github.ref == 'refs/heads/main' && vars.USER_SERVICE_PUBLISH_ENABLED == 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -118,12 +63,16 @@ jobs:
     env:
       IMAGE: ${{ needs.release.outputs.image }}
       DIGEST: ${{ needs.release.outputs.digest }}
-      # The pins of the org workflow (platform/versions.yaml, tools.cosign).
+      # Same pin as the called workflow.
       COSIGN_VERSION: 3.1.6
       COSIGN_SHA256: 318a99ade4156a0c4113aa983b46c0a0830fa7896a096c63121ee47b610a94c6
-      # The keyless certificate names the org workflow at the commit that is pinned above.
-      SIGNER_REF: 537ec850e54998a12e8a98cfef8a37f98b21268d
+      # The keyless certificate names the reusable workflow at the commit pinned above.
+      SIGNER_REF: 538c3decaf48ed2b6a81bb24f89b85fe2085a56d
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
       - name: Install the pinned cosign
         run: |
           set -euo pipefail
@@ -131,7 +80,7 @@ jobs:
             --output "$RUNNER_TEMP/cosign" \
             "https://github.com/sigstore/cosign/releases/download/v${COSIGN_VERSION}/cosign-linux-amd64"
           echo "${COSIGN_SHA256}  $RUNNER_TEMP/cosign" | sha256sum --check --strict -
-          chmod 0755 "$RUNNER_TEMP/cosign"
+          chmod +x "$RUNNER_TEMP/cosign"
 
       - name: Log in to GHCR
         env:
@@ -152,9 +101,5 @@ jobs:
             --certificate-github-workflow-trigger push \
             "${IMAGE}@${DIGEST}" > /dev/null
 
-      # The published bytes, with the restrictions of the pod: the service must at least know its own commands.
-      - name: Start the digest
-        run: |
-          set -euo pipefail
-          docker run --rm --platform linux/amd64 --read-only --cap-drop ALL --security-opt no-new-privileges \
-            --user 10001:10001 --network none "${IMAGE}@${DIGEST}" --help
+      - name: Smoke-test the digest
+        run: scripts/smoke-image.sh "${IMAGE}@${DIGEST}"

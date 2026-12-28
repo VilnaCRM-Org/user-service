@@ -1,294 +1,111 @@
-suite: post-deploy gate
+suite: post-sync gate
 templates:
-  - gate-jobs.yaml.txt
-  - gate-jobs-scripts.yaml.txt
-  - gate-jobs-networkpolicy.yaml.txt
-  - networkpolicy.yaml.txt
-  - configmap.yaml.txt
-values:
-  - ../values-test.yaml
-# The templates of the policies are for a cluster without the tenancy of the platform.
-set:
-  networkPolicy.enabled: true
-  gate.additionalEgress:
-    - to:
-        - namespaceSelector:
-            matchLabels:
-              kubernetes.io/metadata.name: mail
-      ports:
-        - protocol: TCP
-          port: 8025
+  - all.yaml
 release:
-  name: rel
-  namespace: users
+  namespace: rust-service-template
+# Every key of the gate, so that the suite also runs on values that have no gate block yet.
+set:
+  gate:
+    enabled: false
+    writes: false
+    image: docker.io/grafana/k6@sha256:2cd9cd09e4119340a122aaf06f30cf3009c19db23b87954909fba0d3eda58e08
+    deadlineSeconds: 300
+    maxP95Milliseconds: 1000
+    resources:
+      requests:
+        cpu: 50m
+        memory: 64Mi
+      limits:
+        memory: 256Mi
+  vilna-service.image.digest: sha256:1111111111111111111111111111111111111111111111111111111111111111
 tests:
-  - it: runs one PostSync Job for each lane of the gate
-    template: gate-jobs.yaml.txt
-    asserts:
-      - hasDocuments:
-          count: 3
-      - matchRegex:
-          path: metadata.name
-          pattern: ^rel-user-service-gate-k6-smoke-[0-9a-f]{10}$
-        documentIndex: 0
-      - matchRegex:
-          path: metadata.name
-          pattern: ^rel-user-service-gate-schemathesis-[0-9a-f]{10}$
-        documentIndex: 1
-      - matchRegex:
-          path: metadata.name
-          pattern: ^rel-user-service-gate-smoke-[0-9a-f]{10}$
-        documentIndex: 2
-      - equal:
-          path: metadata.annotations["argocd.argoproj.io/hook"]
-          value: PostSync
-        documentIndex: 0
-      - equal:
-          path: metadata.annotations["helm.sh/hook"]
-          value: post-install,post-upgrade
-        documentIndex: 1
-
-  - it: removes a Job that succeeded and keeps a failed one with its log until its time is over
-    template: gate-jobs.yaml.txt
-    asserts:
-      - equal:
-          path: metadata.annotations["argocd.argoproj.io/hook-delete-policy"]
-          value: HookSucceeded,BeforeHookCreation
-      - equal:
-          path: metadata.annotations["helm.sh/hook-delete-policy"]
-          value: before-hook-creation,hook-succeeded
-      - equal:
-          path: spec.ttlSecondsAfterFinished
-          value: 3600
-
-  - it: keeps the hash of a name in the 63 characters that Kubernetes allows
-    template: gate-jobs.yaml.txt
-    release:
-      name: users-test-eu-central-accounts-01
-    asserts:
-      - matchRegex:
-          path: metadata.name
-          pattern: ^users-test-eu-central-accounts-01-user-service-gate-[0-9a-f]{10}$
-
-  - it: runs one lane after the other, the account lifecycle first
-    template: gate-jobs.yaml.txt
-    asserts:
-      - equal:
-          path: metadata.annotations["argocd.argoproj.io/sync-wave"]
-          value: '3'
-        documentIndex: 0
-      - equal:
-          path: metadata.annotations["argocd.argoproj.io/sync-wave"]
-          value: '2'
-        documentIndex: 1
-      - equal:
-          path: metadata.annotations["argocd.argoproj.io/sync-wave"]
-          value: '1'
-        documentIndex: 2
-
-  - it: gives every Job a deadline and a single attempt
-    template: gate-jobs.yaml.txt
-    asserts:
-      - equal:
-          path: spec.backoffLimit
-          value: 0
-        documentIndex: 0
-      - equal:
-          path: spec.activeDeadlineSeconds
-          value: 300
-        documentIndex: 0
-      - equal:
-          path: spec.activeDeadlineSeconds
-          value: 900
-        documentIndex: 1
-      - equal:
-          path: spec.activeDeadlineSeconds
-          value: 300
-        documentIndex: 2
-
-  - it: runs the account lifecycle with the mail catcher and the stable Service
-    template: gate-jobs.yaml.txt
-    documentIndex: 2
-    asserts:
-      - equal:
-          path: spec.template.spec.containers[0].args
-          value:
-            - run
-            - /scripts/account-lifecycle.js
-      - contains:
-          path: spec.template.spec.containers[0].env
-          content:
-            name: BASE_URL
-            value: http://rel-user-service-web.users.svc:8080
-      - contains:
-          path: spec.template.spec.containers[0].env
-          content:
-            name: MAIL_CATCHER_URL
-            value: http://mailpit.mail-test.svc:8025
-
-  - it: gives the k6 smoke the mail catcher and the OAuth client of its Secret
-    template: gate-jobs.yaml.txt
-    documentIndex: 0
-    asserts:
-      - contains:
-          path: spec.template.spec.containers[0].env
-          content:
-            name: MAIL_CATCHER_URL
-            value: http://mailpit.mail-test.svc:8025
-      - contains:
-          path: spec.template.spec.containers[0].env
-          content:
-            name: OAUTH_CLIENT_SECRET
-            valueFrom:
-              secretKeyRef:
-                name: user-service-smoke-oauth-client
-                key: client-secret
-
-  - it: refuses the k6 smoke without an OAuth client
-    template: gate-jobs.yaml.txt
-    set:
-      gate.lanes.k6-smoke.oauthClientSecret: ''
-    asserts:
-      - failedTemplate:
-          errorPattern: oauthClientSecret is required
-
-  - it: runs Schemathesis over the snapshot on read-only operations only
-    template: gate-jobs.yaml.txt
-    documentIndex: 1
-    asserts:
-      - equal:
-          path: spec.template.spec.containers[0].args[1]
-          value: run
-      - equal:
-          path: spec.template.spec.containers[0].args[2]
-          value: /scripts/openapi-spec.yaml
-      - contains:
-          path: spec.template.spec.containers[0].args
-          content: --include-method=GET
-      - contains:
-          path: spec.template.spec.containers[0].args
-          content: --config-file=/scripts/schemathesis.toml
-      - contains:
-          path: spec.template.spec.containers[0].args
-          content: --generation-codec=latin-1
-      - matchRegex:
-          path: spec.template.spec.containers[0].image
-          pattern: ^docker\.io/schemathesis/schemathesis@sha256:[0-9a-f]{64}$
-
-  - it: meets the restricted Pod Security profile and carries the labels that the network policies select
-    template: gate-jobs.yaml.txt
-    asserts:
-      - equal:
-          path: spec.template.spec.securityContext.runAsNonRoot
-          value: true
-        documentIndex: 0
-      - equal:
-          path: spec.template.spec.automountServiceAccountToken
-          value: false
-        documentIndex: 1
-      - equal:
-          path: spec.template.spec.containers[0].securityContext.readOnlyRootFilesystem
-          value: true
-        documentIndex: 2
-      - equal:
-          path: spec.template.metadata.labels["app.kubernetes.io/component"]
-          value: gate
-        documentIndex: 0
-      - equal:
-          path: spec.template.metadata.labels["app.kubernetes.io/instance"]
-          value: rel
-        documentIndex: 1
-      - equal:
-          path: spec.template.spec.restartPolicy
-          value: Never
-        documentIndex: 2
-
-  - it: holds the scripts and the snapshot in a ConfigMap that the Jobs mount
-    template: gate-jobs-scripts.yaml.txt
-    asserts:
-      - equal:
-          path: metadata.name
-          value: rel-user-service-deployed-smoke
-      - exists:
-          path: data["read-only.js"]
-      - exists:
-          path: data["account-lifecycle.js"]
-      - exists:
-          path: data["load-smoke.js"]
-      - exists:
-          path: data["common.js"]
-      - exists:
-          path: data["account.js"]
-      - matchRegex:
-          path: data["openapi-spec.yaml"]
-          pattern: '^openapi:'
-
-  - it: opens the gate pods to the web pods and DNS only, and the web pods to the gate pods
-    asserts:
-      - equal:
-          path: spec.egress[0].ports[0].port
-          value: 8080
-        template: gate-jobs-networkpolicy.yaml.txt
-      - equal:
-          path: spec.podSelector.matchExpressions[0].values
-          value:
-            - gate
-            - analysis
-        template: gate-jobs-networkpolicy.yaml.txt
-      - notExists:
-          path: spec.ingress
-        template: gate-jobs-networkpolicy.yaml.txt
-      - equal:
-          path: spec.egress[2].ports[0].port
-          value: 8025
-        template: gate-jobs-networkpolicy.yaml.txt
-      - equal:
-          path: spec.ingress[0].from[1].podSelector.matchExpressions[0].values
-          value:
-            - gate
-            - analysis
-        template: networkpolicy.yaml.txt
-        documentSelector:
-          path: metadata.name
-          value: rel-user-service-web
-
-  - it: renders no Job while the gate is off
-    template: gate-jobs.yaml.txt
-    set:
-      gate.enabled: false
+  - it: is off by default in every environment
+    values:
+      - ../values-test.yaml
+    documentSelector:
+      path: kind
+      value: Job
+      skipEmptyTemplates: true
     asserts:
       - hasDocuments:
           count: 0
 
-  - it: renders no Job for a lane that is switched off
-    template: gate-jobs.yaml.txt
+  - it: runs once, within a deadline, as a PostSync hook without a token
+    values:
+      - ../values-test.yaml
     set:
-      gate.lanes.schemathesis.enabled: false
+      gate.enabled: true
+      gate.writes: true
+    documentSelector:
+      path: kind
+      value: Job
     asserts:
-      - hasDocuments:
-          count: 2
+      - equal:
+          path: metadata.annotations["argocd.argoproj.io/hook"]
+          value: PostSync
+      - equal:
+          path: spec.backoffLimit
+          value: 0
+      - equal:
+          path: spec.activeDeadlineSeconds
+          value: 300
+      - equal:
+          path: spec.template.spec.restartPolicy
+          value: Never
+      - equal:
+          path: spec.template.spec.automountServiceAccountToken
+          value: false
+      - exists:
+          path: spec.template.spec.containers[0].resources.limits.memory
+      - equal:
+          path: spec.template.metadata.labels["app.kubernetes.io/name"]
+          value: rust-service-template-gate
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: WRITES
+            value: 'true'
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: BASE_URL
+            value: http://rust-service-template:8080
 
-  - it: refuses a lane that the chart does not define (an undeclared Job)
-    template: gate-jobs.yaml.txt
+  - it: reads only in prod
+    values:
+      - ../values-prod.yaml
     set:
-      gate.lanes.extra.enabled: true
-      gate.lanes.extra.deadlineSeconds: 60
+      gate.enabled: true
+    documentSelector:
+      path: kind
+      value: Job
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: WRITES
+            value: 'false'
+
+  - it: refuses to write in prod
+    values:
+      - ../values-prod.yaml
+    set:
+      gate.enabled: true
+      gate.writes: true
     asserts:
       - failedTemplate:
-          errorPattern: gate.lanes.extra is not a lane of the chart
+          errorPattern: gate.writes must be false in prod
 
-  - it: refuses a lane without a deadline
-    template: gate-jobs.yaml.txt
-    set:
-      gate.lanes.k6-smoke.deadlineSeconds: null
+  - it: keeps the prod release a canary with an analysis before the last weight
+    values:
+      - ../values-prod.yaml
+    documentSelector:
+      path: kind
+      value: Rollout
     asserts:
-      - failedTemplate:
-          errorPattern: deadlineSeconds is required
-
-  - it: refuses the smoke lane without a mail catcher
-    template: gate-jobs.yaml.txt
-    set:
-      gate.lanes.smoke.mailCatcherUrl: ''
-    asserts:
-      - failedTemplate:
-          errorPattern: mailCatcherUrl is required
+      - notExists:
+          path: spec.strategy.blueGreen
+      - exists:
+          path: spec.strategy.canary.steps[1].analysis
+      - notExists:
+          path: metadata.annotations["argocd.argoproj.io/hook"]

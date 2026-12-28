@@ -1,7 +1,7 @@
 #!/usr/bin/env bats
 # Tests of the load-test targets (architecture-delivery.md "CLI Tests (Bats)", file make_load_tests.bats): the
-# single-scenario runner, the profile runners, the start times of the profiles, and the negative tests of gates G22 and G24. JSON is edited with json_query of the
-# helper, so the host needs no jq.
+# single-scenario runner, the profile runners, the start times of the profiles, and the negative tests of gates
+# G22 and G24. JSON is edited with json_query of the helper, so the host needs no jq.
 #
 # The isolated production-image environment is started and removed by the targets under test; tests that start
 # it must not run beside another run of it. Local budgets are written to the git-ignored tests/Load/config.json

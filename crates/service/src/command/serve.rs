@@ -7,45 +7,25 @@ use std::process::ExitCode;
 use std::sync::Arc;
 use std::time::Duration;
 
-use axum::extract::ConnectInfo;
-use axum::middleware::AddExtension;
-use axum::serve::Listener;
-use connections::{ConnectionLimit, OpenConnection};
-use hyper_util::rt::{TokioExecutor, TokioIo, TokioTimer};
-use hyper_util::server::conn::auto::Builder;
-use hyper_util::server::graceful::GracefulShutdown;
-use hyper_util::service::TowerToHyperService;
-use tower::Layer as _;
-
+use axum::Router;
 use shared_application::metrics::sampler::{SAMPLE_INTERVAL, Sampler};
 use shared_domain::BoxError;
-use shared_infrastructure::persistence::backlog::PgBacklogProbe;
-use shared_infrastructure::persistence::pool::PgPoolProbe;
-use shared_infrastructure::telemetry::PrometheusMetrics;
-use tokio::net::{TcpListener, TcpStream};
+use shared_infrastructure::telemetry::prometheus::PrometheusMetrics;
+use tokio::net::TcpListener;
 use tokio::signal::unix::{Signal, SignalKind, signal};
 use tokio::sync::watch;
 use tokio::task::JoinHandle;
 
-use crate::bootstrap::{self, Adapters};
+use crate::bootstrap::{self, Adapters, Background};
 use crate::config::{AppEnv, Config, ConfigErrors, ConfigProblem};
-use crate::key_guard::{KeyChanged, KeyGuard};
+use crate::http::metrics::management_router;
 use crate::telemetry;
-
-mod connections;
 
 /// Time the runtime gets to drop what is left after a forced shutdown.
 const FORCED_EXIT_LIMIT: Duration = Duration::from_secs(1);
 
 /// Level filter of the report of an invalid configuration: `LOG_LEVEL` is not known then.
 const REPORT_LOG_LEVEL: &str = "info";
-
-/// The most bytes a connection buffers while it reads, which bounds the request head: a longer
-/// one is answered 431.
-const MAX_BUFFERED_BYTES: usize = 64 * 1024;
-
-const IMPLICIT_GRANT_IGNORED: &str =
-    "OAUTH_ENABLE_IMPLICIT_GRANT is ignored: the server has no implicit grant";
 
 /// How the server stopped.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -93,21 +73,8 @@ fn log_listening(addr: SocketAddr, management_addr: SocketAddr, env: &str) {
     tracing::info!(%addr, %management_addr, env, version = env!("CARGO_PKG_VERSION"), "listening");
 }
 
-fn log_ignored_implicit_grant() {
-    tracing::warn!("{IMPLICIT_GRANT_IGNORED}");
-}
-
-/// Tells an operator who switched the implicit grant on that the server has none.
-fn warn_of_ignored_implicit_grant(enabled: bool) {
-    enabled.then(log_ignored_implicit_grant);
-}
-
 pub(crate) fn log_signal(name: &str) {
     tracing::info!(signal = name, "shutdown signal received");
-}
-
-fn log_key_changed(changed: KeyChanged) {
-    tracing::error!(key = changed.0, "a key changed, shutting down");
 }
 
 fn log_forced(grace_period: Duration) {
@@ -139,87 +106,15 @@ pub(crate) async fn bind(host: IpAddr, port: u16) -> std::io::Result<TcpListener
     TcpListener::bind((host, port)).await
 }
 
-/// Time a client gets to send the head of a request to the management listener.
-pub(crate) const MANAGEMENT_HEADER_READ_TIMEOUT: Duration = Duration::from_secs(10);
-
 /// Serves `router` on `listener` until the stop flag is set, then lets the open connections
-/// finish. A connection that has not sent a complete request head within `header_read_timeout` is
-/// closed, so a client that trickles header lines cannot hold it open. With a `limit`, no
-/// connection is accepted while it is reached.
+/// finish.
 pub(crate) fn spawn_server(
     listener: TcpListener,
-    router: axum::Router,
-    header_read_timeout: Duration,
-    limit: Option<ConnectionLimit>,
+    router: Router,
     stopping: watch::Receiver<bool>,
 ) -> JoinHandle<std::io::Result<()>> {
-    tokio::spawn(accept_until_stopped(
-        listener,
-        router,
-        header_read_timeout,
-        limit,
-        stopping,
-    ))
-}
-
-/// The next connection, once the limit has a place for it.
-async fn next_connection(
-    listener: &mut TcpListener,
-    limit: Option<&ConnectionLimit>,
-) -> (Option<OpenConnection>, TcpStream, SocketAddr) {
-    let place = match limit {
-        Some(limit) => limit.place().await.map(|place| (limit, place)),
-        None => None,
-    };
-    let (stream, peer) = Listener::accept(listener).await;
-    let open = place.map(|(limit, place)| limit.opened(place));
-    (open, stream, peer)
-}
-
-async fn accept_until_stopped(
-    mut listener: TcpListener,
-    router: axum::Router,
-    header_read_timeout: Duration,
-    limit: Option<ConnectionLimit>,
-    stopping: watch::Receiver<bool>,
-) -> std::io::Result<()> {
-    // HTTP/1 only: the gateway speaks HTTP/1.1 to the service, and sniffing for the HTTP/2 preface
-    // would wait on a client that sends part of it without the header-read timer.
-    let mut builder = Builder::new(TokioExecutor::new()).http1_only();
-    builder
-        .http1()
-        .timer(TokioTimer::new())
-        .header_read_timeout(header_read_timeout)
-        .max_buf_size(MAX_BUFFERED_BYTES);
-    let graceful = GracefulShutdown::new();
-    let stop = stopped(stopping);
-    tokio::pin!(stop);
-    loop {
-        tokio::select! {
-            (open, stream, peer) = next_connection(&mut listener, limit.as_ref()) => {
-                let service = TowerToHyperService::new(with_peer(router.clone(), peer));
-                let connection = builder.serve_connection_with_upgrades(TokioIo::new(stream), service);
-                let watched = graceful.watch(connection.into_owned());
-                drop(tokio::spawn(async move {
-                    let outcome = watched.await;
-                    drop(open);
-                    outcome
-                }));
-            }
-            () = &mut stop => break,
-        }
-    }
-    drop(listener);
-    graceful.shutdown().await;
-    Ok(())
-}
-
-/// The router of one connection: it knows the address of its peer for `ConnectInfo`.
-fn with_peer(
-    router: axum::Router,
-    peer: SocketAddr,
-) -> AddExtension<axum::Router, ConnectInfo<SocketAddr>> {
-    axum::Extension(ConnectInfo(peer)).layer(router)
+    let server = axum::serve(listener, router).with_graceful_shutdown(stopped(stopping));
+    tokio::spawn(async move { server.await })
 }
 
 /// Waits for both servers to finish.
@@ -227,48 +122,40 @@ async fn drained(
     api: JoinHandle<std::io::Result<()>>,
     management: JoinHandle<std::io::Result<()>>,
 ) -> Result<(), BoxError> {
-    let (api_result, management_result) = tokio::try_join!(api, management)?;
-    api_result?;
-    management_result?;
+    let (api, management) = tokio::try_join!(api, management)?;
+    api?;
+    management?;
     Ok(())
 }
 
-/// The sampler of the gauges that are read, not counted: the database pool, and the backlogs of
-/// the outbox and of the mail deliveries, all read from the pool of the adapters.
-pub(crate) fn sampler(adapters: &Adapters) -> Sampler {
-    Sampler::new(
-        Arc::<PrometheusMetrics>::clone(&adapters.metrics),
-        SAMPLE_INTERVAL,
-    )
-    .with_pool(Arc::new(PgPoolProbe::new(adapters.pool.clone())))
-    .with_backlog(Arc::new(PgBacklogProbe::new(
-        adapters.pool.clone(),
-        Arc::clone(&adapters.clock),
-    )))
-}
-
-/// Samples until the stop flag is set.
-async fn sample_until(sampler: Sampler, stopping: watch::Receiver<bool>) {
-    sampler.run(stopped(stopping)).await;
-}
-
-/// Waits for the reason to stop: a signal, or a key that has changed.
-async fn stop_cause(signals: Signals, guard: KeyGuard) -> Result<(), KeyChanged> {
-    tokio::select! {
-        name = signals.received() => { log_signal(name); Ok(()) }
-        changed = guard.changed() => { log_key_changed(changed); Err(changed) }
+/// Starts the broker monitor and the sampler of the outbox backlog, when they are wired. Both only
+/// read, so they are aborted at shutdown.
+fn start_background(
+    background: Background,
+    registry: &Arc<PrometheusMetrics>,
+    stopping: &watch::Receiver<bool>,
+) -> Vec<JoinHandle<()>> {
+    let mut tasks = Vec::new();
+    if let Some(monitor) = background.monitor {
+        let stop = stopped(stopping.clone());
+        tasks.push(tokio::spawn(async move { monitor.run(stop).await }));
     }
+    if let Some(backlog) = background.outbox_backlog {
+        let metrics = Arc::<PrometheusMetrics>::clone(registry);
+        let sampler = Sampler::new(metrics, SAMPLE_INTERVAL).with_outbox(backlog);
+        let sampling = async move { sampler.run(std::future::pending::<()>()).await };
+        tasks.push(tokio::spawn(sampling));
+    }
+    tasks
 }
 
 /// Wires the application, binds both listeners, serves and drains. Nothing here contacts a
 /// dependency.
 async fn serve(config: &Config) -> Result<Shutdown, BoxError> {
     let signals = Signals::install()?;
-    let adapters = Adapters::connect(config)?;
+    let (adapters, background) = Adapters::connect(config).await?.split_background();
     let registry = Arc::clone(&adapters.metrics);
-    let sampler = sampler(&adapters);
-    let guard = KeyGuard::new(adapters.pool.clone(), config);
-    let (router, pending_stores) = bootstrap::draining_router(adapters, config)?;
+    let router = bootstrap::router(adapters, config)?;
     let listener = bind(config.host, config.port).await?;
     let management = bind(config.host, config.management_port).await?;
     log_listening(
@@ -277,35 +164,17 @@ async fn serve(config: &Config) -> Result<Shutdown, BoxError> {
         mode(config.app_env),
     );
     let (stop, stopping) = watch::channel(false);
-    drop(tokio::spawn(sample_until(sampler, stopping.clone())));
-    let api = spawn_server(
-        listener,
-        router,
-        config.header_read_timeout,
-        Some(ConnectionLimit::of_api(config, &registry)),
-        stopping.clone(),
-    );
-    let managed = spawn_server(
-        management,
-        telemetry::management_router(registry),
-        MANAGEMENT_HEADER_READ_TIMEOUT,
-        None,
-        stopping,
-    );
-    let stopped_by = stop_cause(signals, guard).await;
+    let tasks = start_background(background, &registry, &stopping);
+    let api = spawn_server(listener, router, stopping.clone());
+    let managed = spawn_server(management, management_router(registry), stopping);
+    log_signal(signals.received().await);
     stop.send_replace(true);
-    // The stores of the password-reset requests that were answered are drained after the
-    // connections, within the same grace period.
-    let finished = async {
-        drained(api, managed).await?;
-        pending_stores.drain().await;
-        Ok::<_, BoxError>(())
-    };
+    let finished = drained(api, managed);
+    tasks.iter().for_each(JoinHandle::abort);
     match tokio::time::timeout(config.shutdown_grace_period, finished).await {
-        Ok(drained) => {
-            drained?;
+        Ok(joined) => {
+            joined?;
             log_stopped();
-            stopped_by?;
             Ok(Shutdown::Drained)
         }
         Err(_elapsed) => {
@@ -317,7 +186,6 @@ async fn serve(config: &Config) -> Result<Shutdown, BoxError> {
 
 fn start(config: &Config) -> Result<Shutdown, BoxError> {
     telemetry::init(&config.log_level, std::io::stdout)?;
-    warn_of_ignored_implicit_grant(config.auth.oauth_enable_implicit_grant);
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()?;
@@ -353,6 +221,3 @@ pub fn reject(errors: &ConfigErrors) -> ExitCode {
     drop(report(errors));
     ExitCode::from(crate::command::REJECTED)
 }
-
-#[cfg(test)]
-mod tests;

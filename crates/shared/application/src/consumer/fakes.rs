@@ -10,11 +10,12 @@ use shared_domain::port::consumption::{
     ProcessedStoreError,
 };
 use shared_domain::port::messaging::{Heartbeat, MessagePublisher, MessagingError, OutgoingRecord};
+use shared_domain::value_object::uuid::Uuid;
 use shared_domain::{Counter, Gauge, Histogram, Label, Metrics};
 
 use super::handler::{ConsumedMessage, HandlerError, MessageHandler};
 
-pub(super) const TOPIC: &str = "user.events.v1";
+pub(super) const TOPIC: &str = "service.events.v1";
 pub(super) const EVENT_ID: &str = "0d1c0a52-4d0f-4d4e-9c62-4e9f1f6c1b11";
 
 /// An envelope of `event_type` with `id`.
@@ -31,7 +32,7 @@ pub(super) fn record(payload: Vec<u8>, headers: &[(&str, &str)]) -> IncomingReco
         topic: TOPIC.to_owned(),
         partition: 0,
         offset: 1,
-        key: Some("user-1".to_owned()),
+        key: Some("aggregate-1".to_owned()),
         payload,
         headers: headers
             .iter()
@@ -54,13 +55,13 @@ pub(super) struct ScriptedSource {
     pub(super) never_committed: Mutex<bool>,
     /// The offsets of the group cannot be read.
     pub(super) fail_offsets: Mutex<bool>,
-    /// The member got no partition.
-    pub(super) unassigned: Mutex<bool>,
-    pub(super) closed: AtomicUsize,
     /// The end of the topic; `None` is a topic whose end nothing reaches.
     pub(super) ends: Mutex<Option<Vec<(i32, i64)>>>,
     /// The end of the topic cannot be read.
     pub(super) fail_ends: Mutex<bool>,
+    /// The member got no partition.
+    pub(super) unassigned: Mutex<bool>,
+    pub(super) closed: AtomicUsize,
 }
 
 impl ScriptedSource {
@@ -94,6 +95,10 @@ impl MessageSource for ScriptedSource {
         self.commits.lock().unwrap().push(records.to_vec());
         Ok(())
     }
+
+    async fn close(&self) {
+        self.closed.fetch_add(1, Ordering::SeqCst);
+    }
 }
 
 #[async_trait::async_trait]
@@ -120,10 +125,6 @@ impl DeadLetterSource for ScriptedSource {
     async fn assigned(&self) -> bool {
         !*self.unassigned.lock().unwrap()
     }
-
-    async fn close(&self) {
-        self.closed.fetch_add(1, Ordering::SeqCst);
-    }
 }
 
 /// A publisher that records what it was given and can refuse.
@@ -133,10 +134,6 @@ pub(super) struct RecordingPublisher {
     pub(super) fail: Mutex<bool>,
     /// The broker refuses every record of a topic with one of these suffixes.
     pub(super) refused: Mutex<Vec<&'static str>>,
-    /// The broker refuses a value longer than this.
-    pub(super) longest: Mutex<Option<usize>>,
-    /// The broker goes away once it refused a record.
-    pub(super) down_after_refusal: Mutex<bool>,
 }
 
 #[async_trait::async_trait]
@@ -145,21 +142,13 @@ impl MessagePublisher for RecordingPublisher {
         if *self.fail.lock().unwrap() {
             return Err(MessagingError::Unavailable);
         }
-        let too_long = self
-            .longest
+        if self
+            .refused
             .lock()
             .unwrap()
-            .is_some_and(|longest| record.payload.len() > longest);
-        if too_long
-            || self
-                .refused
-                .lock()
-                .unwrap()
-                .iter()
-                .any(|suffix| record.topic.ends_with(suffix))
+            .iter()
+            .any(|suffix| record.topic.ends_with(suffix))
         {
-            let gone = *self.down_after_refusal.lock().unwrap();
-            *self.fail.lock().unwrap() = gone;
             return Err(MessagingError::Rejected);
         }
         self.published.lock().unwrap().push(record);
@@ -196,23 +185,27 @@ impl ProcessedMessages for MemoryLog {
         }
         let mut state = self.state.lock().unwrap();
         let claim = match state.get(&Self::name(key)).copied() {
-            None => Claim::Started,
+            None => Claim::Started(Uuid::parse(EVENT_ID).unwrap()),
             Some("done") => Claim::Duplicate,
             Some(_) => Claim::InFlight,
         };
-        if claim == Claim::Started {
+        if matches!(claim, Claim::Started(_)) {
             state.insert(Self::name(key), "processing");
         }
         drop(state);
         Ok(claim)
     }
 
-    async fn complete(&self, key: &MessageKey) -> Result<(), ProcessedStoreError> {
+    async fn complete(&self, key: &MessageKey, _claim: Uuid) -> Result<(), ProcessedStoreError> {
         self.put(key, "done");
         Ok(())
     }
 
-    async fn release(&self, key: &MessageKey) -> Result<(), ProcessedStoreError> {
+    async fn applied(&self, key: &MessageKey) -> Result<bool, ProcessedStoreError> {
+        Ok(self.status(key) == Some("done"))
+    }
+
+    async fn release(&self, key: &MessageKey, _claim: Uuid) -> Result<(), ProcessedStoreError> {
         self.state.lock().unwrap().remove(&Self::name(key));
         Ok(())
     }
@@ -296,6 +289,8 @@ impl Metrics for RecordedMetrics {
     fn set(&self, gauge: Gauge, value: f64) {
         self.gauges.lock().unwrap().insert(gauge, value);
     }
+
+    fn add(&self, _gauge: Gauge, _labels: &[(Label, &str)], _delta: f64) {}
 
     fn observe(&self, _histogram: Histogram, _labels: &[(Label, &str)], _value: f64) {}
 }

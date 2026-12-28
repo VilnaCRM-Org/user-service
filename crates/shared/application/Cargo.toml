@@ -12,26 +12,23 @@ repository.workspace = true
 async-graphql.workspace = true
 async-trait.workspace = true
 axum.workspace = true
-futures-util.workspace = true
+humantime.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 shared-domain.workspace = true
 thiserror.workspace = true
-time.workspace = true
 tokio.workspace = true
-tower.workspace = true
 tracing.workspace = true
-uuid = { workspace = true, features = ["v5"] }
 utoipa.workspace = true
 validator.workspace = true
 
 [dev-dependencies]
-async-trait.workspace = true
 http-body-util.workspace = true
+jsonschema.workspace = true
 rstest.workspace = true
-serde_json.workspace = true
 test-support.workspace = true
 tokio = { workspace = true, features = ["test-util"] }
+tower.workspace = true
 
 [lints]
 workspace = true

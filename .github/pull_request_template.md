@@ -1,10 +1,8 @@
 ## Description
 
-<!-- What changes and why. -->
+What changes and why.
 
 ## Related issue
-
-<!-- Closes #<issue> -->
 
 Closes #
 
@@ -18,12 +16,12 @@ Closes #
 
 ## How it was tested
 
-<!-- Targets run, and targets not run with the reason. -->
+Targets run, and targets not run with the reason.
 
 ## Checklist
 
 - [ ] The title is `type(#issue): subject`
-- [ ] `make ci-full` or the relevant gates pass
+- [ ] `make ci` or the relevant gates pass
 - [ ] Contract snapshots are regenerated when the API changed
 - [ ] `workspace.dsl` is updated when the architecture changed
 - [ ] Documentation is updated

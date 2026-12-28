@@ -15,7 +15,7 @@ use krafka::producer::{Acks, Producer, ProducerBuilder};
 use shared_domain::port::messaging::{MessagePublisher, MessagingError, OutgoingRecord};
 use tokio::sync::Mutex;
 
-use super::{Connector, Failure, KafkaSettings, timed_out};
+use super::{BrokerState, Connector, Failure, KafkaSettings, timed_out};
 
 /// The settings of the producer: every record is acknowledged by all in-sync replicas, retries
 /// cannot duplicate or reorder (idempotence), nothing waits for a batch to fill, and the whole
@@ -33,6 +33,7 @@ fn configure(builder: ProducerBuilder, timeout: Duration) -> ProducerBuilder {
 /// Writes records to Kafka.
 pub struct KrafkaPublisher {
     connector: Connector,
+    state: Option<Arc<BrokerState>>,
     producer: Mutex<Option<Arc<Producer>>>,
 }
 
@@ -51,10 +52,18 @@ impl KrafkaPublisher {
         Self::on(Connector::new(settings))
     }
 
+    /// The same publisher, also noting in `state` every acknowledgement of the brokers.
+    #[must_use]
+    pub fn noting(mut self, state: Arc<BrokerState>) -> Self {
+        self.state = Some(state);
+        self
+    }
+
     /// The publisher on the handles of `connector`.
     pub(crate) fn on(connector: Connector) -> Self {
         Self {
             connector,
+            state: None,
             producer: Mutex::new(None),
         }
     }
@@ -99,7 +108,16 @@ impl KrafkaPublisher {
             self.forget(used.take()).await;
         }
         drop(used);
+        if written.is_ok() {
+            self.note();
+        }
         written
+    }
+
+    fn note(&self) {
+        if let Some(state) = &self.state {
+            state.succeeded();
+        }
     }
 
     /// Connects when needed, queues the record and waits for its acknowledgement.

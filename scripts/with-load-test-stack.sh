@@ -4,7 +4,7 @@
 # Usage: with-load-test-stack.sh -- <command...>
 # Builds the production image unless BUILD_IMAGE=0, starts the project $LOAD_TEST_PROJECT (default:
 # <directory name>-load) from docker-compose.yml plus docker-compose.load_test.override.yml, waits for health,
-# prepares its database (setup-load-test-db.sh, then seeds the OAuth client of the `oauth` scenario again), exports API_HOST=localhost and API_PORT=$LOAD_TEST_APP_PORT and
+# prepares its database (setup-load-test-db.sh), exports API_HOST=localhost and API_PORT=$LOAD_TEST_APP_PORT and
 # runs the command. When the command fails, the logs of the project are printed to standard error before the
 # project is removed, so that a failed run keeps the service's side of the story (a 500 carries no detail by
 # design). The project is removed with its volumes on every exit path.
@@ -48,18 +48,8 @@ if [ "$BUILD_IMAGE" != 0 ]; then
   "${DOCKER:-docker}" build --target prod --tag "$APP_IMAGE" .
 fi
 
-# A registry can refuse a download for a short time (toomanyrequests). `up` gives up at once and would report an unhealthy
-# environment, so the missing images are pulled first, with up to two repeats; `up` still fails when one is missing.
-for pause in 15 45 0; do
-  compose pull --quiet --policy missing --ignore-buildable && break
-  [ "$pause" -eq 0 ] || { echo "with-load-test-stack.sh: an image could not be pulled, trying again in ${pause} s" >&2; sleep "$pause"; }
-done
-
 compose up --detach --wait --wait-timeout 120 --no-build || unhealthy
 scripts/setup-load-test-db.sh || unhealthy
-# setup-load-test-db.sh dropped the database that the compose seed step filled while the stack came up: seed it again
-# (the app reads the client on every request, so it needs no restart).
-compose run --rm --no-deps seed-oauth-client || unhealthy
 
 export API_HOST=localhost
 export API_PORT="$LOAD_TEST_APP_PORT"

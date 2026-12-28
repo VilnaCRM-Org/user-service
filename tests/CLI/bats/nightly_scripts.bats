@@ -1,7 +1,7 @@
 #!/usr/bin/env bats
-# Tests of the two scripts of the nightly run: nightly-plan.sh (leave out what already passed
-# on this commit) and nightly-alert.sh (one open issue for each failing scheduled run), and of the rule
-# of check-invariants.sh that lets the job nightly-alert write issues. A stand-in for gh answers from
+# Tests of the two scripts of the nightly run: nightly-plan.sh (run the mutation and Bats suites only when main
+# changed since they passed) and nightly-alert.sh (one open issue for each failing scheduled run), and of the rule
+# of check-invariants.sh that lets those two gates leave the pull-request workflows. A stand-in for gh answers from
 # files and records its calls; nothing reads the network.
 
 bats_require_minimum_version 1.8.0
@@ -31,7 +31,7 @@ jq -r "$2" <<<"${answer}"
 EOF
   chmod +x "${bin}/gh"
   runs='{"workflow_runs":[{"id":7}]}'
-  passed="$(jobs_of success success success)"
+  passed="$(jobs_of success)"
   issues='[{"number":3,"title":"Scheduled run failed: Weekly verification"},{"number":12,"title":"Scheduled run failed: Nightly verification"}]'
   export CALLS="${calls}" PATH="${bin}:${PATH}"
   export GITHUB_REPOSITORY=o/r GITHUB_SHA=abc GITHUB_EVENT_NAME=schedule
@@ -42,15 +42,11 @@ teardown() {
   restore_planted
 }
 
-# The jobs of a run: the mutation parts and the Bats suite, under the names that scheduled.yml gives them, each with the
-# given conclusion: jobs_of <part 0/3> <part 1/3> <Bats>.
+# The jobs of a run whose two suites ended with the given conclusion, under the names that scheduled.yml gives them.
 jobs_of() {
   require_command jq
-  local shard bats
-  shard="$(sed -nE '/^  mutation-shard:$/,/^    name: /s/^    name: (.*)\$\{\{ matrix\.shard \}\}$/\1/p' "${REPO_ROOT}/.github/workflows/scheduled.yml")"
-  bats="$(sed -nE '/^  bats:$/,/^    name: /s/^    name: (.*)$/\1/p' "${REPO_ROOT}/.github/workflows/scheduled.yml")"
-  jq -n --arg shard "${shard}" --arg bats "${bats}" --args \
-    '{jobs: [{name: "\($shard)0/3", conclusion: $ARGS.positional[0]}, {name: "\($shard)1/3", conclusion: $ARGS.positional[1]}, {name: $bats, conclusion: $ARGS.positional[2]}]}' "$@"
+  sed -nE '/^  (mutation-tests|bats):$/,/^    name: /s/^    name: (.*)$/\1/p' "${REPO_ROOT}/.github/workflows/scheduled.yml" |
+    jq -Rn --arg conclusion "$1" '{jobs: [inputs | {name: ., conclusion: $conclusion}]}'
 }
 
 plan() {
@@ -62,28 +58,23 @@ alert() {
   run env "$@" "${REPO_ROOT}/scripts/ci/nightly-alert.sh"
 }
 
-@test "nightly-plan: what passed on this commit is not tested again, each mutation part for itself" {
+@test "nightly-plan: a commit whose suites passed is not tested again" {
   plan RUNS="${runs}" JOBS="${passed}"
-  assert_output $'bats=false\npassed=0/3 1/3'
-  # Only runs of the schedule count: any other run can come from a changed copy of the workflow.
-  run grep -c 'runs?head_sha=abc&event=schedule&' "${calls}"
-  assert_output 1
-  plan RUNS="${runs}" JOBS="$(jobs_of success failure failure)"
-  assert_output $'bats=true\npassed=0/3'
+  assert_output 'needed=false'
 }
 
-@test "nightly-plan: a run without the suites, no run and an unreadable answer leave nothing out" {
-  plan RUNS="${runs}" JOBS="$(jobs_of skipped skipped skipped)"
-  assert_output $'bats=true\npassed='
+@test "nightly-plan: a green run without the suites, no run and an unreadable answer give needed=true" {
+  plan RUNS="${runs}" JOBS="$(jobs_of skipped)"
+  assert_output 'needed=true'
   plan RUNS=
-  assert_output $'bats=true\npassed='
+  assert_output 'needed=true'
   plan RUNS_STATUS=1
-  assert_output $'bats=true\npassed='
+  assert_output 'needed=true'
 }
 
-@test "nightly-plan: a run started by hand tests everything" {
+@test "nightly-plan: a run started by hand always runs the suites" {
   plan GITHUB_EVENT_NAME=workflow_dispatch RUNS="${runs}" JOBS="${passed}"
-  assert_output $'bats=true\npassed='
+  assert_output 'needed=true'
 }
 
 @test "nightly-alert: a failure opens an issue, and the next one comments on it" {
@@ -100,19 +91,12 @@ alert() {
 }
 
 @test "nightly-alert: a success closes the open issue and does nothing without one" {
-  alert ISSUES="${issues}" RUN_NAME='Weekly verification' RUN_CONCLUSION=success
+  alert ISSUES="${issues}" RUN_CONCLUSION=success
   assert_success
   run cat "${calls}"
-  assert_output --partial 'issue close 3'
+  assert_output --partial 'issue close 12'
   : >"${calls}"
   alert ISSUES='[]' RUN_CONCLUSION=success
-  assert_success
-  run cat "${calls}"
-  refute_output --regexp 'issue (create|close|comment)'
-}
-
-@test "nightly-alert: a green night leaves the issue open, because it tested other mutation parts" {
-  alert ISSUES="${issues}" RUN_CONCLUSION=success
   assert_success
   run cat "${calls}"
   refute_output --regexp 'issue (create|close|comment)'
@@ -133,7 +117,19 @@ make_tree() {
 }
 
 gate_findings() {
-  run bash -c '"$1" --root "$2" | grep -E "make bats|grants|is not a group"' _ "${REPO_ROOT}/scripts/check-invariants.sh" "${tree}"
+  run bash -c '"$1" --root "$2" | grep -E "gate target|grants"' _ "${REPO_ROOT}/scripts/check-invariants.sh" "${tree}"
+}
+
+@test "invariants: the nightly gates must stay in the scheduled run, and only they may leave the pull request" {
+  make_tree
+  gate_findings
+  assert_output ''
+  sed -i 's/make bats /echo bats /; s/make mutation-tests /echo mutation /' "${tree}/.github/workflows/scheduled.yml"
+  sed -i 's/make crate-isolation\|make check-crate-isolation/echo/' "${tree}/.github/workflows/quality.yml"
+  gate_findings
+  assert_line '(d) gate target bats of make ci-list is run by no pull-request workflow'
+  assert_line '(d) gate target mutation-tests-diff of make ci-list is run by no pull-request workflow'
+  assert_line '(d) gate target check-crate-isolation of make ci-list is run by no pull-request workflow'
 }
 
 @test "invariants: only the job nightly-alert may write issues, and only outside pull requests" {
@@ -145,15 +141,4 @@ gate_findings() {
     "${tree}/.github/workflows/nightly-alert.yml"
   gate_findings
   assert_output '(a) .github/workflows/nightly-alert.yml: job nightly-alert grants issues: write'
-}
-
-@test "invariants: a Bats group that leaves the nightly matrix is reported" {
-  make_tree
-  cp -R "${REPO_ROOT}/tests/CLI" "${tree}/tests-cli"
-  mkdir -p "${tree}/tests"
-  mv "${tree}/tests-cli" "${tree}/tests/CLI"
-  sed -i '/^          - group: load$/,+1d' "${tree}/.github/workflows/scheduled.yml"
-  run "${REPO_ROOT}/scripts/check-invariants.sh" --root "${tree}"
-  assert_line --partial 'tests/CLI/bats/make_load_tests.bats'
-  assert_line --partial 'tests/CLI/bats/make_security.bats'
 }

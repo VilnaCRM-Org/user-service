@@ -12,20 +12,13 @@ use shared_infrastructure::clock::SystemClock;
 use shared_infrastructure::heartbeat;
 
 use crate::cli::HealthcheckArgs;
+use crate::config::messaging::{DEFAULT_HEARTBEAT_FILE, DEFAULT_HEARTBEAT_MAX_AGE_SECONDS};
 
 /// Connect, write and read timeout of the probe.
 const TIMEOUT: Duration = Duration::from_secs(2);
 
 /// Port probed when neither `--port` nor `APP_PORT` is given.
 const DEFAULT_PORT: u16 = 8081;
-
-/// Heartbeat file probed when neither `--heartbeat-file` nor `WORKER_HEARTBEAT_FILE` is given
-/// (the default of the variable).
-const DEFAULT_HEARTBEAT_FILE: &str = "/tmp/user-service-worker.heartbeat";
-
-/// Seconds of the age limit when neither `--heartbeat-max-age` nor
-/// `WORKER_HEARTBEAT_MAX_AGE_SECONDS` is given (the default of the variable).
-const DEFAULT_HEARTBEAT_MAX_AGE_SECONDS: u64 = 60;
 
 /// Sends `GET /ping` over a plain TCP connection and reports whether the status line is 200.
 #[expect(
@@ -78,15 +71,12 @@ fn worker_alive(args: &HealthcheckArgs, now: SystemTime) -> bool {
     })
 }
 
-/// Requests `/ping` on the address the service listens on and the port.
+/// Requests `/ping` on the address the service listens on and the port. With `--worker` no socket
+/// is probed: the heartbeat file of the worker must be fresh.
 ///
 /// The address is `--host` / `APP_HOST` (loopback by default). The exit status is 0 when the
 /// answer is 200 and 1 otherwise, including an unparsable host or port, a refused connection and a
 /// timeout. Prints nothing.
-///
-/// With `--worker` it probes no socket: the status is 0 when the heartbeat file of the worker was
-/// touched within `--heartbeat-max-age` seconds, and 1 when it is older, missing or the limit is
-/// not a number.
 pub fn run(args: &HealthcheckArgs) -> ExitCode {
     if args.worker {
         return if worker_alive(args, SystemClock.now()) {

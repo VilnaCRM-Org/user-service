@@ -1,325 +1,115 @@
-use std::sync::Arc;
+use shared_domain::{Counter, Gauge, Histogram, Label};
 
-use shared_domain::{Counter, Gauge, Histogram, Label, Metrics as _};
+use super::*;
 
-use super::{MAX_SERIES, OVERFLOW_VALUE, PrometheusMetrics};
+fn registry() -> PrometheusMetrics {
+    PrometheusMetrics::new(BuildInfo {
+        version: "1.2.3".to_owned(),
+        revision: "abc".to_owned(),
+    })
+}
 
-fn lines(metrics: &PrometheusMetrics) -> Vec<String> {
-    metrics.render().lines().map(str::to_owned).collect()
+fn samples(text: &str) -> Vec<&str> {
+    text.lines().filter(|line| !line.starts_with('#')).collect()
 }
 
 #[test]
-fn a_declared_series_is_exported_at_zero_and_keeps_what_it_counted() {
-    let metrics = PrometheusMetrics::new();
-    let labels = [(Label::Topic, "user.events.v1")];
-    let line = |count: u32| {
-        format!("user_service_consumer_messages_dropped_total{{topic=\"user.events.v1\"}} {count}")
-    };
+fn an_empty_registry_has_the_build_information_and_the_headers_only() {
+    let text = registry().render();
 
-    metrics.declare(Counter::ConsumerMessagesDropped, &labels);
-    let declared = metrics.render();
-    metrics.increment(Counter::ConsumerMessagesDropped, &labels);
-    metrics.declare(Counter::ConsumerMessagesDropped, &labels);
-
-    assert!(declared.lines().any(|seen| seen == line(0)));
-    assert!(metrics.render().lines().any(|seen| seen == line(1)));
-}
-
-#[test]
-fn exposes_every_metric_of_the_catalogue_from_the_start() {
-    let text = PrometheusMetrics::new().render();
-
-    for counter in Counter::ALL {
+    assert_eq!(
+        samples(&text),
+        [r#"service_build_info{version="1.2.3",revision="abc"} 1"#]
+    );
+    for name in Counter::ALL.map(Counter::name) {
+        assert!(text.contains(&format!("# TYPE {name} counter\n")), "{name}");
+    }
+    for name in Gauge::ALL.map(Gauge::name) {
+        assert!(text.contains(&format!("# TYPE {name} gauge\n")), "{name}");
+    }
+    for name in Histogram::ALL.map(Histogram::name) {
         assert!(
-            text.contains(&format!("# HELP {} ", counter.name())),
-            "{counter:?}"
+            text.contains(&format!("# TYPE {name} histogram\n")),
+            "{name}"
         );
-        assert!(text.contains(&format!("# TYPE {} counter", counter.name())));
     }
-    for gauge in Gauge::ALL {
-        assert!(text.contains(&format!("# TYPE {} gauge", gauge.name())));
-        assert!(text.contains(&format!("\n{} 0\n", gauge.name())));
-    }
-    for histogram in Histogram::ALL {
-        assert!(text.contains(&format!("# TYPE {} histogram", histogram.name())));
-    }
-    assert!(text.contains("\nuser_service_users_registered_total 0\n"));
+    assert!(text.contains("# HELP outbox_pending Outbox messages not yet published.\n"));
 }
 
 #[test]
-fn a_labelled_counter_has_no_sample_before_its_first_increment() {
-    let text = PrometheusMetrics::new().render();
+fn counts_per_series_and_escapes_the_label_values() {
+    let metrics = registry();
+    let labels = [(Label::Topic, "a\\b\"c\nd"), (Label::Reason, "ignored")];
 
-    assert!(!text.contains("user_service_endpoint_invocations_total{"));
-    assert!(!text.contains("\nuser_service_endpoint_invocations_total "));
+    metrics.increment(Counter::ConsumerMessagesConsumed, &labels);
+    metrics.increment(Counter::ConsumerMessagesConsumed, &labels);
+    metrics.increment(Counter::OutboxPublishFailures, &[]);
+
+    let text = metrics.render();
+    assert!(text.contains(r#"consumer_messages_consumed_total{topic="a\\b\"c\nd"} 2"#));
+    assert!(text.contains(r#"outbox_publish_failures_total{reason=""} 1"#));
 }
 
 #[test]
-fn counts_a_counter_without_labels() {
-    let metrics = PrometheusMetrics::new();
+fn sets_and_adds_to_gauges() {
+    let metrics = registry();
 
-    metrics.increment(Counter::UsersRegistered, &[]);
-    metrics.increment(Counter::UsersRegistered, &[(Label::Endpoint, "ignored")]);
+    metrics.set(Gauge::OutboxPending, 4.0);
+    metrics.set(Gauge::OutboxPending, 3.0);
+    metrics.add(Gauge::HttpActiveRequests, &[(Label::Method, "GET")], 3.0);
+    metrics.add(Gauge::HttpActiveRequests, &[(Label::Method, "GET")], -1.0);
 
-    assert!(lines(&metrics).contains(&"user_service_users_registered_total 2".to_owned()));
+    let text = metrics.render();
+    assert!(text.contains("\noutbox_pending 3\n"), "{text}");
+    assert!(text.contains(r#"http_server_active_requests{http_request_method="GET"} 2"#));
 }
 
 #[test]
-fn counts_one_series_per_label_set_in_label_order() {
-    let metrics = PrometheusMetrics::new();
-    let get = [(Label::Operation, "get"), (Label::Endpoint, "/api/users")];
-
-    metrics.increment(Counter::EndpointInvocations, &get);
-    metrics.increment(Counter::EndpointInvocations, &get);
-    metrics.increment(
-        Counter::EndpointInvocations,
-        &[(Label::Endpoint, "/api/users"), (Label::Operation, "post")],
-    );
-
-    let lines = lines(&metrics);
-    assert!(
-        lines.contains(
-            &r#"user_service_endpoint_invocations_total{endpoint="/api/users",operation="get"} 2"#
-                .to_owned()
-        )
-    );
-    assert!(
-        lines.contains(
-            &r#"user_service_endpoint_invocations_total{endpoint="/api/users",operation="post"} 1"#
-                .to_owned()
-        )
-    );
-}
-
-#[test]
-fn a_missing_label_reads_as_empty() {
-    let metrics = PrometheusMetrics::new();
-
-    metrics.increment(Counter::EndpointOperations, &[(Label::Status, "2xx")]);
-
-    assert!(
-        lines(&metrics).contains(
-            &r#"user_service_endpoint_operations_total{endpoint="",operation="",status="2xx"} 1"#
-                .to_owned()
-        )
-    );
-}
-
-#[test]
-fn escapes_label_values() {
-    let metrics = PrometheusMetrics::new();
-
-    metrics.increment(
-        Counter::EventSubscriberFailures,
-        &[(Label::Subscriber, "a\\b\"c\nd")],
-    );
-
-    assert!(lines(&metrics).contains(
-        &r#"user_service_event_subscriber_failures_total{subscriber="a\\b\"c\nd"} 1"#.to_owned()
-    ));
-}
-
-#[test]
-fn a_label_that_takes_unbounded_values_stops_at_the_series_cap() {
-    let metrics = PrometheusMetrics::new();
-
-    for index in 0..MAX_SERIES + 10 {
-        let reason = format!("reason-{index}");
-        metrics.increment(Counter::OutboxPublishFailures, &[(Label::Reason, &reason)]);
-    }
-    metrics.increment(
-        Counter::OutboxPublishFailures,
-        &[(Label::Reason, "reason-0")],
-    );
-
-    let samples = lines(&metrics)
-        .into_iter()
-        .filter(|line| line.starts_with("user_service_outbox_publish_failures_total{"))
-        .count();
-    assert_eq!(samples, MAX_SERIES + 1);
-    assert!(lines(&metrics).contains(&format!(
-        "user_service_outbox_publish_failures_total{{reason=\"{OVERFLOW_VALUE}\"}} 10"
-    )));
-    assert!(
-        lines(&metrics).contains(
-            &"user_service_outbox_publish_failures_total{reason=\"reason-0\"} 2".to_owned()
-        )
-    );
-}
-
-#[test]
-fn sets_a_gauge() {
-    let metrics = PrometheusMetrics::new();
-
-    metrics.set(Gauge::OutboxPending, 12.0);
-    metrics.set(Gauge::OutboxPending, 7.5);
-
-    assert!(lines(&metrics).contains(&"user_service_outbox_pending 7.5".to_owned()));
-}
-
-#[tokio::test]
-async fn concurrent_increments_are_all_counted() {
-    let metrics = Arc::new(PrometheusMetrics::new());
-    let tasks: Vec<_> = (0..8)
-        .map(|_| {
-            let metrics = Arc::clone(&metrics);
-            tokio::spawn(async move {
-                for _ in 0..100 {
-                    metrics.increment(Counter::UsersUpdated, &[]);
-                }
-            })
-        })
-        .collect();
-    for task in tasks {
-        task.await.unwrap();
-    }
-
-    assert!(lines(&metrics).contains(&"user_service_users_updated_total 800".to_owned()));
-}
-
-#[test]
-fn survives_a_poisoned_lock() {
-    let metrics = Arc::new(PrometheusMetrics::new());
-    let poisoner = Arc::clone(&metrics);
-    drop(
-        std::thread::spawn(move || {
-            let _guard = poisoner.registry();
-            panic!("poison the lock");
-        })
-        .join(),
-    );
-
-    metrics.increment(Counter::UsersRegistered, &[]);
-
-    assert!(lines(&metrics).contains(&"user_service_users_registered_total 1".to_owned()));
-}
-
-#[test]
-fn a_histogram_has_no_sample_before_its_first_observation() {
-    let text = PrometheusMetrics::new().render();
-
-    assert!(!text.contains("user_service_http_request_duration_seconds_bucket"));
-    assert!(!text.contains("user_service_http_request_duration_seconds_count"));
-}
-
-#[test]
-fn observes_into_cumulative_buckets_with_sum_and_count() {
-    let metrics = PrometheusMetrics::new();
+fn renders_cumulative_buckets_the_sum_and_the_count() {
+    let metrics = registry();
     let labels = [
-        (Label::Endpoint, "/api/users"),
-        (Label::Operation, "get"),
-        (Label::Status, "2xx"),
+        (Label::Method, "GET"),
+        (Label::Route, "/a"),
+        (Label::StatusCode, "200"),
     ];
 
-    metrics.observe(Histogram::HttpRequestDuration, &labels, 0.004);
-    metrics.observe(Histogram::HttpRequestDuration, &labels, 0.3);
-    metrics.observe(Histogram::HttpRequestDuration, &labels, 60.0);
+    for value in [0.005, 0.02, 60.0] {
+        metrics.observe(Histogram::HttpRequestDuration, &labels, value);
+    }
 
-    let lines = lines(&metrics);
-    let series = r#"endpoint="/api/users",operation="get",status="2xx""#;
-    let name = "user_service_http_request_duration_seconds";
+    let text = metrics.render();
+    let series = r#"http_request_method="GET",http_route="/a",http_response_status_code="200""#;
+    let name = "http_server_request_duration_seconds";
     for (bound, count) in [
         ("0.005", 1),
-        ("0.25", 1),
-        ("0.5", 2),
+        ("0.01", 1),
+        ("0.025", 2),
         ("10", 2),
         ("+Inf", 3),
     ] {
-        assert!(
-            lines.contains(&format!("{name}_bucket{{{series},le=\"{bound}\"}} {count}")),
-            "{bound}"
-        );
+        let line = format!("{name}_bucket{{{series},le=\"{bound}\"}} {count}\n");
+        assert!(text.contains(&line), "{line} in {text}");
     }
-    assert!(lines.contains(&format!("{name}_sum{{{series}}} 60.304")));
-    assert!(lines.contains(&format!("{name}_count{{{series}}} 3")));
+    assert!(text.contains(&format!("{name}_sum{{{series}}} 60.025\n")));
+    assert!(text.contains(&format!("{name}_count{{{series}}} 3\n")));
 }
 
 #[test]
-fn a_histogram_stops_at_the_series_cap() {
-    let metrics = PrometheusMetrics::new();
+fn a_full_metric_gathers_new_label_values_in_the_overflow_series() {
+    let metrics = registry();
 
-    for index in 0..MAX_SERIES + 5 {
-        let route = format!("/route-{index}");
-        metrics.observe(
-            Histogram::HttpRequestDuration,
-            &[(Label::Endpoint, &route)],
-            0.1,
-        );
+    for number in 0..MAX_SERIES + 3 {
+        let topic = number.to_string();
+        metrics.increment(Counter::ConsumerMessagesFailed, &[(Label::Topic, &topic)]);
     }
-    metrics.observe(
-        Histogram::HttpRequestDuration,
-        &[(Label::Endpoint, "/route-0")],
-        0.1,
-    );
+    metrics.increment(Counter::ConsumerMessagesFailed, &[(Label::Topic, "0")]);
 
-    let lines = lines(&metrics);
-    let counts = lines
+    let text = metrics.render();
+    assert!(text.contains(r#"consumer_messages_failed_total{topic="other"} 3"#));
+    assert!(text.contains(r#"consumer_messages_failed_total{topic="0"} 2"#));
+    let series = samples(&text)
         .iter()
-        .filter(|line| line.starts_with("user_service_http_request_duration_seconds_count{"))
+        .filter(|line| line.starts_with("consumer_messages_failed_total"))
         .count();
-    assert_eq!(counts, MAX_SERIES + 1);
-    assert!(lines.contains(&format!(
-        "user_service_http_request_duration_seconds_count{{endpoint=\"{OVERFLOW_VALUE}\",operation=\"{OVERFLOW_VALUE}\",status=\"{OVERFLOW_VALUE}\"}} 5"
-    )));
-}
-
-/// The names an operator can scrape, written out: a metric that is added, renamed or removed
-/// changes this list on purpose, together with the dashboards and alerts that read it.
-#[test]
-fn the_exposed_metric_names_are_this_literal_catalogue() {
-    let text = PrometheusMetrics::new().render();
-
-    let mut exposed: Vec<(String, String)> = text
-        .lines()
-        .filter_map(|line| line.strip_prefix("# TYPE "))
-        .filter_map(|rest| rest.split_once(' '))
-        .map(|(name, kind)| (name.to_owned(), kind.to_owned()))
-        .collect();
-    exposed.sort();
-
-    let expected = [
-        ("user_service_account_lockouts_total", "counter"),
-        ("user_service_client_address_fallbacks_total", "counter"),
-        (
-            "user_service_consumer_backlog_last_success_timestamp_seconds",
-            "gauge",
-        ),
-        ("user_service_consumer_lag", "gauge"),
-        ("user_service_consumer_last_poll_timestamp_seconds", "gauge"),
-        (
-            "user_service_consumer_last_processed_timestamp_seconds",
-            "gauge",
-        ),
-        ("user_service_consumer_messages_consumed_total", "counter"),
-        ("user_service_consumer_messages_dropped_total", "counter"),
-        ("user_service_consumer_messages_failed_total", "counter"),
-        ("user_service_db_pool_idle_connections", "gauge"),
-        ("user_service_db_pool_in_use_connections", "gauge"),
-        ("user_service_db_pool_max_connections", "gauge"),
-        ("user_service_db_pool_open_connections", "gauge"),
-        ("user_service_dead_letter_messages", "gauge"),
-        ("user_service_endpoint_invocations_total", "counter"),
-        ("user_service_endpoint_operations_total", "counter"),
-        ("user_service_event_subscriber_failures_total", "counter"),
-        ("user_service_http_open_connections", "gauge"),
-        ("user_service_http_request_duration_seconds", "histogram"),
-        (
-            "user_service_mail_deliveries_failed_unacknowledged",
-            "gauge",
-        ),
-        ("user_service_mail_delivery_backlog", "gauge"),
-        ("user_service_outbox_oldest_age_seconds", "gauge"),
-        ("user_service_outbox_pending", "gauge"),
-        ("user_service_outbox_publish_failures_total", "counter"),
-        ("user_service_password_reset_requests_total", "counter"),
-        ("user_service_rate_limit_rejections_total", "counter"),
-        ("user_service_rate_limit_store_failures_total", "counter"),
-        ("user_service_users_registered_total", "counter"),
-        ("user_service_users_updated_total", "counter"),
-    ];
-    let expected: Vec<(String, String)> = expected
-        .into_iter()
-        .map(|(name, kind)| (name.to_owned(), kind.to_owned()))
-        .collect();
-    assert_eq!(exposed, expected);
+    assert_eq!(series, MAX_SERIES + 1);
 }
