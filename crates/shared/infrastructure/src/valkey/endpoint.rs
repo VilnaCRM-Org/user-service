@@ -118,11 +118,13 @@ impl ValkeyEndpoint {
 
     /// Opens a connection to the server, or to the master that Sentinel reports now. `ca` (PEM)
     /// replaces the trust store of the host for a TLS endpoint and is ignored for a plain one.
+    /// `on_second_attempt` is called when a second attempt through Sentinel starts.
     pub(super) async fn connect(
         &self,
         ca: Option<&[u8]>,
         connect_timeout: Duration,
         command_timeout: Duration,
+        on_second_attempt: impl FnOnce(),
     ) -> redis::RedisResult<MultiplexedConnection> {
         let config = AsyncConnectionConfig::new()
             .set_connection_timeout(Some(connect_timeout))
@@ -140,7 +142,7 @@ impl ValkeyEndpoint {
                     ca.filter(|_pem| self.is_tls()),
                     self.is_tls(),
                 )?;
-                master_of(client, &config).await
+                master_of(client, &config, on_second_attempt).await
             }
         }
     }
@@ -155,9 +157,13 @@ impl ValkeyEndpoint {
 async fn master_of(
     mut client: redis::sentinel::SentinelClient,
     config: &AsyncConnectionConfig,
+    on_second_attempt: impl FnOnce(),
 ) -> redis::RedisResult<MultiplexedConnection> {
     match client.get_async_connection_with_config(config).await {
-        Err(error) if error.is_timeout() => client.get_async_connection_with_config(config).await,
+        Err(error) if error.is_timeout() => {
+            on_second_attempt();
+            client.get_async_connection_with_config(config).await
+        }
         attempt => attempt,
     }
 }

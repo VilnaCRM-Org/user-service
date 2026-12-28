@@ -100,7 +100,7 @@ fn the_debug_text_hides_the_credentials() {
 async fn nothing_listening_is_a_connection_error(#[case] url: &str, #[case] ca: Option<&[u8]>) {
     let endpoint = ValkeyEndpoint::parse(url).unwrap();
 
-    let connected = endpoint.connect(ca, TIMEOUT, TIMEOUT).await;
+    let connected = endpoint.connect(ca, TIMEOUT, TIMEOUT, <()>::default).await;
 
     assert!(connected.is_err());
 }
@@ -115,7 +115,9 @@ async fn a_sentinel_endpoint_without_usable_nodes_is_a_connection_error(#[case] 
         service: "master".to_owned(),
     };
 
-    let connected = endpoint.connect(None, TIMEOUT, TIMEOUT).await;
+    let connected = endpoint
+        .connect(None, TIMEOUT, TIMEOUT, <()>::default)
+        .await;
 
     assert!(connected.is_err());
 }

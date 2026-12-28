@@ -282,3 +282,27 @@ fn a_failed_ping_is_logged_when_the_caller_is_cancelled_during_the_reconnect() {
     assert_eq!(lines[0]["stage"], "ping");
     assert_eq!(lines[0]["reason"], "timeout");
 }
+
+#[test]
+fn a_second_attempt_through_sentinel_is_one_fixed_line_before_the_failure() {
+    let lines = logged_live(async {
+        let address = server(Arc::new(AtomicBool::new(true))).await;
+        let store = ValkeyStore::new(ValkeySettings {
+            connect_timeout: Duration::from_millis(1500),
+            ..settings(&format!("redis+sentinel://app:hunter2@{address}/valkey"))
+        })
+        .unwrap();
+        assert!(store.get("k").await.is_err());
+    });
+
+    let messages: Vec<_> = lines.iter().map(|line| &line["message"]).collect();
+    assert_eq!(
+        messages,
+        ["valkey is asked a second time", "valkey call failed"]
+    );
+    assert_eq!(lines[0]["level"], "INFO");
+    assert_eq!(lines[0]["stage"], "connect");
+    for hidden in ["hunter2", "127.0.0.1"] {
+        assert!(!lines[0].to_string().contains(hidden), "{}", lines[0]);
+    }
+}
