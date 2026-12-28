@@ -11,8 +11,8 @@ use crate::kafka::KrafkaPublisher;
 use crate::kafka::consumer::{KrafkaSource, SourceConfig};
 use crate::kafka::tests::{Broker, TOPIC, bounded_test};
 
-const GROUP: &str = "user-service";
-const DEAD: &str = "user.events.v1.dlq";
+const GROUP: &str = "service";
+const DEAD: &str = "service.events.v1.dlq";
 
 fn target(group: &str, topic: &str) -> BacklogTarget {
     BacklogTarget {
@@ -25,7 +25,7 @@ fn probe(broker: &Broker) -> KrafkaBacklog {
     KrafkaBacklog::on(
         broker.connector(),
         target(GROUP, TOPIC),
-        target("user-service.redrive", DEAD),
+        target("service.redrive", DEAD),
     )
 }
 
@@ -135,7 +135,7 @@ fn the_debug_output_names_the_groups_only() {
 
     let shown = format!("{:?}", probe(&broker));
 
-    assert!(shown.contains("user-service.redrive"));
+    assert!(shown.contains("service.redrive"));
 }
 
 #[test]
@@ -214,10 +214,13 @@ async fn records_in_one_partition_and_a_commit_for_one_are_enough() {
         },
     );
     let mut records = Vec::new();
-    while records.is_empty() {
+    for _ in 0..20 {
         records = bounded_test(source.poll(Duration::from_secs(1)))
             .await
             .unwrap();
+        if !records.is_empty() {
+            break;
+        }
     }
     bounded_test(source.commit(&records)).await.unwrap();
     // One partition has a commit, the two others none.

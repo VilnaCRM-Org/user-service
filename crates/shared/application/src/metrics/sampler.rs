@@ -1,17 +1,15 @@
-//! The gauges that are read on a timer: the database pool and the backlogs of the outbox and of
-//! the mail deliveries.
+//! The gauges that are read on a timer: the backlog of the outbox and the backlogs of the
+//! consumer.
 //!
-//! One sample is one `PoolProbe::usage` (memory only) and, where the process serves the backlogs,
-//! a few cheap queries or, for the consumer, a few requests to the broker. A sample that cannot
-//! read the database or the broker keeps the last values of its gauges and logs a warning, so a
-//! scrape never blocks on either.
+//! A sample that cannot read the database or the broker keeps the last values of its gauges and
+//! logs a warning, so a scrape never blocks on either.
 
 use std::future::Future;
 use std::sync::Arc;
 use std::time::{Duration, UNIX_EPOCH};
 
 use shared_domain::port::sampling::{
-    BacklogProbe, BacklogUnavailable, ConsumerBacklogProbe, ConsumerBacklogUnavailable, PoolProbe,
+    BacklogUnavailable, ConsumerBacklogProbe, ConsumerBacklogUnavailable, OutboxBacklogProbe,
 };
 use shared_domain::{Clock, Gauge, Metrics};
 
@@ -25,8 +23,7 @@ type Consumer = (Arc<dyn ConsumerBacklogProbe>, Arc<dyn Clock>);
 #[derive(Debug)]
 pub struct Sampler {
     metrics: Arc<dyn Metrics>,
-    pool: Option<Arc<dyn PoolProbe>>,
-    backlog: Option<Arc<dyn BacklogProbe>>,
+    outbox: Option<Arc<dyn OutboxBacklogProbe>>,
     consumer: Option<Consumer>,
     interval: Duration,
 }
@@ -50,24 +47,16 @@ impl Sampler {
     pub fn new(metrics: Arc<dyn Metrics>, interval: Duration) -> Self {
         Self {
             metrics,
-            pool: None,
-            backlog: None,
+            outbox: None,
             consumer: None,
             interval,
         }
     }
 
-    /// The same sampler, also reading the pool gauges from `probe`.
+    /// The same sampler, also reading the outbox gauges from `probe`.
     #[must_use]
-    pub fn with_pool(mut self, probe: Arc<dyn PoolProbe>) -> Self {
-        self.pool = Some(probe);
-        self
-    }
-
-    /// The same sampler, also reading the backlog gauges from `probe`.
-    #[must_use]
-    pub fn with_backlog(mut self, probe: Arc<dyn BacklogProbe>) -> Self {
-        self.backlog = Some(probe);
+    pub fn with_outbox(mut self, probe: Arc<dyn OutboxBacklogProbe>) -> Self {
+        self.outbox = Some(probe);
         self
     }
 
@@ -85,39 +74,25 @@ impl Sampler {
 
     /// Sets every gauge of the probes that the sampler holds.
     pub async fn sample(&self) {
-        if let Some(pool) = &self.pool {
-            let usage = pool.usage();
-            self.metrics
-                .set(Gauge::DbPoolMaxConnections, f64::from(usage.max));
-            self.metrics
-                .set(Gauge::DbPoolOpenConnections, f64::from(usage.open));
-            self.metrics
-                .set(Gauge::DbPoolIdleConnections, f64::from(usage.idle));
-            self.metrics
-                .set(Gauge::DbPoolInUseConnections, f64::from(usage.in_use()));
-        }
-        if let Some(probe) = &self.backlog {
-            match probe.backlog().await {
-                Ok(backlog) => {
-                    let count = gauge_of;
-                    self.metrics
-                        .set(Gauge::OutboxPending, count(backlog.outbox_pending));
-                    self.metrics.set(
-                        Gauge::OutboxOldestAgeSeconds,
-                        backlog.outbox_oldest_age.as_secs_f64(),
-                    );
-                    self.metrics
-                        .set(Gauge::MailDeliveryBacklog, count(backlog.mail_pending));
-                    self.metrics.set(
-                        Gauge::MailDeliveriesFailedUnacknowledged,
-                        count(backlog.mail_failed),
-                    );
-                }
-                Err(error) => log_unreadable(error),
-            }
+        if let Some(probe) = &self.outbox {
+            self.sample_outbox(probe.as_ref()).await;
         }
         if let Some((probe, clock)) = &self.consumer {
             self.sample_consumer(probe.as_ref(), clock.as_ref()).await;
+        }
+    }
+
+    async fn sample_outbox(&self, probe: &dyn OutboxBacklogProbe) {
+        match probe.backlog().await {
+            Ok(backlog) => {
+                self.metrics
+                    .set(Gauge::OutboxPending, gauge_of(backlog.pending));
+                self.metrics.set(
+                    Gauge::OutboxOldestAgeSeconds,
+                    backlog.oldest_age.as_secs_f64(),
+                );
+            }
+            Err(error) => log_unreadable(error),
         }
     }
 

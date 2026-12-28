@@ -56,7 +56,7 @@ run_hook() {
 }
 
 @test "FR62: the 40 PHP target names are targets of make help" {
-  # The 40 names of prd.md FR62, in its order: the targets of the PHP template that keep their name and capability.
+  # The names of prd.md FR62 in its order, without the two targets of the removed AWS runner (ADR 0013).
   local names=(
     help start up build stop down sh logs new-logs purge clean install update setup-test-db setup-load-test-db
     validate-configuration check-requirements check-security unit-tests integration-tests all-tests test bats
@@ -81,7 +81,7 @@ run_hook() {
 @test "FR55(a): features/health_check.feature is the PHP template file" {
   # The SHA-256 of features/health_check.feature of the PHP template. The end-to-end gate runs that file unmodified
   # (FR55(a), NFR30), so it changes only together with the PHP template; a service adds scenarios in a file of its own.
-  local file=features/health_check.feature expected=791ed4cb717c438e1c86dd72147074fa173063e72f030b1196f08054cf4bf7af
+  local file=features/health_check.feature expected=0ab4c4a9555c85800eeafd6136a368ed634a1166bb4d3190f43e7bc66bdb2818
   local actual reason
   reason="FR55(a), NFR30: ${file} must stay identical to the PHP template's file and changes only together with it"
   [[ -f "${file}" ]] || fail "${reason}; the file is missing"
@@ -134,280 +134,38 @@ run_hook() {
   assert_equal "${listed}" "${block}"
 }
 
-@test "make -n ci-full shows the five stages in order" {
-  run make -n ci-full
+@test "make -n ci shows the seven stages in order" {
+  run make -n ci
   assert_success
   # shellcheck disable=SC2016 # the dollar sign belongs to the recipe text
-  assert_line 'for stage in ci-preflight ci-static-analysis ci-tests ci-contracts ci-delivery; do make --no-print-directory $stage; done'
+  assert_line 'for stage in ci-preflight ci-static-analysis ci-tests ci-contracts ci-mutation ci-delivery ci-cli; do make --no-print-directory $stage; done'
   # The first gate of every stage, in the order of the stages.
-  local gates=(validate-configuration format-check setup-test-db validate-contract-snapshots build-prod-image)
+  local gates=(validate-configuration format-check setup-test-db validate-contract-snapshots mutation-tests-diff build-prod-image bats)
   local previous=0 gate line
   for gate in "${gates[@]}"; do
     line="$(awk -v gate="make --no-print-directory ${gate}" '$0 == gate {print NR; exit}' <<<"${output}")"
-    [[ -n "${line}" ]] || fail "the dry run of make ci-full does not start ${gate}"
+    [[ -n "${line}" ]] || fail "the dry run of make ci does not start ${gate}"
     [[ "${line}" -gt "${previous}" ]] || fail "${gate} is out of order"
     previous="${line}"
   done
 }
 
-@test "make -n ci-full and make -n ci with CI set run exactly the gates of make ci-list, in the same order" {
-  local planned listed target
+@test "make -n ci runs exactly the gates of make ci-list, in the same order" {
+  local planned listed
   run make --no-print-directory ci-list
   assert_success
   listed="${output}"
-  # The recipe of every stage has one line per gate; the stage targets themselves are reached through the loop of `ci-full`.
-  for target in "ci-full" "ci CI=1"; do
-    # shellcheck disable=SC2086 # the target and the variable are two words
-    run make -n ${target}
-    assert_success
-    planned="$(awk '/^make --no-print-directory [a-z0-9-]+$/ && $3 != "doctor" && $3 != "ci-full" {print $3}' <<<"${output}")"
-    [[ -n "${planned}" ]]
-    assert_equal "${planned}" "${listed}"
-  done
-}
-
-@test "make -n ci without CI runs the preflight stage, then two stages in parallel and the contracts stage, and not the delivery stage" {
-  local listed gate
-  run make --no-print-directory ci-list
+  run make -n ci
   assert_success
-  listed="${output}"
-  run make -n ci CI=
-  assert_success
-  assert_output --partial 'make --no-print-directory ci-preflight'
-  assert_output --partial 'CI_JOBS="2"'
-  assert_line --regexp 'scripts/run-ci-stages\.sh ci-static-analysis ci-tests$'
-  # The contracts stage rewrites the snapshots that the parallel stages read.
-  [[ "${output}" == *'scripts/run-ci-stages.sh ci-static-analysis ci-tests'*'make --no-print-directory ci-contracts'* ]] ||
-    fail 'the contracts stage does not follow the parallel stages'
-  refute_output --partial 'ci-delivery'
-  assert_output --partial 'make ci-full runs it'
-  # The preflight gates run in the dry run itself; the other stages are started by the parallel make, so the delivery
-  # gates are absent and the first gate of the list is present.
-  assert_line 'make --no-print-directory validate-configuration'
-  for gate in $(tail -n 5 <<<"${listed}"); do
-    refute_line "make --no-print-directory ${gate}"
-  done
-  # CI_JOBS is the caller's to set.
-  run make -n ci CI= CI_JOBS=1
-  assert_success
-  assert_output --partial 'CI_JOBS="1"'
-}
-
-# A stand-in for make: `slow` ends after `bad`, `bad` fails, every stage reports the jobserver flags it was given.
-stage_make_stub() {
-  cat >"${tmp}/make" <<'STUB'
-#!/bin/bash
-stage="${*: -1}"
-echo "${stage} begins, MAKEFLAGS=[${MAKEFLAGS:-}]"
-[[ "${stage}" != slow ]] || sleep 1
-echo "${stage} ends"
-[[ "${stage}" != bad ]] || exit 3
-STUB
-  chmod +x "${tmp}/make"
-}
-
-@test "run-ci-stages.sh prints each stage as one block, waits for all and names every failed stage" {
-  stage_make_stub
-  MAKE_COMMAND="${tmp}/make" run scripts/run-ci-stages.sh slow bad good
-  assert_failure 1
-  assert_line 'Failed stages: bad'
-  assert_line 'slow ends'
-  [[ "${output}" == *"slow begins, MAKEFLAGS=[${MAKEFLAGS:-}]"$'\n''slow ends'* ]] || fail "the output of slow is not one block"
-  MAKE_COMMAND="${tmp}/make" CI_JOBS=1 run scripts/run-ci-stages.sh slow good
-  assert_success
-  refute_output --partial 'Failed stages'
-  CI_JOBS=0 run scripts/run-ci-stages.sh good
-  assert_failure 2
-}
-
-@test "an interrupt of run-ci-stages.sh ends the running stages and starts nothing after them" {
-  # A stage of two gates: the command of the first one runs until it is stopped, the second one leaves a mark.
-  cat >"${tmp}/make" <<STUB
-#!/bin/bash
-bash -c 'echo "\$\$" >>"${tmp}/pids"; sleep 30; true'
-touch "${tmp}/second-gate"
-STUB
-  chmod +x "${tmp}/make"
-  local signal expected runner status pid state
-  for signal in HUP INT TERM; do
-    expected=$((128 + $(kill -l "${signal}")))
-    rm -f -- "${tmp}/pids"
-    # A process group of its own, signalled as a whole, is what a terminal does on Ctrl-C.
-    set -m
-    MAKE_COMMAND="${tmp}/make" scripts/run-ci-stages.sh one two >/dev/null 2>&1 3>&- &
-    runner=$!
-    set +m
-    for _ in {1..50}; do
-      [[ ! -f "${tmp}/pids" || "$(wc -l <"${tmp}/pids")" -lt 2 ]] || break
-      sleep 0.1
-    done
-    kill -s "${signal}" -- "-${runner}"
-    status=0
-    wait "${runner}" || status=$?
-    assert_equal "${status}" "${expected}"
-    [[ "$(wc -l <"${tmp}/pids")" -eq 2 ]] || fail 'the two stages did not start'
-    while read -r pid; do
-      # A process that ended and was not reaped yet (state Z) is gone; the others get two seconds.
-      for _ in {1..20}; do
-        state="$(ps -o stat= -p "${pid}" || true)"
-        [[ -n "${state}" && "${state}" != Z* ]] || break
-        sleep 0.1
-      done
-      [[ -z "${state}" || "${state}" == Z* ]] || fail "a command of a stage outlived SIG${signal}"
-    done <"${tmp}/pids"
-    assert_not_exists "${tmp}/second-gate"
-  done
-}
-
-@test "run-ci-stages.sh kills a stage that ignores the signals and reports nothing left" {
-  cat >"${tmp}/make" <<STUB
-#!/bin/bash
-trap '' HUP INT TERM
-sleep 30 &
-echo "\$!" >"${tmp}/child"
-wait
-STUB
-  chmod +x "${tmp}/make"
-  local runner status=0 state
-  MAKE_COMMAND="${tmp}/make" scripts/run-ci-stages.sh stubborn >/dev/null 2>"${tmp}/errors" 3>&- &
-  runner=$!
-  for _ in {1..50}; do
-    [[ ! -s "${tmp}/child" ]] || break
-    sleep 0.1
-  done
-  [[ -s "${tmp}/child" ]] || fail 'the stage did not start its command'
-  kill -s TERM "${runner}"
-  wait "${runner}" || status=$?
-  assert_equal "${status}" 143
-  state="$(ps -o stat= -p "$(cat "${tmp}/child")" || true)"
-  [[ -z "${state}" || "${state}" == Z* ]] || fail 'a command of the stage outlived the runner'
-  assert_equal "$(cat "${tmp}/errors")" ''
-}
-
-@test "run-ci-stages.sh ends when the reader of its output is gone and fails for a stage killed from outside" {
-  # The reader leaves in the middle of the first stage, whose output is more than a pipe holds.
-  printf '#!/bin/bash\nseq 100000\n' >"${tmp}/make"
-  chmod +x "${tmp}/make"
-  # The alarm of Perl is the deadline: macOS has no timeout.
-  local script='set -o pipefail; perl -e "alarm shift; exec @ARGV" 20 scripts/run-ci-stages.sh one two | head -n 3'
-  MAKE_COMMAND="${tmp}/make" run bash -c "${script}"
-  assert_failure 141
-  # shellcheck disable=SC2016 # the dollar sign belongs to the stand-in
-  printf '#!/bin/bash\nkill -s KILL "$PPID"\n' >"${tmp}/make"
-  MAKE_COMMAND="${tmp}/make" run perl -e 'alarm shift; exec @ARGV' 20 scripts/run-ci-stages.sh one
-  assert_failure 1
-  assert_line 'Failed stages: one'
-}
-
-@test "run-ci-stages.sh ends what a killed stage left and refuses a stage that is named twice" {
-  cat >"${tmp}/make" <<STUB
-#!/bin/bash
-sleep 30 &
-echo "\$!" >"${tmp}/child"
-kill -s KILL "\$PPID"
-wait
-STUB
-  chmod +x "${tmp}/make"
-  local state
-  MAKE_COMMAND="${tmp}/make" run perl -e 'alarm shift; exec @ARGV' 20 scripts/run-ci-stages.sh one
-  assert_failure 1
-  [[ -s "${tmp}/child" ]] || fail 'the stage did not start its command'
-  state="$(ps -o stat= -p "$(cat "${tmp}/child")" || true)"
-  [[ -z "${state}" || "${state}" == Z* ]] || fail 'the command of the killed stage outlived the runner'
-  run scripts/run-ci-stages.sh one one
-  assert_failure 2
-  assert_output 'run-ci-stages: a stage is named twice'
-}
-
-@test "SIGTERM ends run-ci-stages.sh at once while the reader of its output is stalled" {
-  printf '#!/bin/bash\nseq 100000\n' >"${tmp}/make"
-  chmod +x "${tmp}/make"
-  mkfifo "${tmp}/pipe"
-  # The reader opens the pipe and never reads from it.
-  (exec 9<"${tmp}/pipe" 3>&- && exec sleep 10) &
-  local reader=$! runner status=0 started
-  MAKE_COMMAND="${tmp}/make" scripts/run-ci-stages.sh one >"${tmp}/pipe" 2>/dev/null 3>&- &
-  runner=$!
-  sleep 1
-  started="${SECONDS}"
-  kill -s TERM "${runner}"
-  wait "${runner}" || status=$?
-  kill "${reader}" 2>/dev/null || true
-  assert_equal "${status}" 143
-  [[ $((SECONDS - started)) -lt 5 ]] || fail 'the runner waited for the reader'
-}
-
-# Prints what a stand-in for docker is given by the target or script that follows.
-docker_arguments_stub() {
-  # shellcheck disable=SC2016 # the dollar signs belong to the stand-in
-  printf '#!/bin/sh\n[ "$1" = info ] || echo "docker-arguments: $*"\n' >"${tmp}/docker"
-  chmod +x "${tmp}/docker"
-}
-
-@test "secrets-scan covers the commits since base_ref locally and the full history in CI and in ci-full" {
-  docker_arguments_stub
-  local base
-  base="$(git rev-parse HEAD~1)" || skip "the checkout has no parent commit"
-  run make --no-print-directory secrets-scan CI= DOCKER="${tmp}/docker" base_ref="${base}"
-  assert_success
-  assert_output --partial "--log-opts=${base}..HEAD"
-  run make --no-print-directory secrets-scan CI=true DOCKER="${tmp}/docker" base_ref="${base}"
-  assert_success
-  assert_output --partial 'scanning the git history'
-  refute_output --partial '--log-opts'
-  # A stand-in named docker on the PATH, so that the doctor of ci-full still finds the real one behind it.
-  # shellcheck disable=SC2016 # the dollar signs belong to the stand-in
-  printf '#!/bin/sh\n[ "$1" = run ] || exec "%s" "$@"\necho "docker-arguments: $*"\n' "$(command -v docker)" >"${tmp}/docker"
-  PATH="${tmp}:${PATH}" run make --no-print-directory ci-full CI= CI_STAGES=ci-preflight CI_PREFLIGHT_TARGETS=secrets-scan base_ref="${base}"
-  assert_success
-  assert_output --partial 'scanning the git history'
-  refute_output --partial '--log-opts'
-}
-
-@test "secrets-scan.sh --since falls back to the full history when the range cannot be read" {
-  docker_arguments_stub
-  DOCKER="${tmp}/docker" GITLEAKS_IMAGE=stub run scripts/secrets-scan.sh --since HEAD
-  assert_success
-  assert_output --partial 'no commits since HEAD; skipping the git history'
-  assert_output --partial 'scanning the working files'
-  DOCKER="${tmp}/docker" GITLEAKS_IMAGE=stub run scripts/secrets-scan.sh --since no-such-ref
-  assert_success
-  assert_output --partial 'scanning the full git history'
-  assert_output --regexp 'docker-arguments: .* git --config'
-  # git rev-list fails after git merge-base succeeded.
-  local real
-  real="$(command -v git)"
-  # shellcheck disable=SC2016 # the dollar signs belong to the stand-in
-  printf '#!/bin/sh\n[ "$1" != rev-list ] || exit 128\nexec "%s" "$@"\n' "${real}" >"${tmp}/git"
-  chmod +x "${tmp}/git"
-  PATH="${tmp}:${PATH}" DOCKER="${tmp}/docker" GITLEAKS_IMAGE=stub run scripts/secrets-scan.sh --since HEAD
-  assert_success
-  assert_output --partial 'scanning the full git history'
-  assert_output --regexp 'docker-arguments: .* git --config'
-}
-
-@test "build-prod-image uses thin LTO only for a standalone local build" {
-  docker_arguments_stub
-  local thin='--build-arg RELEASE_LTO=thin --build-arg RELEASE_CODEGEN_UNITS=16'
-  # The CI job of this group sets BUILD_IMAGE=0, under which the target builds nothing.
-  export BUILD_IMAGE=1
-  run make --no-print-directory build-prod-image CI= DOCKER="${tmp}/docker"
-  assert_success
-  assert_output --partial "${thin}"
-  local arguments
-  for arguments in 'build-prod-image CI=true' 'build-prod-image CI= IMAGE_PROFILE=release' \
-    'ci-delivery CI= CI_DELIVERY_TARGETS=build-prod-image'; do
-    # shellcheck disable=SC2086 # the target and the variables are separate words
-    run make --no-print-directory ${arguments} DOCKER="${tmp}/docker"
-    assert_success
-    assert_output --partial 'docker-arguments: build --target prod'
-    refute_output --partial 'RELEASE_LTO'
-  done
+  # The recipe of every stage has one line per gate; the stage targets themselves are reached through the loop of `ci`.
+  planned="$(awk '/^make --no-print-directory [a-z0-9-]+$/ && $3 != "doctor" {print $3}' <<<"${output}")"
+  [[ -n "${planned}" ]]
+  assert_equal "${planned}" "${listed}"
 }
 
 @test "a gate added to a stage variable is run by that stage and one removed from it is not" {
-  printf 'CI_DELIVERY_TARGETS := service-checks added-gate\nCI_PREFLIGHT_TARGETS := lint-repo\n' >"${tmp}/stages.mk"
-  run make -n -f Makefile -f "${tmp}/stages.mk" ci-delivery
+  printf 'CI_CLI_TARGETS := bats added-gate\nCI_PREFLIGHT_TARGETS := lint-repo\n' >"${tmp}/stages.mk"
+  run make -n -f Makefile -f "${tmp}/stages.mk" ci-cli
   assert_success
   assert_output --partial 'make --no-print-directory added-gate'
   run make -n -f Makefile -f "${tmp}/stages.mk" ci-preflight
@@ -420,20 +178,20 @@ docker_arguments_stub() {
   mkdir -p "${tmp}/make"
   cp Makefile "${tmp}/"
   cp make/gates.mk make/tool-versions.mk "${tmp}/make/"
-  printf 'CI_DELIVERY_TARGETS := first second\nfirst:\n\t@echo first-ran; exit 1\nsecond:\n\t@echo second-ran\n' >"${tmp}/make/service.mk"
-  run make -C "${tmp}" --no-print-directory ci-delivery
+  printf 'CI_CLI_TARGETS := first second\nfirst:\n\t@echo first-ran; exit 1\nsecond:\n\t@echo second-ran\n' >"${tmp}/make/service.mk"
+  run make -C "${tmp}" --no-print-directory ci-cli
   assert_failure
   assert_output --partial 'first-ran'
   refute_output --partial 'second-ran'
   # The same stage with a passing first gate runs both.
-  printf 'CI_DELIVERY_TARGETS := first second\nfirst:\n\t@echo first-ran\nsecond:\n\t@echo second-ran\n' >"${tmp}/make/service.mk"
-  run make -C "${tmp}" --no-print-directory ci-delivery
+  printf 'CI_CLI_TARGETS := first second\nfirst:\n\t@echo first-ran\nsecond:\n\t@echo second-ran\n' >"${tmp}/make/service.mk"
+  run make -C "${tmp}" --no-print-directory ci-cli
   assert_success
   assert_output --partial 'second-ran'
 }
 
-@test "make ci-full CI_STAGES=help prints the success line" {
-  run make --no-print-directory ci-full CI_STAGES=help
+@test "make ci CI_STAGES=help prints the success line" {
+  run make --no-print-directory ci CI_STAGES=help
   assert_success
   assert_line 'CI checks successfully passed!'
   assert_output --partial 'Usage:'
@@ -502,12 +260,12 @@ docker_arguments_stub() {
   assert_line --partial '[MISSING] cargo:'
 }
 
-@test "make ci-full with a planted protected change fails without the success line" {
+@test "make ci with a planted protected change fails without the success line" {
   require_command cargo
   printf '\n# planted by a Bats test\n' >"${tmp}/comment.txt"
   plant_append clippy.toml "${tmp}/comment.txt"
-  # A second stage follows the failing one: make ci-full must stop at the failure and never start it.
-  run make --no-print-directory ci-full CI_STAGES='validate-configuration help' base_ref=HEAD
+  # A second stage follows the failing one: make ci must stop at the failure and never start it.
+  run make --no-print-directory ci CI_STAGES='validate-configuration help' base_ref=HEAD
   assert_failure
   assert_output --partial 'Modification of locked configuration file is not allowed: clippy.toml'
   refute_output --partial 'CI checks successfully passed!'
@@ -812,19 +570,19 @@ SHARED_FORMS=(PLAIN DOUBLE SINGLE COMMENTED HASH ESCAPES REFERENCES EMPTY)
 probe:
 > @printf 'outer: BATS_ARGS=[%s] BATS_PATH=[%s] CI_STAGES=[%s] DEPS=[%s] base_ref=[%s]\n' "$(BATS_ARGS)" "$(BATS_PATH)" "$(CI_STAGES)" "$(DEPS)" "$(base_ref)"
 > @printf 'kept: BUILD_IMAGE=[%s] DOCKER=[%s] DOCKER_COMPOSE=[%s] APP_IMAGE=[%s] DEV_IMAGE=[%s] LOAD_TEST_PROJECT=[%s]\n' "$(BUILD_IMAGE)" "$(DOCKER)" "$(DOCKER_COMPOSE)" "$(APP_IMAGE)" "$(DEV_IMAGE)" "$(LOAD_TEST_PROJECT)"
-> @printf 'kept: COMPOSE_PROJECT_NAME=[%s] RUN_IN_CONTAINER=[%s] DB_PORT=[%s] VALKEY_PORT=[%s]\n' "$(COMPOSE_PROJECT_NAME)" "$(RUN_IN_CONTAINER)" "$$DB_PORT" "$$VALKEY_PORT"
+> @printf 'kept: COMPOSE_PROJECT_NAME=[%s] RUN_IN_CONTAINER=[%s] DB_PORT=[%s] LOCALSTACK_PORT=[%s]\n' "$(COMPOSE_PROJECT_NAME)" "$(RUN_IN_CONTAINER)" "$$DB_PORT" "$$LOCALSTACK_PORT"
 > @printf 'flags: [%s] level=[%s]\n' "$(findstring CI_STAGES,$(MAKEFLAGS))" "$(MAKELEVEL)"
 PROBE
   run env MAKEFLAGS=' -- BATS_ARGS=--filter-tags=none CI_STAGES=help BUILD_IMAGE=0' MAKELEVEL=1 \
     BATS_ARGS=--filter-tags=none BATS_PATH=/nonexistent CI_STAGES=help DEPS=x base_ref=nowhere \
     BUILD_IMAGE=0 DOCKER=/nonexistent/docker DOCKER_COMPOSE='nonexistent compose' APP_IMAGE=a:b DEV_IMAGE=c:d \
-    LOAD_TEST_PROJECT=lp COMPOSE_PROJECT_NAME=cpn DB_PORT=1111 VALKEY_PORT=2222 RUN_IN_CONTAINER=1 \
+    LOAD_TEST_PROJECT=lp COMPOSE_PROJECT_NAME=cpn DB_PORT=1111 LOCALSTACK_PORT=2222 RUN_IN_CONTAINER=1 \
     bash -c "source tests/CLI/bats/test_helper.bash && isolate_make_environment && make --no-print-directory -f Makefile -f \"\$1\" probe" \
     _ "${tmp}/probe.mk"
   assert_success
-  assert_line 'outer: BATS_ARGS=[] BATS_PATH=[tests/CLI/bats] CI_STAGES=[ci-preflight ci-static-analysis ci-tests ci-contracts ci-delivery] DEPS=[database valkey kafka kafka-init mailpit minio minio-init flags] base_ref=[origin/main]'
+  assert_line 'outer: BATS_ARGS=[] BATS_PATH=[tests/CLI/bats] CI_STAGES=[ci-preflight ci-static-analysis ci-tests ci-contracts ci-mutation ci-delivery ci-cli] DEPS=[database kafka] base_ref=[origin/main]'
   assert_line 'kept: BUILD_IMAGE=[0] DOCKER=[/nonexistent/docker] DOCKER_COMPOSE=[nonexistent compose] APP_IMAGE=[a:b] DEV_IMAGE=[c:d] LOAD_TEST_PROJECT=[lp]'
-  assert_line 'kept: COMPOSE_PROJECT_NAME=[cpn] RUN_IN_CONTAINER=[1] DB_PORT=[1111] VALKEY_PORT=[2222]'
+  assert_line 'kept: COMPOSE_PROJECT_NAME=[cpn] RUN_IN_CONTAINER=[1] DB_PORT=[1111] LOCALSTACK_PORT=[2222]'
   assert_line 'flags: [] level=[0]'
 }
 
@@ -849,7 +607,7 @@ PROBE
   [[ -n "${output}" ]]
   # FR111: the assistant runs each gate of the verification list without a prompt.
   for target in ${output}; do
-    jq -e --arg entry "Bash(make ${target})" '.permissions.allow | index($entry) != null' .claude/settings.json >/dev/null \
+    jq -e --arg entry "Bash(make ${target}:*)" '.permissions.allow | index($entry) != null' .claude/settings.json >/dev/null \
       || missing+=" ${target}"
   done
   assert_equal "${missing}" ''

@@ -12,7 +12,7 @@ use std::time::{Duration, UNIX_EPOCH};
 use async_trait::async_trait;
 use krafka::ConsumerRecord;
 use krafka::consumer::{
-    AutoOffsetReset, Consumer, IsolationLevel, OffsetAndMetadata, TopicPartition,
+    AutoOffsetReset, Consumer, GroupProtocol, IsolationLevel, OffsetAndMetadata, TopicPartition,
 };
 use shared_domain::port::consumption::{DeadLetterSource, IncomingRecord, MessageSource};
 use shared_domain::port::messaging::MessagingError;
@@ -20,6 +20,14 @@ use tokio::sync::Mutex;
 
 use super::backlog::{BacklogTarget, end_offsets, uncommitted_records};
 use super::{Connector, Failure, KafkaSettings, timed_out};
+
+/// The most bytes one record batch may decompress to. The events are at most 64 KiB each, so only
+/// a hostile or broken producer writes more; the default of the client is 128 MiB.
+const MAX_BATCH_BYTES: usize = 8 * 1024 * 1024;
+
+/// The longest a member may go without a poll before the group takes its partitions. It must
+/// stay well above the longest wait before a retry, which happens between two polls.
+pub const MAX_POLL_INTERVAL: Duration = Duration::from_mins(10);
 
 /// The group, the topics and the size of a poll of a source.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -74,10 +82,15 @@ impl KrafkaSource {
         let timeout = self.connector.settings.request_timeout;
         let consumer = kafka
             .consumer(self.config.group.as_str())
+            // The default of the client picks KIP-848 on Kafka 4.0 and newer. The group keeps
+            // the classic protocol until a change of its own moves it.
+            .group_protocol(GroupProtocol::Classic)
             .auto_offset_reset(AutoOffsetReset::Earliest)
             .enable_auto_commit(false)
             .isolation_level(IsolationLevel::ReadCommitted)
-            .max_poll_records(i32::from(self.config.max_records))
+            .max_poll_records(usize::from(self.config.max_records))
+            .max_decompressed_size(MAX_BATCH_BYTES)
+            .max_poll_interval(MAX_POLL_INTERVAL)
             .metrics_push(false)
             .build()
             .await?;
@@ -90,11 +103,30 @@ impl KrafkaSource {
         Ok(consumer)
     }
 
-    /// Drops the kept consumer when it is `used`.
+    /// Closes and drops the kept consumer when it is `used`, so that the group does not wait for
+    /// a member that is gone.
     async fn forget(&self, used: &Arc<Consumer>) {
-        let mut slot = self.consumer.lock().await;
-        if slot.as_ref().is_some_and(|kept| Arc::ptr_eq(kept, used)) {
-            *slot = None;
+        let kept = self
+            .consumer
+            .lock()
+            .await
+            .take_if(|kept| Arc::ptr_eq(kept, used));
+        if let Some(consumer) = kept {
+            self.shut(consumer).await;
+        }
+    }
+
+    /// Leaves the group with `consumer`, within the request time-out. A failure is logged: there
+    /// is nothing else to do with a member that cannot say goodbye.
+    async fn shut(&self, consumer: Arc<Consumer>) {
+        let timeout = self.connector.settings.request_timeout;
+        let closed = tokio::time::timeout(timeout, consumer.close())
+            .await
+            .map_err(timed_out)
+            .and_then(|closed| closed.map_err(Failure::from));
+        drop(consumer);
+        if let Err(failure) = closed {
+            failure.log("close");
         }
     }
 
@@ -118,21 +150,18 @@ impl KrafkaSource {
             .map_err(timed_out)?
     }
 
-    /// Leaves the group with the kept consumer, within the request time-out.
-    async fn leave(&self) -> Result<(), Failure> {
-        let Some(consumer) = self.consumer.lock().await.take() else {
-            return Ok(());
-        };
-        let timeout = self.connector.settings.request_timeout;
-        let closed = tokio::time::timeout(timeout, consumer.close())
-            .await
-            .map_err(timed_out)?;
-        drop(consumer);
-        Ok(closed?)
+    /// Leaves the group with the kept consumer.
+    async fn leave(&self) {
+        let kept = self.consumer.lock().await.take();
+        if let Some(consumer) = kept {
+            self.shut(consumer).await;
+        }
     }
 
     /// One poll: connects when needed and waits for records at most `wait`. A failure forgets the
-    /// consumer, so that the next poll connects again.
+    /// consumer, so that the next poll connects again. A batch that cannot be decoded is the
+    /// exception: a new member would read the same bytes, and rejoining would stall the other
+    /// partitions too. Its partition stops until an operator moves the offset of the group.
     async fn fetch(&self, wait: Duration) -> Result<Vec<IncomingRecord>, Failure> {
         let consumer = self.consumer().await?;
         let limit = wait.saturating_add(self.connector.settings.request_timeout);
@@ -140,7 +169,7 @@ impl KrafkaSource {
             .await
             .map_err(timed_out)
             .and_then(|records| records.map_err(Failure::from));
-        if outcome.is_err() {
+        if matches!(&outcome, Err(failure) if *failure != Failure::Undecodable) {
             self.forget(&consumer).await;
         }
         drop(consumer);
@@ -179,7 +208,7 @@ fn incoming(record: ConsumerRecord) -> IncomingRecord {
         headers: record
             .headers
             .into_iter()
-            .filter_map(|(name, value)| value.map(|value| (name, value.to_vec())))
+            .filter_map(|(name, value)| value.map(|value| (name.to_owned(), value.to_vec())))
             .collect(),
         published_at: u64::try_from(record.timestamp)
             .ok()
@@ -220,6 +249,10 @@ impl MessageSource for KrafkaSource {
             .await
             .map_err(|failure| failure.log("commit"))
     }
+
+    async fn close(&self) {
+        self.leave().await;
+    }
 }
 
 #[async_trait]
@@ -230,21 +263,15 @@ impl DeadLetterSource for KrafkaSource {
             .map_err(|failure| failure.log("offsets"))
     }
 
+    async fn end_offsets(&self) -> Result<Vec<(i32, i64)>, MessagingError> {
+        self.ends().await.map_err(|failure| failure.log("offsets"))
+    }
+
     async fn assigned(&self) -> bool {
         let kept = self.consumer.lock().await.clone();
         match kept {
             Some(consumer) => !consumer.assignment().await.is_empty(),
             None => false,
-        }
-    }
-
-    async fn end_offsets(&self) -> Result<Vec<(i32, i64)>, MessagingError> {
-        self.ends().await.map_err(|failure| failure.log("offsets"))
-    }
-
-    async fn close(&self) {
-        if let Err(failure) = self.leave().await {
-            failure.log("close");
         }
     }
 }

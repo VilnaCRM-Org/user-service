@@ -1,21 +1,19 @@
-# Only the release App may change deploy/chart/release.yaml, and only by one signed release (S14.7, issue #573). The rules
-# and their code are in bootstrap-infrastructure (docs/service-release.md, "Only the release App changes `release.yaml`").
-# The check is named `release / Release shape`.
+# Only the release App may change deploy/chart/release.yaml, and only by one signed release
+# (bootstrap-infrastructure docs/service-release.md). The check is named `release / Release shape`.
 #
-# `pull_request_target` takes this file from `main`, so a pull request cannot change the check that judges it. That is safe
-# here because the called job reads the pull request through the API only: it checks out nothing of it, runs none of its
-# code, and gets read rights and no secret. Never add a job that checks out the pull request to this file.
+# `pull_request_target` takes this file from `main`, so a pull request cannot change the check that
+# judges it. That is safe because the called job reads the pull request through the API only and
+# gets read rights and no secret. Never add a job that checks out the pull request to this file.
 name: service-ci
 
 on:
-  pull_request_target: # zizmor: ignore[dangerous-triggers] the called job reads the pull request through the API only, checks out none of it and holds no secret
+  pull_request_target: # zizmor: ignore[dangerous-triggers] read rights only, no secret, no checkout of the pull request
     branches: [main]
     types: [opened, synchronize, reopened, edited]
 
 permissions:
   contents: read
 
-# A new event of the pull request replaces the run of the old one; the check reads the pull request again at its end.
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
   cancel-in-progress: true
@@ -26,4 +24,4 @@ jobs:
     permissions:
       contents: read
       pull-requests: read
-    uses: VilnaCRM-Org/bootstrap-infrastructure/.github/workflows/service-ci.yml@537ec850e54998a12e8a98cfef8a37f98b21268d # v0.84.0
+    uses: VilnaCRM-Org/bootstrap-infrastructure/.github/workflows/service-ci.yml@538c3decaf48ed2b6a81bb24f89b85fe2085a56d # v0.68.0

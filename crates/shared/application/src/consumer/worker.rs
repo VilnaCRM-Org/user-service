@@ -15,11 +15,13 @@ use shared_domain::port::consumption::{
     Claim, IncomingRecord, MessageKey, MessageSource, ProcessedMessages, ProcessedStoreError,
 };
 use shared_domain::port::messaging::{Heartbeat, MessagePublisher, MessagingError};
+use shared_domain::value_object::uuid::Uuid;
 use shared_domain::{Clock, Counter, Gauge, Label, Metrics};
 use tokio::time::Instant;
 
 use super::dead_letter::{
-    attempts_of, base_topic, dead_letter_record, is_retry, retry_record, without_payload,
+    attempts_of, base_topic, dead_letter_record, is_oversized, is_retry, retry_record,
+    without_payload,
 };
 use super::handler::{ConsumedMessage, HandlerError, HandlerRegistry, MessageHandler};
 use super::retry::{RetryPolicy, Verdict};
@@ -130,7 +132,9 @@ impl MessageConsumer {
         Ok(records.len())
     }
 
-    /// Polls; a failure is logged, answered with a rest and counted as no records.
+    /// Polls; a failure is logged, answered with a rest and counted as no records. A batch that
+    /// cannot be read still beats: it fails every poll until an operator moves the offset, and a
+    /// restart of the worker would only stall its other partitions.
     async fn poll(&self) -> Vec<IncomingRecord> {
         match self.ports.source.poll(self.settings.poll_wait).await {
             Ok(records) => {
@@ -139,6 +143,9 @@ impl MessageConsumer {
                 records
             }
             Err(error) => {
+                if error == MessagingError::Unreadable {
+                    self.ports.heartbeat.beat();
+                }
                 log_poll_failed(error);
                 tokio::time::sleep(self.settings.poll_wait).await;
                 Vec::new()
@@ -166,7 +173,7 @@ impl MessageConsumer {
         let mut committed = 0_usize;
         let mut stopped = false;
         for record in records {
-            let wait = self.retry_wait(record, deadline);
+            let wait = self.retry_wait(record, deadline).await?;
             stopped = self.stops_before(wait, stop.as_mut()).await;
             if stopped {
                 break;
@@ -204,20 +211,35 @@ impl MessageConsumer {
         Ok(next)
     }
 
-    /// What is left of the delay of a record of the retry topic.
-    fn retry_wait(&self, record: &IncomingRecord, deadline: Instant) -> Duration {
+    /// What is left of the delay of a record of the retry topic. A message that was applied
+    /// meanwhile is not waited for.
+    async fn retry_wait(
+        &self,
+        record: &IncomingRecord,
+        deadline: Instant,
+    ) -> Result<Duration, ProcessedStoreError> {
         if !is_retry(record) {
-            return Duration::ZERO;
+            return Ok(Duration::ZERO);
         }
+        let delay = self.settings.policy.delay;
         let age = record.published_at.map_or(Duration::ZERO, |published| {
             let now = self.ports.clock.now();
             now.duration_since(published).unwrap_or_default()
         });
-        self.settings
-            .policy
-            .delay
+        let left = delay
             .saturating_sub(age)
-            .min(deadline.saturating_duration_since(Instant::now()))
+            .min(deadline.saturating_duration_since(Instant::now()));
+        if left.is_zero() || self.already_applied(record).await? {
+            return Ok(Duration::ZERO);
+        }
+        Ok(left)
+    }
+
+    async fn already_applied(&self, record: &IncomingRecord) -> Result<bool, ProcessedStoreError> {
+        match ConsumedMessage::decode(record) {
+            Ok(message) => self.ports.processed.applied(&message.key).await,
+            Err(_) => Ok(false),
+        }
     }
 
     /// Beats, then waits for `wait`; says whether `stop` completed first.
@@ -271,12 +293,19 @@ impl MessageConsumer {
     }
 
     /// Runs rounds until `stop` completes. A record being handled is finished and committed first;
-    /// a wait for the delay of a retry is cut short.
+    /// a wait for the delay of a retry is cut short. The source is closed at the end, also after a
+    /// failed round.
     ///
     /// # Errors
     ///
     /// [`ConsumerError`] of the first round that failed.
     pub async fn run<S: Future<Output = ()>>(&self, stop: S) -> Result<(), ConsumerError> {
+        let ended = self.rounds(stop).await;
+        self.ports.source.close().await;
+        ended
+    }
+
+    async fn rounds<S: Future<Output = ()>>(&self, stop: S) -> Result<(), ConsumerError> {
         let mut stop = std::pin::pin!(stop);
         loop {
             let polled = tokio::select! {
@@ -320,7 +349,10 @@ impl MessageConsumer {
         match self.ports.processed.claim(&message.key).await? {
             Claim::Duplicate => Ok(Outcome::Handled),
             Claim::InFlight => self.postpone(record, failed).await,
-            Claim::Started => self.run_handler(record, failed, handler, message).await,
+            Claim::Started(claim) => {
+                self.run_handler(record, failed, handler, (message, claim))
+                    .await
+            }
         }
     }
 
@@ -331,15 +363,15 @@ impl MessageConsumer {
         record: &IncomingRecord,
         failed: u32,
         handler: &dyn MessageHandler,
-        message: &ConsumedMessage,
+        (message, claim): (&ConsumedMessage, Uuid),
     ) -> Result<Outcome, ConsumerError> {
         match handler.handle(message).await {
             Ok(()) => {
-                self.ports.processed.complete(&message.key).await?;
+                self.ports.processed.complete(&message.key, claim).await?;
                 Ok(Outcome::Handled)
             }
             Err(error) => {
-                self.ports.processed.release(&message.key).await?;
+                self.ports.processed.release(&message.key, claim).await?;
                 self.fail(record, failed, &error).await
             }
         }
@@ -362,12 +394,15 @@ impl MessageConsumer {
             .await
     }
 
-    /// Publishes the record to the retry topic; `false` when the broker refused its copy.
+    /// Publishes the record to the retry topic; `false` when its copy could be refused, or was.
     async fn requeue(
         &self,
         record: &IncomingRecord,
         attempts: u32,
     ) -> Result<bool, MessagingError> {
+        if is_oversized(record) {
+            return Ok(false);
+        }
         match self
             .ports
             .publisher
@@ -380,8 +415,8 @@ impl MessageConsumer {
         }
     }
 
-    /// Sends the failed record where the policy says. A retry that the broker refused goes to the
-    /// dead letters instead.
+    /// Sends the failed record where the policy says. A retry that could be refused, or was, goes
+    /// to the dead letters instead.
     async fn fail(
         &self,
         record: &IncomingRecord,
@@ -413,10 +448,12 @@ impl MessageConsumer {
     ) -> Result<Outcome, ConsumerError> {
         let parked = dead_letter_record(record, attempts, class, message);
         log_parked(&parked.topic, class, attempts);
-        match self.ports.publisher.publish(parked.clone()).await {
-            Ok(()) => return Ok(Outcome::Failed),
-            Err(MessagingError::Rejected) => {}
-            Err(unavailable) => return Err(unavailable.into()),
+        if !is_oversized(record) {
+            match self.ports.publisher.publish(parked.clone()).await {
+                Ok(()) => return Ok(Outcome::Failed),
+                Err(MessagingError::Rejected) => {}
+                Err(unavailable) => return Err(unavailable.into()),
+            }
         }
         let topic = parked.topic.clone();
         match self

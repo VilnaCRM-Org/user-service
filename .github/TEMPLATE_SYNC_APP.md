@@ -46,9 +46,19 @@ To see whether a path is ignored, run `sed 's/#.*//' .templatesyncignore | xargs
 
 The template ships the file without comments and with two groups: the files that belong to the service, and the template-owned files that a service extends. Add a path to keep it out of the sync; remove a path to receive the template's version of it. A file that exists only in your repository is never touched by a sync. Everything else is synchronised: the shared crates with their manifests, the `xtask` crate, the workflows, the `Makefile` and `make/`, the scripts, the Bats suite, the guidance and the skills.
 
+## What the sync never touches in `deploy/`
+
+A service owns its chart identity, values, chart tests, release record, routes, flags and topics, so `.templatesyncignore` lists them: `deploy/chart/Chart.yaml`, `deploy/chart/Chart.lock`, `deploy/chart/vilna-service.digest`, `deploy/chart/values.yaml`, `deploy/chart/values-*.yaml`, `deploy/chart/release.yaml`, `deploy/chart/tests/`, `deploy/chart/files/`, `deploy/routes/`, `deploy/flags/`, `deploy/kafka/` and the directory of a service's smoke paths, `deploy/verify/smoke/`. Apply a newer library version (the three files `Chart.yaml`, `Chart.lock` and `vilna-service.digest` together) by hand.
+
+A service that existed before `deploy/` never receives this ignore list. To see what its first sync would do, run `make check-template-sync SERVICE_DIR=<checkout of the service>` in a checkout of the template: it repeats the steps of the sync action on a copy, without a network, and names the missing lines, the deploy files that the sync replaces and the files to delete by hand. Before the first sync that carries `deploy/`:
+
+1. Add the lines above to its own `.templatesyncignore`. A service that already syncs adds `deploy/chart/files/` before its next sync, or every sync replaces its `gate.js` with the template's.
+2. In a checkout of the template at the synced commit, run `make provision-service-files SRC=<that checkout>` from the service. It creates only the files that are missing. A missing `deploy/chart/release.yaml` is written as the placeholder of this service (the name of the repository, or `SERVICE_REPOSITORY`), which the check of `service-ci.yml` accepts as a new file; an existing one is never touched.
+3. Rename the chart (see `docs/deployment.md`).
+
 ## The label for protected configuration
 
-The sync pull request is a pull request like any other: the check `validate-configuration` of the workflow `Change control` runs on it. When the sync changes a protected item (the lint policy, a gate threshold, a protected value in `make/gates.mk` or `make/tool-versions.mk`, the load-test budgets, the toolchain files, among others), the check fails until a maintainer adds the label `approved-config-change` to the pull request. Read the diff of the protected items before you add the label: it approves exactly what the diff shows. The title check skips pull requests with the label `template_sync`.
+The sync pull request is a pull request like any other: the step "Protected configuration" of the check `Change control` runs on it. When the sync changes a protected item (the lint policy, a gate threshold, a protected value in `make/gates.mk` or `make/tool-versions.mk`, the load-test budgets, the toolchain files, among others), the check fails until a maintainer adds the label `approved-config-change` to the pull request. Read the diff of the protected items before you add the label: it approves exactly what the diff shows. The title check skips pull requests with the label `template_sync`.
 
 ## Keep only one flavour
 
@@ -63,7 +73,7 @@ Both flavours do the same thing and would open competing pull requests. Keep one
 
 A repository created from a template shares no history with it, so the sync action merges without a common ancestor and resolves every difference in favour of the template. A file that a service extends would lose the service's additions, so `.templatesyncignore` lists these files and the sync never touches them. A change that the template makes to such a file does not arrive; apply it by hand.
 
-The ignored files are the service-owned files (`README.md`, `CHANGELOG.md`, `Cargo.toml`, `Cargo.lock`, `.sqlx/`, `migrations/`, the contract snapshots, `workspace.dsl`, `bmalph/config.json`, `specs/`, `tests/Load/config.json.dist`, `docs/requests.http`) and the template-owned files that a service extends:
+The ignored files are the service-owned files (`README.md`, `CHANGELOG.md`, `Cargo.toml`, `Cargo.lock`, `.sqlx/`, `migrations/`, the contract snapshots, `workspace.dsl`, `bmalph/config.json`, `specs/`, the example context `crates/company-subdomain/`, the feature files `features/api_docs.feature`, `features/example_api_resource.feature`, `features/graphql.feature` and `features/http_errors.feature`, `tests/Load/config.json.dist`, `docs/requests.http`) and the template-owned files that a service extends:
 
 | File | What a service adds | What does not arrive |
 | --- | --- | --- |
@@ -78,6 +88,7 @@ The ignored files are the service-owned files (`README.md`, `CHANGELOG.md`, `Car
 | `crates/internal/health-check/domain/src/value_object/dependency.rs` and its `dependency/` tests, `crates/internal/health-check/infrastructure/src/probe.rs` | a dependency and the module declaration of its probe; a probe that needs a new client crate also changes `crates/internal/health-check/infrastructure/Cargo.toml`, which the template synchronises, so the service lists that file by its full path in its own `.templatesyncignore` | changes of the health-check wiring |
 | `crates/service/Cargo.toml`, `src/bootstrap`, `src/cli`, `src/config`, `src/http.rs`, `src/openapi`, `src/graphql/schema` of that crate | wiring, commands, configuration, routes and schema roots | changes of the service wiring |
 | `crates/service/src/http/router/tests.rs` and `crates/service/tests/integration/bootstrap.rs`, `migrate.rs`, `serve.rs`, `panic.rs` | the tests that construct `Adapters` and use the routes, the table and the migration of the example context; a service keeps them in step with its wiring | changes of these tests |
+| `crates/service/src/command/consume.rs` and `consume/tests.rs`, `crates/service/tests/integration/messaging.rs`, `features/observability.feature` | the handlers of its events, and the tests and scenarios that call its routes | changes of the consumer command and of these tests |
 | `tests/support/`, `tests/e2e/` | test doubles, world and step definitions | changes of the test support |
 | files changed through an extension seam (see `docs/extension-seams.md`) | the change the seam describes; the service adds each synchronised path it changes to its own `.templatesyncignore` in the same pull request | changes of these files: the template does not ignore them, so its fixes reach every service that has not changed them; apply them by hand to a file you ignore |
 
@@ -114,6 +125,6 @@ The command lists every path that your repository has and the template does not.
    Differences that your service made on purpose appear in the diff too; read it as a list of candidates, not as a patch to apply wholesale. After a sync, `git log template/main -- <path>` shows the template commits that touched a path.
 3. Copy the template's change into your file and keep your own additions. For `Cargo.toml` that means the lint tables and dependency versions; for the load-test budgets the four `threshold` values.
 4. Open a normal pull request. A change to a protected file (the lint policy and the budgets are protected) needs the label `approved-config-change`.
-5. Run `make ci-full` before merging.
+5. Run `make ci` before merging.
 
 Do this after every sync pull request, and at least once a quarter, so that the service does not fall behind the template's lint policy, budgets and exception lists.

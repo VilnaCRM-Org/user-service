@@ -3,10 +3,7 @@ FORMAT_CHECK_CMD = cargo fmt --all --check
 LINT_PROD_CMD    = cargo clippy --locked --workspace --lib --bins --all-features -- -D warnings
 LINT_ALL_CMD     = cargo clippy --locked --workspace --all-targets --all-features -- -D warnings -A clippy::cognitive_complexity -A clippy::too_many_lines
 LINT_RUSTDOC_CMD = env RUSTDOCFLAGS="-D warnings" cargo doc --locked --workspace --no-deps --document-private-items
-# The complexity lints (cognitive_complexity, too_many_lines, excessive_nesting, too_many_arguments, with the thresholds of
-# clippy.toml) are warn-level workspace lints, so the production lint command already denies them: the gate reuses that
-# command line, and cargo replays its cached result after lint-code instead of a second clippy pass.
-COMPLEXITY_CMD   = $(LINT_PROD_CMD)
+COMPLEXITY_CMD   = cargo clippy --locked --workspace --lib --bins --all-features -- -A warnings -D clippy::cognitive_complexity -D clippy::too_many_lines -D clippy::excessive_nesting -D clippy::too_many_arguments
 ARCH_CMD         = cargo xtask arch $(ARCH_ARGS)
 CONFIG_GUARD_CMD = cargo xtask config-guard --base $(base_ref)
 MANIFEST_CMD     = cargo metadata --locked --format-version 1 > /dev/null
@@ -16,15 +13,15 @@ DENY_OFFLINE_CMD = cargo deny --locked --offline check bans licenses sources
 SHEAR_CMD        = cargo shear --locked
 SQLX_CHECK_CMD   = cargo sqlx prepare --workspace --check -- --all-targets --all-features --locked
 CHECK_CONFIG_CMD = cargo run --locked --quiet -p service -- check-config
-UNIT_CMD         = cargo nextest run --locked --workspace --lib --bins --features service/test-fixtures
+UNIT_CMD         = cargo nextest run --locked --workspace --lib --bins
 DOCTEST_CMD      = cargo test --locked --workspace --doc
-INTEGRATION_CMD  = cargo nextest run --locked --workspace --test integration --features service/test-fixtures
-E2E_CMD          = cargo test --locked --workspace --test e2e
+INTEGRATION_CMD  = cargo nextest run --locked --workspace --test integration
+E2E_CMD          = cargo test --locked -p e2e-tests --test e2e
 # Coverage of the unit and integration suites (QG-16). This group is the coverage exclusion record of NFR19:
 # an exclusion is an `--ignore-filename-regex` alternative added to these commands with a comment that gives
 # the reason. The first release has none.
 COVERAGE_CLEAN_CMD = cargo llvm-cov clean --workspace
-COVERAGE_RUN_CMD   = cargo llvm-cov --no-report nextest --locked --workspace --lib --bins --test integration --profile ci --features service/test-fixtures
+COVERAGE_RUN_CMD   = cargo llvm-cov --no-report nextest --locked --workspace --lib --bins --test integration --profile ci
 COVERAGE_LCOV_CMD  = cargo llvm-cov report --lcov --output-path target/coverage/lcov.info
 COVERAGE_HTML_CMD  = cargo llvm-cov report --html --output-dir target/coverage
 COVERAGE_GATE_CMD  = cargo llvm-cov report --fail-under-lines 100 --fail-under-functions 100
@@ -40,6 +37,6 @@ SCHEMATHESIS_FLAGS  = --checks all --phases=examples,coverage
 export SPECTRAL_FLAGS = --fail-severity=hint
 export OASDIFF_FLAGS  = --fail-on ERR
 export TRIVY_FLAGS    = --severity HIGH,CRITICAL --exit-code 1 --ignorefile .trivyignore
-CI_STAGES ?= ci-preflight ci-static-analysis ci-tests ci-contracts ci-delivery
+CI_STAGES ?= ci-preflight ci-static-analysis ci-tests ci-contracts ci-mutation ci-delivery ci-cli
 CONFIG_CHANGE_APPROVED ?=
 BREAKING_CHANGE_APPROVED ?=

@@ -8,7 +8,7 @@ use crate::kafka::KrafkaPublisher;
 use crate::kafka::tests::{Broker, bounded_test, settings};
 use crate::kafka::{Connector, KafkaSecurity};
 
-const DLQ: &str = "user.events.v1.dlq";
+const DLQ: &str = "service.events.v1.dlq";
 
 #[tokio::test(start_paused = true)]
 async fn the_source_reads_the_dead_letter_topic_with_its_headers() {
@@ -27,7 +27,7 @@ async fn the_source_reads_the_dead_letter_topic_with_its_headers() {
     let fake = std::sync::Arc::clone(&broker.fake);
     let connector =
         Connector::with_builder(settings(KafkaSecurity::Plaintext), move || fake.kafka());
-    let source = KrafkaSource::on(connector, source_config("user-service.redrive", DLQ));
+    let source = KrafkaSource::on(connector, source_config("service.redrive", DLQ));
 
     let mut records = Vec::new();
     for _ in 0..20 {

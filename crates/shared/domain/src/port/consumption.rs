@@ -52,6 +52,10 @@ pub trait MessageSource: std::fmt::Debug + Send + Sync {
 
     /// Commits the offsets after `records`: the next read of the group starts behind them.
     async fn commit(&self, records: &[IncomingRecord]) -> Result<(), MessagingError>;
+
+    /// Leaves the group, so that the next member gets the partitions at once. It ends within a
+    /// bounded time.
+    async fn close(&self);
 }
 
 /// The source of a redrive: a member of a group of its own that reads a dead-letter topic once.
@@ -61,14 +65,11 @@ pub trait DeadLetterSource: MessageSource {
     /// then starts at the oldest record, whether or not it was republished before.
     async fn never_committed(&self) -> Result<bool, MessagingError>;
 
-    /// Whether the member holds a partition.
-    async fn assigned(&self) -> bool;
-
     /// For each partition of the topic, the offset that the next record will get.
     async fn end_offsets(&self) -> Result<Vec<(i32, i64)>, MessagingError>;
 
-    /// Leaves the group, so that the next member gets the partitions at once.
-    async fn close(&self);
+    /// Whether the member holds a partition.
+    async fn assigned(&self) -> bool;
 }
 
 /// The identity of a message for idempotence: the same event id with another type is another
@@ -84,8 +85,9 @@ pub struct MessageKey {
 /// What the log says about a message that a worker is about to handle.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Claim {
-    /// Nobody handled the message: the caller owns it now, for the length of the lease.
-    Started,
+    /// Nobody handled the message: the caller owns it now, for the length of the lease. The token
+    /// names this claim, so that a holder whose lease ran out cannot end the claim of the next.
+    Started(Uuid),
     /// The message was handled already and is still remembered.
     Duplicate,
     /// Another worker holds the lease of the message.
@@ -105,10 +107,15 @@ pub trait ProcessedMessages: std::fmt::Debug + Send + Sync {
     async fn claim(&self, key: &MessageKey) -> Result<Claim, ProcessedStoreError>;
 
     /// Marks the claimed message as applied, for as long as the retention of the log.
-    async fn complete(&self, key: &MessageKey) -> Result<(), ProcessedStoreError>;
+    /// Nothing happens when `claim` is no longer the claim of the message.
+    async fn complete(&self, key: &MessageKey, claim: Uuid) -> Result<(), ProcessedStoreError>;
+
+    /// Whether the message was applied and is still remembered. It takes no claim.
+    async fn applied(&self, key: &MessageKey) -> Result<bool, ProcessedStoreError>;
 
     /// Gives the claimed message back after a failed attempt, so that the next attempt can take it.
-    async fn release(&self, key: &MessageKey) -> Result<(), ProcessedStoreError>;
+    /// Nothing happens when `claim` is no longer the claim of the message.
+    async fn release(&self, key: &MessageKey, claim: Uuid) -> Result<(), ProcessedStoreError>;
 }
 
 #[cfg(test)]

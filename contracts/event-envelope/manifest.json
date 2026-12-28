@@ -1,0 +1,44 @@
+{
+  "scope": "envelope: the samples test the envelope members the service parses; `registeredType` says whether `type` is in event-types.yaml, and an unregistered type name is an illustration, not a type to write",
+  "maxDataBytes": 65536,
+  "samples": [
+    { "file": "valid/minimal.json", "accepted": true, "registeredType": true },
+    { "file": "valid/uuid-v7-fraction-offset.json", "accepted": true, "registeredType": true },
+    { "file": "valid/user-scope.json", "accepted": true, "registeredType": false },
+    { "file": "valid/user-and-project-scope.json", "accepted": true, "registeredType": false },
+    { "file": "invalid/id-prefix-and-hex.json", "accepted": false, "reason": "invalid id" },
+    { "file": "invalid/id-without-hyphens.json", "accepted": false, "reason": "invalid id" },
+    { "file": "invalid/type-uppercase.json", "accepted": false, "reason": "invalid type" },
+    { "file": "invalid/type-trailing-separator.json", "accepted": false, "reason": "invalid type" },
+    {
+      "file": "invalid/occurred-at-local-offset.json",
+      "accepted": false,
+      "reason": "invalid occurredAt"
+    },
+    {
+      "file": "invalid/occurred-at-without-zone.json",
+      "accepted": false,
+      "reason": "invalid occurredAt"
+    },
+    {
+      "file": "invalid/missing-data.json",
+      "accepted": false,
+      "reason": "not a JSON object with the envelope members"
+    },
+    {
+      "file": "invalid/not-an-object.json",
+      "accepted": false,
+      "reason": "not a JSON object with the envelope members"
+    },
+    {
+      "file": "invalid/duplicate-member.json",
+      "accepted": false,
+      "reason": "not a JSON object with the envelope members"
+    },
+    {
+      "file": "invalid/not-json.txt",
+      "accepted": false,
+      "reason": "not a JSON object with the envelope members"
+    }
+  ]
+}

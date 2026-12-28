@@ -9,6 +9,3 @@ _bmad-output/
 tests/CLI/bats/fixtures/
 tests/Load/
 *.md
-
-# Written only by release-pr.yml of bootstrap-infrastructure, never reformatted here
-/deploy/chart/release.yaml

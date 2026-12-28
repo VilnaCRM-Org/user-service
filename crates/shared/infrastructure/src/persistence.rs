@@ -1,30 +1,63 @@
-//! PostgreSQL access: the pool, the unit of work and the migrations embedded in the binary.
-//!
-//! Every adapter of this module is safe behind `PgBouncer` in transaction mode (`make pooler-safety`
-//! checks the sources): no source runs `SET`, `PREPARE`, `DEALLOCATE` or an advisory lock, so no
-//! adapter depends on the state of a session. Two settings of the pool do reach the pooler:
-//!
-//! - the three timeouts of the pool (`statement_timeout`, `lock_timeout`,
-//!   `idle_in_transaction_session_timeout`) travel as startup options, which `PgBouncer` accepts
-//!   only when `track_extra_parameters` of the pooler lists all three;
-//! - the statement cache of the pool is on and relies on the prepared-statement tracking of
-//!   `PgBouncer` 1.21 and later (`max_prepared_statements`).
+//! PostgreSQL pool factory and the migrations embedded in the binary.
 
-pub mod backlog;
-pub mod key_fingerprints;
-pub mod migrator;
 pub mod outbox;
-pub mod pool;
 pub mod processed_messages;
-pub mod sweep;
-pub mod unit_of_work;
 
-pub use migrator::{
-    MIGRATOR, MigrationUrlError, ensure_direct, ensure_direct_url, goes_through_pooler, is_pooled,
-};
-pub use pool::{
-    DEFAULT_IDLE_IN_TRANSACTION_TIMEOUT, DEFAULT_IDLE_TIMEOUT, DEFAULT_LOCK_TIMEOUT,
-    DEFAULT_MAX_LIFETIME, DEFAULT_STATEMENT_CACHE_CAPACITY, MAX_STATEMENT_TIMEOUT,
-    MIN_STATEMENT_TIMEOUT, PostgresSettings, WEB_ROLE, connect_lazy, connect_lazy_as,
-};
-pub use unit_of_work::UnitOfWork;
+use std::str::FromStr as _;
+use std::time::Duration;
+
+use sqlx::PgPool;
+use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
+
+/// Every migration of the `migrations/` directory at the workspace root, embedded at compile time.
+pub static MIGRATOR: sqlx::migrate::Migrator = sqlx::migrate!("../../../migrations");
+
+/// Shortest `statement_timeout` the pool sends: PostgreSQL reads 0 as "no timeout", so anything
+/// below one millisecond is raised to this value.
+pub const MIN_STATEMENT_TIMEOUT: Duration = Duration::from_millis(1);
+
+/// Longest `statement_timeout` the pool sends: 24 days. PostgreSQL stores the value as a 32-bit
+/// count of milliseconds (about 24.8 days) and refuses a connection that asks for more.
+pub const MAX_STATEMENT_TIMEOUT: Duration = Duration::from_hours(24 * 24);
+
+/// Settings of the PostgreSQL pool.
+///
+/// `url` carries the password: never format a value of this type with `{:?}` and never log it.
+#[derive(Debug, Clone)]
+pub struct PostgresSettings {
+    /// `postgres://` or `postgresql://` URL of the database.
+    pub url: String,
+    /// Upper bound of open connections.
+    pub max_connections: u32,
+    /// How long a caller waits for a free connection.
+    pub acquire_timeout: Duration,
+    /// `statement_timeout` set on every connection; [`connect_lazy`] keeps it between
+    /// [`MIN_STATEMENT_TIMEOUT`] and [`MAX_STATEMENT_TIMEOUT`].
+    pub statement_timeout: Duration,
+}
+
+/// Builds the pool without opening a connection, so the service starts while the database is down.
+///
+/// # Errors
+///
+/// Returns the parse error when `settings.url` is not a valid PostgreSQL URL.
+pub fn connect_lazy(settings: &PostgresSettings) -> Result<PgPool, sqlx::Error> {
+    let timeout = statement_timeout_millis(settings.statement_timeout);
+    let options =
+        PgConnectOptions::from_str(&settings.url)?.options([("statement_timeout", timeout)]);
+    Ok(PgPoolOptions::new()
+        .max_connections(settings.max_connections)
+        .acquire_timeout(settings.acquire_timeout)
+        .connect_lazy_with(options))
+}
+
+/// The `statement_timeout` value in whole milliseconds, never 0 and never above the maximum.
+fn statement_timeout_millis(timeout: Duration) -> String {
+    timeout
+        .clamp(MIN_STATEMENT_TIMEOUT, MAX_STATEMENT_TIMEOUT)
+        .as_millis()
+        .to_string()
+}
+
+#[cfg(test)]
+mod tests;

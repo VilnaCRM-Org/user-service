@@ -15,7 +15,6 @@ export APP_IMAGE ?= $(PROJECT_NAME)-app:prod
 export DEV_IMAGE ?= $(PROJECT_NAME)-app:dev
 export LOAD_TEST_PROJECT ?= $(PROJECT_NAME)-load
 export LOAD_TEST_APP_PORT ?= 18081
-export LOAD_TEST_MAILPIT_PORT ?= 18025
 export BUILD_IMAGE ?= 1
 export DOCKER ?= docker
 export DOCKER_COMPOSE ?= docker compose
@@ -27,23 +26,7 @@ else
 export COMPOSE_PROFILES ?=
 export CARGO_BUILD_WARNINGS ?= deny
 endif
-ci ci-full: export CARGO_BUILD_WARNINGS ?= deny
-# The load-test stack and the fixtures image always build with the production profile: a thin image here would only be
-# built again, and ci-full tests what GitHub tests.
-ci-full ci-delivery: export IMAGE_PROFILE := $(or $(IMAGE_PROFILE),release)
-# ci-full scans the full history for secrets, as GitHub does.
-ci-full: export SECRETS_SCAN_ARGS :=
-
-# sccache, when it is installed, caches compiled dependencies across target directories, checkouts and branches
-# (cargo's own target/ already caches them within one directory). SCCACHE=0 switches it off; a RUSTC_WRAPPER set by
-# the caller wins. Nothing changes on a machine without sccache, such as the hosted runners. Native runs only: with
-# RUN_IN_CONTAINER=1 cargo runs in the development container, which does not install sccache and gets no RUSTC_WRAPPER.
-SCCACHE ?=
-ifneq ($(SCCACHE),0)
-ifneq ($(shell command -v sccache 2>/dev/null),)
-export RUSTC_WRAPPER ?= sccache
-endif
-endif
+ci: export CARGO_BUILD_WARNINGS ?= deny
 
 EXEC_ENV := TEST_SEED PROPTEST_RNG_SEED CONFIG_CHANGE_APPROVED CARGO_BUILD_WARNINGS DATABASE_STATEMENT_TIMEOUT
 EXEC :=
@@ -62,15 +45,7 @@ TEST_ENV = env -u DATABASE_URL scripts/with-env.sh .env .env.test --
 RUN_IN_CONTAINER ?=
 CI ?=
 IN_DEV_CONTAINER ?=
-# Parallel stages of the fast local `make ci`; CI_JOBS=1 runs them one after the other.
-CI_JOBS ?= 2
-# Local image builds use thin LTO and 16 codegen units (a much shorter build); CI (and IMAGE_PROFILE=release) keeps the
-# production profile of Cargo.toml. A caller can set LOCAL_IMAGE_BUILD_ARGS to anything, an empty value included.
-IMAGE_PROFILE ?=
-LOCAL_IMAGE_BUILD_ARGS ?= $(if $(or $(strip $(CI)),$(filter release,$(IMAGE_PROFILE))),,--build-arg RELEASE_LTO=thin --build-arg RELEASE_CODEGEN_UNITS=16)
-# Local secret scans cover the commits since base_ref; CI and ci-full scan the full history. SECRETS_SCAN_ARGS can be overridden.
-SECRETS_SCAN_ARGS ?= $(if $(strip $(CI)),,--since $(base_ref))
-DEPS ?= database valkey kafka kafka-init mailpit minio minio-init flags
+DEPS ?= database kafka
 base_ref ?= origin/main
 SCHEMATHESIS_URL ?= http://localhost:$(LOAD_TEST_APP_PORT)
 scenario ?=
@@ -91,27 +66,33 @@ DOCKERFILES ?= Dockerfile
 IMAGE_TO_SCAN ?=
 BMALPH_PLATFORM ?= claude-code
 BMALPH_DRY_RUN ?= false
+# The production image: what smoke-image starts, and what build-prod-image stamps and builds for.
+IMAGE ?= $(APP_IMAGE)
+SOURCE_REPOSITORY ?=
+SOURCE_REVISION ?=
+VERSION ?=
+PLATFORM ?=
 
 # Helpers of the recipes.
+IMAGE_BUILD_ARGS = $(if $(SOURCE_REPOSITORY),--build-arg "SOURCE_REPOSITORY=$(SOURCE_REPOSITORY)") $(if $(SOURCE_REVISION),--build-arg "SOURCE_REVISION=$(SOURCE_REVISION)") $(if $(VERSION),--build-arg "VERSION=$(VERSION)") $(if $(PLATFORM),--platform "$(PLATFORM)")
 REQUIRE_DOCKER = @$(DOCKER) info >/dev/null 2>&1 || { echo 'This target needs a reachable container engine (docker).' >&2; exit 2; }
 NODE_RUN = $(DOCKER_RUN) -e HOME=/tmp -e COREPACK_HOME=/tmp/corepack -v "$(CURDIR):/repo" -w /repo/tests/Load $(NODE_IMAGE)
 BATS = $(if $(wildcard .tools/bats/core/bin/bats),.tools/bats/core/bin/bats,bats)
-SCHEMATHESIS_RUN = $(DOCKER) run --rm --network host -v "$(CURDIR)/.github/openapi-spec:/data:ro" -v "$(CURDIR)/tests/schemathesis:/hooks:ro" -e SCHEMATHESIS_HOOKS=/hooks/hooks.py -e SCHEMATHESIS_SERVICE_TOKEN $(SCHEMATHESIS_IMAGE) run /data/spec.yaml --url $(SCHEMATHESIS_URL) $(SCHEMATHESIS_FLAGS)
+SCHEMATHESIS_RUN = $(DOCKER) run --rm --network host -v "$(CURDIR)/.github/openapi-spec:/data:ro" $(SCHEMATHESIS_IMAGE) run /data/spec.yaml --url $(SCHEMATHESIS_URL) $(SCHEMATHESIS_FLAGS)
 PRETTIER_REPO_ARGS = --config /repo/.prettierrc.yml --ignore-path /repo/.gitignore --ignore-path /repo/.prettierignore /repo
 PNPM_INSTALL = corepack pnpm install --frozen-lockfile --ignore-scripts --store-dir /tmp/pnpm-store
 
-# The five stages of `make ci-full` (DD-02), in order; `ci-list` prints the targets of all of them.
-CI_PREFLIGHT_TARGETS := validate-configuration validate-invariants secrets-scan lint-repo lint-load-tests validate-architecture-model
-CI_STATIC_ANALYSIS_TARGETS := format-check validate-manifest check-crate-isolation static-analysis complexity architecture check-security unused-dependencies check-requirements docs-check
-CI_TESTS_TARGETS := setup-test-db validate-sqlx-metadata tests-with-coverage doc-tests e2e-tests schema-compat
+# The seven stages of `make ci` (DD-02), in order; `ci-list` prints the targets of all of them.
+CI_PREFLIGHT_TARGETS := validate-configuration validate-invariants check-no-aws validate-delivery-contract secrets-scan lint-repo lint-load-tests validate-architecture-model
+CI_STATIC_ANALYSIS_TARGETS := format-check validate-manifest check-crate-isolation static-analysis complexity architecture check-security unused-dependencies check-requirements validate-chart docs-check
+CI_TESTS_TARGETS := setup-test-db validate-sqlx-metadata tests-with-coverage doc-tests e2e-tests
 CI_CONTRACTS_TARGETS := validate-contract-snapshots validate-openapi-spec openapi-diff graphql-diff
-CI_DELIVERY_TARGETS := build-prod-image image-scan schemathesis-validate smoke-load-tests service-checks
-# The stages that `make ci` runs side by side after ci-preflight. ci-contracts follows them, because it rewrites the
-# contract snapshots that docs-check and the tests read; delivery is left out.
-CI_FAST_PARALLEL_STAGES := ci-static-analysis ci-tests
-CI_GATES = $(CI_PREFLIGHT_TARGETS) $(CI_STATIC_ANALYSIS_TARGETS) $(CI_TESTS_TARGETS) $(CI_CONTRACTS_TARGETS) $(CI_DELIVERY_TARGETS)
+CI_MUTATION_TARGETS := mutation-tests-diff
+CI_DELIVERY_TARGETS := check-base-images build-prod-image smoke-image image-scan schemathesis-validate smoke-load-tests
+CI_CLI_TARGETS := bats
+CI_GATES = $(CI_PREFLIGHT_TARGETS) $(CI_STATIC_ANALYSIS_TARGETS) $(CI_TESTS_TARGETS) $(CI_CONTRACTS_TARGETS) $(CI_MUTATION_TARGETS) $(CI_DELIVERY_TARGETS) $(CI_CLI_TARGETS)
 
-# A stage of `make ci-full` has no gate list of its own: its recipe is generated from the CI_*_TARGETS variable that
+# A stage of `make ci` has no gate list of its own: its recipe is generated from the CI_*_TARGETS variable that
 # `ci-list`, the invariants check and AGENTS.md read. One recipe line per gate, so the first failing gate stops the stage.
 define NEWLINE
 
@@ -125,7 +106,7 @@ STAGE_RECIPE = $(foreach gate,$(1),@$(MAKE) --no-print-directory $(gate)$(NEWLIN
 # ---------------------------------------------------------------------------------------------------------------
 # Lifecycle
 # ---------------------------------------------------------------------------------------------------------------
-.PHONY: help doctor bootstrap start up start-deps ensure-deps ensure-database build stop down sh logs new-logs purge clean
+.PHONY: help doctor bootstrap start up start-deps ensure-deps ensure-database setup-test-kafka build stop down sh logs new-logs purge clean
 
 help: ## Show this help
 	@printf '%s\n' 'Usage:' '  make [target] [arg="val"...]' 'Targets:'
@@ -162,6 +143,12 @@ ensure-deps: ## Start the backing services unless this shell is the development 
 ensure-database: ## Start PostgreSQL unless this shell is the development container
 	@[ "$(IN_DEV_CONTAINER)" = 1 ] || $(MAKE) --no-print-directory start-deps DEPS=database
 
+setup-test-kafka: ensure-deps ## Copy the certificate authorities of the test broker to target/kafka-tls
+	@[ "$(IN_DEV_CONTAINER)" = 1 ] || { mkdir -p target/kafka-tls && \
+		for file in ca.crt other-ca.crt; do \
+			$(DOCKER_COMPOSE) cp kafka:/etc/kafka/secrets/$$file target/kafka-tls/$$file || exit 1; \
+		done; }
+
 build: ## Rebuild the development images from scratch
 	$(REQUIRE_DOCKER)
 	$(DOCKER_COMPOSE) build --pull --no-cache
@@ -194,7 +181,7 @@ clean: purge ## Alias of purge
 # ---------------------------------------------------------------------------------------------------------------
 # Build
 # ---------------------------------------------------------------------------------------------------------------
-.PHONY: install update build-prod-image
+.PHONY: install update build-prod-image smoke-image
 
 install: ## Install the pinned tools and Bats on this machine and fetch dependencies from the lock file
 	scripts/install-tools.sh
@@ -204,14 +191,18 @@ install: ## Install the pinned tools and Bats on this machine and fetch dependen
 update: ## Update Cargo.lock within the version requirements of the manifests
 	$(EXEC) cargo update
 
-build-prod-image: ## Build the production image (local: thin LTO; CI, ci-full or IMAGE_PROFILE=release: fat LTO)
+build-prod-image: ## Build the production image
 	$(REQUIRE_DOCKER)
-	@[ "$(BUILD_IMAGE)" = 0 ] || $(DOCKER) build --target prod $(LOCAL_IMAGE_BUILD_ARGS) --tag $(APP_IMAGE) .
+	@[ "$(BUILD_IMAGE)" = 0 ] || $(DOCKER) build --target prod $(IMAGE_BUILD_ARGS) --tag $(APP_IMAGE) .
+
+smoke-image: ## Start the image IMAGE hardened next to a throw-away database and check its probes
+	$(REQUIRE_DOCKER)
+	scripts/smoke-image.sh "$(IMAGE)"
 
 # ---------------------------------------------------------------------------------------------------------------
 # Formatting, lint and analysis
 # ---------------------------------------------------------------------------------------------------------------
-.PHONY: format format-check format-repo lint-code lint-rustdoc static-analysis static-analysis-fix static-analysis-sarif complexity architecture validate-configuration validate-manifest check-crate-isolation validate-sqlx-metadata check-requirements unused-dependencies unused-dependencies-fix
+.PHONY: format format-check format-repo lint-code lint-rustdoc static-analysis static-analysis-fix static-analysis-sarif complexity architecture validate-configuration validate-manifest check-crate-isolation validate-sqlx-metadata check-requirements unused-dependencies unused-dependencies-fix check-no-aws
 
 format: ## Format the Rust code
 	$(EXEC) cargo fmt --all
@@ -225,10 +216,9 @@ format-repo: ## Format TOML, YAML, JSON and the load-test JavaScript
 	$(NODE_RUN) sh -c '$(PNPM_INSTALL) && corepack pnpm exec prettier --write $(PRETTIER_REPO_ARGS)'
 	$(NODE_RUN) sh -c '$(PNPM_INSTALL) && corepack pnpm exec prettier --write --config /repo/.prettierrc.yml . "!results/**" "!pnpm-lock.yaml"'
 
-# The production lint runs last: the complexity gate has the same command line, so cargo replays its cached result.
-lint-code: ## Lint all targets with tests relaxed, then production code
-	$(EXEC) $(LINT_ALL_CMD)
+lint-code: ## Lint production code, then all targets with tests relaxed
 	$(EXEC) $(LINT_PROD_CMD)
+	$(EXEC) $(LINT_ALL_CMD)
 
 lint-rustdoc: ## Lint the documentation comments
 	$(EXEC) $(LINT_RUSTDOC_CMD)
@@ -251,6 +241,9 @@ architecture: ## Check layer and bounded-context boundaries
 
 validate-configuration: ## Check protected configuration files and required directories against base_ref
 	$(EXEC) $(CONFIG_GUARD_CMD)
+
+check-no-aws: ## Fail when an AWS crate or a reference to the removed queue returns
+	$(EXEC) scripts/check-no-aws.sh
 
 validate-manifest: ## Check that Cargo.lock matches the manifests
 	$(EXEC) $(MANIFEST_CMD)
@@ -282,17 +275,17 @@ unit-tests: ## Run the unit tests and the documentation tests
 doc-tests: ## Run the documentation tests
 	$(EXEC) $(DOCTEST_CMD)
 
-integration-tests: ensure-deps setup-test-db ## Run the integration tests against the compose backing services
+integration-tests: ensure-deps setup-test-db setup-test-kafka ## Run the integration tests against PostgreSQL and Kafka
 	$(EXEC) $(TEST_ENV) $(INTEGRATION_CMD)
 
-e2e-tests: ensure-deps setup-test-db ## Run the Gherkin end-to-end tests
+e2e-tests: ensure-deps setup-test-db setup-test-kafka ## Run the Gherkin end-to-end tests
 	$(EXEC) $(TEST_ENV) $(E2E_CMD)
 
 all-tests: unit-tests integration-tests e2e-tests ## Run unit, integration and end-to-end tests
 
 test: all-tests ## Alias of all-tests
 
-bats: ## Run the Makefile tests (on demand; not a gate of make ci-full)
+bats: ## Run the Makefile tests
 	$(REQUIRE_DOCKER)
 	BATS_LIB_PATH="$(CURDIR)/.tools/bats/lib:/opt/bats/lib:/usr/lib/bats" $(BATS) $(BATS_ARGS) $(BATS_PATH)
 
@@ -301,7 +294,7 @@ bats: ## Run the Makefile tests (on demand; not a gate of make ci-full)
 # ---------------------------------------------------------------------------------------------------------------
 .PHONY: tests-with-coverage coverage-xml coverage-html mutation-tests mutation-tests-diff
 
-tests-with-coverage: ensure-deps setup-test-db ## Run the unit and integration tests with coverage and enforce 100% lines and functions
+tests-with-coverage: ensure-deps setup-test-db setup-test-kafka ## Run the unit and integration tests with coverage and enforce 100% lines and functions
 	mkdir -p target/coverage
 	$(EXEC) $(COVERAGE_CLEAN_CMD)
 	$(EXEC) $(TEST_ENV) $(COVERAGE_RUN_CMD)
@@ -309,23 +302,23 @@ tests-with-coverage: ensure-deps setup-test-db ## Run the unit and integration t
 	$(EXEC) $(COVERAGE_HTML_CMD)
 	$(EXEC) $(COVERAGE_GATE_CMD)
 
-coverage-xml: ensure-deps setup-test-db ## Write target/coverage/coverage.xml (Cobertura) and lcov.info without enforcing the floor
+coverage-xml: ensure-deps setup-test-db setup-test-kafka ## Write target/coverage/coverage.xml (Cobertura) and lcov.info without enforcing the floor
 	mkdir -p target/coverage
 	$(EXEC) $(COVERAGE_CLEAN_CMD)
 	$(EXEC) $(TEST_ENV) $(COVERAGE_RUN_CMD)
 	$(EXEC) $(COVERAGE_XML_CMD)
 	$(EXEC) $(COVERAGE_LCOV_CMD)
 
-coverage-html: ensure-deps setup-test-db ## Write the HTML coverage report to target/coverage/html
+coverage-html: ensure-deps setup-test-db setup-test-kafka ## Write the HTML coverage report to target/coverage/html
 	mkdir -p target/coverage
 	$(EXEC) $(COVERAGE_CLEAN_CMD)
 	$(EXEC) $(TEST_ENV) $(COVERAGE_RUN_CMD)
 	$(EXEC) $(COVERAGE_HTML_CMD)
 
-mutation-tests: ensure-deps setup-test-db ## Run mutation testing over all production code (fails on a surviving or timed-out mutant)
+mutation-tests: ensure-deps setup-test-db setup-test-kafka ## Run mutation testing over all production code (fails on a surviving or timed-out mutant)
 	$(EXEC) $(TEST_ENV) $(MUTANTS_CMD)
 
-mutation-tests-diff: ensure-deps setup-test-db ## Run mutation testing over the code changed against base_ref
+mutation-tests-diff: ensure-deps setup-test-db setup-test-kafka ## Run mutation testing over the code changed against base_ref
 	$(EXEC) $(TEST_ENV) scripts/mutation-diff.sh $(base_ref) -- $(MUTANTS_CMD)
 
 # ---------------------------------------------------------------------------------------------------------------
@@ -357,7 +350,7 @@ graphql-diff: ## Fail on a breaking GraphQL change against base_ref
 schemathesis-validate: ## Test the production image against the OpenAPI snapshot with Schemathesis
 	$(REQUIRE_DOCKER)
 ifeq ($(origin SCHEMATHESIS_URL),file)
-	scripts/with-load-test-stack.sh -- scripts/service/schemathesis-seed.sh -- $(SCHEMATHESIS_RUN)
+	scripts/with-load-test-stack.sh -- $(SCHEMATHESIS_RUN)
 else
 	$(SCHEMATHESIS_RUN)
 endif
@@ -365,7 +358,7 @@ endif
 # ---------------------------------------------------------------------------------------------------------------
 # Load tests
 # ---------------------------------------------------------------------------------------------------------------
-.PHONY: smoke-load-tests average-load-tests stress-load-tests spike-load-tests load-tests execute-load-tests-script soak-load-tests restart-load-test lint-load-tests
+.PHONY: smoke-load-tests average-load-tests stress-load-tests spike-load-tests load-tests execute-load-tests-script lint-load-tests
 
 smoke-load-tests: ## Run every load scenario with the smoke profile
 	$(REQUIRE_DOCKER)
@@ -392,14 +385,6 @@ execute-load-tests-script: ## Run one load scenario, all four profiles unless sw
 	$(REQUIRE_DOCKER)
 	scripts/with-load-test-stack.sh -- tests/Load/execute-load-test.sh "$(scenario)" $(runSmoke) $(runAverage) $(runStress) $(runSpike)
 
-soak-load-tests: ## Run the long-running flows in rounds and fail when the memory of the app or a relay keeps growing
-	$(REQUIRE_DOCKER)
-	scripts/with-load-test-stack.sh -- tests/Load/run-soak.sh $(scenarios)
-
-restart-load-test: ## Restart the app of the isolated environment under load and fail when an accepted request is lost
-	$(REQUIRE_DOCKER)
-	scripts/with-load-test-stack.sh -- tests/Load/run-restart-under-load.sh
-
 lint-load-tests: ## Lint and format-check the load-test JavaScript
 	$(REQUIRE_DOCKER)
 	$(NODE_RUN) sh -c '$(PNPM_INSTALL) && corepack pnpm exec eslint . && corepack pnpm exec prettier --check --config /repo/.prettierrc.yml . "!results/**" "!pnpm-lock.yaml"'
@@ -407,7 +392,7 @@ lint-load-tests: ## Lint and format-check the load-test JavaScript
 # ---------------------------------------------------------------------------------------------------------------
 # Database
 # ---------------------------------------------------------------------------------------------------------------
-.PHONY: migrate migrate-rollback create-migration setup-test-db setup-load-test-db check-database-isolation sqlx-prepare
+.PHONY: migrate migrate-rollback create-migration setup-test-db setup-load-test-db sqlx-prepare
 
 migrate: ensure-database ## Apply all pending migrations to the development database
 	$(EXEC) cargo run --locked --quiet -p service -- migrate
@@ -426,10 +411,6 @@ setup-load-test-db: ## Drop, create and migrate the database of the isolated loa
 	$(REQUIRE_DOCKER)
 	scripts/setup-load-test-db.sh
 
-check-database-isolation: ensure-database ## Prove that the application login opens its own database and no other (NFR-16)
-	$(REQUIRE_DOCKER)
-	scripts/compose/check-isolation.sh
-
 sqlx-prepare: setup-test-db ## Regenerate the offline query metadata in .sqlx from the freshly migrated test database
 	$(EXEC) $(TEST_ENV) cargo sqlx prepare --workspace -- --all-targets --all-features
 
@@ -444,9 +425,9 @@ check-security: ## Check advisories, licences, bans and sources of the locked de
 check-security-offline: ## Check licences, bans and sources without network access
 	$(EXEC) $(DENY_OFFLINE_CMD)
 
-secrets-scan: ## Scan the working files and the commits since base_ref for secrets (CI and ci-full: the full history)
+secrets-scan: ## Scan the history and the working files for secrets
 	$(REQUIRE_DOCKER)
-	scripts/secrets-scan.sh $(SECRETS_SCAN_ARGS)
+	scripts/secrets-scan.sh
 
 image-scan: ## Scan the production image for HIGH and CRITICAL vulnerabilities
 	$(REQUIRE_DOCKER)
@@ -529,7 +510,7 @@ check-commit-message: ## Check the commit message in COMMIT_MSG_FILE or the titl
 # ---------------------------------------------------------------------------------------------------------------
 # bmalph, scaffolding and aggregates
 # ---------------------------------------------------------------------------------------------------------------
-.PHONY: bmalph-install bmalph-claude bmalph-codex bmalph-init bmalph-setup new-context ci ci-full all ci-sequential ci-list ci-preflight ci-static-analysis ci-tests ci-contracts ci-delivery
+.PHONY: bmalph-install bmalph-claude bmalph-codex bmalph-init bmalph-setup new-context ci all ci-sequential ci-list ci-preflight ci-static-analysis ci-tests ci-contracts ci-mutation ci-delivery ci-cli
 
 bmalph-install: ## Install and verify bmalph for BMALPH_PLATFORM=claude-code|codex
 	bash scripts/install-bmalph.sh --platform "$(BMALPH_PLATFORM)"
@@ -550,47 +531,59 @@ new-context: ## Create a bounded context: group=<group> context=<context>
 	@test -n "$(group)" -a -n "$(context)" || { echo 'Usage: make new-context group=<group> context=<context>' >&2; exit 2; }
 	$(EXEC) cargo xtask new-context $(group) $(context)
 
-ci-full: ## Run every gate in order, as GitHub does (production image and smoke load tests included), and print the success line
+ci: ## Run every gate in order and print the success line
 	@$(MAKE) --no-print-directory doctor
 	@for stage in $(CI_STAGES); do $(MAKE) --no-print-directory $$stage; done
 	@echo "CI checks successfully passed!"
 
-# `make ci` is the fast local run: the preflight stage first, then static analysis and the tests side by side, then the contracts. Each
-# stage prints its output as one block when it finishes and keeps its gates in order (scripts/run-ci-stages.sh). With CI
-# set it is exactly ci-full, which is what the GitHub workflows run.
-ci: ## Run the fast local gates (stages in parallel, no delivery stage; with CI set, every gate)
-ifeq ($(strip $(CI)),)
-	@$(MAKE) --no-print-directory doctor
-	@$(MAKE) --no-print-directory ci-preflight
-	@echo "Running in parallel with CI_JOBS=$(CI_JOBS): $(CI_FAST_PARALLEL_STAGES); the output of a stage appears when it finishes."
-	@CI_JOBS="$(CI_JOBS)" MAKE_COMMAND="$(DOCTOR_MAKE)" scripts/run-ci-stages.sh $(CI_FAST_PARALLEL_STAGES)
-	@$(MAKE) --no-print-directory ci-contracts
-	@echo "CI checks successfully passed!"
-	@echo "Skipped the delivery stage (production image, image scan, Schemathesis, smoke load tests, service checks); make ci-full runs it."
-else
-	@$(MAKE) --no-print-directory ci-full
-endif
-
 all: ci ## Alias of ci
 
-ci-sequential: ci-full ## Alias of ci-full
+ci-sequential: ci ## Alias of ci
 
-ci-list: ## Print the ordered gate targets of make ci-full, one per line
+ci-list: ## Print the ordered gate targets of make ci, one per line
 	@printf '%s\n' $(CI_GATES)
 
-ci-preflight: ## Stage 1 of make ci-full: configuration, invariants, secrets, repository lint, model
+ci-preflight: ## Stage 1 of make ci: configuration, invariants, secrets, repository lint, model
 	$(call STAGE_RECIPE,$(CI_PREFLIGHT_TARGETS))
 
-ci-static-analysis: ## Stage 2 of make ci-full: formatting, manifest, analysis, complexity, security, docs
+ci-static-analysis: ## Stage 2 of make ci: formatting, manifest, analysis, complexity, security, docs
 	$(call STAGE_RECIPE,$(CI_STATIC_ANALYSIS_TARGETS))
 
-ci-tests: ## Stage 3 of make ci-full: test database, query metadata, coverage, doc tests, end-to-end tests, schema compatibility
+ci-tests: ## Stage 3 of make ci: test database, query metadata, coverage, doc tests, end-to-end tests
 	$(call STAGE_RECIPE,$(CI_TESTS_TARGETS))
 
-ci-contracts: ## Stage 4 of make ci-full: contract snapshots, OpenAPI lint and diff, GraphQL diff
+ci-contracts: ## Stage 4 of make ci: contract snapshots, OpenAPI lint and diff, GraphQL diff
 	$(call STAGE_RECIPE,$(CI_CONTRACTS_TARGETS))
 
-ci-delivery: ## Stage 5 of make ci-full: production image, image scan, Schemathesis, smoke load tests
+ci-mutation: ## Stage 5 of make ci: mutation testing of the changed code
+	$(call STAGE_RECIPE,$(CI_MUTATION_TARGETS))
+
+ci-delivery: ## Stage 6 of make ci: production image, image scan, Schemathesis, smoke load tests
 	$(call STAGE_RECIPE,$(CI_DELIVERY_TARGETS))
+
+ci-cli: ## Stage 7 of make ci: the Makefile tests
+	$(call STAGE_RECIPE,$(CI_CLI_TARGETS))
+
+.PHONY: validate-chart validate-delivery-contract check-base-images provision-service-files check-template-sync verify-deployed
+
+validate-chart: ## Validate the deploy chart: library digest, lint, renders, schemas and unit tests
+	scripts/validate-chart.sh
+
+validate-delivery-contract: ## Check that releases stay published, signed and judged by the canary
+	scripts/validate-delivery-contract.sh
+
+# WRITES counts only on the command line: an exported variable must not make a check of prod write.
+verify-deployed: ## Check a deployed service at VERIFY_URL: reads, k6 and Schemathesis; WRITES=true adds writes
+	SCHEMATHESIS_FLAGS="$(SCHEMATHESIS_FLAGS)" deploy/verify/run.sh "$(VERIFY_URL)" $(if $(filter command line,$(origin WRITES)),$(if $(findstring |$(WRITES)|,|true|),--writes))
+
+check-base-images: ## Check that every base and compose image exists for amd64 and arm64
+	$(REQUIRE_DOCKER)
+	scripts/check-base-images.sh
+
+provision-service-files: ## Create missing service-owned deploy files from a template checkout (SRC=DIR)
+	scripts/provision-service-files.sh "$(SRC)"
+
+check-template-sync: ## Try the template sync on a copy of a service checkout (SERVICE_DIR=DIR)
+	scripts/check-template-sync.sh "$(SERVICE_DIR)"
 
 -include make/service.mk

@@ -93,6 +93,11 @@ pub trait MessageHandler: std::fmt::Debug + Send + Sync {
     async fn handle(&self, message: &ConsumedMessage) -> Result<(), HandlerError>;
 }
 
+/// A second handler was registered for one event type.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[error("a handler for the event type `{0}` is registered twice")]
+pub struct DuplicateHandler(pub String);
+
 /// The handlers of a worker, by event type. A message of a type with no handler is skipped.
 #[derive(Debug, Clone, Default)]
 pub struct HandlerRegistry {
@@ -106,11 +111,25 @@ impl HandlerRegistry {
         Self::default()
     }
 
-    /// Registers `handler` for `event_type`; a second registration replaces the first.
-    #[must_use]
-    pub fn with(mut self, event_type: &str, handler: Arc<dyn MessageHandler>) -> Self {
-        self.handlers.insert(event_type.to_owned(), handler);
-        self
+    /// Registers `handler` for `event_type`.
+    ///
+    /// # Errors
+    ///
+    /// [`DuplicateHandler`] when the type already has one: a worker stops at start-up rather than
+    /// lose one of the two.
+    pub fn register(
+        mut self,
+        event_type: &str,
+        handler: Arc<dyn MessageHandler>,
+    ) -> Result<Self, DuplicateHandler> {
+        if self
+            .handlers
+            .insert(event_type.to_owned(), handler)
+            .is_some()
+        {
+            return Err(DuplicateHandler(event_type.to_owned()));
+        }
+        Ok(self)
     }
 
     /// The handler of `event_type`.

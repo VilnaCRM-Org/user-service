@@ -54,7 +54,7 @@ curl http://localhost:8081/ping
 curl -i http://localhost:8081/api/health
 ```
 
-`/ping` answers `pong` (liveness). `/api/health` answers 204 when the database and the cache respond and the key files are readable and not empty (the message broker is not checked), and a 500 problem document that lists every failing dependency otherwise.
+`/ping` answers `pong` (liveness). `/api/health` answers 204 when the database, the cache and, as long as the outbox is off, the Kafka broker respond, and a 500 problem document that lists every failing dependency otherwise.
 
 | URL | Content |
 | --- | --- |
@@ -68,7 +68,7 @@ The file [`requests.http`](requests.http) holds one ready-made request for every
 
 ## Native mode
 
-By default every target runs its tools directly on the host. The backing services (PostgreSQL, Valkey, Kafka, Mailpit, MinIO and the GO Feature Flag relay) run in Docker; targets that need them start them through `ensure-deps` and `ensure-database` and never stop a service that already runs. To work without the containerised service:
+By default every target runs its tools directly on the host. The backing services (PostgreSQL and Kafka) run in Docker; targets that need them start them through `ensure-deps` and `ensure-database` and never stop a service that already runs. To work without the containerised service:
 
 ```bash
 make start-deps
@@ -113,6 +113,6 @@ Two things carry the name.
 
 ## Next steps
 
-- Run the quality gates with `make ci`, the fast local run: the preflight stage first, then the static-analysis and tests stages in parallel, then the contracts stage (`CI_JOBS=1` runs them one after the other). `make ci-full` runs every gate in order, the delivery stage with the production image included, as GitHub does. The ordered list of gates is in the verification section of [`AGENTS.md`](../AGENTS.md#verification).
-- Add a bounded context or a Make target: [`new-service.md`](new-service.md).
+- Run every quality gate with `make ci`. The ordered list of gates is in the verification section of [`AGENTS.md`](../AGENTS.md#verification).
+- Create your own service from the template: [`new-service.md`](new-service.md).
 - Look up a variable or a target: [`environment.md`](environment.md), [`make-targets.md`](make-targets.md).

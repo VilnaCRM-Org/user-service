@@ -1,8 +1,6 @@
 use std::time::UNIX_EPOCH;
 
-use test_support::clock::FakeClock;
-
-use shared_domain::Clock;
+use test_support::clock::FixedClock;
 
 use super::*;
 
@@ -23,7 +21,7 @@ fn path(name: &str) -> PathBuf {
 #[test]
 fn a_beat_creates_the_file_dated_by_the_clock() {
     let file = path("created");
-    let beat = FileHeartbeat::new(file.clone(), Arc::new(FakeClock::at(moment())));
+    let beat = FileHeartbeat::new(file.clone(), Arc::new(FixedClock::at(moment())));
 
     beat.beat();
 
@@ -35,13 +33,9 @@ fn a_beat_creates_the_file_dated_by_the_clock() {
 #[test]
 fn a_later_beat_moves_the_date_of_the_file() {
     let file = path("moved");
-    let clock = Arc::new(FakeClock::at(moment()));
-    let shared: Arc<dyn Clock> = Arc::<FakeClock>::clone(&clock);
-    let beat = FileHeartbeat::new(file.clone(), shared);
-    beat.beat();
+    FileHeartbeat::new(file.clone(), Arc::new(FixedClock::at(moment()))).beat();
 
-    clock.advance(Duration::from_secs(60));
-    beat.beat();
+    FileHeartbeat::new(file.clone(), Arc::new(FixedClock::at(at(60)))).beat();
 
     assert_eq!(age(&file, at(60)), Some(Duration::ZERO));
     drop(std::fs::remove_file(&file));
@@ -54,7 +48,7 @@ fn a_beat_that_cannot_write_does_not_fail_the_loop() {
         std::env::temp_dir()
             .join("no-such-directory-for-heartbeat")
             .join("file"),
-        Arc::new(FakeClock::at(moment())),
+        Arc::new(FixedClock::at(moment())),
     );
 
     beat.beat();
@@ -81,7 +75,7 @@ fn a_missing_file_has_no_age_and_is_not_alive() {
 #[test]
 fn a_file_is_alive_until_it_is_older_than_the_limit() {
     let file = path("alive");
-    FileHeartbeat::new(file.clone(), Arc::new(FakeClock::at(moment()))).beat();
+    FileHeartbeat::new(file.clone(), Arc::new(FixedClock::at(moment()))).beat();
     let limit = Duration::from_secs(60);
 
     assert!(is_alive(&file, limit, at(60)));

@@ -1,0 +1,198 @@
+suite: the migration job and the workers
+templates:
+  - templates/migrate-job.yaml
+  - templates/workers.yaml
+release:
+  namespace: sample
+values:
+  - ../values-prod.yaml
+set:
+  vilna-service.name: sample
+  vilna-service.image.repository: ghcr.io/sample/sample
+  vilna-service.image.digest: sha256:1111111111111111111111111111111111111111111111111111111111111111
+tests:
+  - it: renders nothing by default
+    asserts:
+      - hasDocuments:
+          count: 0
+
+  - it: renders nothing in the namespace of Kafka, where only the library acts
+    release:
+      namespace: kafka-test
+    set:
+      migrate.enabled: true
+      workers.outboxRelay.enabled: true
+      workers.consume.enabled: true
+    asserts:
+      - hasDocuments:
+          count: 0
+
+  - it: migrates before the sync with only the database URL of the Secret
+    set:
+      migrate.enabled: true
+    template: templates/migrate-job.yaml
+    asserts:
+      - isKind:
+          of: Job
+      - equal:
+          path: metadata.annotations["argocd.argoproj.io/hook"]
+          value: PreSync
+      - equal:
+          path: spec.template.spec.containers[0].args
+          value: [migrate]
+      - equal:
+          path: spec.template.spec.containers[0].env
+          value:
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: sample-env
+                  key: DATABASE_URL
+      - notExists:
+          path: spec.template.spec.containers[0].envFrom
+      - equal:
+          path: spec.template.spec.automountServiceAccountToken
+          value: false
+      - equal:
+          path: spec.template.spec.containers[0].securityContext.readOnlyRootFilesystem
+          value: true
+
+  - it: runs the relay and the consumer as two processes
+    set:
+      workers.outboxRelay.enabled: true
+      workers.consume.enabled: true
+    template: templates/workers.yaml
+    asserts:
+      - hasDocuments:
+          count: 2
+      - equal:
+          path: metadata.name
+          value: sample-consume
+        documentIndex: 0
+      - equal:
+          path: spec.template.spec.containers[0].args
+          value: [outbox-relay]
+        documentIndex: 1
+
+  - it: judges a worker by its heartbeat and keeps it out of the Service
+    set:
+      workers.consume.enabled: true
+    template: templates/workers.yaml
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].livenessProbe.exec.command
+          value: [/app/service, healthcheck, --worker]
+      - equal:
+          path: spec.template.metadata.labels["app.kubernetes.io/name"]
+          value: sample-consume
+      - equal:
+          path: spec.template.spec.automountServiceAccountToken
+          value: false
+
+  - it: names the metrics port of a worker and mounts the files of config into it
+    set:
+      workers.consume.enabled: true
+      vilna-service.config.KAFKA_CA_PEM: certificate
+      vilna-service.configFiles:
+        - key: KAFKA_CA_PEM
+          mountPath: /srv/kafka/ca.crt
+    template: templates/workers.yaml
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].ports
+          value:
+            - name: metrics
+              containerPort: 9090
+              protocol: TCP
+      - contains:
+          path: spec.template.spec.containers[0].volumeMounts
+          content:
+            name: config-files
+            mountPath: /srv/kafka/ca.crt
+            subPath: KAFKA_CA_PEM
+            readOnly: true
+      - contains:
+          path: spec.template.spec.volumes
+          content:
+            name: config-files
+            configMap:
+              name: sample
+              defaultMode: 292
+              items:
+                - key: KAFKA_CA_PEM
+                  path: KAFKA_CA_PEM
+
+  - it: gives a worker and the migration only the network classes they need
+    set:
+      workers.consume.enabled: true
+      vilna-service.egress.classes: [databases, kafka, flags]
+      vilna-service.egress.external: true
+    template: templates/workers.yaml
+    asserts:
+      - equal:
+          path: spec.template.metadata.labels["vilna.io/egress-databases"]
+          value: 'true'
+      - equal:
+          path: spec.template.metadata.labels["vilna.io/egress-kafka"]
+          value: 'true'
+      - notExists:
+          path: spec.template.metadata.labels["vilna.io/egress-flags"]
+      - notExists:
+          path: spec.template.metadata.labels["vilna.io/egress"]
+
+  - it: lets a worker name its own network classes
+    set:
+      workers.consume.enabled: true
+      workers.consume.egress:
+        classes: [databases, kafka, valkey]
+        external: true
+    template: templates/workers.yaml
+    asserts:
+      - equal:
+          path: spec.template.metadata.labels["vilna.io/egress-valkey"]
+          value: 'true'
+      - equal:
+          path: spec.template.metadata.labels["vilna.io/egress"]
+          value: external
+
+  - it: opens only the database to the migration
+    set:
+      migrate.enabled: true
+      vilna-service.egress.classes: [databases, kafka]
+    template: templates/migrate-job.yaml
+    asserts:
+      - notExists:
+          path: spec.template.metadata.labels["vilna.io/egress-kafka"]
+
+  - it: scrapes a worker through a headless Service and a ServiceMonitor
+    set:
+      workers.consume.enabled: true
+      vilna-service.metrics.serviceMonitor.enabled: true
+    template: templates/workers.yaml
+    asserts:
+      - hasDocuments:
+          count: 3
+      - isKind:
+          of: Service
+        documentIndex: 1
+      - equal:
+          path: spec.clusterIP
+          value: None
+        documentIndex: 1
+      - equal:
+          path: spec.selector["app.kubernetes.io/name"]
+          value: sample-consume
+        documentIndex: 1
+      - isKind:
+          of: ServiceMonitor
+        documentIndex: 2
+      - equal:
+          path: spec.selector.matchLabels["app.kubernetes.io/name"]
+          value: sample-consume
+        documentIndex: 2
+      - equal:
+          path: spec.endpoints
+          value:
+            - port: metrics
+              path: /metrics
+        documentIndex: 2

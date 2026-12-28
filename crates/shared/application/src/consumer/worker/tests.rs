@@ -2,12 +2,13 @@ use std::sync::atomic::Ordering;
 
 use shared_domain::port::consumption::MessageKey;
 use shared_domain::value_object::uuid::Uuid;
-use test_support::clock::FakeClock;
+use test_support::clock::FixedClock;
 use test_support::log::LogRecorder;
 use tokio::sync::oneshot;
 
+use shared_domain::port::messaging::RECORD_MAX_BYTES;
+
 use super::*;
-use crate::consumer::MessageHandler;
 use crate::consumer::fakes::{
     CountingBeat, EVENT_ID, MemoryLog, RecordedMetrics, RecordingPublisher, ScriptedHandler,
     ScriptedSource, envelope, record,
@@ -38,7 +39,7 @@ fn fixture(
     let beat = Arc::new(CountingBeat::default());
     let handler = Arc::new(handler);
     let metrics = Arc::new(RecordedMetrics::default());
-    let clock = FakeClock::at(
+    let clock = FixedClock::at(
         std::time::UNIX_EPOCH
             .checked_add(Duration::from_secs(NOW))
             .unwrap(),
@@ -50,7 +51,9 @@ fn fixture(
             processed: Arc::<MemoryLog>::clone(&log),
             heartbeat: Arc::<CountingBeat>::clone(&beat),
             handlers: Arc::new(
-                HandlerRegistry::new().with(TYPE, Arc::<ScriptedHandler>::clone(&handler)),
+                HandlerRegistry::new()
+                    .register(TYPE, Arc::<ScriptedHandler>::clone(&handler))
+                    .unwrap(),
             ),
             metrics: Arc::<RecordedMetrics>::clone(&metrics),
             clock: Arc::new(clock),
@@ -81,7 +84,7 @@ fn delivery(headers: &[(&str, &str)]) -> IncomingRecord {
 /// A record that came back through the retry topic.
 fn retried(headers: &[(&str, &str)]) -> IncomingRecord {
     IncomingRecord {
-        topic: "user.events.v1.retry".to_owned(),
+        topic: "service.events.v1.retry".to_owned(),
         ..delivery(headers)
     }
 }
@@ -137,14 +140,15 @@ async fn two_types_with_one_event_id_are_both_applied() {
         ScriptedHandler::default(),
     );
     let second = Arc::new(ScriptedHandler::default());
-    let first: Arc<dyn MessageHandler> = Arc::<ScriptedHandler>::clone(&fixture.handler);
-    let other: Arc<dyn MessageHandler> = Arc::<ScriptedHandler>::clone(&second);
     let consumer = MessageConsumer::new(
         ConsumerPorts {
             handlers: Arc::new(
                 HandlerRegistry::new()
-                    .with(TYPE, first)
-                    .with("thing.confirmed", other),
+                    .register(TYPE, Arc::<ScriptedHandler>::clone(&fixture.handler))
+                    .and_then(|registry| {
+                        registry.register("thing.confirmed", Arc::<ScriptedHandler>::clone(&second))
+                    })
+                    .unwrap(),
             ),
             ..fixture.consumer.ports.clone()
         },
@@ -168,7 +172,7 @@ async fn a_transient_failure_goes_to_the_retry_topic_and_frees_the_message() {
 
     let published = fixture.publisher.published.lock().unwrap();
     assert_eq!(published.len(), 1);
-    assert_eq!(published[0].topic, "user.events.v1.retry");
+    assert_eq!(published[0].topic, "service.events.v1.retry");
     drop(published);
     assert_eq!(
         published_header(&fixture, 0, "x-attempts").as_deref(),
@@ -180,7 +184,10 @@ async fn a_transient_failure_goes_to_the_retry_topic_and_frees_the_message() {
 
 #[tokio::test(start_paused = true)]
 async fn a_retried_message_waits_beats_and_is_applied() {
-    let returned = retried(&[("x-attempts", "1"), ("x-original-topic", "user.events.v1")]);
+    let returned = retried(&[
+        ("x-attempts", "1"),
+        ("x-original-topic", "service.events.v1"),
+    ]);
     let fixture = fixture(vec![Ok(vec![returned])], ScriptedHandler::default());
     let before = Instant::now();
 
@@ -207,7 +214,7 @@ async fn a_message_that_exhausts_its_attempts_is_parked_with_its_error() {
     fixture.consumer.run_once().await.unwrap();
 
     let topic = fixture.publisher.published.lock().unwrap()[0].topic.clone();
-    assert_eq!(topic, "user.events.v1.dlq");
+    assert_eq!(topic, "service.events.v1.dlq");
     assert_eq!(
         published_header(&fixture, 0, "x-error-class").as_deref(),
         Some("transient")
@@ -241,13 +248,13 @@ async fn a_permanent_failure_is_parked_without_a_retry() {
     assert_eq!(lines.len(), 1);
     assert_eq!(lines[0].level, tracing::Level::WARN);
     assert_eq!(lines[0].message, "message parked as a dead letter");
-    assert_eq!(lines[0].field("topic"), Some("user.events.v1.dlq"));
+    assert_eq!(lines[0].field("topic"), Some("service.events.v1.dlq"));
     assert_eq!(lines[0].field("class"), Some("permanent"));
     assert_eq!(lines[0].field("attempts"), Some("1"));
 
     assert_eq!(
         fixture.publisher.published.lock().unwrap()[0].topic,
-        "user.events.v1.dlq"
+        "service.events.v1.dlq"
     );
     assert_eq!(
         published_header(&fixture, 0, "x-error-class").as_deref(),
@@ -270,7 +277,7 @@ async fn a_record_that_is_no_envelope_is_parked_as_invalid() {
 
     assert_eq!(
         fixture.publisher.published.lock().unwrap()[0].topic,
-        "user.events.v1.dlq"
+        "service.events.v1.dlq"
     );
     assert_eq!(
         published_header(&fixture, 0, "x-error-class").as_deref(),
@@ -311,7 +318,7 @@ async fn a_message_held_by_another_worker_goes_to_the_retry_topic() {
     assert_eq!(fixture.handler.calls(), 0);
     assert_eq!(
         fixture.publisher.published.lock().unwrap()[0].topic,
-        "user.events.v1.retry"
+        "service.events.v1.retry"
     );
     assert_eq!(fixture.log.status(&key(TYPE)), Some("processing"));
 }
@@ -481,7 +488,7 @@ async fn handled_messages_are_counted_by_topic_and_stamp_the_clock() {
     assert_eq!(
         fixture
             .metrics
-            .count(consumed, Label::Topic, "user.events.v1"),
+            .count(consumed, Label::Topic, "service.events.v1"),
         3
     );
     assert_eq!(
@@ -511,14 +518,14 @@ async fn failed_messages_are_counted_by_topic_and_do_not_stamp_the_processing_ti
     assert_eq!(
         fixture
             .metrics
-            .count(failed, Label::Topic, "user.events.v1"),
+            .count(failed, Label::Topic, "service.events.v1"),
         2
     );
     assert_eq!(
         fixture.metrics.count(
             Counter::ConsumerMessagesConsumed,
             Label::Topic,
-            "user.events.v1"
+            "service.events.v1"
         ),
         0
     );
@@ -563,6 +570,7 @@ fn the_recorded_metrics_accept_every_kind_of_measurement() {
     let metrics = RecordedMetrics::default();
 
     metrics.set(Gauge::OutboxPending, 1.0);
+    metrics.add(Gauge::HttpActiveRequests, &[], 1.0);
     metrics.observe(shared_domain::Histogram::HttpRequestDuration, &[], 1.0);
 
     assert_eq!(metrics.gauge(Gauge::OutboxPending), Some(1.0));
@@ -585,15 +593,15 @@ async fn a_dead_letter_the_broker_refuses_is_dropped_and_committed() {
         fixture.metrics.count(
             Counter::ConsumerMessagesDropped,
             Label::Topic,
-            "user.events.v1"
+            "service.events.v1"
         ),
         1
     );
     assert!(recorder.lines().iter().any(|line| {
         line.level == tracing::Level::ERROR
             && line.message == "the broker refused the dead letter; the message is committed past"
-            && line.field("topic") == Some("user.events.v1.dlq")
-            && line.field("source") == Some("user.events.v1")
+            && line.field("topic") == Some("service.events.v1.dlq")
+            && line.field("source") == Some("service.events.v1")
             && line.field("partition") == Some("0")
             && line.field("offset") == Some("1")
     }));
@@ -611,24 +619,20 @@ async fn a_retry_the_broker_refuses_is_parked() {
     assert_eq!(fixture.source.commits.lock().unwrap().len(), 1);
     assert_eq!(
         fixture.publisher.published.lock().unwrap()[0].topic,
-        "user.events.v1.dlq"
+        "service.events.v1.dlq"
     );
 }
 
-/// A dead letter the broker finds too large still leaves its place and identity behind.
+/// The dead-letter topic would refuse it whole, so only its place and identity go there.
 #[tokio::test(start_paused = true)]
-async fn a_dead_letter_refused_for_its_value_is_parked_without_it() {
-    let big = record(
-        vec![b'x'; 100],
-        &[
-            ("x-event-id", EVENT_ID),
-            ("x-event-id", "repeated"),
-            ("x-foreign", "kept elsewhere"),
-        ],
+async fn a_record_above_the_size_limit_is_parked_without_its_payload() {
+    let oversized = record(
+        vec![b'x'; RECORD_MAX_BYTES + 1],
+        &[("x-event-id", EVENT_ID), ("x-foreign", "kept elsewhere")],
     );
-    let key = big.key.clone();
-    let fixture = fixture(vec![Ok(vec![big])], ScriptedHandler::default());
-    *fixture.publisher.longest.lock().unwrap() = Some(10);
+    let key = oversized.key.clone();
+    assert!(key.is_some());
+    let fixture = fixture(vec![Ok(vec![oversized])], ScriptedHandler::default());
 
     fixture.consumer.run_once().await.unwrap();
 
@@ -637,7 +641,7 @@ async fn a_dead_letter_refused_for_its_value_is_parked_without_it() {
     assert_eq!(parked.key, key);
     assert_eq!(
         published_header(&fixture, 0, "x-payload-omitted").as_deref(),
-        Some("100")
+        Some("65537")
     );
     assert_eq!(
         published_header(&fixture, 0, "x-source-offset").as_deref(),
@@ -647,15 +651,26 @@ async fn a_dead_letter_refused_for_its_value_is_parked_without_it() {
         published_header(&fixture, 0, "x-event-id").as_deref(),
         Some(EVENT_ID)
     );
-    assert_eq!(
-        parked
-            .headers
-            .iter()
-            .filter(|(name, _)| name == "x-event-id")
-            .count(),
-        1
-    );
     assert_eq!(published_header(&fixture, 0, "x-foreign"), None);
+}
+
+/// A transient failure of an oversized record cannot be retried: its copy could be refused.
+#[tokio::test(start_paused = true)]
+async fn a_failed_record_above_the_size_limit_goes_to_the_dead_letters_at_once() {
+    let padding = "x".repeat(RECORD_MAX_BYTES);
+    let big = record(
+        format!(r#"{{"id":"{EVENT_ID}","type":"{TYPE}","data":"{padding}"}}"#).into_bytes(),
+        &[],
+    );
+    let failing = ScriptedHandler::answering(vec![Err(HandlerError::Transient("x".to_owned()))]);
+    let fixture = fixture(vec![Ok(vec![big])], failing);
+
+    fixture.consumer.run_once().await.unwrap();
+
+    assert_eq!(
+        fixture.publisher.published.lock().unwrap()[0].topic,
+        "service.events.v1.dlq"
+    );
 }
 
 /// What is left of the delay since the record was written, not the whole delay again.
@@ -696,6 +711,17 @@ async fn each_waited_record_is_committed_at_once() {
     assert_eq!(commits.iter().map(Vec::len).collect::<Vec<_>>(), [1, 1]);
 }
 
+#[tokio::test(start_paused = true)]
+async fn an_applied_message_is_not_waited_for() {
+    let fixture = fixture(vec![Ok(vec![retried(&[])])], ScriptedHandler::default());
+    fixture.log.put(&key(TYPE), "done");
+    let before = Instant::now();
+
+    fixture.consumer.run_once().await.unwrap();
+
+    assert_eq!(before.elapsed(), Duration::ZERO);
+}
+
 /// Nobody failed at it: the worker that held it may have crashed, and its lease outlives the
 /// attempts.
 #[tokio::test(start_paused = true)]
@@ -707,7 +733,7 @@ async fn a_message_that_another_worker_holds_uses_no_attempt() {
     fixture.consumer.run_once().await.unwrap();
 
     let published = fixture.publisher.published.lock().unwrap()[0].topic.clone();
-    assert_eq!(published, "user.events.v1.retry");
+    assert_eq!(published, "service.events.v1.retry");
     assert_eq!(
         published_header(&fixture, 0, "x-attempts").as_deref(),
         Some("2")
@@ -735,8 +761,9 @@ async fn a_stop_between_two_records_ends_the_batch() {
     assert_eq!(fixture.beat.0.load(Ordering::SeqCst), 2);
 }
 
+/// A member that only disappears keeps its partitions until its session times out.
 #[tokio::test(start_paused = true)]
-async fn a_stop_ends_the_loop_between_two_polls() {
+async fn the_loop_leaves_the_group_when_it_is_stopped() {
     // Each failed poll rests a second: the stop comes in the second round.
     let down = vec![
         Err(MessagingError::Unavailable),
@@ -744,12 +771,24 @@ async fn a_stop_ends_the_loop_between_two_polls() {
     ];
     let fixture = fixture(down, ScriptedHandler::default());
 
-    let outcome = fixture
+    fixture
         .consumer
         .run(tokio::time::sleep(Duration::from_millis(1_500)))
-        .await;
+        .await
+        .unwrap();
 
-    assert_eq!(outcome, Ok(()));
+    assert_eq!(fixture.source.closed.load(Ordering::SeqCst), 1);
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_loop_leaves_the_group_after_a_failed_round() {
+    let fixture = fixture(vec![Ok(vec![delivery(&[])])], ScriptedHandler::default());
+    *fixture.log.fail.lock().unwrap() = true;
+
+    let outcome = fixture.consumer.run(std::future::pending()).await;
+
+    assert!(outcome.is_err());
+    assert_eq!(fixture.source.closed.load(Ordering::SeqCst), 1);
 }
 
 #[tokio::test(start_paused = true)]
@@ -764,21 +803,25 @@ async fn a_record_of_the_retry_topic_that_is_no_envelope_is_parked_after_its_del
 
     assert_eq!(
         fixture.publisher.published.lock().unwrap()[0].topic,
-        "user.events.v1.dlq"
+        "service.events.v1.dlq"
     );
 }
 
 /// Every poll fails on a batch that cannot be read, by design: a restart would not help and would
 /// stall the other partitions too.
-/// A worker that cannot reach the broker must not look alive.
+#[rstest::rstest]
+#[case::unreadable_batch(MessagingError::Unreadable, 1)]
+#[case::unreachable_broker(MessagingError::Unavailable, 0)]
 #[tokio::test(start_paused = true)]
-async fn a_failed_poll_does_not_beat() {
-    let down = vec![Err(MessagingError::Unavailable)];
-    let fixture = fixture(down, ScriptedHandler::default());
+async fn only_an_unreadable_batch_keeps_the_worker_alive(
+    #[case] failure: MessagingError,
+    #[case] beats: usize,
+) {
+    let fixture = fixture(vec![Err(failure)], ScriptedHandler::default());
 
     fixture.consumer.run_once().await.unwrap();
 
-    assert_eq!(fixture.beat.0.load(Ordering::SeqCst), 0);
+    assert_eq!(fixture.beat.0.load(Ordering::SeqCst), beats);
     assert_eq!(
         fixture
             .metrics
@@ -798,13 +841,13 @@ async fn a_held_message_that_cannot_be_put_back_is_parked() {
 
     assert_eq!(
         fixture.publisher.published.lock().unwrap()[0].topic,
-        "user.events.v1.dlq"
+        "service.events.v1.dlq"
     );
 }
 
 #[rstest::rstest]
 #[case::whole(b"not an envelope".to_vec())]
-#[case::not_utf8(vec![0xff; 100])]
+#[case::without_its_value(vec![b'x'; RECORD_MAX_BYTES + 1])]
 #[tokio::test(start_paused = true)]
 async fn a_dead_letter_that_cannot_be_published_ends_the_round(#[case] payload: Vec<u8>) {
     let fixture = fixture(
@@ -812,22 +855,6 @@ async fn a_dead_letter_that_cannot_be_published_ends_the_round(#[case] payload: 
         ScriptedHandler::default(),
     );
     *fixture.publisher.fail.lock().unwrap() = true;
-
-    let outcome = fixture.consumer.run_once().await;
-
-    assert_eq!(
-        outcome,
-        Err(ConsumerError::Broker(MessagingError::Unavailable))
-    );
-    assert_eq!(fixture.source.commits.lock().unwrap().len(), 0);
-}
-
-#[tokio::test(start_paused = true)]
-async fn a_broker_that_goes_away_before_the_value_is_dropped_ends_the_round() {
-    let invalid = record(b"not an envelope".to_vec(), &[]);
-    let fixture = fixture(vec![Ok(vec![invalid])], ScriptedHandler::default());
-    *fixture.publisher.refused.lock().unwrap() = vec![".dlq"];
-    *fixture.publisher.down_after_refusal.lock().unwrap() = true;
 
     let outcome = fixture.consumer.run_once().await;
 

@@ -21,7 +21,7 @@ description: Use when adding or changing a REST or GraphQL operation, a command,
 
 ## Rules
 
-- Give a new context the shape of the layers of `crates/internal/health-check/` (`make new-context` scaffolds it):
+- Copy the shape of the example slice under `crates/company-subdomain/some-module/`:
   - domain, in `domain/src/`: `aggregate.rs`, `event.rs`, `error.rs`, `repository.rs`, `value_object/`;
   - application, in `application/src/`: `command/`, `query/`, `subscriber/`, `http/dto.rs`, `http/handler.rs`, `graphql.rs`, `error.rs`;
   - infrastructure, in `infrastructure/src/`: `persistence.rs`, with its integration tests under `infrastructure/tests/integration/`.
@@ -30,14 +30,13 @@ description: Use when adding or changing a REST or GraphQL operation, a command,
 - Commands return no data: generate the id before dispatch and read the result through a query.
 - A handler gets a unit test with `FakeCommandBus` or `FakeQueryBus`, and a scenario goes into a file under `features/`.
 - Register new handlers in `service::bootstrap::router` and new subscribers in `service::bootstrap::event_bus`.
-- A signed-in change of an account reads the account first and then requires the session to be active (`user_application::session_guard`); a write of credentials also compares, in its own transaction, the password that was read, with the user row locked first.
 - Never edit a migration that has reached `main`; add a new one.
 - When `make check-requirements` fails (gate G6): it runs `service check-config`, which validates every variable of `serve` (from the environment, then `.env`) without opening a socket or contacting a dependency, and prints one line `<VARIABLE>: <reason>` per problem with status 2. Usual causes: a variable that `crates/service/src/config.rs` requires has no value in `.env`, or a value has the wrong form (a URL scheme, a duration without a unit, a number outside its range). Fix the value in `.env` or the rule in `crates/service/src/config.rs`, keep its row in `docs/environment.md` in step, and re-run `make check-requirements`.
 - Regenerate both contract snapshots in the same change as the code.
 
 ## Recipes
 
-These recipes live in this skill, so they stay available when the planning bundle under `specs/` is removed.
+These recipes live in this skill, which the template sync delivers, so they stay available in a service that removed the planning bundle under `specs/`.
 
 **Add a REST endpoint.**
 
@@ -68,7 +67,7 @@ These recipes live in this skill, so they stay available when the planning bundl
 1. Create `subscriber/<purpose>_<event>.rs` implementing `DomainEventSubscriber<Event>`.
 2. Register it with `.subscribe(..)` in `bootstrap::event_bus` of `crates/service/src/bootstrap.rs`.
 3. A subscriber is idempotent and does not call the command bus.
-4. In-process delivery is at most once: work that must not be lost goes through the transactional outbox (`outbox_messages`, written in the aggregate's transaction and published to Kafka by `service outbox-relay`), and the consumer of `user.events.v1` records `processed_messages` so a redelivered event changes nothing.
+4. Delivery is at most once: work that must not be lost needs an outbox, which the template does not ship.
 
 **Add a migration.**
 

@@ -16,18 +16,9 @@ pub mod check_config;
 pub mod consume;
 pub mod export;
 pub mod healthcheck;
-pub mod mail_relay;
 pub mod migrate;
 pub mod outbox_relay;
-pub mod reap;
 pub mod redrive;
-pub mod register_oauth_client;
-pub mod replay_outbox;
-pub mod routes_export;
-#[cfg(any(test, feature = "test-fixtures"))]
-pub mod seed_oauth_client;
-#[cfg(any(test, feature = "test-fixtures"))]
-pub mod seed_schemathesis;
 pub mod serve;
 pub mod worker;
 
@@ -44,39 +35,14 @@ pub fn run(command: Command, stdout: &mut dyn Write, stderr: &mut dyn Write) -> 
         Command::Serve(args) => start_service(args),
         Command::Migrate(args) => migrate::run(&args, stdout, stderr),
         Command::OpenapiExport(args) => export::run(openapi::yaml, &args, stdout, stderr),
-        Command::GraphqlExport(args) => export::run(graphql_sdl, &args, stdout, stderr),
-        Command::RoutesExport(args) => export::run(routes_json, &args, stdout, stderr),
+        Command::GraphqlExport(args) => {
+            export::run(|| Ok::<_, Infallible>(schema::sdl()), &args, stdout, stderr)
+        }
         Command::Healthcheck(args) => healthcheck::run(&args),
-        Command::OutboxRelay(args) => outbox_relay::run(&args),
-        Command::MailRelay(args) => mail_relay::run(&args),
-        Command::Consume(args) => consume::run(&args),
-        Command::Redrive(args) => redrive::run(&args, stdout, stderr),
-        Command::ReplayOutbox(args) => replay_outbox::run(&args, stdout, stderr),
-        Command::RegisterOauthClient(args) => register_oauth_client::run(&args, stdout, stderr),
-        #[cfg(any(test, feature = "test-fixtures"))]
-        Command::SeedOauthClient(args) => seed_oauth_client::run(&args, stdout, stderr),
-        #[cfg(feature = "test-fixtures")]
-        Command::SeedSchemathesis(args) => seed_schemathesis::run(&args, stdout, stderr),
-        Command::Reap(args) => reap::run(&args, stdout, stderr),
+        Command::OutboxRelay(args) => outbox_relay::run(args),
+        Command::Consume(args) => consume::run(args),
+        Command::Redrive(args) => redrive::run(args, stdout, stderr),
     }
-}
-
-/// The schema of the GraphQL interface, which cannot fail to render.
-#[expect(
-    clippy::unnecessary_wraps,
-    reason = "the export takes a renderer that can fail"
-)]
-fn graphql_sdl() -> Result<String, Infallible> {
-    Ok(schema::sdl())
-}
-
-/// The route file of the router, which cannot fail to render.
-#[expect(
-    clippy::unnecessary_wraps,
-    reason = "the export takes a renderer that can fail"
-)]
-fn routes_json() -> Result<String, Infallible> {
-    Ok(routes_export::json())
 }
 
 /// Prints what clap reports for an unparsable command line and returns its exit status.
@@ -113,6 +79,3 @@ fn start_service(args: ServeArgs) -> ExitCode {
         Err(errors) => serve::reject(&errors),
     }
 }
-
-#[cfg(test)]
-mod tests;

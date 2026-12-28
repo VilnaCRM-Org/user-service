@@ -1,110 +1,140 @@
+//! The OFREP flag evaluator against a stub relay on a local socket.
+
 use std::time::Duration;
 
 use shared_domain::port::flags::FlagEvaluator as _;
-use shared_infrastructure::flags::{FlagsSettings, OfrepFlags};
-use test_support::log::LogRecorder;
-use tokio::io::AsyncReadExt as _;
+use shared_infrastructure::flags::{FlagsSettings, OfrepFeatureFlags};
+use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 use tokio::net::TcpListener;
-use tokio::time::Instant;
+use tokio::sync::mpsc;
 
-use super::support::flags_url;
-
-const TIMEOUT: Duration = Duration::from_millis(200);
-
-fn settings(url: String) -> FlagsSettings {
-    FlagsSettings {
-        ofrep_url: Some(url),
-        timeout: TIMEOUT,
-    }
-}
-
-#[tokio::test]
-async fn the_value_of_the_relay_wins_over_the_default() {
-    let flags = OfrepFlags::new(&settings(flags_url())).await;
-
-    // `local-smoke` is off at the relay (scripts/compose/goff/flags.yaml): a default of `true`
-    // is only replaced when the relay really answered.
-    assert!(!flags.evaluate("local-smoke", true).await);
-}
-
-#[tokio::test]
-async fn an_unknown_flag_takes_the_default() {
-    let flags = OfrepFlags::new(&settings(flags_url())).await;
-
-    assert!(flags.evaluate("no-such-flag", true).await);
-    assert!(!flags.evaluate("no-such-flag", false).await);
-}
-
+/// Answers every request with `status` and `body` after `delay`; returns the base URL.
 #[expect(
     clippy::disallowed_methods,
-    reason = "a relay that accepts and never answers needs a listener of its own"
+    reason = "the stub relay is the server that the subject talks to"
 )]
-async fn silent_relay() -> (String, TcpListener) {
+async fn relay(status: &'static str, body: &'static str, delay: Duration) -> String {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = format!("http://{}", listener.local_addr().unwrap());
-    (url, listener)
-}
-
-#[tokio::test]
-async fn a_relay_slower_than_the_timeout_gives_the_default_in_time() {
-    let (url, listener) = silent_relay().await;
-    let holder = tokio::spawn(async move {
-        let (mut stream, _peer) = listener.accept().await.unwrap();
-        let mut buffer = [0_u8; 1024];
-        // Read the request and keep the connection open without an answer.
-        let _read = stream.read(&mut buffer).await;
-        tokio::time::sleep(Duration::from_secs(5)).await;
+    tokio::spawn(async move {
+        loop {
+            let (mut stream, _peer) = listener.accept().await.unwrap();
+            tokio::spawn(async move {
+                let mut request = [0_u8; 4096];
+                let _read = stream.read(&mut request).await.unwrap();
+                tokio::time::sleep(delay).await;
+                let response = format!(
+                    "HTTP/1.1 {status}\r\ncontent-type: application/json\r\n\
+                     content-length: {}\r\nconnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                let _written = stream.write_all(response.as_bytes()).await;
+            });
+        }
     });
-    let flags = OfrepFlags::new(&settings(url)).await;
+    url
+}
 
-    let started = Instant::now();
-    let value = flags.evaluate("local-smoke", true).await;
+async fn flags(url: String) -> OfrepFeatureFlags {
+    OfrepFeatureFlags::new(&FlagsSettings {
+        ofrep_url: Some(url),
+        timeout: Duration::from_millis(500),
+        targeting_key: "orders".to_owned(),
+    })
+    .await
+}
 
-    assert!(value);
-    assert!(started.elapsed() < Duration::from_secs(2));
-    holder.abort();
+const ON: &str = r#"{"key":"example","value":true,"reason":"STATIC","variant":"on"}"#;
+const OFF: &str = r#"{"key":"example","value":false,"reason":"STATIC","variant":"off"}"#;
+
+#[tokio::test]
+async fn the_answer_of_the_relay_decides() {
+    let on = flags(relay("200 OK", ON, Duration::ZERO).await).await;
+    let off = flags(relay("200 OK", OFF, Duration::ZERO).await).await;
+
+    assert!(on.evaluate("example", false).await);
+    assert!(!off.evaluate("example", true).await);
 }
 
 #[tokio::test]
-async fn without_a_relay_every_flag_takes_its_default() {
-    let flags = OfrepFlags::new(&FlagsSettings {
+async fn a_service_without_a_relay_gives_every_flag_its_default() {
+    let flags = OfrepFeatureFlags::new(&FlagsSettings {
         ofrep_url: None,
-        timeout: TIMEOUT,
+        timeout: Duration::from_millis(500),
+        targeting_key: "orders".to_owned(),
     })
     .await;
 
-    assert!(flags.evaluate("any", true).await);
-    assert!(!flags.evaluate("any", false).await);
+    assert!(flags.evaluate("example", true).await);
+    assert!(!flags.evaluate("example", false).await);
 }
 
 #[tokio::test]
-async fn a_relay_that_is_down_gives_the_default_without_an_error() {
-    let flags = OfrepFlags::new(&settings("http://127.0.0.1:1/".to_owned())).await;
+async fn a_relay_that_fails_or_answers_late_leaves_the_default() {
+    let failing = flags(relay("500 Internal Server Error", "{}", Duration::ZERO).await).await;
+    let slow = flags(relay("200 OK", ON, Duration::from_secs(5)).await).await;
 
-    assert!(flags.evaluate("any", true).await);
-    assert!(!flags.evaluate("any", false).await);
+    assert!(!failing.evaluate("example", false).await);
+    assert!(failing.evaluate("example", true).await);
+    assert!(!slow.evaluate("example", false).await);
 }
 
-#[tokio::test]
-async fn a_relay_url_the_provider_rejects_is_treated_as_no_relay() {
-    let (recorder, _guard) = LogRecorder::install();
-    let flags = OfrepFlags::new(&settings("ftp://flags".to_owned())).await;
+/// A relay that answers `ON` once and hands over the request it read.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "the stub relay is the server that the subject talks to"
+)]
+async fn capturing_relay() -> (String, mpsc::UnboundedReceiver<String>) {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    let (seen, requests) = mpsc::unbounded_channel();
+    tokio::spawn(async move {
+        loop {
+            let (mut stream, _peer) = listener.accept().await.unwrap();
+            let mut request = Vec::new();
+            while !String::from_utf8_lossy(&request).contains("targetingKey") {
+                let mut part = [0_u8; 4096];
+                let read = stream.read(&mut part).await.unwrap();
+                if read == 0 {
+                    break;
+                }
+                request.extend_from_slice(&part[..read]);
+            }
+            seen.send(String::from_utf8_lossy(&request).into_owned())
+                .unwrap();
+            let response = format!(
+                "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\n\
+                 content-length: {}\r\nconnection: close\r\n\r\n{ON}",
+                ON.len()
+            );
+            let _written = stream.write_all(response.as_bytes()).await;
+        }
+    });
+    (url, requests)
+}
 
-    assert!(flags.evaluate("any", true).await);
-    let lines: Vec<_> = recorder
-        .lines()
-        .into_iter()
-        .filter(|line| line.target.starts_with("shared_infrastructure"))
-        .collect();
-    assert_eq!(lines.len(), 1);
-    assert_eq!(lines[0].level, tracing::Level::WARN);
-    assert_eq!(
-        lines[0].message,
-        "feature-flag relay unusable, every flag takes its default"
-    );
+/// The next request the relay read; one that never comes fails the test.
+async fn next(requests: &mut mpsc::UnboundedReceiver<String>) -> String {
+    tokio::time::timeout(Duration::from_secs(5), requests.recv())
+        .await
+        .expect("the relay must be asked")
+        .unwrap()
+}
+
+/// A percentage rule needs a key to place the caller, or the relay answers 400.
+#[tokio::test]
+async fn an_evaluation_names_who_it_is_for() {
+    let (url, mut requests) = capturing_relay().await;
+    let flags = flags(url).await;
+
+    assert!(flags.evaluate("example", false).await);
+    let by_default = next(&mut requests).await;
+    assert!(flags.evaluate_for("example", "customer-7", false).await);
+    let given = next(&mut requests).await;
+
     assert!(
-        lines[0]
-            .field("error")
-            .is_some_and(|error| !error.is_empty())
+        by_default.contains(r#""targetingKey":"orders""#),
+        "{by_default}"
     );
+    assert!(given.contains(r#""targetingKey":"customer-7""#), "{given}");
 }

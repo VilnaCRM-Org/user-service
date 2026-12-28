@@ -20,8 +20,8 @@ features/
 tests/CLI/
 tests/Load/
 # Local configuration and container files.
-**/.env*
-**/*.md
+.env*
+*.md
 workspace.dsl
 Dockerfile
 docker-compose*.yml

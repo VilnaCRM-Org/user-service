@@ -2,12 +2,15 @@
 
 use shared_domain::port::messaging::{MessagePublisher as _, OutgoingRecord};
 
+use krafka::testing::{ApiKey, Control};
+use test_support::log::LogRecorder;
+
 use super::*;
 use crate::kafka::KafkaSecurity;
 use crate::kafka::KrafkaPublisher;
 use crate::kafka::tests::{Broker, TOPIC, bounded_test, settings};
 
-const GROUP: &str = "user-service";
+const GROUP: &str = "service";
 const WAIT: Duration = Duration::from_secs(1);
 
 fn config() -> SourceConfig {
@@ -64,43 +67,6 @@ async fn records_are_read_with_their_key_headers_and_position() {
     );
     assert_eq!((records[0].partition, records[0].offset), (0, 0));
     assert_eq!(records[1].offset, 1);
-    drop(source);
-}
-
-#[tokio::test(start_paused = true)]
-async fn records_carry_the_time_they_were_written() {
-    let broker = Broker::start(&[TOPIC]);
-    produce(&broker, &["one"]).await;
-    let source = KrafkaSource::on(broker.connector(), config());
-
-    let records = read(&source, 1).await;
-
-    assert!(records[0].published_at.is_some_and(|at| at > UNIX_EPOCH));
-    drop(source);
-}
-
-#[tokio::test(start_paused = true)]
-async fn the_end_of_each_partition_is_the_offset_of_the_next_record() {
-    let broker = Broker::start(&[TOPIC]);
-    produce(&broker, &["one", "two"]).await;
-    let source = KrafkaSource::on(broker.connector(), config());
-
-    let ends = bounded_test(source.end_offsets()).await.unwrap();
-
-    assert_eq!(ends.iter().map(|(_, end)| end).sum::<i64>(), 2);
-    drop(source);
-}
-
-#[tokio::test(start_paused = true)]
-async fn the_end_of_the_topic_cannot_be_read_without_a_broker() {
-    let down = Connector::with_builder(settings(KafkaSecurity::Plaintext), || {
-        krafka::Kafka::builder("127.0.0.1:1")
-    });
-    let source = KrafkaSource::on(down, config());
-
-    let ends = bounded_test(source.end_offsets()).await;
-
-    assert_eq!(ends, Err(MessagingError::Unavailable));
     drop(source);
 }
 
@@ -244,10 +210,9 @@ async fn the_debug_output_names_the_group_and_the_topics_only() {
 #[tokio::test]
 async fn a_record_without_a_value_or_a_valueless_header_is_read_as_empty() {
     let mut record = ConsumerRecord::new(TOPIC, 3, 11, None, None);
-    record.headers = vec![
-        ("kept".to_owned(), Some(b"v".to_vec().into())),
-        ("null".to_owned(), None),
-    ];
+    record.headers = [("kept", Some(b"v".to_vec().into())), ("null", None)]
+        .into_iter()
+        .collect();
 
     let read = incoming(record);
 
@@ -272,4 +237,123 @@ async fn forgetting_a_consumer_that_was_replaced_keeps_the_new_one() {
         &second
     ));
     drop((first, second, source));
+}
+
+/// Writes one record that is small on the wire and `size` bytes once decompressed.
+async fn produce_compressed(broker: &Broker, size: usize) {
+    let kafka = broker.fake.kafka().connect().await.unwrap();
+    let producer = kafka
+        .producer()
+        .compression(krafka::Compression::Gzip)
+        .max_request_size(size.saturating_mul(2))
+        .build()
+        .await
+        .unwrap();
+    let written = producer
+        .send(krafka::producer::Record::new(TOPIC, vec![0_u8; size]))
+        .await
+        .unwrap();
+    assert_eq!(written.partition, 0);
+    drop((producer, kafka));
+}
+
+/// A batch that would take too much memory is not read. The consumer stays in its group, so that
+/// its other partitions go on, and the failure repeats until an operator moves the offset.
+#[tokio::test(start_paused = true)]
+async fn a_batch_above_the_decompression_limit_is_refused_and_the_member_is_kept() {
+    let broker = Broker::start(&[TOPIC]);
+    produce_compressed(&broker, MAX_BATCH_BYTES.saturating_add(1)).await;
+    let source = KrafkaSource::on(broker.connector(), config());
+
+    let first = bounded_test(source.fetch(WAIT)).await;
+    let kept = source.consumer.lock().await.clone().unwrap();
+    let second = bounded_test(source.fetch(WAIT)).await;
+
+    assert_eq!(first.map(|_| ()), Err(Failure::Undecodable));
+    assert_eq!(second.map(|_| ()), Err(Failure::Undecodable));
+    assert!(Arc::ptr_eq(
+        &kept,
+        &source.consumer.lock().await.clone().unwrap()
+    ));
+    drop((source, kept));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_forgotten_consumer_has_left_its_group() {
+    let broker = Broker::start(&[TOPIC]);
+    let source = KrafkaSource::on(broker.connector(), config());
+    bounded_test(source.fetch(WAIT)).await.unwrap();
+    let kept = source.consumer.lock().await.clone().unwrap();
+
+    bounded_test(source.forget(&kept)).await;
+
+    assert!(bounded_test(kept.poll(WAIT)).await.is_err());
+    drop((source, kept));
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_end_of_each_partition_is_the_offset_of_the_next_record() {
+    let broker = Broker::start(&[TOPIC]);
+    produce(&broker, &["one", "two"]).await;
+    let source = KrafkaSource::on(broker.connector(), config());
+
+    let ends = bounded_test(DeadLetterSource::end_offsets(&source)).await;
+
+    assert_eq!(ends, Ok(vec![(0, 2)]));
+    drop(source);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_source_holds_partitions_only_while_it_is_a_member() {
+    let broker = Broker::start(&[TOPIC]);
+    let source = KrafkaSource::on(broker.connector(), config());
+    let before = DeadLetterSource::assigned(&source).await;
+    bounded_test(source.close()).await;
+
+    bounded_test(source.fetch(WAIT)).await.unwrap();
+    let joined = DeadLetterSource::assigned(&source).await;
+    bounded_test(source.close()).await;
+
+    assert_eq!(
+        (before, joined, DeadLetterSource::assigned(&source).await),
+        (false, true, false)
+    );
+    drop(source);
+}
+
+#[tokio::test(start_paused = true)]
+async fn offsets_of_a_broker_that_cannot_be_reached_are_unavailable() {
+    let broker = Broker::start(&[]);
+    let source = KrafkaSource::on(broker.connector(), config());
+
+    let committed = bounded_test(source.never_committed()).await;
+    let ends = bounded_test(source.end_offsets()).await;
+
+    assert_eq!(committed, Err(MessagingError::Unavailable));
+    assert_eq!(ends, Err(MessagingError::Unavailable));
+    drop(source);
+}
+
+/// A broker that does not answer must not hold the shutdown longer than the request time-out.
+#[tokio::test(start_paused = true)]
+async fn a_close_that_the_broker_does_not_answer_is_given_up_and_logged() {
+    let broker = Broker::start(&[TOPIC]);
+    let source = KrafkaSource::on(broker.connector(), config());
+    bounded_test(source.fetch(WAIT)).await.unwrap();
+    broker
+        .fake
+        .on(ApiKey::LeaveGroup, |_request| Control::Silence);
+    let (recorder, _guard) = LogRecorder::install();
+
+    bounded_test(source.close()).await;
+
+    assert!(recorder.lines().iter().any(|line| {
+        line.message == "kafka call failed" && line.field("operation") == Some("close")
+    }));
+    drop(source);
+}
+
+#[test]
+fn a_batch_may_decompress_to_eight_mebibytes() {
+    assert_eq!(MAX_BATCH_BYTES, 8_388_608);
 }

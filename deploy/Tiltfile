@@ -1,48 +1,26 @@
-# Tilt fragment of the user service (story 15.8).
+# Builds the production image and deploys deploy/chart with values-local.yaml to a local cluster:
+# `tilt up -f deploy/Tiltfile`. Needs the Rollout CRD (Argo Rollouts), the database, the PriorityClass
+# of values-local.yaml, and a Secret named `<chart name>-env` with DATABASE_URL in the namespace.
 #
-# Builds the production image and deploys the chart in deploy/chart with
-# values-local.yaml on the local cluster (k3d). The platform Tiltfile loads this file with
-# `include('user-service/deploy/Tiltfile')`; it also runs on its own with `tilt up -f deploy/Tiltfile`.
-# The database, Valkey and Kafka come from the platform; the Secret named by values-local.yaml
-# (`user-service-local`) is created there.
+# The target `stack-tilt` of bootstrap-infrastructure includes this file, but builds and deploys the service
+# itself, through Argo CD. A second definition would only compete with it, so nothing happens then.
 
-# The image name is the one of values-local.yaml (`image.repository`); Tilt replaces its tag with the
-# tag of the build it just made.
-docker_build(
-    'user-service-app',
-    '..',
-    dockerfile='../Dockerfile',
-    target='prod',
-    ignore=['../target', '../.git'],
-)
 
-# The library chart of the platform, pinned by digest, that the chart is built on (kept when it is already there).
-local(['../scripts/service/chart-library.sh', 'chart'], quiet=True)
+def deploy():
+    name = read_yaml('chart/Chart.yaml')['name']
+    image = read_yaml('chart/values.yaml')['vilna-service']['image']['repository']
 
-chart = helm(
-    'chart',
-    name='user-service',
-    namespace='user-service',
-    values=['chart/values-local.yaml'],
-)
-k8s_yaml(chart)
+    docker_build(image, '..', dockerfile='../Dockerfile', target='prod', ignore=['../target', '../.git'])
 
-# The name of the migrate Job ends in a hash that changes with the chart and its values. In Tilt it is always
-# `user-service-migrate`, which the resources below wait for.
-migrate_job = [
-    item['metadata']['name']
-    for item in decode_yaml_stream(chart)
-    if item['kind'] == 'Job' and item['metadata']['labels']['app.kubernetes.io/component'] == 'migrate'
-][0]
+    # The chart renders `repository@digest`; Tilt needs the bare repository to put its own tag there.
+    # The migration Job is on here only: the platform admits no Job of a service behind the edge.
+    rendered = str(local('helm dependency build chart >/dev/null && helm template %s chart -f chart/values-local.yaml --set migrate.enabled=true' % name, quiet=True))
+    k8s_yaml(blob(rendered.replace('%s@sha256:%s' % (image, '0' * 64), image)))
 
-# 8080 serves the API, 9090 serves /metrics (the management listener, never routed by the gateway).
-k8s_resource(
-    'user-service-web',
-    port_forwards=['8080:8080', '9090:9090'],
-    labels=['user-service'],
-    resource_deps=['user-service-migrate'],
-)
-k8s_resource(migrate_job, new_name='user-service-migrate', labels=['user-service'])
-k8s_resource('user-service-worker-outbox', labels=['user-service'], resource_deps=['user-service-migrate'])
-k8s_resource('user-service-worker-events', labels=['user-service'], resource_deps=['user-service-migrate'])
-k8s_resource('user-service-reap', labels=['user-service'], resource_deps=['user-service-migrate'])
+    # Tilt has to be told where the pod template of a Rollout names its image.
+    k8s_kind('Rollout', image_json_path='{.spec.template.spec.containers[*].image}')
+    k8s_resource(name, port_forwards=['8080:8080', '9090:9090'], resource_deps=[name + '-migrate'])
+
+
+if config.main_dir == os.getcwd():
+    deploy()

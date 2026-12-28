@@ -1,247 +1,141 @@
-use std::time::{Duration, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use rstest::rstest;
 use serde_json::{Value, json};
-use shared_domain::event::{DomainEvent, EventMetadata};
-use shared_domain::value_object::uuid::Uuid;
+use shared_domain::port::messaging::RECORD_MAX_BYTES;
+use shared_domain::{DomainEvent, Uuid};
 
-use super::*;
-
-const EVENT_ID: &str = "0192f3a0-7c00-7000-8000-000000000001";
-const USER_ID: &str = "0192f3a0-7c00-7000-8000-0000000000aa";
-
-/// 2026-11-14T10:00:00Z plus 250 ms: the milliseconds are dropped from the envelope.
-fn moment() -> SystemTime {
-    UNIX_EPOCH
-        .checked_add(Duration::new(1_794_650_400, 250_000_000))
-        .unwrap()
-}
+use super::{EnvelopeError, event_message};
 
 #[derive(Debug)]
-struct Registered {
-    kind: &'static str,
+pub(super) struct Happened {
+    name: &'static str,
+    at: SystemTime,
 }
 
-impl DomainEvent for Registered {
+impl DomainEvent for Happened {
     fn event_id(&self) -> Uuid {
-        Uuid::parse(EVENT_ID).unwrap()
+        Uuid::parse("0194f3c2-7b1e-7c3a-9d52-4a1f6e8b2c10").unwrap()
     }
+
     fn aggregate_id(&self) -> Uuid {
-        Uuid::parse(USER_ID).unwrap()
+        Uuid::parse("8f14e45f-ceea-467f-a8f4-3d1b5c4e1a2b").unwrap()
     }
+
     fn occurred_at(&self) -> SystemTime {
-        moment()
+        self.at
     }
-    fn event_type(&self) -> &'static str {
-        self.kind
+
+    fn event_name(&self) -> &'static str {
+        self.name
     }
 }
 
-fn metadata() -> EventMetadata {
-    Registered {
-        kind: "user.registered",
+pub(super) fn happened(name: &'static str) -> Happened {
+    Happened {
+        name,
+        at: UNIX_EPOCH
+            .checked_add(Duration::from_secs(1_700_000_000))
+            .unwrap(),
     }
-    .metadata()
 }
 
 #[test]
-fn a_user_event_envelope_is_pinned_to_the_contract() {
-    let message = user_event_message(
-        "user.events.v1",
-        &Registered {
-            kind: "user.registered",
-        },
-        &json!({"userId": USER_ID}),
+fn the_envelope_holds_the_four_members_and_the_key_is_the_aggregate() {
+    let message = event_message(
+        "topic",
+        &happened("thing.created"),
+        &json!({"id": "x"}),
+        Some("00-trace".to_owned()),
     )
     .unwrap();
 
     assert_eq!(
-        message.payload,
-        format!(
-            r#"{{"id":"{EVENT_ID}","type":"user.registered","occurredAt":"2026-11-14T10:00:00Z","data":{{"userId":"{USER_ID}"}}}}"#
-        )
+        serde_json::from_str::<Value>(&message.payload).unwrap(),
+        json!({
+            "id": "0194f3c2-7b1e-7c3a-9d52-4a1f6e8b2c10",
+            "type": "thing.created",
+            "occurredAt": "2023-11-14T22:13:20Z",
+            "data": {"id": "x"},
+        })
     );
-    assert_eq!(message.topic, "user.events.v1");
-    assert_eq!(message.key, USER_ID);
-    assert_eq!(message.id.to_string(), EVENT_ID);
-    assert_eq!(message.event_type, "user.registered");
-    assert_eq!(message.occurred_at, moment());
-}
-
-#[test]
-fn a_notification_envelope_keeps_the_php_member_order_and_a_name_based_id() {
-    let user = Uuid::parse(USER_ID).unwrap();
-
-    let message = notification_message(
-        "notifications",
-        &metadata(),
-        "user.account.name_changed",
-        user,
-        &json!({"code": "name_changed"}),
-    )
-    .unwrap();
-
-    let id = notification_id(metadata().event_id, "user.account.name_changed");
-    assert_eq!(
-        message.payload,
-        format!(
-            r#"{{"id":"{id}","type":"user.account.name_changed","occurredAt":"2026-11-14T10:00:00Z","userId":"{USER_ID}","data":{{"code":"name_changed"}}}}"#
-        )
-    );
-    assert_eq!(message.id, id);
-    assert_eq!(message.key, USER_ID);
-}
-
-#[test]
-fn the_notification_id_depends_on_the_event_id_and_the_type_and_is_a_version_5_uuid() {
-    let event = metadata().event_id;
-
-    let first = notification_id(event, "user.account.a");
-    let again = notification_id(event, "user.account.a");
-    let other = notification_id(event, "user.account.b");
-
-    assert_eq!(first, again);
-    assert_ne!(first, other);
-    assert_eq!(first.as_uuid().get_version_num(), 5);
-}
-
-#[test]
-fn a_notification_record_above_64_kib_is_rejected() {
-    let big = "x".repeat(RECORD_MAX_BYTES);
-
-    let error = notification_message(
-        "notifications",
-        &metadata(),
-        "user.account.a",
-        Uuid::parse(USER_ID).unwrap(),
-        &json!({"code": big}),
-    )
-    .unwrap_err();
-
-    assert!(matches!(
-        error,
-        EnvelopeError::TooLarge { limit: RECORD_MAX_BYTES, size } if size > RECORD_MAX_BYTES
-    ));
-    assert!(error.to_string().contains("above the limit of 65536"));
-}
-
-#[test]
-fn a_notification_record_of_exactly_64_kib_is_accepted() {
-    let base = notification_message(
-        "notifications",
-        &metadata(),
-        "user.account.a",
-        Uuid::parse(USER_ID).unwrap(),
-        &json!({"code": ""}),
-    )
-    .unwrap();
-    let fill = "y".repeat(RECORD_MAX_BYTES - base.payload.len());
-
-    let message = notification_message(
-        "notifications",
-        &metadata(),
-        "user.account.a",
-        Uuid::parse(USER_ID).unwrap(),
-        &json!({"code": fill}),
-    )
-    .unwrap();
-
-    assert_eq!(message.payload.len(), RECORD_MAX_BYTES);
+    let aggregate = happened("thing.created").aggregate_id();
+    assert_eq!(message.key, aggregate.to_string());
+    assert_eq!(message.event_type, "thing.created");
+    assert_eq!(message.topic, "topic");
+    assert_eq!(message.trace_parent.as_deref(), Some("00-trace"));
 }
 
 #[rstest]
-#[case::email(json!({"email": "a@b.c"}))]
-#[case::nested_token(json!({"params": {"resetToken": "x"}}))]
-#[case::in_a_list(json!({"items": [{"Password": "x"}]}))]
-#[case::secret(json!({"clientSecret": "x"}))]
-fn data_that_names_an_email_a_token_a_password_or_a_secret_is_refused(#[case] data: Value) {
-    let event = Registered {
-        kind: "user.registered",
-    };
-
-    let error = user_event_message("user.events.v1", &event, &data).unwrap_err();
-
-    assert_eq!(error, EnvelopeError::ForbiddenMember);
-    assert_eq!(
-        error.to_string(),
-        "the data has a member that must never be published"
-    );
-}
-
-#[test]
-fn data_of_plain_values_is_accepted() {
-    let event = Registered {
-        kind: "user.registered",
-    };
-    let data = json!({"a": null, "b": true, "c": 1, "d": "s", "e": [1, {"f": 2}]});
-
-    assert!(user_event_message("user.events.v1", &event, &data).is_ok());
-}
-
-#[rstest]
-#[case::capital("User.registered")]
+#[case::upper_case("Thing.created")]
+#[case::trailing_separator("thing.")]
+#[case::leading_digit("1thing")]
 #[case::empty("")]
-#[case::leading_digit("1user")]
-#[case::double_separator("user..registered")]
-#[case::trailing_separator("user.")]
-#[case::space("user registered")]
-fn an_event_type_outside_the_grammar_is_refused(#[case] kind: &'static str) {
-    let event = Registered { kind };
+fn a_bad_type_is_refused(#[case] name: &'static str) {
+    let result = event_message("t", &happened(name), &json!({}), None);
 
-    let error = user_event_message("user.events.v1", &event, &json!({})).unwrap_err();
+    assert_eq!(result, Err(EnvelopeError::InvalidType));
+}
 
-    assert_eq!(error, EnvelopeError::InvalidType);
+#[rstest]
+#[case::top(json!({"Email": "a@b"}))]
+#[case::nested(json!({"a": {"refreshToken": "x"}}))]
+#[case::in_array(json!({"a": [{"password": "x"}]}))]
+fn a_secret_member_is_refused(#[case] data: Value) {
+    let result = event_message("t", &happened("thing.created"), &data, None);
+
+    assert_eq!(result, Err(EnvelopeError::ForbiddenMember));
+}
+
+#[rstest]
+#[case::null(json!(null))]
+#[case::text(json!("s"))]
+#[case::array(json!([{"a": 1}]))]
+fn data_that_is_no_object_is_refused(#[case] data: Value) {
+    let result = event_message("t", &happened("thing.created"), &data, None);
+
+    assert_eq!(result, Err(EnvelopeError::DataNotAnObject));
 }
 
 #[test]
-fn an_event_type_of_129_characters_is_refused() {
-    let kind: &'static str = Box::leak("a".repeat(129).into_boxed_str());
+fn scalars_and_arrays_of_scalars_are_fine() {
+    let data = json!({"a": [1, true, null, "s"]});
 
-    let error = user_event_message("t", &Registered { kind }, &json!({})).unwrap_err();
-
-    assert_eq!(error, EnvelopeError::InvalidType);
-}
-
-#[test]
-fn the_longest_event_type_is_accepted() {
-    let kind: &'static str = Box::leak("a".repeat(128).into_boxed_str());
-
-    assert!(user_event_message("t", &Registered { kind }, &json!({})).is_ok());
+    assert!(event_message("t", &happened("thing.created"), &data, None).is_ok());
 }
 
 #[test]
 fn a_time_before_1970_or_after_9999_is_refused() {
-    #[derive(Debug)]
-    struct Timed(SystemTime);
-    impl DomainEvent for Timed {
-        fn event_id(&self) -> Uuid {
-            Uuid::parse(EVENT_ID).unwrap()
-        }
-        fn aggregate_id(&self) -> Uuid {
-            Uuid::parse(USER_ID).unwrap()
-        }
-        fn occurred_at(&self) -> SystemTime {
-            self.0
-        }
-        fn event_type(&self) -> &'static str {
-            "user.registered"
-        }
-    }
-    let before = UNIX_EPOCH.checked_sub(Duration::from_secs(1)).unwrap();
-    let after = UNIX_EPOCH
+    let mut early = happened("thing.created");
+    early.at = UNIX_EPOCH.checked_sub(Duration::from_secs(1)).unwrap();
+    let mut late = happened("thing.created");
+    late.at = UNIX_EPOCH
         .checked_add(Duration::from_hours(70_389_528))
         .unwrap();
 
-    for time in [before, after] {
-        let error = user_event_message("t", &Timed(time), &json!({})).unwrap_err();
-        assert_eq!(error, EnvelopeError::Time);
+    for event in [early, late] {
+        let result = event_message("t", &event, &json!({}), None);
+        assert_eq!(result, Err(EnvelopeError::Time));
     }
-    assert_eq!(
-        EnvelopeError::Time.to_string(),
-        "the time of the event cannot be written"
-    );
-    assert_eq!(
-        EnvelopeError::InvalidType.to_string(),
-        "the event type is not valid"
-    );
+}
+
+#[test]
+fn an_event_of_exactly_the_limit_is_built_and_one_byte_more_is_refused() {
+    let event = happened("thing.created");
+    let trace = "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01";
+    let build = |length: usize| {
+        event_message(
+            "t",
+            &event,
+            &json!({"blob": "x".repeat(length)}),
+            Some(trace.to_owned()),
+        )
+    };
+    let empty = build(0).unwrap().payload.len() + trace.len();
+    let room = RECORD_MAX_BYTES - empty;
+
+    let exact = build(room).unwrap();
+
+    assert_eq!(exact.payload.len() + trace.len(), RECORD_MAX_BYTES);
+    assert!(matches!(build(room + 1), Err(EnvelopeError::TooLarge(_))));
 }

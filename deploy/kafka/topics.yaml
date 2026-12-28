@@ -1,18 +1,14 @@
-# The Kafka topics of user-service. The compose service `kafka-init` creates them on the local broker through
-# scripts/compose/kafka-init.sh: create if absent, never alter. In the cluster a Job of the
-# chart creates them in the namespace of Kafka (docs/platform.md, "Switching on Kafka"), from vilna-service.kafka in
-# deploy/chart/values.yaml, which `make platform-activation` compares with this file.
-# The format is read by a line parser: keep one `- name:` per topic and one `key: value` per line below it.
+# Topics of the service. The platform creates them (bootstrap-infrastructure); the service never does.
+# One `- name:` per topic and one `key: value` per line. Names follow KAFKA_EVENTS_TOPIC and begin with
+# the service name without `-service`. `vilna-service.kafka` replaces this file with version 0.9.0 of
+# the library chart (docs/deployment.md, "Kafka of the platform").
 topics:
-  - name: user.events.v1
+  - name: rust-service-template.events.v1
     partitions: 3
     retention.ms: 1209600000 # 14 days
-  - name: user.events.v1.retry
+  - name: rust-service-template.events.v1.retry
     partitions: 3
     retention.ms: 1209600000
-  - name: user.events.v1.dlq
+  - name: rust-service-template.events.v1.dlq
     partitions: 3
-    retention.ms: 2592000000 # 30 days: dead letters wait for redrive
-  - name: notifications
-    partitions: 1
-    retention.ms: 604800000 # 7 days: the notification-service reads it live
+    retention.ms: 2592000000 # 30 days

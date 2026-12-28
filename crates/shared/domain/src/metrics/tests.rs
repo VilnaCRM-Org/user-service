@@ -1,116 +1,98 @@
+use std::collections::BTreeSet;
+
 use super::{Counter, Gauge, Histogram, Label, Metrics as _, NoMetrics};
 
-#[test]
-fn every_metric_name_is_unique_and_prefixed() {
-    let mut names: Vec<&str> = Counter::ALL.iter().map(|counter| counter.name()).collect();
-    names.extend(Gauge::ALL.iter().map(|gauge| gauge.name()));
-    names.extend(Histogram::ALL.iter().map(|histogram| histogram.name()));
-    let count = names.len();
-    names.sort_unstable();
-    names.dedup();
-
-    assert_eq!(names.len(), count);
-    assert!(names.iter().all(|name| name.starts_with("user_service_")));
+fn names() -> Vec<&'static str> {
+    Counter::ALL
+        .iter()
+        .map(|counter| counter.name())
+        .chain(Gauge::ALL.iter().map(|gauge| gauge.name()))
+        .chain(Histogram::ALL.iter().map(|histogram| histogram.name()))
+        .collect()
 }
 
 #[test]
-fn counters_end_in_total_and_gauges_do_not() {
-    assert!(
-        Counter::ALL
-            .iter()
-            .all(|counter| counter.name().ends_with("_total"))
-    );
-    assert!(
-        Gauge::ALL
-            .iter()
-            .all(|gauge| !gauge.name().ends_with("_total"))
-    );
+fn every_metric_has_its_own_name() {
+    let unique: BTreeSet<&str> = names().into_iter().collect();
+    assert_eq!(unique.len(), names().len());
+    assert!(Counter::ALL.iter().all(|c| c.name().ends_with("_total")));
+    assert!(Gauge::ALL.iter().all(|g| !g.name().ends_with("_total")));
 }
 
 #[test]
 fn every_metric_has_a_help_text() {
-    assert!(
-        Counter::ALL
-            .iter()
-            .all(|counter| counter.help().ends_with('.'))
-    );
-    assert!(Gauge::ALL.iter().all(|gauge| gauge.help().ends_with('.')));
-    assert!(
-        Histogram::ALL
-            .iter()
-            .all(|histogram| histogram.help().ends_with('.'))
-    );
+    let helps = Counter::ALL
+        .iter()
+        .map(|counter| counter.help())
+        .chain(Gauge::ALL.iter().map(|gauge| gauge.help()))
+        .chain(Histogram::ALL.iter().map(|histogram| histogram.help()));
+    for help in helps {
+        assert!(help.ends_with('.'), "{help}");
+    }
 }
 
 #[test]
-fn labels_are_the_declared_ones() {
+fn the_names_follow_the_platform_contract() {
     assert_eq!(
-        Counter::EndpointInvocations.labels(),
-        [Label::Endpoint, Label::Operation]
+        Histogram::HttpRequestDuration.name(),
+        "http_server_request_duration_seconds"
     );
     assert_eq!(
-        Counter::EndpointOperations.labels(),
-        [Label::Endpoint, Label::Operation, Label::Status]
+        Gauge::HttpActiveRequests.name(),
+        "http_server_active_requests"
     );
+    for name in names() {
+        assert!(
+            ["http_server_", "outbox_", "consumer_"]
+                .iter()
+                .any(|prefix| name.starts_with(prefix)),
+            "{name}"
+        );
+    }
+}
+
+#[test]
+fn the_http_series_carry_the_platform_labels() {
+    let route_labels: Vec<&str> = Histogram::HttpRequestDuration
+        .labels()
+        .iter()
+        .map(|label| label.name())
+        .collect();
     assert_eq!(
-        Counter::EventSubscriberFailures.labels(),
-        [Label::Subscriber]
+        route_labels,
+        [
+            "http_request_method",
+            "http_route",
+            "http_response_status_code"
+        ]
     );
+    assert_eq!(Gauge::HttpActiveRequests.labels(), [Label::Method]);
+}
+
+#[test]
+fn the_other_series_carry_only_their_own_labels() {
     assert_eq!(Counter::OutboxPublishFailures.labels(), [Label::Reason]);
-    assert_eq!(Counter::UsersRegistered.labels(), []);
-    assert_eq!(Counter::UsersUpdated.labels(), []);
-    assert_eq!(Counter::PasswordResetRequests.labels(), []);
-    assert_eq!(Counter::ClientAddressFallbacks.labels(), []);
-    assert_eq!(Counter::AccountLockouts.labels(), []);
-    assert_eq!(Counter::RateLimitRejections.labels(), [Label::Limiter]);
-    assert_eq!(Counter::RateLimitStoreFailures.labels(), []);
     assert_eq!(Counter::ConsumerMessagesConsumed.labels(), [Label::Topic]);
     assert_eq!(Counter::ConsumerMessagesFailed.labels(), [Label::Topic]);
-    assert_eq!(
-        Histogram::HttpRequestDuration.labels(),
-        [Label::Endpoint, Label::Operation, Label::Status]
+    assert!(
+        Gauge::ALL[1..]
+            .iter()
+            .all(|gauge| gauge.labels().is_empty())
     );
+    assert_eq!(Label::Reason.name(), "reason");
+    assert_eq!(Label::Topic.name(), "topic");
 }
 
 #[test]
-fn histogram_buckets_ascend() {
+fn the_buckets_ascend() {
     assert!(Histogram::BUCKETS.windows(2).all(|pair| pair[0] < pair[1]));
 }
 
 #[test]
-fn label_names_are_lower_case_words() {
-    let names: Vec<_> = [
-        Label::Endpoint,
-        Label::Operation,
-        Label::Status,
-        Label::Subscriber,
-        Label::Reason,
-        Label::Topic,
-        Label::Limiter,
-    ]
-    .iter()
-    .map(|label| label.name())
-    .collect();
-
-    assert_eq!(
-        names,
-        [
-            "endpoint",
-            "operation",
-            "status",
-            "subscriber",
-            "reason",
-            "topic",
-            "limiter"
-        ]
-    );
-}
-
-#[test]
-fn the_null_recorder_accepts_everything() {
+fn the_default_recorder_accepts_everything() {
     let metrics = NoMetrics;
-
-    metrics.increment(Counter::UsersRegistered, &[]);
+    metrics.increment(Counter::OutboxPublishFailures, &[]);
     metrics.set(Gauge::OutboxPending, 1.0);
-    metrics.observe(Histogram::HttpRequestDuration, &[], 0.1);
+    metrics.add(Gauge::HttpActiveRequests, &[], 1.0);
+    metrics.observe(Histogram::HttpRequestDuration, &[], 1.0);
 }

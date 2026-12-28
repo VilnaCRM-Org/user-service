@@ -11,16 +11,9 @@ pub mod bootstrap;
 pub mod cli;
 pub mod command;
 pub mod config;
-pub mod consumers;
 pub mod graphql;
 pub mod http;
-pub mod key_guard;
-pub mod oauth_deletion;
-pub mod oauth_resource_owner;
-pub mod oauth_revocation;
 pub mod openapi;
-pub mod service_tokens;
-pub mod social_reset;
 pub mod telemetry;
 
 /// Runs the service command line and maps the outcome to a process exit status.

@@ -23,8 +23,7 @@ pub async fn not_found() -> Problem {
     expect(clippy::unused_async, reason = "axum handlers must be async")
 )]
 pub async fn method_not_allowed() -> Problem {
-    Problem::titled(StatusCode::METHOD_NOT_ALLOWED, "Method Not Allowed")
-        .with_detail("The requested HTTP method is not allowed on this resource.")
+    Problem::new(StatusCode::METHOD_NOT_ALLOWED)
 }
 
 /// The 500 problem for `CatchPanicLayer::custom`; the panic message is logged, never returned.

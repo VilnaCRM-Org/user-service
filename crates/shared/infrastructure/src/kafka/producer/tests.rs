@@ -2,6 +2,7 @@
 
 use krafka::error::ErrorCode;
 use krafka::testing::{ApiKey, Control};
+use shared_domain::port::messaging::BrokerHealth as _;
 
 use super::*;
 use crate::kafka::tests::{Broker, TOPIC, bounded_test, settings};
@@ -33,7 +34,7 @@ async fn a_record_is_written_with_its_key_value_and_headers() {
         Some(br#"{"id":"1"}"#.as_slice())
     );
     assert_eq!(
-        records[0].header_str("x-event-type"),
+        records[0].headers.get_str("x-event-type"),
         Some("user.registered")
     );
     drop(publisher);
@@ -140,4 +141,20 @@ async fn the_producer_is_idempotent_acknowledged_by_all_and_bounded_by_the_reque
     ] {
         assert!(text.contains(setting), "{setting} is missing from {text}");
     }
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_acknowledged_record_shows_that_the_broker_answers() {
+    let broker = Broker::start(&[TOPIC]);
+    let state = Arc::new(BrokerState::new(Duration::from_secs(60)));
+    let publisher = KrafkaPublisher::on(broker.connector()).noting(Arc::clone(&state));
+    let before = state.check();
+
+    bounded_test(publisher.publish(record(None, "{}")))
+        .await
+        .unwrap();
+    drop(publisher);
+
+    assert_eq!(before, Err(MessagingError::Unavailable));
+    assert_eq!(state.check(), Ok(()));
 }

@@ -1,14 +1,14 @@
 name: Scheduled verification
 
 # The nightly and the weekly run report failures separately (nightly-alert.yml reads this title).
-run-name: ${{ github.event.schedule == '30 22 * * *' && 'Nightly verification' || github.event.schedule && 'Weekly verification' || 'Manual verification' }}
+run-name: ${{ github.event.schedule == '0 20 * * *' && 'Nightly verification' || github.event.schedule && 'Weekly verification' || 'Manual verification' }}
 
 on:
   schedule:
-    # Weekly: everything except the mutation and Bats suites.
+    # Weekly: the clean clone, the security gates, code scanning and the development container.
     - cron: '23 4 * * 1'
-    # Nightly: a rotating part of the mutation suite and the Bats suite; what passed on the same commit is left out.
-    - cron: '30 22 * * *'
+    # Nightly: the mutation and Bats suites, when main changed since they last passed.
+    - cron: '0 20 * * *'
   workflow_dispatch:
 
 permissions:
@@ -35,7 +35,7 @@ defaults:
 jobs:
   clean-bootstrap-ci:
     name: Clean bootstrap and make ci
-    if: ${{ github.event.schedule != '30 22 * * *' }}
+    if: ${{ github.event.schedule != '0 20 * * *' }}
     runs-on: ubuntu-24.04
     # The one documented exception to the 45-minute limit: a cold build of the whole path (NFR39).
     timeout-minutes: 75
@@ -165,25 +165,22 @@ jobs:
       contents: read
       actions: read
     outputs:
-      bats: ${{ steps.plan.outputs.bats }}
-      passed: ${{ steps.plan.outputs.passed }}
+      needed: ${{ steps.plan.outputs.needed }}
     steps:
       - name: Check out the repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-
-      - name: Look for what already passed on this commit
+      - name: Look for an earlier green run of this commit
         id: plan
         env:
           GH_TOKEN: ${{ github.token }}
         run: scripts/ci/nightly-plan.sh >> "$GITHUB_OUTPUT"
 
-  # The whole scope cannot be mutated in one run: mutation-plan.sh splits it into parts of at most 30 mutants and
-  # picks 24 of them by the night, so consecutive nights cover the scope in rounds. Parts that passed on this commit are left out.
   mutation-plan:
     name: Mutation plan
     needs: nightly-plan
+    if: ${{ needs.nightly-plan.outputs.needed == 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     outputs:
@@ -197,13 +194,13 @@ jobs:
           persist-credentials: false
 
       - name: Set up Rust
-        uses: actions-rust-lang/setup-rust-toolchain@a188e68d0fd2bd36ad51dccb2b07ba6e75105f30 # v2.0.1
+        uses: actions-rust-lang/setup-rust-toolchain@3f76200202540b8520e0c156f4476e06c333d410 # v2.0.2
         with:
           cache-shared-key: mutation-in-place
           cache-save-if: false
 
       - name: Install cargo-mutants
-        uses: taiki-e/install-action@cfdb7ed4ccc7c7dce37759eae89dc5674b469b39 # v2.90.3
+        uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b # v2.91.7
         with:
           tool: cargo-mutants@27.1.0
           fallback: none
@@ -213,7 +210,6 @@ jobs:
         env:
           EVENT_NAME: ${{ github.event_name }}
           BASE_REF: ${{ github.base_ref }}
-          PASSED_PARTS: ${{ needs.nightly-plan.outputs.passed }}
         run: |
           mkdir -p target
           scripts/ci/mutation-plan.sh 2> >(tee target/mutation-plan.log >&2) >> "$GITHUB_OUTPUT"
@@ -236,8 +232,6 @@ jobs:
     timeout-minutes: 45
     strategy:
       fail-fast: false
-      # Up to 24 shards a run, 8 at a time, so that the run does not take every runner.
-      max-parallel: 8
       matrix:
         include: ${{ fromJSON(needs.mutation-plan.outputs.shards) }}
     steps:
@@ -256,19 +250,19 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Set up Rust
-        uses: actions-rust-lang/setup-rust-toolchain@a188e68d0fd2bd36ad51dccb2b07ba6e75105f30 # v2.0.1
+        uses: actions-rust-lang/setup-rust-toolchain@3f76200202540b8520e0c156f4476e06c333d410 # v2.0.2
         with:
           cache-shared-key: mutation-in-place
           cache-save-if: ${{ github.ref == 'refs/heads/main' && matrix.index == 1 }}
 
       - name: Install the cargo tools
-        uses: taiki-e/install-action@cfdb7ed4ccc7c7dce37759eae89dc5674b469b39 # v2.90.3
+        uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b # v2.91.7
         with:
           tool: cargo-mutants@27.1.0,cargo-nextest@0.9.151
           fallback: none
 
       - name: Install sqlx-cli
-        uses: taiki-e/install-action@cfdb7ed4ccc7c7dce37759eae89dc5674b469b39 # v2.90.3
+        uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b # v2.91.7
         with:
           tool: sqlx-cli@0.9.0
           fallback: cargo-binstall
@@ -320,7 +314,7 @@ jobs:
   mutation-tests:
     name: Mutation tests
     needs: [nightly-plan, mutation-plan, mutation-shard]
-    if: ${{ always() && needs.nightly-plan.result != 'skipped' }}
+    if: ${{ always() && needs.nightly-plan.outputs.needed == 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -358,14 +352,12 @@ jobs:
 
   security-gates:
     name: Security gates
-    if: ${{ github.event.schedule != '30 22 * * *' }}
+    if: ${{ github.event.schedule != '0 20 * * *' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
       APP_IMAGE: service-under-test:prod
       BUILD_IMAGE: '0'
-    outputs:
-      image-findings: ${{ steps.findings.outputs.findings }}
     steps:
       - name: Check out the full history
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -374,12 +366,12 @@ jobs:
           persist-credentials: false
 
       - name: Set up Rust
-        uses: actions-rust-lang/setup-rust-toolchain@a188e68d0fd2bd36ad51dccb2b07ba6e75105f30 # v2.0.1
+        uses: actions-rust-lang/setup-rust-toolchain@3f76200202540b8520e0c156f4476e06c333d410 # v2.0.2
         with:
           cache: false
 
       - name: Install cargo-deny
-        uses: taiki-e/install-action@cfdb7ed4ccc7c7dce37759eae89dc5674b469b39 # v2.90.3
+        uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b # v2.91.7
         with:
           tool: cargo-deny@0.20.2
           fallback: none
@@ -388,7 +380,6 @@ jobs:
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
       - name: Build the production image
-        id: build
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
@@ -404,18 +395,11 @@ jobs:
           mkdir -p target
           make secrets-scan check-security 2>&1 | tee target/security-policy.log
 
-      # A failed secrets or dependency check does not leave the image unscanned; the job stays failed.
       - name: Scan the production image
         id: image
-        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: |
           mkdir -p target
           make image-scan 2>&1 | tee target/image-scan.log
-
-      - name: Decide whether the image scan has findings
-        id: findings
-        if: ${{ failure() && steps.image.outcome == 'failure' }}
-        run: python3 scripts/service/image-findings-issue.py detect target/image-scan.log >> "$GITHUB_OUTPUT"
 
       - name: Summarize the failure
         if: ${{ failure() }}
@@ -423,48 +407,25 @@ jobs:
           POLICY_OUTCOME: ${{ steps.policy.outcome }}
           IMAGE_OUTCOME: ${{ steps.image.outcome }}
         run: |
-          report() {
-            echo "### Failed: \`$1\`"
-            echo "\`\`\`text"
-            if [ -n "$2" ] && [ -f "$2" ]; then tail -n 40 "$2"; else echo 'no output captured'; fi
-            echo "\`\`\`"
-          }
+          target='the steps before make secrets-scan'
+          log=''
+          if [ "$POLICY_OUTCOME" = failure ]; then
+            target='make secrets-scan check-security'
+            log=target/security-policy.log
+          elif [ "$IMAGE_OUTCOME" = failure ]; then
+            target='make image-scan'
+            log=target/image-scan.log
+          fi
           {
-            if [ "$POLICY_OUTCOME" = failure ]; then
-              report 'make secrets-scan check-security' target/security-policy.log
-            fi
-            if [ "$IMAGE_OUTCOME" = failure ]; then
-              report 'make image-scan' target/image-scan.log
-            fi
-            if [ "$POLICY_OUTCOME" != failure ] && [ "$IMAGE_OUTCOME" != failure ]; then
-              report 'the steps before make secrets-scan' ''
-            fi
+            echo "### Failed: \`${target}\`"
+            echo "\`\`\`text"
+            if [ -n "$log" ] && [ -f "$log" ]; then tail -n 40 "$log"; else echo 'no output captured'; fi
+            echo "\`\`\`"
           } >> "$GITHUB_STEP_SUMMARY"
-
-  image-findings-issue:
-    name: Image findings issue
-    needs: security-gates
-    if: ${{ failure() && github.ref == 'refs/heads/main' && needs.security-gates.outputs.image-findings == 'true' }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    permissions:
-      contents: read
-      issues: write
-    steps:
-      - name: Check out the repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Open or update the findings issue
-        env:
-          GH_TOKEN: ${{ github.token }}
-          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-        run: python3 scripts/service/image-findings-issue.py report
 
   code-scanning:
     name: Code scanning (${{ matrix.language }})
-    if: ${{ github.event.schedule != '30 22 * * *' }}
+    if: ${{ github.event.schedule != '0 20 * * *' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
@@ -511,27 +472,27 @@ jobs:
 
       - name: Initialise CodeQL
         if: ${{ steps.publish.outputs.publish == 'true' }}
-        uses: github/codeql-action/init@33d7b85da1a04171e211befe2c739303b9a4c066 # v4.39.3
+        uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         with:
           languages: ${{ matrix.language }}
           build-mode: none
 
       - name: Analyse with CodeQL
         if: ${{ steps.publish.outputs.publish == 'true' }}
-        uses: github/codeql-action/analyze@33d7b85da1a04171e211befe2c739303b9a4c066 # v4.39.3
+        uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         with:
           category: /language:${{ matrix.language }}
 
       - name: Set up Rust
         if: ${{ steps.publish.outputs.publish == 'true' && matrix.language == 'rust' }}
-        uses: actions-rust-lang/setup-rust-toolchain@a188e68d0fd2bd36ad51dccb2b07ba6e75105f30 # v2.0.1
+        uses: actions-rust-lang/setup-rust-toolchain@3f76200202540b8520e0c156f4476e06c333d410 # v2.0.2
         with:
           cache-shared-key: check
           cache-save-if: false
 
       - name: Install clippy-sarif
         if: ${{ steps.publish.outputs.publish == 'true' && matrix.language == 'rust' }}
-        uses: taiki-e/install-action@cfdb7ed4ccc7c7dce37759eae89dc5674b469b39 # v2.90.3
+        uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b # v2.91.7
         with:
           tool: clippy-sarif@0.8.0
           fallback: cargo-binstall
@@ -545,7 +506,7 @@ jobs:
 
       - name: Upload the static-analysis findings
         if: ${{ steps.publish.outputs.publish == 'true' && matrix.language == 'rust' && !cancelled() }}
-        uses: github/codeql-action/upload-sarif@33d7b85da1a04171e211befe2c739303b9a4c066 # v4.39.3
+        uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         with:
           sarif_file: target/sarif/clippy.sarif
           category: clippy
@@ -571,7 +532,7 @@ jobs:
 
   devcontainer-build:
     name: Development container build
-    if: ${{ github.event.schedule != '30 22 * * *' }}
+    if: ${{ github.event.schedule != '0 20 * * *' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -647,229 +608,27 @@ jobs:
             echo "\`\`\`"
           } >> "$GITHUB_STEP_SUMMARY"
 
-  integration-tests-pooler:
-    name: Integration tests through the pooler
-    if: ${{ github.event.schedule != '30 22 * * *' }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    steps:
-      - name: Check out the repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Set up Rust
-        uses: actions-rust-lang/setup-rust-toolchain@a188e68d0fd2bd36ad51dccb2b07ba6e75105f30 # v2.0.1
-        with:
-          cache-shared-key: tests
-          cache-save-if: false
-
-      - name: Install the cargo tools
-        uses: taiki-e/install-action@cfdb7ed4ccc7c7dce37759eae89dc5674b469b39 # v2.90.3
-        with:
-          tool: cargo-nextest@0.9.151
-          fallback: none
-
-      - name: Install sqlx-cli
-        uses: taiki-e/install-action@cfdb7ed4ccc7c7dce37759eae89dc5674b469b39 # v2.90.3
-        with:
-          tool: sqlx-cli@0.9.0
-          fallback: cargo-binstall
-
-      - name: Run the integration tests through PgBouncer
-        id: pooler
-        run: |
-          mkdir -p target
-          make integration-tests-pooler 2>&1 | tee target/integration-tests-pooler.log
-
-      - name: Show the container logs
-        if: ${{ failure() }}
-        run: docker compose --profile pooler logs --no-color
-
-      - name: Summarize the failure
-        if: ${{ failure() }}
-        run: |
-          {
-            echo "### Failed: \`make integration-tests-pooler\`"
-            echo "\`\`\`text"
-            if [ -f target/integration-tests-pooler.log ]; then tail -n 40 target/integration-tests-pooler.log; else echo 'no output captured'; fi
-            echo "\`\`\`"
-          } >> "$GITHUB_STEP_SUMMARY"
-
-  image-runtime-test:
-    name: Production image runtime
-    if: ${{ github.event.schedule != '30 22 * * *' }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    env:
-      APP_IMAGE: service-under-test:prod
-      BUILD_IMAGE: '0'
-    steps:
-      - name: Check out the repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
-
-      - name: Build the production image
-        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
-        with:
-          context: .
-          target: prod
-          load: true
-          tags: ${{ env.APP_IMAGE }}
-          cache-from: type=gha,scope=prod-image
-          cache-to: ${{ github.ref == 'refs/heads/main' && 'type=gha,scope=prod-image,mode=max' || '' }}
-
-      # Hardening of the image (uid, read-only root, no shell, no compiler, no setuid), the health checks, and the web
-      # listener answering healthy in the isolated compose environment.
-      - name: Prove the hardening and the health of the image
-        id: runtime
-        run: |
-          mkdir -p target
-          make image-runtime-test 2>&1 | tee target/image-runtime-test.log
-
-      - name: Summarize the failure
-        if: ${{ failure() }}
-        run: |
-          {
-            echo "### Failed: \`make image-runtime-test\`"
-            echo "\`\`\`text"
-            if [ -f target/image-runtime-test.log ]; then tail -n 40 target/image-runtime-test.log; else echo 'no output captured'; fi
-            echo "\`\`\`"
-          } >> "$GITHUB_STEP_SUMMARY"
-
-  database-isolation:
-    name: Database isolation
-    if: ${{ github.event.schedule != '30 22 * * *' }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    steps:
-      - name: Check out the repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Prove that the application login opens its own database only
-        id: isolation
-        run: |
-          mkdir -p target
-          make check-database-isolation 2>&1 | tee target/check-database-isolation.log
-
-      - name: Show the container logs
-        if: ${{ failure() }}
-        run: docker compose logs --no-color database
-
-      - name: Summarize the failure
-        if: ${{ failure() }}
-        run: |
-          {
-            echo "### Failed: \`make check-database-isolation\`"
-            echo "\`\`\`text"
-            if [ -f target/check-database-isolation.log ]; then tail -n 40 target/check-database-isolation.log; else echo 'no output captured'; fi
-            echo "\`\`\`"
-          } >> "$GITHUB_STEP_SUMMARY"
-
-  restart-load-test:
-    name: Restart under load
-    if: ${{ github.event.schedule != '30 22 * * *' }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    env:
-      APP_IMAGE: service-under-test:prod
-      BUILD_IMAGE: '0'
-    steps:
-      - name: Check out the repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
-
-      - name: Build the production image
-        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
-        with:
-          context: .
-          target: prod
-          load: true
-          tags: ${{ env.APP_IMAGE }}
-          cache-from: type=gha,scope=prod-image
-          cache-to: ${{ github.ref == 'refs/heads/main' && 'type=gha,scope=prod-image,mode=max' || '' }}
-
-      - name: Restart the service under load
-        id: restart
-        run: |
-          mkdir -p target
-          make restart-load-test 2>&1 | tee target/restart-load-test.log
-
-      - name: Upload the load-test results
-        if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: restart-load-test-results
-          path: tests/Load/results/
-          if-no-files-found: ignore
-          retention-days: 14
-
-      - name: Summarize the failure
-        if: ${{ failure() }}
-        run: |
-          {
-            echo "### Failed: \`make restart-load-test\`"
-            echo "\`\`\`text"
-            if [ -f target/restart-load-test.log ]; then tail -n 40 target/restart-load-test.log; else echo 'no output captured'; fi
-            echo "\`\`\`"
-          } >> "$GITHUB_STEP_SUMMARY"
-
   bats-group:
-    name: "Bats: ${{ matrix.group }}${{ matrix.part && format(' ({0})', matrix.part) || '' }}"
+    name: 'Bats: ${{ matrix.group }}'
     needs: nightly-plan
-    if: ${{ needs.nightly-plan.outputs.bats == 'true' }}
+    if: ${{ needs.nightly-plan.outputs.needed == 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
         include:
-          - group: surface
-            target: dev
-          - group: quality
-            target: none
-          # The tests group builds and runs the test targets several times over, which one job cannot do in 30 minutes, so
-          # its cases are split by name. The filters cover every case of the group.
-          - group: tests
-            target: none
-            part: 1/4
-            filter: '^(setup-test-db|the.test|G11:)'
-          - group: tests
-            target: none
-            part: 2/4
-            filter: '^(G12|G11,|a.failing.randomised)'
-          - group: tests
-            target: none
-            part: 3/4
-            filter: '^G13'
-          - group: tests
-            target: none
-            part: 4/4
-            filter: '^(G14|G15|G30)'
-          - group: contracts
-            target: prod
-          - group: load
-            target: prod
-          - group: repository
-            target: none
+          - { group: surface, image: dev }
+          - { group: quality, image: none }
+          - { group: tests, image: none }
+          - { group: contracts, image: prod }
+          - { group: load, image: prod }
+          - { group: repository, image: none }
     env:
       GROUP: ${{ matrix.group }}
-      FILTER: ${{ matrix.filter || '' }}
       APP_IMAGE: service-under-test:prod
       DEV_IMAGE: service-under-test:dev
       BUILD_IMAGE: '0'
-      # Without it the negative test of the mutation gate (G15, tests group) is skipped.
-      RUN_MUTATION_TESTS: '1'
       # The G15 test of the tests group runs cargo-mutants in the checkout, whose target/ the Rust cache restores.
       MUTANTS_IN_PLACE: '1'
     steps:
@@ -877,24 +636,24 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
-      - uses: actions-rust-lang/setup-rust-toolchain@a188e68d0fd2bd36ad51dccb2b07ba6e75105f30 # v2.0.1 # zizmor: ignore[cache-poisoning] images are loaded locally, never pushed
+      - uses: actions-rust-lang/setup-rust-toolchain@3f76200202540b8520e0c156f4476e06c333d410 # v2.0.2 # zizmor: ignore[cache-poisoning] images are loaded locally, never pushed
         with:
           # The tests group has a key of its own since its G15 test builds in place: rust-cache saves nothing on an
           # exact key hit, and the entry of the old key holds no build of that selection.
           cache-shared-key: ${{ matrix.group == 'tests' && 'bats-tests-in-place' || format('bats-{0}', matrix.group) }}
           cache-save-if: ${{ github.ref == 'refs/heads/main' }}
-      - uses: taiki-e/install-action@cfdb7ed4ccc7c7dce37759eae89dc5674b469b39 # v2.90.3
+      - uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b # v2.91.7
         with:
           tool: cargo-nextest@0.9.151,cargo-llvm-cov@0.9.1,cargo-mutants@27.1.0,cargo-deny@0.20.2,cargo-shear@1.14.0,cargo-hack@0.6.46,taplo@0.10.0,typos@1.52.0,zizmor@1.32.0
           fallback: none
-      - uses: taiki-e/install-action@cfdb7ed4ccc7c7dce37759eae89dc5674b469b39 # v2.90.3
+      - uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b # v2.91.7
         with:
           tool: sqlx-cli@0.9.0,clippy-sarif@0.8.0,cocogitto@7.0.0
           fallback: cargo-binstall
       - run: scripts/install-bats.sh
-      - if: ${{ matrix.target == 'prod' }}
+      - if: ${{ matrix.image == 'prod' }}
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
-      - if: ${{ matrix.target == 'prod' }}
+      - if: ${{ matrix.image == 'prod' }}
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
@@ -903,9 +662,9 @@ jobs:
           tags: ${{ env.APP_IMAGE }}
           cache-from: type=gha,scope=prod-image
           cache-to: ${{ github.ref == 'refs/heads/main' && 'type=gha,scope=prod-image,mode=max' || '' }}
-      - if: ${{ matrix.target == 'dev' }}
+      - if: ${{ matrix.image == 'dev' }}
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
-      - if: ${{ matrix.target == 'dev' }}
+      - if: ${{ matrix.image == 'dev' }}
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
@@ -916,17 +675,14 @@ jobs:
           cache-to: ${{ github.ref == 'refs/heads/main' && 'type=gha,scope=dev-image,mode=max' || '' }}
           secrets: |
             github_token=${{ github.token }}
-      - run: |
-          args="--filter-tags $GROUP"
-          if [ -n "$FILTER" ]; then args="$args --filter \"$FILTER\""; fi
-          make bats BATS_ARGS="$args"
+      - run: make bats BATS_ARGS="--filter-tags $GROUP"
       - if: ${{ failure() }}
         run: docker compose logs --no-color
 
   bats:
     name: Makefile tests (Bats)
     needs: [nightly-plan, bats-group]
-    if: ${{ always() && needs.nightly-plan.result != 'skipped' && needs.nightly-plan.outputs.bats != 'false' }}
+    if: ${{ always() && needs.nightly-plan.outputs.needed == 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:

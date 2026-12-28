@@ -1,20 +1,33 @@
-//! The in-process metric registry and its Prometheus text exposition.
+//! The in-process metric registry and its Prometheus text exposition (version 0.0.4).
 
 use std::collections::BTreeMap;
+use std::fmt::Write as _;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use shared_domain::{Counter, Gauge, Histogram, Label, Metrics};
 
-/// Value that replaces a label value once its counter holds [`MAX_SERIES`] series: a label that
-/// takes user-controlled values cannot grow the registry without bound.
+/// Value that replaces every label value once a metric holds [`MAX_SERIES`] series: a label that
+/// takes values of a caller cannot grow the registry without bound.
 pub const OVERFLOW_VALUE: &str = "other";
 
-/// Most series one counter or histogram holds.
+/// Most series one metric holds.
 pub const MAX_SERIES: usize = 256;
+
+/// Name of the gauge that tells which build is running.
+const BUILD_INFO: &str = "service_build_info";
 
 type Series = Vec<String>;
 
 const BUCKETS: usize = Histogram::BUCKETS.len();
+
+/// Version and revision of the running build.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct BuildInfo {
+    /// Release version.
+    pub version: String,
+    /// Source revision.
+    pub revision: String,
+}
 
 /// What one series of a histogram has seen: the observations per bucket (not cumulative), their
 /// number and their sum.
@@ -27,8 +40,8 @@ struct Observed {
 
 impl Observed {
     fn add(&mut self, value: f64) {
-        let first = Histogram::BUCKETS.iter().zip(self.buckets.iter_mut());
-        if let Some((_bound, count)) = first.into_iter().find(|(bound, _count)| value <= **bound) {
+        let mut slots = Histogram::BUCKETS.iter().zip(self.buckets.iter_mut());
+        if let Some((_bound, count)) = slots.find(|(bound, _count)| value <= **bound) {
             *count = count.saturating_add(1);
         }
         self.count = self.count.saturating_add(1);
@@ -39,84 +52,124 @@ impl Observed {
 #[derive(Debug, Default, Clone)]
 struct Registry {
     counters: BTreeMap<Counter, BTreeMap<Series, u64>>,
-    gauges: BTreeMap<Gauge, f64>,
+    gauges: BTreeMap<Gauge, BTreeMap<Series, f64>>,
     histograms: BTreeMap<Histogram, BTreeMap<Series, Observed>>,
 }
 
-/// Counters and gauges of the catalogue, rendered as Prometheus text.
+/// The metrics of the catalogue, rendered as Prometheus text.
+///
+/// A gauge has no sample until it is first recorded, so a process that does not run a component
+/// exposes no misleading zero for it.
 #[derive(Debug, Default)]
 pub struct PrometheusMetrics {
+    build: BuildInfo,
     registry: Mutex<Registry>,
 }
 
 impl PrometheusMetrics {
-    /// An empty registry: every counter without labels reads 0, every gauge reads 0.
+    /// An empty registry of the build `build`.
     #[must_use]
-    pub fn new() -> Self {
-        Self::default()
+    pub fn new(build: BuildInfo) -> Self {
+        Self {
+            build,
+            registry: Mutex::default(),
+        }
     }
 
     fn registry(&self) -> MutexGuard<'_, Registry> {
         self.registry.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Exports the series of `counter` with `labels` at 0 from now on. An alert on the increase of
-    /// a counter cannot see the first event of a series that appears with it.
-    pub fn declare(&self, counter: Counter, labels: &[(Label, &str)]) {
-        self.registry()
-            .counters
-            .entry(counter)
-            .or_default()
-            .entry(series_of(counter.labels(), labels))
-            .or_insert(0);
-    }
-
-    /// The Prometheus text exposition (version 0.0.4) of every metric of the catalogue.
+    /// The text exposition of the build information and of every metric of the catalogue.
     #[must_use]
     pub fn render(&self) -> String {
         let snapshot = self.registry().clone();
-        let counters = Counter::ALL
-            .into_iter()
-            .map(|counter| render_counter(counter, snapshot.counters.get(&counter)));
-        let gauges = Gauge::ALL.into_iter().map(|gauge| {
-            let value = snapshot.gauges.get(&gauge).copied().unwrap_or_default();
+        let build = render_build_info(&self.build);
+        let counters = Counter::ALL.into_iter().map(|counter| {
+            let samples = snapshot.counters.get(&counter).into_iter().flatten();
+            let lines = samples.map(|(series, count)| {
+                let labels = label_set(counter.labels(), series, None);
+                sample(counter.name(), &labels, count)
+            });
             [
-                header(gauge.name(), gauge.help(), "gauge"),
-                sample(gauge.name(), "", &value.to_string()),
+                header(counter.name(), counter.help(), "counter"),
+                lines.collect(),
             ]
             .concat()
         });
-        let histograms = Histogram::ALL
-            .into_iter()
-            .map(|histogram| render_histogram(histogram, snapshot.histograms.get(&histogram)));
-        counters.chain(gauges).chain(histograms).collect()
+        let gauges = Gauge::ALL.into_iter().map(|gauge| {
+            let samples = snapshot.gauges.get(&gauge).into_iter().flatten();
+            let lines = samples.map(|(series, value)| {
+                let labels = label_set(gauge.labels(), series, None);
+                sample(gauge.name(), &labels, value)
+            });
+            [header(gauge.name(), gauge.help(), "gauge"), lines.collect()].concat()
+        });
+        let histograms = Histogram::ALL.into_iter().map(|histogram| {
+            let samples = snapshot.histograms.get(&histogram).into_iter().flatten();
+            let lines =
+                samples.map(|(series, observed)| render_observed(histogram, series, observed));
+            [
+                header(histogram.name(), histogram.help(), "histogram"),
+                lines.collect(),
+            ]
+            .concat()
+        });
+        std::iter::once(build)
+            .chain(counters)
+            .chain(gauges)
+            .chain(histograms)
+            .collect()
     }
 }
 
 impl Registry {
-    /// Adds one to `series` of `counter`, or to the overflow series when the counter is full.
-    fn count(&mut self, counter: Counter, mut series: Series) {
-        let counts = self.counters.entry(counter).or_default();
-        if !counts.contains_key(&series) && counts.len() >= MAX_SERIES {
-            series = vec![OVERFLOW_VALUE.to_owned(); counter.labels().len()];
-        }
-        let count = counts.entry(series).or_default();
+    fn count(&mut self, counter: Counter, labels: &[(Label, &str)]) {
+        let series = self.counters.entry(counter).or_default();
+        let count = slot(series, counter.labels(), labels);
         *count = count.saturating_add(1);
-    }
-
-    /// Adds `value` to `series` of `histogram`, or to the overflow series when it is full.
-    fn observe(&mut self, histogram: Histogram, mut series: Series, value: f64) {
-        let observed = self.histograms.entry(histogram).or_default();
-        if !observed.contains_key(&series) && observed.len() >= MAX_SERIES {
-            series = vec![OVERFLOW_VALUE.to_owned(); histogram.labels().len()];
-        }
-        observed.entry(series).or_default().add(value);
     }
 }
 
-/// The values of `wanted`, in its order, read from `labels`; a label that is not given is empty.
-fn series_of(wanted: &[Label], labels: &[(Label, &str)]) -> Series {
-    wanted
+impl Metrics for PrometheusMetrics {
+    fn increment(&self, counter: Counter, labels: &[(Label, &str)]) {
+        self.registry().count(counter, labels);
+    }
+
+    fn set(&self, gauge: Gauge, value: f64) {
+        *slot(
+            self.registry().gauges.entry(gauge).or_default(),
+            gauge.labels(),
+            &[],
+        ) = value;
+    }
+
+    fn add(&self, gauge: Gauge, labels: &[(Label, &str)], delta: f64) {
+        *slot(
+            self.registry().gauges.entry(gauge).or_default(),
+            gauge.labels(),
+            labels,
+        ) += delta;
+    }
+
+    fn observe(&self, histogram: Histogram, labels: &[(Label, &str)], value: f64) {
+        slot(
+            self.registry().histograms.entry(histogram).or_default(),
+            histogram.labels(),
+            labels,
+        )
+        .add(value);
+    }
+}
+
+/// The value of the series that `labels` names, or of the overflow series when the metric is full.
+/// The series is keyed by the values of `wanted` in its order; a label that is not given is empty.
+fn slot<'map, V: Default>(
+    map: &'map mut BTreeMap<Series, V>,
+    wanted: &[Label],
+    labels: &[(Label, &str)],
+) -> &'map mut V {
+    let mut series: Series = wanted
         .iter()
         .map(|wanted| {
             labels
@@ -124,52 +177,25 @@ fn series_of(wanted: &[Label], labels: &[(Label, &str)]) -> Series {
                 .find(|(label, _value)| label == wanted)
                 .map_or_else(String::new, |(_label, value)| (*value).to_owned())
         })
-        .collect()
-}
-
-impl Metrics for PrometheusMetrics {
-    fn increment(&self, counter: Counter, labels: &[(Label, &str)]) {
-        self.registry()
-            .count(counter, series_of(counter.labels(), labels));
-    }
-
-    fn observe(&self, histogram: Histogram, labels: &[(Label, &str)], value: f64) {
-        self.registry()
-            .observe(histogram, series_of(histogram.labels(), labels), value);
-    }
-
-    fn set(&self, gauge: Gauge, value: f64) {
-        self.registry().gauges.insert(gauge, value);
-    }
-}
-
-fn render_counter(counter: Counter, counts: Option<&BTreeMap<Series, u64>>) -> String {
-    let head = header(counter.name(), counter.help(), "counter");
-    let Some(counts) = counts else {
-        return if counter.labels().is_empty() {
-            [head, sample(counter.name(), "", "0")].concat()
-        } else {
-            head
-        };
-    };
-    let samples: String = counts
-        .iter()
-        .map(|(series, count)| {
-            let labels = label_set(counter.labels(), series);
-            sample(counter.name(), &labels, &count.to_string())
-        })
         .collect();
-    [head, samples].concat()
+    if !map.contains_key(&series) && map.len() >= MAX_SERIES {
+        series = vec![OVERFLOW_VALUE.to_owned(); wanted.len()];
+    }
+    map.entry(series).or_default()
 }
 
-fn render_histogram(histogram: Histogram, series: Option<&BTreeMap<Series, Observed>>) -> String {
-    let head = header(histogram.name(), histogram.help(), "histogram");
-    let samples: String = series
-        .into_iter()
-        .flatten()
-        .map(|(values, observed)| render_observed(histogram, values, observed))
-        .collect();
-    [head, samples].concat()
+fn render_build_info(build: &BuildInfo) -> String {
+    let labels = format!(
+        "{{version=\"{}\",revision=\"{}\"}}",
+        escape(&build.version),
+        escape(&build.revision)
+    );
+    let help = "Version and revision of the running build.";
+    [
+        header(BUILD_INFO, help, "gauge"),
+        sample(BUILD_INFO, &labels, &1),
+    ]
+    .concat()
 }
 
 /// The `_bucket` lines (cumulative, ending in `+Inf`), the `_sum` and the `_count` of one series.
@@ -180,22 +206,15 @@ fn render_observed(histogram: Histogram, values: &[String], observed: &Observed)
     let mut text = String::new();
     for (bound, count) in Histogram::BUCKETS.iter().zip(observed.buckets) {
         cumulative = cumulative.saturating_add(count);
-        let labels = label_set_with_le(histogram.labels(), values, &bound.to_string());
-        text.push_str(&sample(&bucket, &labels, &cumulative.to_string()));
+        let bound = bound.to_string();
+        let labels = label_set(histogram.labels(), values, Some(&bound));
+        text.push_str(&sample(&bucket, &labels, &cumulative));
     }
-    let labels = label_set_with_le(histogram.labels(), values, "+Inf");
-    text.push_str(&sample(&bucket, &labels, &observed.count.to_string()));
-    let labels = label_set(histogram.labels(), values);
-    text.push_str(&sample(
-        &format!("{name}_sum"),
-        &labels,
-        &observed.sum.to_string(),
-    ));
-    text.push_str(&sample(
-        &format!("{name}_count"),
-        &labels,
-        &observed.count.to_string(),
-    ));
+    let labels = label_set(histogram.labels(), values, Some("+Inf"));
+    text.push_str(&sample(&bucket, &labels, &observed.count));
+    let labels = label_set(histogram.labels(), values, None);
+    text.push_str(&sample(&format!("{name}_sum"), &labels, &observed.sum));
+    text.push_str(&sample(&format!("{name}_count"), &labels, &observed.count));
     text
 }
 
@@ -203,32 +222,23 @@ fn header(name: &str, help: &str, kind: &str) -> String {
     format!("# HELP {name} {help}\n# TYPE {name} {kind}\n")
 }
 
-fn sample(name: &str, labels: &str, value: &str) -> String {
+fn sample(name: &str, labels: &str, value: &dyn std::fmt::Display) -> String {
     format!("{name}{labels} {value}\n")
 }
 
-/// `{endpoint="/api/users",operation="get"}`, or nothing for a counter without labels.
-fn label_set(names: &[Label], values: &[String]) -> String {
-    if names.is_empty() {
-        return String::new();
+/// `{http_route="/a",le="1"}`, or nothing for a series without labels and without a bucket bound.
+fn label_set(names: &[Label], values: &[String], bound: Option<&str>) -> String {
+    let mut pairs = String::new();
+    for (name, value) in names.iter().zip(values) {
+        // Writing into a `String` cannot fail.
+        let _written = write!(pairs, ",{}=\"{}\"", name.name(), escape(value));
     }
-    let pairs: Vec<String> = names
-        .iter()
-        .zip(values)
-        .map(|(name, value)| format!("{}=\"{}\"", name.name(), escape(value)))
-        .collect();
-    format!("{{{}}}", pairs.join(","))
-}
-
-/// The label set with the `le` bound of a bucket after the labels of the series.
-fn label_set_with_le(names: &[Label], values: &[String], bound: &str) -> String {
-    let pairs: Vec<String> = names
-        .iter()
-        .zip(values)
-        .map(|(name, value)| format!("{}=\"{}\"", name.name(), escape(value)))
-        .chain(std::iter::once(format!("le=\"{bound}\"")))
-        .collect();
-    format!("{{{}}}", pairs.join(","))
+    if let Some(bound) = bound {
+        let _written = write!(pairs, ",le=\"{bound}\"");
+    }
+    pairs
+        .strip_prefix(',')
+        .map_or_else(String::new, |pairs| format!("{{{pairs}}}"))
 }
 
 fn escape(value: &str) -> String {

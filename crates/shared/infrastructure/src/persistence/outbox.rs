@@ -13,8 +13,8 @@
 //!    delivery timeout, which is shorter than the lease; the relay stops a batch when the time
 //!    left on its lease no longer covers one more publish.
 //! 3. **Mark.** One `UPDATE` sets `published_at` on the rows that were acknowledged and clears the
-//!    claim on the rest, but only on rows that still carry this claim's token and expiry. A relay
-//!    whose lease ran out and whose rows another relay claimed marks nothing. A statement that
+//!    claim on the rest, but only on rows that still carry this claim's token. A relay whose lease
+//!    ran out and whose rows another relay claimed marks nothing. A statement that
 //!    fails is tried once more; if it fails again the rows stay claimed until their lease runs out.
 //!
 //! **A refused row.** A broker that cannot be reached ends the batch. A broker that refuses one
@@ -28,87 +28,99 @@
 //! is unpublished, claimed or not, so the rows of a key go out one at a time, in order, however
 //! many relays run. A batch therefore holds at most one row of a key.
 //!
+//! **Append order.** `append` takes a transaction-scoped advisory lock per key, in ascending key
+//! order, before it inserts, so two transactions that write events of one aggregate commit in the
+//! order of their positions and the relay never sees a later row while an earlier one is still
+//! uncommitted. A transaction that also holds row locks can still be chosen as a deadlock victim
+//! (`40P01`) and has to be retried as a whole.
+//!
 //! **Delivery** is at least once: a relay that published and lost its lease before it marked leaves
 //! the row to be published again, and the consumers deduplicate by event id.
 
-use std::sync::Arc;
-use std::time::{Duration, SystemTime};
+use std::time::Duration;
 
 use async_trait::async_trait;
-use shared_domain::Clock;
 use shared_domain::UuidGenerator as _;
-use shared_domain::port::messaging::{
-    HEADER_EVENT_ID, HEADER_EVENT_TYPE, MessagePublisher, MessagingError, OutgoingRecord,
-};
-use shared_domain::port::outbox::{
-    OutboxMessage, OutboxStore, OutboxStoreError, RelayReport, ReplayError,
-};
+use shared_domain::port::messaging::{MessagePublisher, MessagingError, RecordTooLarge};
+use shared_domain::port::outbox::{OutboxMessage, OutboxStore, OutboxStoreError, RelayReport};
+use shared_domain::port::sampling::{BacklogUnavailable, OutboxBacklog, OutboxBacklogProbe};
 use shared_domain::value_object::uuid::Uuid;
 use sqlx::postgres::PgRow;
 use sqlx::{PgConnection, PgPool, Row as _};
-use time::OffsetDateTime;
 use tokio::time::Instant;
 
 use crate::id::UuidV7Generator;
 
-/// How many published rows a replay reads at a time.
-const REPLAY_PAGE: i64 = 500;
+/// Why nothing was appended. The caller's transaction must be rolled back.
+#[derive(Debug, thiserror::Error)]
+pub enum AppendError {
+    /// An event is larger than the consumers read, so it could never be published.
+    #[error(transparent)]
+    TooLarge(#[from] RecordTooLarge),
+    /// The database failed.
+    #[error("the outbox rows could not be written")]
+    Database(#[from] sqlx::Error),
+}
 
-/// Appends `messages` to the outbox on the connection of a unit of work.
+/// One advisory lock per key, taken in ascending order, held until the transaction ends.
+const LOCK_KEYS: &str = "\
+    SELECT pg_advisory_xact_lock(hashtextextended(key, 0)) \
+    FROM (SELECT DISTINCT key FROM unnest($1::text[]) AS keys(key) ORDER BY key) AS ordered";
+
+/// One statement for the whole batch: the rows are read from the arrays in the order of the
+/// slice, so the positions (which the relay publishes in) follow the order of the events.
+const INSERT: &str = "\
+    INSERT INTO outbox_messages (id, topic, record_key, event_type, payload, trace_parent) \
+    SELECT id, topic, record_key, event_type, payload, trace_parent \
+    FROM unnest($1::uuid[], $2::text[], $3::text[], $4::text[], $5::text[], $6::text[]) \
+    WITH ORDINALITY AS batch(id, topic, record_key, event_type, payload, trace_parent, ordinal) \
+    ORDER BY ordinal ON CONFLICT (id, event_type) DO NOTHING";
+
+/// Appends `messages` to the outbox on the connection of a transaction.
 ///
-/// The rows exist when the unit of work commits and not at all when it rolls back. A message that
-/// is already there (same `(id, event_type)`) is left as it is.
+/// The rows exist when the transaction commits and not at all when it rolls back. A message that
+/// is already there (same `(id, event_type)`) is left as it is. Every message is checked against
+/// the size limit before anything is written.
 ///
 /// # Errors
 ///
-/// The error of the database.
+/// [`AppendError`] when an event is too large or the database fails.
 pub async fn append(
     connection: &mut PgConnection,
     messages: &[OutboxMessage],
-) -> Result<(), sqlx::Error> {
+) -> Result<(), AppendError> {
     if messages.is_empty() {
         return Ok(());
     }
-    // One statement for the whole batch: the rows are read from the arrays in the order of the
-    // slice, so the positions (which the relay publishes in) follow the order of the events.
-    sqlx::query(
-        "INSERT INTO outbox_messages (id, topic, record_key, event_type, payload, occurred_at) \
-         SELECT id, topic, record_key, event_type, payload, occurred_at \
-         FROM unnest($1::uuid[], $2::text[], $3::text[], $4::text[], $5::text[], $6::timestamptz[]) \
-         WITH ORDINALITY AS batch(id, topic, record_key, event_type, payload, occurred_at, ordinal) \
-         ORDER BY ordinal ON CONFLICT (id, event_type) DO NOTHING",
-    )
-    .bind(
-        messages
-            .iter()
-            .map(|message| message.id.as_uuid())
-            .collect::<Vec<_>>(),
-    )
-    .bind(messages.iter().map(|message| &message.topic).collect::<Vec<_>>())
-    .bind(messages.iter().map(|message| &message.key).collect::<Vec<_>>())
-    .bind(
-        messages
-            .iter()
-            .map(|message| &message.event_type)
-            .collect::<Vec<_>>(),
-    )
-    .bind(messages.iter().map(|message| &message.payload).collect::<Vec<_>>())
-    .bind(
-        messages
-            .iter()
-            .map(|message| OffsetDateTime::from(message.occurred_at))
-            .collect::<Vec<_>>(),
-    )
-    .execute(connection)
-    .await?;
+    for message in messages {
+        message.check_size()?;
+    }
+    sqlx::query(LOCK_KEYS)
+        .bind(column(messages, |message| message.key.clone()))
+        .execute(&mut *connection)
+        .await?;
+    sqlx::query(INSERT)
+        .bind(column(messages, |message| message.id.as_uuid()))
+        .bind(column(messages, |message| message.topic.clone()))
+        .bind(column(messages, |message| message.key.clone()))
+        .bind(column(messages, |message| message.event_type.clone()))
+        .bind(column(messages, |message| message.payload.clone()))
+        .bind(column(messages, |message| message.trace_parent.clone()))
+        .execute(connection)
+        .await?;
     Ok(())
 }
 
+fn column<T>(messages: &[OutboxMessage], value: impl Fn(&OutboxMessage) -> T) -> Vec<T> {
+    messages.iter().map(value).collect()
+}
+
 /// Claims a batch under a lease. `position` orders the rows; a row is taken only when it is
-/// unpublished, its lease is free or spent, and it is the first unpublished row of its key.
-/// `min(position)` keeps that guard one probe of `outbox_messages_unsent_key_idx` per candidate:
-/// a `NOT EXISTS` may be planned as an anti-join over the whole backlog. The
-/// subquery runs once (`= ANY(ARRAY(..))`, as the reaper does), so `SKIP LOCKED` locks exactly the
+/// unpublished, its lease is free or spent, and it is the earliest unpublished row of its key. A
+/// `min` per row, unlike `NOT EXISTS`, cannot be planned as a join over the whole backlog. The
+/// claim reads the pending rows in order until it has its batch, so its time still grows with a
+/// backlog of one key ahead of the others, whatever the statistics say (see
+/// `docs/operations.md`). The subquery runs once (`= ANY(ARRAY(..))`, as the reaper does), so `SKIP LOCKED` locks exactly the
 /// rows that are updated.
 const CLAIM: &str = "\
     UPDATE outbox_messages SET claim_token = $1, claimed_until = now() + make_interval(secs => $2) \
@@ -121,21 +133,24 @@ const CLAIM: &str = "\
               WHERE earliest.record_key = candidate.record_key \
                 AND earliest.published_at IS NULL) \
         ORDER BY candidate.position LIMIT $3 FOR UPDATE SKIP LOCKED)) \
-    RETURNING position, id, topic, record_key, event_type, payload, occurred_at, claimed_until";
+    RETURNING position, id, topic, record_key, event_type, payload, trace_parent";
 
 /// Marks the acknowledged rows published and gives back the claim on the others, but only on the
 /// rows that still carry this claim: a relay whose lease ran out and whose rows were claimed again
-/// matches none. The claimed positions drive the statement through the primary key; the token and
-/// the expiry then guard each row. It answers one row per row it matched, `true` for a row that it
-/// marked.
+/// matches none. The claimed positions drive the statement through the primary key; the token then
+/// guards each row. It answers one row per row it matched, `true` for a row that it marked.
 const SETTLE: &str = "\
     UPDATE outbox_messages \
-    SET published_at = CASE WHEN position = ANY($3) THEN $1 END, \
-        attempts = attempts + CASE WHEN position = ANY($6) THEN 1 ELSE 0 END, \
+    SET published_at = CASE WHEN position = ANY($2) THEN now() END, \
+        attempts = attempts + CASE WHEN position = ANY($4) THEN 1 ELSE 0 END, \
         claim_token = NULL, claimed_until = NULL \
-    WHERE position = ANY($5) AND claim_token = $2 AND claimed_until = $4 \
-      AND published_at IS NULL \
+    WHERE position = ANY($3) AND claim_token = $1 AND published_at IS NULL \
     RETURNING published_at IS NOT NULL";
+
+/// What waits, and for how long the oldest has.
+const BACKLOG: &str = "\
+    SELECT count(*), COALESCE(EXTRACT(EPOCH FROM now() - min(created_at)), 0)::float8 \
+    FROM outbox_messages WHERE published_at IS NULL";
 
 /// The terms of the lease that a relay takes on the rows it claims.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -154,13 +169,17 @@ impl OutboxLease {
         duration: Duration::from_secs(30),
         publish_timeout: Duration::from_secs(5),
     };
+
+    /// Whether a publish that starts `elapsed` into the lease ends before it, however long it takes.
+    fn covers(self, elapsed: Duration) -> bool {
+        elapsed.saturating_add(self.publish_timeout) < self.duration
+    }
 }
 
 /// The outbox over PostgreSQL.
 #[derive(Debug, Clone)]
 pub struct PgOutboxStore {
     pool: PgPool,
-    clock: Arc<dyn Clock>,
     lease: OutboxLease,
 }
 
@@ -173,7 +192,6 @@ struct Row {
 /// The rows that one relay holds under a lease.
 struct Claim {
     token: uuid::Uuid,
-    until: OffsetDateTime,
     /// When the claim statement was sent, so the lease on the database side ends no earlier than
     /// `sent_at + duration`.
     sent_at: Instant,
@@ -198,12 +216,11 @@ struct Published {
 }
 
 impl PgOutboxStore {
-    /// The store over `pool`; `clock` stamps `published_at`. The lease is the default one.
+    /// The store over `pool` with the default lease.
     #[must_use]
-    pub fn new(pool: PgPool, clock: Arc<dyn Clock>) -> Self {
+    pub const fn new(pool: PgPool) -> Self {
         Self {
             pool,
-            clock,
             lease: OutboxLease::DEFAULT,
         }
     }
@@ -257,15 +274,13 @@ impl PgOutboxStore {
             .bind(i64::from(limit))
             .fetch_all(&self.pool)
             .await?;
-        let Some(first) = fetched.first() else {
+        if fetched.is_empty() {
             return Ok(None);
-        };
-        let until = first.try_get("claimed_until")?;
+        }
         let mut rows = fetched.iter().map(row_of).collect::<Result<Vec<_>, _>>()?;
         rows.sort_by_key(|row| row.position);
         Ok(Some(Claim {
             token,
-            until,
             sent_at,
             rows,
         }))
@@ -284,7 +299,9 @@ impl PgOutboxStore {
                 Step::Published => positions.push(row.position),
                 Step::LeaseSpent => break,
                 Step::Failed(MessagingError::Rejected) => rejected.push(row.position),
-                Step::Failed(error @ MessagingError::Unavailable) => {
+                Step::Failed(
+                    error @ (MessagingError::Unavailable | MessagingError::Unreadable),
+                ) => {
                     failure = Some(error);
                     break;
                 }
@@ -307,7 +324,7 @@ impl PgOutboxStore {
             log_lease_nearly_spent();
             return Step::LeaseSpent;
         }
-        match publisher.publish(record_of(row.message.clone())).await {
+        match publisher.publish(row.message.clone().into_record()).await {
             Ok(()) => Step::Published,
             Err(error) => Step::Failed(error),
         }
@@ -315,11 +332,7 @@ impl PgOutboxStore {
 
     /// Whether a publish that takes the longest it may still ends before the lease does.
     fn lease_covers_a_publish(&self, claim: &Claim) -> bool {
-        claim
-            .sent_at
-            .elapsed()
-            .saturating_add(self.lease.publish_timeout)
-            < self.lease.duration
+        self.lease.covers(claim.sent_at.elapsed())
     }
 
     /// [`Self::settle`], and once more if it failed.
@@ -333,76 +346,46 @@ impl PgOutboxStore {
     /// Marks the published rows and gives back the rest of the claim. Returns how many rows
     /// were marked: fewer than `positions` when the lease ran out and another relay took rows.
     async fn settle(&self, claim: &Claim, outcome: &Published) -> Result<usize, sqlx::Error> {
-        let published_at = OffsetDateTime::from(self.clock.now());
+        let claimed: Vec<i64> = claim.rows.iter().map(|row| row.position).collect();
         let answers: Vec<bool> = sqlx::query_scalar(SETTLE)
-            .bind(published_at)
             .bind(claim.token)
             .bind(&outcome.positions)
-            .bind(claim.until)
-            .bind(
-                claim
-                    .rows
-                    .iter()
-                    .map(|row| row.position)
-                    .collect::<Vec<_>>(),
-            )
+            .bind(claimed)
             .bind(&outcome.rejected)
             .fetch_all(&self.pool)
             .await?;
         Ok(answers.into_iter().filter(|marked| *marked).count())
     }
 
-    async fn replay_range(
-        &self,
-        from: SystemTime,
-        to: SystemTime,
-        publisher: &dyn MessagePublisher,
-    ) -> Result<u64, ReplayError> {
-        let (from, to) = (OffsetDateTime::from(from), OffsetDateTime::from(to));
-        let mut after = 0_i64;
-        let mut count = 0_u64;
-        loop {
-            let page = self
-                .page(from, to, after)
-                .await
-                .map_err(|error| store_failed(&error))?;
-            let Some(last) = page.last().map(|row| row.position) else {
-                return Ok(count);
-            };
-            for row in page {
-                publisher.publish(record_of(row.message)).await?;
-                count = count.saturating_add(1);
-            }
-            after = last;
-        }
+    async fn oldest(&self) -> Result<OutboxBacklog, sqlx::Error> {
+        let (pending, age): (i64, f64) = sqlx::query_as(BACKLOG).fetch_one(&self.pool).await?;
+        Ok(OutboxBacklog {
+            pending: u64::try_from(pending).unwrap_or_default(),
+            oldest_age: Duration::try_from_secs_f64(age).unwrap_or_default(),
+        })
     }
 
-    async fn page(
+    /// Deletes at most `limit` rows that were published longer than `retention` ago and returns
+    /// their number. The partial index on `published_at` serves the search.
+    ///
+    /// # Errors
+    ///
+    /// The error of the database.
+    pub async fn purge_published(
         &self,
-        from: OffsetDateTime,
-        to: OffsetDateTime,
-        after: i64,
-    ) -> Result<Vec<Row>, sqlx::Error> {
-        sqlx::query(
-            "SELECT position, id, topic, record_key, event_type, payload, occurred_at \
-             FROM outbox_messages WHERE published_at IS NOT NULL \
-             AND occurred_at >= $1 AND occurred_at <= $2 AND position > $3 \
-             ORDER BY position LIMIT $4",
-        )
-        .bind(from)
-        .bind(to)
-        .bind(after)
-        .bind(REPLAY_PAGE)
-        .fetch_all(&self.pool)
-        .await?
-        .iter()
-        .map(row_of)
-        .collect()
+        retention: Duration,
+        limit: u32,
+    ) -> Result<u64, sqlx::Error> {
+        let done = sqlx::query(PURGE_PUBLISHED)
+            .bind(retention.as_secs_f64())
+            .bind(i64::from(limit))
+            .execute(&self.pool)
+            .await?;
+        Ok(done.rows_affected())
     }
 }
 
 fn row_of(row: &PgRow) -> Result<Row, sqlx::Error> {
-    let occurred_at: OffsetDateTime = row.try_get("occurred_at")?;
     Ok(Row {
         position: row.try_get("position")?,
         message: OutboxMessage {
@@ -411,27 +394,9 @@ fn row_of(row: &PgRow) -> Result<Row, sqlx::Error> {
             key: row.try_get("record_key")?,
             event_type: row.try_get("event_type")?,
             payload: row.try_get("payload")?,
-            occurred_at: SystemTime::from(occurred_at),
+            trace_parent: row.try_get("trace_parent")?,
         },
     })
-}
-
-fn record_of(message: OutboxMessage) -> OutgoingRecord {
-    OutgoingRecord {
-        topic: message.topic,
-        key: Some(message.key),
-        payload: message.payload.into_bytes(),
-        headers: vec![
-            (
-                HEADER_EVENT_ID.to_owned(),
-                message.id.to_string().into_bytes(),
-            ),
-            (
-                HEADER_EVENT_TYPE.to_owned(),
-                message.event_type.into_bytes(),
-            ),
-        ],
-    }
 }
 
 fn log_lease_nearly_spent() {
@@ -460,13 +425,24 @@ impl OutboxStore for PgOutboxStore {
             .await
             .map_err(|error| store_failed(&error))
     }
+}
 
-    async fn replay(
-        &self,
-        from: SystemTime,
-        to: SystemTime,
-        publisher: &dyn MessagePublisher,
-    ) -> Result<u64, ReplayError> {
-        self.replay_range(from, to, publisher).await
+/// The oldest published rows first; two relays do not wait for each other.
+const PURGE_PUBLISHED: &str = "\
+    DELETE FROM outbox_messages WHERE position = ANY(ARRAY( \
+        SELECT position FROM outbox_messages \
+        WHERE published_at < now() - make_interval(secs => $1) \
+        ORDER BY published_at LIMIT $2 FOR UPDATE SKIP LOCKED))";
+
+#[async_trait]
+impl OutboxBacklogProbe for PgOutboxStore {
+    async fn backlog(&self) -> Result<OutboxBacklog, BacklogUnavailable> {
+        self.oldest().await.map_err(|error| {
+            tracing::warn!(error = %error, "the outbox backlog could not be read");
+            BacklogUnavailable
+        })
     }
 }
+
+#[cfg(test)]
+mod tests;

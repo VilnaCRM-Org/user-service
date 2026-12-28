@@ -1,9 +1,7 @@
+use shared_domain::port::messaging::{MessagingError, OutgoingRecord};
+use shared_domain::port::outbox::OutboxStoreError;
 use std::sync::Mutex;
 use std::sync::atomic::AtomicUsize;
-use std::time::SystemTime;
-
-use shared_domain::port::messaging::{MessagingError, OutgoingRecord};
-use shared_domain::port::outbox::{OutboxStoreError, ReplayError};
 
 use rstest::rstest;
 use test_support::log::LogRecorder;
@@ -56,15 +54,6 @@ impl OutboxStore for ScriptedStore {
             .unwrap()
             .pop()
             .unwrap_or(Ok(RelayReport::IDLE))
-    }
-
-    async fn replay(
-        &self,
-        _from: SystemTime,
-        _to: SystemTime,
-        _publisher: &dyn MessagePublisher,
-    ) -> Result<u64, ReplayError> {
-        Ok(0)
     }
 }
 
@@ -252,10 +241,7 @@ async fn a_failed_round_waits_before_it_asks_again() {
 
 #[test]
 fn the_metric_has_the_documented_name() {
-    assert_eq!(
-        PUBLISH_FAILURES_METRIC,
-        "user_service_outbox_publish_failures_total"
-    );
+    assert_eq!(PUBLISH_FAILURES_METRIC, "outbox_publish_failures_total");
 }
 
 #[derive(Debug, Default)]
@@ -273,6 +259,8 @@ impl Metrics for Seen {
     }
 
     fn set(&self, _gauge: shared_domain::Gauge, _value: f64) {}
+
+    fn add(&self, _gauge: shared_domain::Gauge, _labels: &[(Label, &str)], _delta: f64) {}
 
     fn observe(
         &self,

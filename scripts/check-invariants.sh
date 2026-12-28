@@ -2,21 +2,21 @@
 # Repository invariants (gate G31, FR125): pins, toolchain agreement, gate set, repository name, licence,
 # blanket suppressions and the execution switch. One rule per letter:
 #   (a) workflow hygiene: pinned actions, permissions (declared, none that writes at the top level; a job writes only
-#       security-events in the code-scanning jobs codeql, clippy-sarif-upload and code-scanning, or any scope in the
-#       release and sync jobs of a workflow that no pull request starts; write-all nowhere), concurrency, timeouts
+#       security-events in the code-scanning jobs codeql, clippy-sarif-upload and code-scanning, or, in a workflow
+#       that no pull request starts, any scope in the release and sync jobs and issues in the job nightly-alert;
+#       write-all nowhere), concurrency, timeouts
 #       (declared, an integer of at most 45 minutes, 75 for the clean-clone job clean-bootstrap-ci of scheduled.yml);
 #       a quoted key ('jobs':, "pull-requests":) is read as the key it names, a permissions value is read-all,
 #       write-all or a mapping whose every value is read, write or none (a tag, anchor or alias is reported), and a
 #       job is a block mapping under a plain key at two spaces with its keys at four (a flow mapping, an anchor, an
-#       alias, a merge key, a tag or another indentation is reported). One exception: GitHub refuses timeout-minutes in a
-#       job that calls a workflow, so a job may leave it out when it calls a workflow of called_list, pinned to a
-#       40-character commit SHA, has one uses: line, and has neither steps nor runs-on
+#       alias, a merge key, a tag or another indentation is reported)
 #   (b) pinned images, tools, features and downloads (Dockerfile, make files, workflows and every shell script): no
 #       file has more downloads by URL than checksum verifications (sha256sum, sha512sum or shasum run as a command,
 #       or a call of a shell function whose body runs one; comments and image digests are no evidence), and an ADD
 #       of a URL in the Dockerfile carries --checksum=
 #   (c) one toolchain version in rust-toolchain.toml, the builder image tag and rust-version
-#   (d) the gate set of `make ci-list` equals the gate set of the pull-request workflows (and every workflow runs
+#   (d) the gate set of `make ci-list` equals the gate set of the pull-request workflows, except that the mutation
+#       and Bats gates may run in scheduled.yml instead (and every workflow runs
 #       only gate and CI-only targets); Bats groups; required checks
 #   (e) the repository name occurs only where DD-23 allows it
 #   (f) the licence identifier is CC0-1.0 everywhere it is stated
@@ -198,8 +198,6 @@ check_workflow_hygiene() {
   local file=$1 pull_requests=0
   runs_on_pull_requests "${file}" && pull_requests=1
   awk -v exempt_list='release sync' -v scanning_list='codeql clippy-sarif-upload code-scanning' \
-    -v reporting_list='image-findings-issue nightly-alert' \
-    -v called_list='service-ci.yml service-publish.yml' \
     -v pull_requests="${pull_requests}" '
     function out(msg) { print "(a) " FILENAME ": " msg }
     # The line with the quotes (single or double) of a key at its start removed: "lint": reads as lint:.
@@ -221,8 +219,7 @@ check_workflow_hygiene() {
     }
     function flush_job() {
       if (job != "") {
-        if (!has_timeout && !calls_listed) out("job " job " has no timeout-minutes")
-        if (calls_listed && has_body) out("job " job " calls a workflow and has steps or runs-on")
+        if (!has_timeout && !org_call) out("job " job " has no timeout-minutes")
         if (has_perm && !perm_ok && !(job in exempt)) out("job " job " has a permissions block without contents: read")
       }
       job = ""
@@ -235,11 +232,11 @@ check_workflow_hygiene() {
       out("line " NR ": a job is not a block mapping under a plain key at two spaces (a flow mapping, an anchor, an alias, a tag or another indentation), so its permissions and timeout cannot be read")
     }
     # One write scope of the job: allowed for security-events in a code-scanning job and for any scope in the
-    # release and sync jobs of a workflow that no pull request starts.
+    # release and sync jobs of a workflow that no pull request starts, and issues in its job nightly-alert.
     function grant(scope) {
       if (scope == "security-events" && (job in scanning)) return
       if (!pull_requests && (job in exempt)) return
-      if (scope == "issues" && !pull_requests && (job in reporting)) return
+      if (!pull_requests && scope == "issues" && job == "nightly-alert") return
       out("job " job " grants " scope ": write")
     }
     # The value of a permissions key, read in full and failing closed: read-all, write-all, or a mapping (a block or
@@ -295,19 +292,6 @@ check_workflow_hygiene() {
       else if (value != "read" && value != "write" && value != "none")
         out(subject() " gives " scope " the value " value "; a scope takes read, write or none")
     }
-    # True for the call of a listed workflow of bootstrap-infrastructure at a full commit SHA. Any other text, such as
-    # another repository, a path outside the list, a branch or a tag, is no such call.
-    function listed_call(text,   at, file) {
-      sub(/^    uses:[[:space:]]*/, "", text)
-      text = unquoted(bare(text))
-      if (index(text, called_prefix) != 1) return 0
-      text = substr(text, length(called_prefix) + 1)
-      at = index(text, "@")
-      if (!at) return 0
-      file = substr(text, 1, at - 1)
-      text = substr(text, at + 1)
-      return (file in called) && length(text) == 40 && text ~ /^[0-9a-f]+$/
-    }
     # The timeout of the job: an integer literal of at most 45 minutes, 75 for the clean-clone job.
     function timeout_value(text,   limit) {
       sub(/^    timeout-minutes:[[:space:]]*/, "", text)
@@ -318,15 +302,10 @@ check_workflow_hygiene() {
       else if (text + 0 > limit) out("job " job " has timeout-minutes " text ", above the limit of " limit " of NFR39")
     }
     BEGIN {
-      n = split(reporting_list, r, " ")
-      for (i = 1; i <= n; i++) reporting[r[i]] = 1
       n = split(exempt_list, e, " ")
       for (i = 1; i <= n; i++) exempt[e[i]] = 1
       n = split(scanning_list, e, " ")
       for (i = 1; i <= n; i++) scanning[e[i]] = 1
-      n = split(called_list, e, " ")
-      for (i = 1; i <= n; i++) called[e[i]] = 1
-      called_prefix = "VilnaCRM-Org/bootstrap-infrastructure/.github/workflows/"
     }
     { $0 = plain_key($0) }
     /^[[:space:]]*#/ { next }
@@ -377,7 +356,7 @@ check_workflow_hygiene() {
       flush_job()
       job = $1
       sub(/:$/, "", job)
-      has_timeout = 0; has_perm = 0; perm_ok = 0; body = 0; calls_listed = 0; calls = 0; has_body = 0
+      has_timeout = 0; has_perm = 0; perm_ok = 0; body = 0; org_call = 0
       next
     }
     in_jobs && job == "" && !skip && $0 ~ /[^[:space:]]/ { refuse_job(); next }
@@ -390,11 +369,15 @@ check_workflow_hygiene() {
     }
     in_jobs && job != "" {
       if ($0 ~ /[^[:space:]]/) body = 1
-      # A second line of this form is a repeated key or text inside a value that goes on (a flow mapping, a quoted
-      # scalar), so the call that GitHub reads may be another one: no exception.
-      if ($0 ~ /^    uses:/) calls_listed = (++calls == 1 && listed_call($0))
-      if ($0 ~ /^    (steps|runs-on):/) has_body = 1
       if ($0 ~ /^    timeout-minutes:/) { has_timeout = 1; timeout_value($0) }
+      # GitHub refuses timeout-minutes on a job that calls a reusable workflow. Only a call of a workflow of
+      # bootstrap-infrastructure at a full commit SHA is exempt; its own jobs set the timeouts.
+      if ($0 ~ /^    uses:[[:space:]]+VilnaCRM-Org\/bootstrap-infrastructure\/\.github\/workflows\/[A-Za-z0-9_-]+\.yml@/) {
+        v = $0
+        sub(/^[^@]*@/, "", v)
+        sub(/[[:space:]]+(#.*)?$/, "", v)
+        if (length(v) == 40 && v ~ /^[0-9a-f]+$/) org_call = 1
+      }
       # The value of the key ends at the next line of the indentation of the key (the next key of the job, such as
       # steps:), so the `with:` inputs of a step, such as permission-contents: write of create-github-app-token,
       # are no scopes of the job token.
@@ -909,10 +892,13 @@ rule_c() {
 # Make targets of the CI-only list of DD-02 and of the scheduled and release workflows: not gates of make ci.
 # Scheduled-only steps are CI-only by the FR66(d) reading of architecture-delivery.md, readings item 11.
 # start-deps: run inside the development container by the dev-container step of DD-02 (FR118).
-ci_only_targets=' ci bootstrap check-commit-message mutation-tests static-analysis-sarif start stop start-deps check-database-isolation image-runtime-test integration-tests-pooler restart-load-test soak-load-tests bats '
+ci_only_targets=' ci bootstrap check-commit-message mutation-tests static-analysis-sarif start stop start-deps '
 # Gates of make ci that the workflows reach without naming them in a make command: the test database through the
 # prerequisites of validate-sqlx-metadata, and the production image through the buildx step (DD-02, S5).
 indirect_targets=' setup-test-db build-prod-image '
+# Gates that may run at night instead of on every pull request (owner decision of 2026-12-26). scheduled.yml must
+# then run them on a schedule; the full mutation run stands for the run over the changed code.
+nightly_targets=' mutation-tests-diff bats '
 
 # A make command: make at the start of a command (the start of the line or after ;, &, |, (, each followed by any
 # chain of the words then, do, else, if, elif, while, until, time, ! and {, each a whole word followed by white
@@ -974,7 +960,7 @@ workflow_make_targets() {
 }
 
 rule_d_gates() {
-  local gates target ran pr_ran file
+  local gates target ran pr_ran night_ran file
   local -a pr_workflows=()
   if ! gates=$(make --no-print-directory -s -C "${root}" ci-list 2>/dev/null); then
     report d 'make ci-list failed: the gate targets cannot be read'
@@ -993,8 +979,16 @@ rule_d_gates() {
   if ((${#pr_workflows[@]} > 0)); then
     pr_ran=$(workflow_make_targets "${pr_workflows[@]}")
   fi
+  night_ran=''
+  file=.github/workflows/scheduled.yml
+  if [[ -f "${file}" ]] && has_trigger schedule "${file}"; then
+    night_ran=$(workflow_make_targets "${file}")
+  fi
   for target in ${gates}; do
     [[ "${indirect_targets}" == *" ${target} "* ]] && continue
+    if [[ "${nightly_targets}" == *" ${target} "* ]] && grep -qxF -- "${target/%-diff/}" <<<"${night_ran}"; then
+      continue
+    fi
     if ! grep -qxF -- "${target}" <<<"${pr_ran}"; then
       report d "gate target ${target} of make ci-list is run by no pull-request workflow"
     fi
@@ -1012,7 +1006,7 @@ rule_d_gates() {
 }
 
 # Groups of the matrix of the job bats-group of tests.yml, else of scheduled.yml, one per line; the six groups of the
-# architecture when neither workflow has the job.
+# architecture when neither workflow has the job yet.
 bats_groups() {
   local groups='' file
   for file in .github/workflows/tests.yml .github/workflows/scheduled.yml; do

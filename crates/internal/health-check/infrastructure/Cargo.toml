@@ -1,6 +1,6 @@
 [package]
 name = "health-check-infrastructure"
-description = "Health-check context, infrastructure layer: PostgreSQL, cache and key-material probes"
+description = "Health-check context, infrastructure layer: PostgreSQL and cache probes"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -13,12 +13,11 @@ async-trait.workspace = true
 health-check-domain.workspace = true
 shared-domain.workspace = true
 sqlx.workspace = true
-tokio = { workspace = true, features = ["fs"] }
 
 [dev-dependencies]
 shared-infrastructure.workspace = true
 test-support.workspace = true
-tokio = { workspace = true, features = ["test-util"] }
+tokio.workspace = true
 
 [lints]
 workspace = true

@@ -94,7 +94,7 @@ async fn failing_probes_answer_the_500_problem_that_names_each_failure() {
         serde_json::from_slice::<Value>(&bytes).unwrap(),
         json!({
             "type": "/problems/dependency-unavailable",
-            "title": "An error occurred",
+            "title": "Internal Server Error",
             "status": 500,
             "detail": "Database is not available; Message broker is not available",
             "failures": [
@@ -143,7 +143,7 @@ async fn the_500_body_holds_exactly_the_messages_of_the_failing_dependencies(
         serde_json::from_str::<Value>(&text).unwrap(),
         json!({
             "type": "/problems/dependency-unavailable",
-            "title": "An error occurred",
+            "title": "Internal Server Error",
             "status": 500,
             "detail": detail,
             "failures": failures,
@@ -190,7 +190,7 @@ fn the_route_documents_the_health_operation() {
     assert_eq!(operation["summary"], "Checks the health of the service.");
     assert_eq!(
         operation["description"],
-        "Returns 204 when the database and the cache respond and the key files are readable and not empty. The message broker is not checked: events wait in the outbox. Returns a 500 problem document that lists every failing dependency otherwise."
+        "Returns 204 when the database, the cache and, when events are published to Kafka directly, the message broker respond. Returns a 500 problem document that lists every failing dependency otherwise."
     );
     let responses = operation["responses"].as_object().unwrap();
     assert_eq!(responses.len(), 3);
