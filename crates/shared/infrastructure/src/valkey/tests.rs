@@ -1,3 +1,4 @@
+use std::pin::Pin;
 use std::time::Duration;
 
 use rstest::rstest;
@@ -130,15 +131,15 @@ fn logged(call: impl Future<Output = ()>) -> Vec<serde_json::Value> {
     capture(|| runtime.block_on(call))
 }
 
+/// A call of one type for every outcome: the coverage of `within` counts per type of call.
+type Answer = Pin<Box<dyn Future<Output = redis::RedisResult<()>>>>;
+
 #[test]
 fn a_call_that_outlasts_its_limit_is_logged_as_a_timeout_without_a_kind() {
     let lines = logged(async {
         let limit = Duration::from_millis(250);
-        let answered = within(
-            "command",
-            limit,
-            std::future::pending::<redis::RedisResult<()>>(),
-        );
+        let silent: Answer = Box::pin(std::future::pending());
+        let answered = within("command", limit, silent);
         assert!(answered.await.unwrap_err().is_none());
     });
 
@@ -168,7 +169,7 @@ fn an_error_of_the_client_is_logged_as_its_kind_and_never_its_text(
     #[case] kind: &str,
 ) {
     let lines = logged(async {
-        let failed = std::future::ready(Err::<(), _>(error));
+        let failed: Answer = Box::pin(std::future::ready(Err(error)));
         assert!(within("ping", RETRY_AFTER, failed).await.is_err());
     });
 
@@ -183,8 +184,8 @@ fn an_error_of_the_client_is_logged_as_its_kind_and_never_its_text(
 #[test]
 fn a_call_that_answers_is_not_logged() {
     let lines = logged(async {
-        let answered = std::future::ready(Ok(1));
-        assert_eq!(within("command", RETRY_AFTER, answered).await.unwrap(), 1);
+        let answered: Answer = Box::pin(std::future::ready(Ok(())));
+        assert!(within("command", RETRY_AFTER, answered).await.is_ok());
     });
 
     assert_eq!(lines, Vec::<serde_json::Value>::new());
