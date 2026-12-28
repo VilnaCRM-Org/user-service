@@ -2,8 +2,9 @@
 """Check the way of a browser through the API gateway to user-service with real requests.
 
 It creates one account on the reserved domain example.test, confirms it with the mail of the mail catcher, signs in,
-makes one call as this user and deletes the account. Around that it checks what the gateway must refuse: a path without
-a route, a call without a token, a page of another site, and the website on every route but GraphQL.
+reads the account, signs out and in again, and deletes the account. Around that it checks what the gateway or the service
+must refuse: a path without a route, a call without a token, an injection, a page of another site, and the website on every
+route but GraphQL.
 
 For a disposable or the test environment only, because it needs a mail catcher. No token, password or address is printed.
 
@@ -26,6 +27,9 @@ import urllib.request
 
 FOREIGN = "https://foreign.example"
 MAIL_SECONDS = 60
+SOMEBODY = "/api/users/00000000-0000-4000-8000-000000000000"
+# The gateway opens these; the service itself asks for the token.
+OPEN_ROUTES = (("POST", "/api/signout"), ("POST", f"{SOMEBODY}/avatar"), ("DELETE", f"{SOMEBODY}/avatar"))
 
 
 class Browser:
@@ -44,13 +48,18 @@ class Browser:
             data = json.dumps(body).encode()
             headers.setdefault("Content-Type", "application/json")
         request = urllib.request.Request(self.gateway + path, data=data, method=method, headers=headers)
-        try:
-            with urllib.request.urlopen(request, timeout=30) as answer:
-                return answer.status, answer.headers, answer.read()
-        except urllib.error.HTTPError as error:
-            return error.code, error.headers, error.read()
-        except (OSError, http.client.HTTPException) as error:
-            return 0, {}, str(error).encode()
+        for last in (False, True):
+            try:
+                with urllib.request.urlopen(request, timeout=30) as answer:
+                    return answer.status, answer.headers, answer.read()
+            except urllib.error.HTTPError as error:
+                if error.code != 429 or last:
+                    return error.code, error.headers, error.read()
+                # A second run within the minute meets the rate limits of the first one.
+                time.sleep(min(int(error.headers.get("Retry-After") or 60), 60))
+            except (OSError, http.client.HTTPException) as error:
+                return 0, {}, str(error).encode()
+        raise AssertionError("the second answer is returned")
 
     def graphql(self, query, variables=None, **headers):
         """Return the status, the headers and the data of a GraphQL call, None when it has errors."""
@@ -116,6 +125,16 @@ def refusals(browser):
     for method, path in (("GET", "/api/unknown"), ("GET", "/metrics"), ("GET", "/api/users/../../metrics"), ("DELETE", "/api/health")):
         status = browser.send(method, path)[0]
         browser.check(f"{method} {path} has no route", status in (400, 404, 405), status)
+    for query in ("page=1%27%20OR%20%271%27=%271", "page=1;DROP%20TABLE%20users"):
+        status, _, body = browser.send("GET", f"/api/users?{query}")
+        browser.check("an injection in the query of GET /api/users", status in (400, 401) and b"sql" not in body.lower(), status)
+    status, _, body = browser.send("POST", "/api/signin", {"email": "' OR '1'='1' --", "password": "' OR '1'='1' --"})
+    browser.check("an injection as the credentials", status in (400, 401, 422) and b"access_token" not in body
+                  and b"sql" not in body.lower(), status)
+    for method, path in OPEN_ROUTES:
+        for what, token in (("without a token", None), ("with a wrong token", "Bearer not-a-token")):
+            status = browser.send(method, path, Authorization=token)[0]
+            browser.check(f"{method} {path} {what}", status == 401, status)
     status = browser.send("GET", "/api/users")[0]
     browser.check("GET /api/users without a token", status == 401, status)
     status = browser.send("GET", "/api/users", Authorization="Bearer not-a-token")[0]
@@ -149,6 +168,25 @@ def account(browser, app, website, mail_catcher):
     browser.check("the signed-in user reads the own account", bool(data and data["user"] and data["user"]["email"] == email), status)
     status, _, data = browser.graphql(query, own, Origin=app)
     browser.check("nobody else reads it", not (data and data["user"]), status)
+    status, _, data = browser.graphql(query, {"id": "/api/users/' OR '1'='1"}, Origin=app, Authorization=f"Bearer {bearer}")
+    browser.check("an injection in the identifier finds nobody", status < 500 and not (data and data["user"]), status)
+    avatar = f"/api/users/{subject}/avatar"
+    status = browser.send("DELETE", avatar, Origin=app, Authorization=f"Bearer {bearer}")[0]
+    browser.check("the signed-in user removes the own picture", status == 204, status)
+    status = browser.send("DELETE", f"{SOMEBODY}/avatar", Origin=app, Authorization=f"Bearer {bearer}")[0]
+    browser.check("the picture of nobody is not found", status in (403, 404), status)
+    for page in (website, FOREIGN):
+        status = browser.send("POST", "/api/signout", Origin=page, Cookie=f"__Host-auth_token={bearer}")[0]
+        browser.check(f"{page} cannot use the cookie of the CRM to sign out", status == 403, status)
+    status, headers, _ = browser.send("POST", "/api/signout", Origin=app, Authorization=f"Bearer {bearer}")
+    browser.check("the CRM signs out", status == 204 and allowed(headers) == (app, "true"), status)
+    for method, path in (("POST", "/api/signout"), ("DELETE", avatar)):
+        status = browser.send(method, path, Origin=app, Authorization=f"Bearer {bearer}")[0]
+        browser.check(f"{method} with the token of the ended session", status == 401, status)
+    status, _, body = browser.send("POST", "/api/signin", {"email": email, "password": password}, Origin=app)
+    if not browser.check("the CRM signs in again", status == 200, status):
+        return
+    bearer = json.loads(body)["access_token"]
     status, _, data = browser.graphql("mutation($input: deleteUserInput!) { deleteUser(input: $input) { user { id } } }",
                                       {"input": own}, Origin=app, Authorization=f"Bearer {bearer}")
     browser.check("the account is deleted", data is not None, status)

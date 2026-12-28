@@ -37,6 +37,15 @@ const ANONYMOUS: [(&str, &str); 9] = [
     ("POST", "/api/users"),
 ];
 
+/// Operations of a signed-in user that the gateway lets through without a token or a role of its own.
+/// The service refuses each of them without a token, with a session that has ended and, for the
+/// picture, for another user (`crates/service/tests/integration/gateway_open_routes.rs`).
+const CHECKED_BY_THE_SERVICE: [(&str, &str); 3] = [
+    ("POST", "/api/signout"),
+    ("DELETE", "/api/users/{id}/avatar"),
+    ("POST", "/api/users/{id}/avatar"),
+];
+
 /// Paths that a browser reaches by navigation or as an image, so the gateway adds no CORS policy.
 const NAVIGATION: [&str; 4] = [
     "/api/auth/social/",
@@ -235,7 +244,10 @@ fn attributes(path: &str, method: &str, operation: &Operation) -> Attributes {
 }
 
 fn anonymous(path: &str, method: &str, operation: &Operation) -> bool {
-    operation.security.as_ref().is_some_and(Vec::is_empty) || ANONYMOUS.contains(&(method, path))
+    let named = (method, path);
+    operation.security.as_ref().is_some_and(Vec::is_empty)
+        || ANONYMOUS.contains(&named)
+        || CHECKED_BY_THE_SERVICE.contains(&named)
 }
 
 fn body_limit(operation: &Operation) -> u64 {

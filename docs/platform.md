@@ -134,10 +134,11 @@ A release registers its routes itself. The last step of the canary runs the clie
 | The routes | `deploy/routes/user-service.json`, the generated file that `make routes-drift` checks, copied to `deploy/chart/files/routes.json` by `scripts/service/check-gate-lanes.py --sync`; `make check-gate-lanes` compares the two |
 | What the chart adds | the host of `apiBaseUrl`, the upstream `user-service`, the origin `frontendBaseUrl`, and an anonymous `GET /version.json`, which is no operation of the API (`deploy/chart/templates/_routes.tpl`) |
 | The website | `gatewayRoutes.graphqlOrigins` may call `POST /api/graphql` and nothing else. This route allows no credentials, so a page of the website cannot use a cookie of the CRM |
+| Open without a role | `POST /api/signout`, and `POST` and `DELETE /api/users/{id}/avatar` (decision of the owner, 2026-12-29). The gateway checks no token there. The service refuses a call without a token, with a session that has ended and, for the picture, for another user (`crates/service/tests/integration/gateway_open_routes.rs`) |
 | The client | `vilna-service.routeRegister`: the image of api-gateway-service by its digest, its command, and the address of the gateway of the same environment |
 | Who may register what | the gateway admits the ServiceAccount `user-service` for its reviewed hosts, paths, anonymous routes and origins, and answers 403 to anything else |
 
-`scripts/service/gateway-check.py` checks the whole way with real requests, as a browser sends them: register on the website, confirm, sign in and read the own account in the CRM, and the calls that the gateway must refuse. It needs the address of the gateway and of a mail catcher, so it fits a disposable cluster and the test environment, never production.
+`scripts/service/gateway-check.py` checks the whole way with real requests, as a browser sends them: register on the website, confirm, sign in, read the own account and sign out in the CRM, and the calls that the gateway or the service must refuse. It needs the address of the gateway and of a mail catcher, so it fits a disposable cluster and the test environment, never production.
 
 A change of the digest or of an origin has an order: first the list of the platform (`images.routes`) or of the gateway (`serviceAccounts`), then the release of this service. In the other order the Job is refused, and the release is aborted.
 

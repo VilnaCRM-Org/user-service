@@ -292,6 +292,12 @@ fn required(method: &Method, path: &str) -> Access {
         .map_or(Access::Public, |rule| rule.access)
 }
 
+/// Whether the service answers 401 to a request to the path that has no token.
+#[cfg(test)]
+pub(crate) fn needs_a_token(method: &Method, path: &str) -> bool {
+    required(method, path) != Access::Public
+}
+
 /// Whether a request to the path is never authenticated.
 fn skips_authentication(method: &Method, path: &str) -> bool {
     UNAUTHENTICATED

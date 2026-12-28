@@ -1,4 +1,5 @@
 use super::*;
+use crate::http::auth::needs_a_token;
 use utoipa::openapi::path::{HttpMethod, OperationBuilder, PathItemBuilder};
 use utoipa::openapi::request_body::RequestBodyBuilder;
 use utoipa::openapi::security::SecurityRequirement;
@@ -277,6 +278,33 @@ fn the_real_router_routes_the_graphql_endpoint() {
     let file: Value = serde_json::from_str(&json()).unwrap();
 
     assert_eq!(find(&file, "/api/graphql", "POST")["anonymous"], true);
+}
+
+#[test]
+fn the_real_router_opens_exactly_these_operations_that_need_a_token_at_the_service() {
+    let file: Value = serde_json::from_str(&json()).unwrap();
+    let closed_at_the_service = |method: &str, path: &str| {
+        let method = method.parse().unwrap();
+        needs_a_token(&method, path)
+    };
+
+    let opened: Vec<_> = file["routes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|route| route["anonymous"] == true)
+        .flat_map(|route| {
+            let path = route["pathPattern"].as_str().unwrap();
+            route["methods"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(move |method| (method.as_str().unwrap(), path))
+        })
+        .filter(|(method, path)| closed_at_the_service(method, path))
+        .collect();
+
+    assert_eq!(opened, CHECKED_BY_THE_SERVICE);
 }
 
 #[test]
