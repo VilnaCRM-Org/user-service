@@ -124,7 +124,8 @@ def cors(browser, app, website):
         browser.check(f"no preflight POST {path} from {origin}", status == 403 and allowed(headers) == (None, None),
                       f"{status}, {allowed(headers)}")
     status, headers, _ = browser.graphql("{ __typename }", Origin=FOREIGN)
-    browser.check("no answer that a foreign page can read", allowed(headers) == (None, None), f"{status}, {allowed(headers)}")
+    browser.check("no answer that a foreign page can read", status == 200 and allowed(headers) == (None, None),
+                  f"{status}, {allowed(headers)}")
 
 
 def refusals(browser):
@@ -181,7 +182,7 @@ def read_account(browser, app, email, bearer, own):
     status, _, data = browser.graphql(query, {"id": own}, Origin=app, Authorization=bearer)
     browser.check("the signed-in user reads the own account", bool(data and data["user"] and data["user"]["email"] == email), status)
     status, _, data = browser.graphql(query, {"id": own}, Origin=app)
-    browser.check("nobody else reads it", not (data and data["user"]), status)
+    browser.check("nobody else reads it", status == 200 and not (data and data["user"]), status)
     status, _, data = browser.graphql(query, {"id": "/api/users/' OR '1'='1"}, Origin=app, Authorization=bearer)
     browser.check("an injection in the identifier finds nobody", 0 < status < 500 and not (data and data["user"]), status)
 
@@ -202,22 +203,28 @@ def sign_out(browser, app, website, bearer, own):
         browser.check(f"{method} with the token of the ended session", status == 401, status)
 
 
-def account(browser, app, website, mail_catcher):
-    """Register on the website; confirm, sign in and work in the CRM; leave nothing behind."""
-    person = {"email": f"gateway-check-{secrets.token_hex(8)}@example.test", "password": f"Aa1{secrets.token_urlsafe(18)}"}
-    if not register(browser, app, website, mail_catcher, person):
-        return
-    bearer, own = sign_in(browser, app, person)
-    if not bearer:
-        return
-    read_account(browser, app, person["email"], bearer, own)
-    sign_out(browser, app, website, bearer, own)
+def delete_account(browser, app, person):
+    """Sign in again, because the session has ended, and delete the account."""
     bearer, own = sign_in(browser, app, person)
     if not bearer:
         return
     status, _, data = browser.graphql("mutation($input: deleteUserInput!) { deleteUser(input: $input) { user { id } } }",
                                       {"input": {"id": own}}, Origin=app, Authorization=bearer)
     browser.check("the account is deleted", data is not None, status)
+
+
+def account(browser, app, website, mail_catcher):
+    """Register on the website; confirm, sign in and work in the CRM; leave nothing behind."""
+    person = {"email": f"gateway-check-{secrets.token_hex(8)}@example.test", "password": f"Aa1{secrets.token_urlsafe(18)}"}
+    if not register(browser, app, website, mail_catcher, person):
+        return
+    try:
+        bearer, own = sign_in(browser, app, person)
+        if bearer:
+            read_account(browser, app, person["email"], bearer, own)
+            sign_out(browser, app, website, bearer, own)
+    finally:
+        delete_account(browser, app, person)
 
 
 def main():
