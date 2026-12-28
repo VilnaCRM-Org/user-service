@@ -472,6 +472,27 @@ async fn a_second_attempt_that_is_answered_gives_the_value_inside_the_connect_ti
     );
 }
 
+/// An address on which nothing listens.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "a port that refuses is one that a listener has just left"
+)]
+async fn refusing_address() -> String {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    listener.local_addr().unwrap().to_string()
+}
+
+#[tokio::test]
+async fn a_silent_sentinel_is_asked_again_when_the_other_one_refuses() {
+    let (silent, accepted) = silent_server().await;
+    let refusing = refusing_address().await;
+    let store = production(format!("redis+sentinel://{silent},{refusing}/valkey"));
+
+    assert!(store.get("k").await.is_err());
+
+    assert_eq!(accepted.load(Ordering::SeqCst), 2);
+}
+
 #[tokio::test]
 async fn the_first_call_after_a_stall_works_again() {
     let stalled = Arc::new(AtomicBool::new(false));
