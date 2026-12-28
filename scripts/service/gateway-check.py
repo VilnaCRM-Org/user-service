@@ -21,22 +21,34 @@ import re
 import secrets
 import sys
 import time
-import urllib.error
 import urllib.parse
-import urllib.request
 
 FOREIGN = "https://foreign.example"
 MAIL_SECONDS = 60
+SIGN_OUT = "/api/signout"
 SOMEBODY = "/api/users/00000000-0000-4000-8000-000000000000"
 # The gateway opens these; the service itself asks for the token.
-OPEN_ROUTES = (("POST", "/api/signout"), ("POST", f"{SOMEBODY}/avatar"), ("DELETE", f"{SOMEBODY}/avatar"))
+OPEN_ROUTES = (("POST", SIGN_OUT), ("POST", f"{SOMEBODY}/avatar"), ("DELETE", f"{SOMEBODY}/avatar"))
+
+
+def exchange(base, method, path, data=None, headers=None):
+    """Send one request to an http or https address and return the status, the headers and the body."""
+    address = urllib.parse.urlsplit(base)
+    kind = {"http": http.client.HTTPConnection, "https": http.client.HTTPSConnection}[address.scheme]
+    connection = kind(address.netloc, timeout=30)
+    try:
+        connection.request(method, address.path.rstrip("/") + path, body=data, headers=headers or {})
+        answer = connection.getresponse()
+        return answer.status, answer.headers, answer.read()
+    finally:
+        connection.close()
 
 
 class Browser:
     """Sends requests to the gateway and counts what fails."""
 
     def __init__(self, gateway, host):
-        self.gateway, self.host, self.failed = gateway.rstrip("/"), host, 0
+        self.gateway, self.host, self.failed = gateway, host, 0
 
     def send(self, method, path, body=None, **headers):
         """Return the status, the headers and the body; keywords become headers, `_` for `-`."""
@@ -47,19 +59,15 @@ class Browser:
         if body is not None:
             data = json.dumps(body).encode()
             headers.setdefault("Content-Type", "application/json")
-        request = urllib.request.Request(self.gateway + path, data=data, method=method, headers=headers)
-        for last in (False, True):
-            try:
-                with urllib.request.urlopen(request, timeout=30) as answer:
-                    return answer.status, answer.headers, answer.read()
-            except urllib.error.HTTPError as error:
-                if error.code != 429 or last:
-                    return error.code, error.headers, error.read()
+        try:
+            answer = exchange(self.gateway, method, path, data, headers)
+            if answer[0] == 429:
                 # A second run within the minute meets the rate limits of the first one.
-                time.sleep(min(int(error.headers.get("Retry-After") or 60), 60))
-            except (OSError, http.client.HTTPException) as error:
-                return 0, {}, str(error).encode()
-        raise AssertionError("the second answer is returned")
+                time.sleep(min(int(answer[1].get("Retry-After") or 60), 60))
+                answer = exchange(self.gateway, method, path, data, headers)
+            return answer
+        except (OSError, http.client.HTTPException) as error:
+            return 0, {}, str(error).encode()
 
     def graphql(self, query, variables=None, **headers):
         """Return the status, the headers and the data of a GraphQL call, None when it has errors."""
@@ -89,13 +97,12 @@ def allowed(headers):
 
 def confirmation_token(mail_catcher, email):
     """The token of the confirmation mail, or None when no mail came."""
-    base, query = mail_catcher.rstrip("/"), urllib.parse.quote(f"to:{email}")
+    query = urllib.parse.quote(f"to:{email}")
     for _ in range(MAIL_SECONDS):
-        with urllib.request.urlopen(f"{base}/api/v1/search?query={query}", timeout=10) as answer:
-            messages = json.load(answer)["messages"] or []
+        messages = json.loads(exchange(mail_catcher, "GET", f"/api/v1/search?query={query}")[2])["messages"] or []
         for message in messages:
-            with urllib.request.urlopen(f"{base}/api/v1/message/{message['ID']}", timeout=10) as answer:
-                found = re.search(rb"confirm-email\?token=([A-Za-z0-9_-]+)", answer.read())
+            mail = exchange(mail_catcher, "GET", f"/api/v1/message/{message['ID']}")[2]
+            found = re.search(rb"confirm-email\?token=([A-Za-z0-9_-]+)", mail)
             if found:
                 return found.group(1).decode()
         time.sleep(1)
@@ -141,54 +148,75 @@ def refusals(browser):
     browser.check("GET /api/users with a wrong token", status == 401, status)
 
 
-def account(browser, app, website, mail_catcher):
-    """Register on the website; confirm, sign in and work in the CRM; leave nothing behind."""
-    run = secrets.token_hex(8)
-    email, password = f"gateway-check-{run}@example.test", f"Aa1{secrets.token_urlsafe(18)}"
+def register(browser, app, website, mail_catcher, person):
+    """Create the account on the website and confirm it in the CRM; False when that is not possible."""
     status, headers, data = browser.graphql(
         "mutation($input: createUserInput!) { createUser(input: $input) { user { id confirmed } } }",
-        {"input": {"email": email, "initials": "Gateway Check", "password": password}}, Origin=website)
+        {"input": {"initials": "Gateway Check", **person}}, Origin=website)
     created = bool(data and data["createUser"]["user"])
     if not browser.check("the website registers an account", created and allowed(headers) == (website, None), status):
-        return
-    token = confirmation_token(mail_catcher, email)
+        return False
+    token = confirmation_token(mail_catcher, person["email"])
     if not browser.check("the confirmation mail arrives", token is not None, "token found" if token else "no mail"):
-        return
+        return False
     status, _, data = browser.graphql("mutation($input: confirmUserInput!) { confirmUser(input: $input) { user { confirmed } } }",
                                       {"input": {"token": token}}, Origin=app)
-    browser.check("the CRM confirms it", bool(data and data["confirmUser"]["user"]["confirmed"]), status)
-    status, headers, body = browser.send("POST", "/api/signin", {"email": email, "password": password}, Origin=app)
+    return browser.check("the CRM confirms it", bool(data and data["confirmUser"]["user"]["confirmed"]), status)
+
+
+def sign_in(browser, app, person):
+    """Return the Authorization header and the path of the account, or None twice."""
+    status, headers, body = browser.send("POST", "/api/signin", person, Origin=app)
     if not browser.check("the CRM signs in", status == 200 and allowed(headers) == (app, "true"), status):
-        return
-    bearer = json.loads(body)["access_token"]
-    claims = bearer.split(".")[1]
+        return None, None
+    token = json.loads(body)["access_token"]
+    claims = token.split(".")[1]
     subject = json.loads(base64.urlsafe_b64decode(claims + "=" * (-len(claims) % 4)))["sub"]
-    query, own = "query($id: ID!) { user(id: $id) { email } }", {"id": f"/api/users/{subject}"}
-    status, _, data = browser.graphql(query, own, Origin=app, Authorization=f"Bearer {bearer}")
+    return f"Bearer {token}", f"/api/users/{subject}"
+
+
+def read_account(browser, app, email, bearer, own):
+    """Only the signed-in user reads the own account."""
+    query = "query($id: ID!) { user(id: $id) { email } }"
+    status, _, data = browser.graphql(query, {"id": own}, Origin=app, Authorization=bearer)
     browser.check("the signed-in user reads the own account", bool(data and data["user"] and data["user"]["email"] == email), status)
-    status, _, data = browser.graphql(query, own, Origin=app)
+    status, _, data = browser.graphql(query, {"id": own}, Origin=app)
     browser.check("nobody else reads it", not (data and data["user"]), status)
-    status, _, data = browser.graphql(query, {"id": "/api/users/' OR '1'='1"}, Origin=app, Authorization=f"Bearer {bearer}")
-    browser.check("an injection in the identifier finds nobody", status < 500 and not (data and data["user"]), status)
-    avatar = f"/api/users/{subject}/avatar"
-    status = browser.send("DELETE", avatar, Origin=app, Authorization=f"Bearer {bearer}")[0]
+    status, _, data = browser.graphql(query, {"id": "/api/users/' OR '1'='1"}, Origin=app, Authorization=bearer)
+    browser.check("an injection in the identifier finds nobody", 0 < status < 500 and not (data and data["user"]), status)
+
+
+def sign_out(browser, app, website, bearer, own):
+    """The routes that the gateway opens work for the signed-in user, and end with the session."""
+    status = browser.send("DELETE", f"{own}/avatar", Origin=app, Authorization=bearer)[0]
     browser.check("the signed-in user removes the own picture", status == 204, status)
-    status = browser.send("DELETE", f"{SOMEBODY}/avatar", Origin=app, Authorization=f"Bearer {bearer}")[0]
+    status = browser.send("DELETE", f"{SOMEBODY}/avatar", Origin=app, Authorization=bearer)[0]
     browser.check("the picture of nobody is not found", status in (403, 404), status)
     for page in (website, FOREIGN):
-        status = browser.send("POST", "/api/signout", Origin=page, Cookie=f"__Host-auth_token={bearer}")[0]
+        status = browser.send("POST", SIGN_OUT, Origin=page, Cookie=bearer.replace("Bearer ", "__Host-auth_token="))[0]
         browser.check(f"{page} cannot use the cookie of the CRM to sign out", status == 403, status)
-    status, headers, _ = browser.send("POST", "/api/signout", Origin=app, Authorization=f"Bearer {bearer}")
+    status, headers, _ = browser.send("POST", SIGN_OUT, Origin=app, Authorization=bearer)
     browser.check("the CRM signs out", status == 204 and allowed(headers) == (app, "true"), status)
-    for method, path in (("POST", "/api/signout"), ("DELETE", avatar)):
-        status = browser.send(method, path, Origin=app, Authorization=f"Bearer {bearer}")[0]
+    for method, path in (("POST", SIGN_OUT), ("DELETE", f"{own}/avatar")):
+        status = browser.send(method, path, Origin=app, Authorization=bearer)[0]
         browser.check(f"{method} with the token of the ended session", status == 401, status)
-    status, _, body = browser.send("POST", "/api/signin", {"email": email, "password": password}, Origin=app)
-    if not browser.check("the CRM signs in again", status == 200, status):
+
+
+def account(browser, app, website, mail_catcher):
+    """Register on the website; confirm, sign in and work in the CRM; leave nothing behind."""
+    person = {"email": f"gateway-check-{secrets.token_hex(8)}@example.test", "password": f"Aa1{secrets.token_urlsafe(18)}"}
+    if not register(browser, app, website, mail_catcher, person):
         return
-    bearer = json.loads(body)["access_token"]
+    bearer, own = sign_in(browser, app, person)
+    if not bearer:
+        return
+    read_account(browser, app, person["email"], bearer, own)
+    sign_out(browser, app, website, bearer, own)
+    bearer, own = sign_in(browser, app, person)
+    if not bearer:
+        return
     status, _, data = browser.graphql("mutation($input: deleteUserInput!) { deleteUser(input: $input) { user { id } } }",
-                                      {"input": own}, Origin=app, Authorization=f"Bearer {bearer}")
+                                      {"input": {"id": own}}, Origin=app, Authorization=bearer)
     browser.check("the account is deleted", data is not None, status)
 
 
