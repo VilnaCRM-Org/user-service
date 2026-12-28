@@ -5,6 +5,9 @@ templates:
   - configmap.yaml.txt
 values:
   - ../values-test.yaml
+# Set here, so that these tests do not stop a hotfix that switches the step off in the values file.
+set:
+  vilna-service.routeRegister.enabled: true
 release:
   name: user-service
   namespace: user-service-test
@@ -196,3 +199,35 @@ tests:
     asserts:
       - failedTemplate:
           errorPattern: routeRegister.image needs the repository and the digest
+---
+suite: routes in the API gateway in production
+templates:
+  - route-register.yaml.txt
+  - rollout.yaml.txt
+  - configmap.yaml.txt
+values:
+  - ../values-prod.yaml
+# Set here, so that these tests do not stop a hotfix that switches the step off in the values file.
+set:
+  vilna-service.routeRegister.enabled: true
+release:
+  name: user-service
+  namespace: user-service
+tests:
+  - it: registers the routes as the last step in production too
+    template: rollout.yaml.txt
+    documentIndex: 0
+    asserts:
+      - lengthEqual:
+          path: spec.strategy.canary.steps
+          count: 7
+      - equal:
+          path: spec.strategy.canary.steps[5]
+          value:
+            setWeight: 100
+      - equal:
+          path: spec.strategy.canary.steps[6]
+          value:
+            analysis:
+              templates:
+                - templateName: route-register

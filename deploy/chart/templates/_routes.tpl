@@ -3,7 +3,8 @@ The routes of the service in the API gateway, as the content of the route file t
 api-gateway-service reads (its docs/operations.md, "Register the routes of a service"). files/routes.json is the copy of
 deploy/routes/user-service.json that `make check-gate-lanes` compares. This adds what depends on the environment: the public
 host, the upstream, the origins of the browsers, and GET /version.json, which is no operation of the API.
-The gateway refuses with 403 what its own reviewed list does not name (serviceAccounts in the values of its chart).
+The gateway refuses with 403 what its own reviewed list does not name (serviceAccounts in the values of its chart), and a set
+that takes off a rate policy which an administrator attached there. This file can name no rate policy yet.
 */ -}}
 {{- define "user-service.gatewayRoutes" -}}
 {{- $host := trimPrefix "https://" (required "apiBaseUrl is required" .Values.apiBaseUrl) -}}

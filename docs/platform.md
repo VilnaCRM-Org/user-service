@@ -127,7 +127,7 @@ The user `user-service` of the service `valkey-acl` in `docker-compose.yml` has 
 
 ### Routes in the gateway
 
-A release registers its routes itself. The last step of the canary runs the client of api-gateway-service (its command `route-register`) in one Job, when every check has passed and only the new version serves. So an aborted canary changes no route, and no old pod gets a request for a route that it does not know. If the Job fails, the release is aborted. A rollback is a release of the older version, whose last step registers the older routes. A change of the routes alone also starts a canary, through the annotation `checksum/routes`.
+A release registers its routes itself. The last step of the canary runs the client of api-gateway-service (its command `route-register`) in one Job, when every check has passed and only the new version serves. So a canary that a check aborts changes no route. If the Job fails, the release is aborted too, but the gateway can have the new routes by then: see [When the registration fails](#when-the-registration-fails). A rollback to an older version that had been replaced is a release, whose last step registers the older routes. A change of the routes alone also starts a canary, through the annotation `checksum/routes`.
 
 | Part | Where |
 | --- | --- |
@@ -141,6 +141,40 @@ A release registers its routes itself. The last step of the canary runs the clie
 `scripts/service/gateway-check.py` checks the whole way with real requests, as a browser sends them: register on the website, confirm, sign in, read the own account and sign out in the CRM, and the calls that the gateway or the service must refuse. It needs the address of the gateway and of a mail catcher, so it fits a disposable cluster and the test environment, never production.
 
 A change of the digest or of an origin has an order: first the list of the platform (`images.routes`) or of the gateway (`serviceAccounts`), then the release of this service. In the other order the Job is refused, and the release is aborted.
+
+#### When the registration fails
+
+The release is aborted and the old version serves again. This also happens when a release reaches production before the gateway there has the reviewed list for it: wait until the gateway is live, then start the release again (step 3). Every release needs the gateway for this step, a hotfix too: while the management API of the gateway is down, no release of user-service gets through.
+
+The routes can be stored although the Job failed. The client stores them first and then waits until every pod of the gateway confirms them, and it ends with `the gateway did not confirm that it serves them` when one does not. The limit of 300 seconds for the Job can also end a second try after the first one stored them. The old version then runs with the new routes: a new route gets 404 from the service, and a route that the release removed is closed.
+
+1. Read the log of the Job in the namespace of the service: `kubectl -n <namespace> logs -l app.kubernetes.io/component=route-register --tail=20`. The Jobs are deleted after an hour.
+2. An administrator of the gateway asks its management API: `GET /api/policy-status` shows whether every pod of the gateway has the newest version (`appliedVersion` equals `committedVersion`), and `GET /api/route-configurations/<host>` shows the stored routes.
+3. Remove the cause and release again. The same version starts its canary again with `Retry` in Argo Rollouts. Going back to the version that still serves starts no canary and registers nothing, so the new routes stay. To put the older ones back at once, register them by hand.
+
+| The log says | Cause |
+| --- | --- |
+| `gave up after` | the management API did not answer or answered 5xx for 200 seconds |
+| `was refused with 403` | the reviewed list of the gateway does not name a host, path, open route or origin. Or an administrator attached a rate policy to a route of this service: the route file cannot name one yet, and the gateway does not let the service take it off, so every later registration fails until the administrator removes the policy |
+| `did not confirm` | the routes are stored, and a pod of the gateway is behind |
+
+**Register by hand.** This needs access to the cluster and the image of the client from `vilna-service.routeRegister.image`. It has the rights of the service and no more. `routes.json` is the content of the ConfigMap `user-service-routes`; for an older version, render the chart of its tag.
+
+```sh
+umask 077; mkdir registration; cd registration
+kubectl -n <namespace> get configmap user-service-routes -o jsonpath='{.data.routes\.json}' > routes.json
+kubectl -n <namespace> create token user-service --audience api-gateway --duration 10m > token
+kubectl -n <namespace of the gateway> port-forward service/iam-control 8081:8081 &
+docker run --rm --network host --user "$(id -u)" --volume "$PWD:/registration:ro" \
+  --env ROUTE_SERVICE=user-service --env ROUTE_FILE=/registration/routes.json \
+  --env ROUTE_GATEWAY_URL=http://127.0.0.1:8081 --env ROUTE_TOKEN_FILE=/registration/token \
+  <image of the client> /app/service route-register
+kill %1; rm token
+```
+
+**In an emergency** set `vilna-service.routeRegister.enabled: false` in the values file of the environment, in the same pull request as the hotfix. The release then has no such step, and the routes stay as they are. Switch it on again when the gateway is back; that starts a canary, which registers the routes.
+
+**Back to a version without this step.** Such a version registers nothing, so the routes stay in the gateway and point to the running service. When the gateway goes back too, keep this order: first release the older user-service, then an administrator deletes the routes of user-service, then the gateway goes back. In the other order the older list of the gateway refuses the registration, and every release of user-service is aborted.
 
 ### Observability
 
