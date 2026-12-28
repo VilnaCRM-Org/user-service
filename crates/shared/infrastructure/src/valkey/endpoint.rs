@@ -134,16 +134,31 @@ impl ValkeyEndpoint {
                     .await
             }
             Self::Sentinel { nodes, service } => {
-                sentinel_client(
+                let client = sentinel_client(
                     nodes,
                     service,
                     ca.filter(|_pem| self.is_tls()),
                     self.is_tls(),
-                )?
-                .get_async_connection_with_config(&config)
-                .await
+                )?;
+                master_of(client, &config).await
             }
         }
+    }
+}
+
+/// Connects to the master that `client` names, and tries once more when that attempt timed out.
+///
+/// The client of redis 1.8.5 applies `config` to the last connection only. It reaches the Sentinel
+/// and checks the role of the master with the limits of the library (1 second to connect,
+/// 500 milliseconds for an answer), and a lost DNS packet or TCP SYN is sent again only after
+/// about 1 second. The second attempt runs inside the same connect timeout of the caller.
+async fn master_of(
+    mut client: redis::sentinel::SentinelClient,
+    config: &AsyncConnectionConfig,
+) -> redis::RedisResult<MultiplexedConnection> {
+    match client.get_async_connection_with_config(config).await {
+        Err(error) if error.is_timeout() => client.get_async_connection_with_config(config).await,
+        attempt => attempt,
     }
 }
 

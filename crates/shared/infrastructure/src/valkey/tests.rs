@@ -140,7 +140,9 @@ fn a_call_that_outlasts_its_limit_is_logged_as_a_timeout_without_a_kind() {
         let limit = Duration::from_millis(250);
         let silent: Answer = Box::pin(std::future::pending());
         let answered = within("command", limit, silent);
-        assert!(answered.await.unwrap_err().is_none());
+        let failure = answered.await.unwrap_err();
+        assert!(failure.error.is_none());
+        failure.log();
     });
 
     assert_eq!(lines.len(), 1);
@@ -170,7 +172,7 @@ fn an_error_of_the_client_is_logged_as_its_kind_and_never_its_text(
 ) {
     let lines = logged(async {
         let failed: Answer = Box::pin(std::future::ready(Err(error)));
-        assert!(within("ping", RETRY_AFTER, failed).await.is_err());
+        within("ping", RETRY_AFTER, failed).await.unwrap_err().log();
     });
 
     assert_eq!(lines.len(), 1);

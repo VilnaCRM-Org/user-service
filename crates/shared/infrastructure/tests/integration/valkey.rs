@@ -316,6 +316,52 @@ async fn a_failed_command_drops_the_connection_so_that_the_next_call_opens_a_new
     assert_eq!(accepted.load(Ordering::SeqCst), 2);
 }
 
+/// A server that accepts connections, counts them and never answers: a Sentinel that is silent.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "a server that fails on purpose needs a listener of its own"
+)]
+async fn silent_server() -> (String, Arc<AtomicUsize>) {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap().to_string();
+    let accepted = Arc::new(AtomicUsize::new(0));
+    let counter = Arc::clone(&accepted);
+    tokio::spawn(async move {
+        while let Ok((stream, _peer)) = listener.accept().await {
+            counter.fetch_add(1, Ordering::SeqCst);
+            tokio::spawn(async move {
+                std::future::pending::<()>().await;
+                drop(stream);
+            });
+        }
+    });
+    (address, accepted)
+}
+
+#[tokio::test]
+async fn a_silent_sentinel_is_asked_again_inside_the_connect_timeout() {
+    let (address, accepted) = silent_server().await;
+    let store = ValkeyStore::new(ValkeySettings {
+        url: format!("redis+sentinel://{address}/valkey"),
+        connect_timeout: Duration::from_millis(1500),
+        command_timeout: Duration::from_millis(250),
+        retry_after: Duration::from_secs(1),
+        ca_pem: None,
+    })
+    .unwrap();
+
+    let started = tokio::time::Instant::now();
+    let answer = store.get("k").await;
+    let elapsed = started.elapsed();
+
+    assert!(answer.is_err());
+    assert_eq!(accepted.load(Ordering::SeqCst), 2);
+    assert!(
+        elapsed >= Duration::from_millis(1400) && elapsed < Duration::from_millis(2500),
+        "{elapsed:?}"
+    );
+}
+
 #[tokio::test]
 async fn several_keys_are_deleted_in_one_call_and_the_live_ones_are_counted() {
     let store = ValkeyStore::new(valkey_settings()).unwrap();
