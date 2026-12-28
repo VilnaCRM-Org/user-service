@@ -24,7 +24,7 @@ tests:
       - notExists:
           path: spec.template.spec.dnsConfig
 
-  - it: gives the Valkey connection time for one lost DNS packet in prod
+  - it: sets the Valkey connect budget in prod
     template: configmap.yaml.txt
     asserts:
       - equal:

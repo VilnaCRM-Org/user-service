@@ -1,5 +1,5 @@
 use std::sync::Arc;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::Duration;
 
 use shared_domain::port::kv::{FailureLimits, KeyValueError, KeyValueStore as _};
@@ -314,6 +314,163 @@ async fn a_failed_command_drops_the_connection_so_that_the_next_call_opens_a_new
     assert_eq!(accepted.load(Ordering::SeqCst), 1);
     assert_eq!(store.get("k").await, unavailable);
     assert_eq!(accepted.load(Ordering::SeqCst), 2);
+}
+
+/// A server that accepts connections, counts them and never answers: a Sentinel that is silent.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "a server that fails on purpose needs a listener of its own"
+)]
+async fn silent_server() -> (String, Arc<AtomicUsize>) {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap().to_string();
+    let accepted = Arc::new(AtomicUsize::new(0));
+    let counter = Arc::clone(&accepted);
+    tokio::spawn(async move {
+        while let Ok((stream, _peer)) = listener.accept().await {
+            counter.fetch_add(1, Ordering::SeqCst);
+            tokio::spawn(async move {
+                std::future::pending::<()>().await;
+                drop(stream);
+            });
+        }
+    });
+    (address, accepted)
+}
+
+#[tokio::test]
+async fn a_silent_sentinel_is_asked_again_inside_the_connect_timeout() {
+    let (address, accepted) = silent_server().await;
+    let store = ValkeyStore::new(ValkeySettings {
+        url: format!("redis+sentinel://{address}/valkey"),
+        connect_timeout: Duration::from_millis(1500),
+        command_timeout: Duration::from_millis(250),
+        retry_after: Duration::from_secs(1),
+        ca_pem: None,
+    })
+    .unwrap();
+
+    let started = tokio::time::Instant::now();
+    let answer = store.get("k").await;
+    let elapsed = started.elapsed();
+
+    assert!(answer.is_err());
+    assert_eq!(accepted.load(Ordering::SeqCst), 2);
+    assert!(
+        elapsed >= Duration::from_millis(1400) && elapsed < Duration::from_millis(2500),
+        "{elapsed:?}"
+    );
+}
+
+/// The RESP array of `items` as bulk strings.
+fn bulk_strings(items: &[&str]) -> String {
+    let bulks: Vec<String> = items
+        .iter()
+        .map(|item| format!("${}\r\n{item}\r\n", item.len()))
+        .collect();
+    format!("*{}\r\n{}", items.len(), bulks.concat())
+}
+
+/// What the Sentinel of the stalling group, or its primary on `port`, answers to a command.
+fn group_reply(words: &[String], sentinel: bool, port: u16) -> String {
+    let command = words.first().map(|word| word.to_ascii_uppercase());
+    match command.as_deref() {
+        Some("ROLE") if sentinel => "*2\r\n$8\r\nsentinel\r\n*0\r\n".to_owned(),
+        Some("ROLE") => "*3\r\n$6\r\nmaster\r\n:0\r\n*0\r\n".to_owned(),
+        Some("SENTINEL") => {
+            let port = port.to_string();
+            let primary = [
+                "name",
+                "valkey",
+                "ip",
+                "127.0.0.1",
+                "port",
+                &port,
+                "flags",
+                "master",
+            ];
+            format!("*1\r\n{}", bulk_strings(&primary))
+        }
+        Some("GET") => "$-1\r\n".to_owned(),
+        _ => "+OK\r\n".to_owned(),
+    }
+}
+
+/// Answers one connection of the group; while `stalled` it reads and says nothing.
+async fn serve_stalling(
+    mut stream: tokio::net::TcpStream,
+    stalled: Arc<AtomicBool>,
+    sentinel: bool,
+    port: u16,
+) {
+    let mut pending = Vec::new();
+    let mut chunk = [0_u8; 4096];
+    while let Ok(read) = stream.read(&mut chunk).await {
+        if read == 0 {
+            return;
+        }
+        pending.extend_from_slice(chunk.get(..read).unwrap_or_default());
+        while let Some((words, used)) = take_command(&pending) {
+            pending.drain(..used);
+            if stalled.load(Ordering::SeqCst) {
+                continue;
+            }
+            let reply = group_reply(&words, sentinel, port);
+            if stream.write_all(reply.as_bytes()).await.is_err() {
+                return;
+            }
+        }
+    }
+}
+
+/// A Sentinel and its primary that both fall silent while the flag is set. The URL names the
+/// Sentinel.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "a server that fails on purpose needs a listener of its own"
+)]
+async fn stalling_group() -> (String, Arc<AtomicBool>) {
+    let sentinel = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let primary = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("redis+sentinel://{}/valkey", sentinel.local_addr().unwrap());
+    let port = primary.local_addr().unwrap().port();
+    let stalled = Arc::new(AtomicBool::new(false));
+    for (listener, is_sentinel) in [(sentinel, true), (primary, false)] {
+        let stalled = Arc::clone(&stalled);
+        tokio::spawn(async move {
+            while let Ok((stream, _peer)) = listener.accept().await {
+                tokio::spawn(serve_stalling(
+                    stream,
+                    Arc::clone(&stalled),
+                    is_sentinel,
+                    port,
+                ));
+            }
+        });
+    }
+    (url, stalled)
+}
+
+#[tokio::test]
+async fn the_first_call_after_a_stall_works_again() {
+    let (url, stalled) = stalling_group().await;
+    let store = ValkeyStore::new(ValkeySettings {
+        url,
+        connect_timeout: Duration::from_millis(1500),
+        command_timeout: Duration::from_millis(250),
+        retry_after: Duration::from_secs(1),
+        ca_pem: None,
+    })
+    .unwrap();
+    assert_eq!(store.get("k").await, Ok(None));
+
+    stalled.store(true, Ordering::SeqCst);
+    // The cached connection times out, then a new one cannot be opened.
+    assert!(store.get("k").await.is_err());
+    assert!(store.get("k").await.is_err());
+    stalled.store(false, Ordering::SeqCst);
+
+    assert_eq!(store.get("k").await, Ok(None));
 }
 
 #[tokio::test]

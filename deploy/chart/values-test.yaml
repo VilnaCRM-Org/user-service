@@ -63,7 +63,8 @@ keys:
 config:
   LOG_LEVEL: info
   # A planned rotation of the key pair of the tokens, 2026-12-28 (docs/secrets.md, "Key change detection"). Take this line
-  # out with the next change: while it is here, the key is not protected.
+  # out with the first change after a release with the new key has fully reached prod: while it is here, the key is not
+  # protected.
   ACCEPTED_KEY_CHANGES: jwt
   CORS_ALLOW_ORIGIN: '^https://app\.vilnacrmtest\.com$'
   PASSKEY_RP_ID: vilnacrmtest.com
