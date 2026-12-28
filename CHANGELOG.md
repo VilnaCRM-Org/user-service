@@ -2,6 +2,15 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## v2.17.1 (2026-12-28)
+
+### Bug Fixes
+
+- **#573:** give the migrate and gate Jobs a new name per release (#646) (2fe9142)
+
+
+- - -
+
 ## v2.17.0 (2026-12-27)
 
 ### Features
