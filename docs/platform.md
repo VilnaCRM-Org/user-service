@@ -158,19 +158,7 @@ The routes can be stored although the Job failed. The client stores them first a
 | `was refused with 403` | the reviewed list of the gateway does not name a host, path, open route or origin. Or an administrator attached a rate policy to a route of this service: the route file cannot name one yet, and the gateway does not let the service take it off, so every later registration fails until the administrator removes the policy |
 | `did not confirm` | the routes are stored, and a pod of the gateway is behind |
 
-**Register by hand.** This needs access to the cluster and the image of the client from `vilna-service.routeRegister.image`. It has the rights of the service and no more. `routes.json` is the content of the ConfigMap `user-service-routes`; for an older version, render the chart of its tag.
-
-```sh
-umask 077; mkdir registration; cd registration
-kubectl -n <namespace> get configmap user-service-routes -o jsonpath='{.data.routes\.json}' > routes.json
-kubectl -n <namespace> create token user-service --audience api-gateway --duration 10m > token
-kubectl -n <namespace of the gateway> port-forward service/iam-control 8081:8081 &
-docker run --rm --network host --user "$(id -u)" --volume "$PWD:/registration:ro" \
-  --env ROUTE_SERVICE=user-service --env ROUTE_FILE=/registration/routes.json \
-  --env ROUTE_GATEWAY_URL=http://127.0.0.1:8081 --env ROUTE_TOKEN_FILE=/registration/token \
-  <image of the client> /app/service route-register
-kill %1; rm token
-```
+**Register by hand.** `Retry` of the Rollout is the way for the routes of the new version, because only the pod of the Job can prove who it is: the gateway refuses a token of the ServiceAccount that `kubectl create token` made for no pod. For the routes of an older version, render its chart from its tag, which gives the ConfigMap `user-service-routes`. An administrator of the gateway writes the routes of its `routes.json` with `PUT /api/route-configurations/<host>`, with the identifier of the upstream as `upstreamId` in place of `upstream`. The call replaces the whole set of the host, so the routes of other services on that host go into it too.
 
 **In an emergency** set `vilna-service.routeRegister.enabled: false` in the values file of the environment, in the same pull request as the hotfix. The release then has no such step, and the routes stay as they are. Switch it on again when the gateway is back; that starts a canary, which registers the routes.
 
