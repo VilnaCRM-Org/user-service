@@ -129,7 +129,7 @@ To rotate a key on purpose:
 
 1. Seal the new value (both halves of a pair) and set `ACCEPTED_KEY_CHANGES` in `config` to the name of the key, in the same change. The sealed values are synced before the pods, but the controller unseals them on its own time.
 2. Deploy. The new pods log `accepted the change of a key` and record the new fingerprint. If a new pod does not log it, it started with the old key: restart the Rollout. While the canary runs, an old pod that restarts takes the new key too, and the other old pods still use the old one; so do it in a quiet hour.
-3. Remove `ACCEPTED_KEY_CHANGES` with the next change. While it is set, the key is not protected.
+3. Remove `ACCEPTED_KEY_CHANGES` with the first change after a release with the new key has fully reached prod. While it is set, the key is not protected.
 
 A rollback to the old key is a change too: keep or set the name in `ACCEPTED_KEY_CHANGES` for it. Never accept `two-factor-encryption` without a migration that encrypts the stored secrets again.
 

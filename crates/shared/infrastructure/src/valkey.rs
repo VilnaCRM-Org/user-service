@@ -157,13 +157,35 @@ impl ValkeyStore {
     }
 
     async fn connected(&self) -> Result<(u64, MultiplexedConnection), KeyValueError> {
-        let mut slot = self.slot.lock().await;
+        let mut failures = Vec::new();
+        let connected = {
+            let mut slot = self.slot.lock().await;
+            self.cached_or_new(&mut slot, &mut failures).await
+        };
+        // Written after the lock is free: a slow log sink holds no other caller back.
+        failures.iter().for_each(Failure::log);
+        connected.ok_or_else(|| self.unavailable())
+    }
+
+    /// The connection of `slot`, or a new one that is kept there. What failed goes to `failures`.
+    async fn cached_or_new(
+        &self,
+        slot: &mut Slot,
+        failures: &mut Vec<Failure>,
+    ) -> Option<(u64, MultiplexedConnection)> {
         if let Some(connection) = slot.connection.clone() {
-            if slot.last_used.is_none_or(|at| at.elapsed() <= IDLE_PROBE)
-                || self.alive(connection.clone()).await
-            {
-                slot.last_used = Some(Instant::now());
-                return Ok((slot.generation, connection));
+            let idle = slot.last_used.is_some_and(|at| at.elapsed() > IDLE_PROBE);
+            let pinged = if idle {
+                self.ping(connection.clone()).await
+            } else {
+                Ok(())
+            };
+            match pinged {
+                Ok(()) => {
+                    slot.last_used = Some(Instant::now());
+                    return Some((slot.generation, connection));
+                }
+                Err(failure) => failures.push(failure),
             }
             slot.connection = None;
         }
@@ -177,22 +199,20 @@ impl ValkeyStore {
             ),
         )
         .await;
-        let Ok(connection) = opened else {
-            return Err(self.unavailable());
-        };
+        let connection = opened.map_err(|failure| failures.push(failure)).ok()?;
         slot.generation = slot.generation.wrapping_add(1);
         slot.connection = Some(connection.clone());
         slot.last_used = Some(Instant::now());
-        Ok((slot.generation, connection))
+        Some((slot.generation, connection))
     }
 
-    /// Whether an idle connection still answers `PING`.
-    async fn alive(&self, mut connection: MultiplexedConnection) -> bool {
+    /// Asks an idle connection to answer `PING`.
+    async fn ping(&self, mut connection: MultiplexedConnection) -> Result<(), Failure> {
         let command = redis::cmd("PING");
         let ping = command.query_async::<String>(&mut connection);
         within("ping", self.settings.command_timeout, ping)
             .await
-            .is_ok()
+            .map(drop)
     }
 
     /// Forgets the connection of `generation`, if it is still the cached one.
@@ -250,8 +270,9 @@ impl ValkeyStore {
             Ok(value) => return Ok(Ok(value)),
             Err(failure) => failure,
         };
+        failure.log();
         self.forget(generation).await;
-        Ok(Err(failure.is_some_and(|error| is_lost(&error))))
+        Ok(Err(failure.error.as_ref().is_some_and(is_lost)))
     }
 
     /// Runs `script` over `keys` with `arguments`, in one round trip.
@@ -366,38 +387,56 @@ impl ValkeyStore {
     }
 }
 
-/// Runs `call` within `limit` and logs its failure under `stage`. The error of the client comes
-/// back, or `None` when `limit` passed first.
+/// A call that failed; `error` is `None` when the limit of the service passed first.
+struct Failure {
+    stage: &'static str,
+    error: Option<redis::RedisError>,
+    elapsed: Duration,
+}
+
+impl Failure {
+    /// Why the call failed, in a fixed word.
+    fn reason(&self) -> &'static str {
+        if self
+            .error
+            .as_ref()
+            .is_none_or(redis::RedisError::is_timeout)
+        {
+            "timeout"
+        } else {
+            "error"
+        }
+    }
+
+    /// Logs the failure. Only fixed words and the kind of the client are written.
+    fn log(&self) {
+        let (stage, reason) = (self.stage, self.reason());
+        let error_kind = self
+            .error
+            .as_ref()
+            .map(|error| tracing::field::debug(error.kind()));
+        let elapsed_ms = u64::try_from(self.elapsed.as_millis()).unwrap_or(u64::MAX);
+        tracing::warn!(stage, reason, error_kind, elapsed_ms, "valkey call failed");
+    }
+}
+
+/// Runs `call` within `limit`; a failure says at which `stage` and how long it took.
 async fn within<T>(
     stage: &'static str,
     limit: Duration,
     call: impl Future<Output = redis::RedisResult<T>>,
-) -> Result<T, Option<redis::RedisError>> {
+) -> Result<T, Failure> {
     let started = Instant::now();
-    let failure = match tokio::time::timeout(limit, call).await {
+    let error = match tokio::time::timeout(limit, call).await {
         Ok(Ok(value)) => return Ok(value),
         Ok(Err(error)) => Some(error),
         Err(_elapsed) => None,
     };
-    log_failure(stage, failure.as_ref(), started.elapsed());
-    Err(failure)
-}
-
-/// Why a call failed; `None` is the limit of the service.
-fn reason_of(error: Option<&redis::RedisError>) -> &'static str {
-    if error.is_none_or(redis::RedisError::is_timeout) {
-        "timeout"
-    } else {
-        "error"
-    }
-}
-
-/// Logs one failed call. Only fixed words and the kind of the client are written.
-fn log_failure(stage: &'static str, error: Option<&redis::RedisError>, elapsed: Duration) {
-    let reason = reason_of(error);
-    let error_kind = error.map(|error| tracing::field::debug(error.kind()));
-    let elapsed_ms = u64::try_from(elapsed.as_millis()).unwrap_or(u64::MAX);
-    tracing::warn!(stage, reason, error_kind, elapsed_ms, "valkey call failed");
+    Err(Failure {
+        stage,
+        error,
+        elapsed: started.elapsed(),
+    })
 }
 
 /// The duration in whole milliseconds, at least 1 (Valkey rejects a zero expiry) and at most what a

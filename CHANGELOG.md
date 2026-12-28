@@ -2,6 +2,15 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## v2.18.2 (2026-12-28)
+
+### Bug Fixes
+
+- **#573:** try a timed-out Sentinel connection again (#655) (5fc0df0)
+
+
+- - -
+
 ## v2.18.1 (2026-12-28)
 
 ### Bug Fixes
