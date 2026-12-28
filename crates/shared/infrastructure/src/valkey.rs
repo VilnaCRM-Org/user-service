@@ -15,9 +15,14 @@
 //! out is not retried: a slow server stays slow, and one call stays within one connect and one
 //! command timeout plus that single fast retry, which keeps the health probe inside its budget.
 //!
+//! A failed connect, command or `PING` is logged as its stage, a fixed reason (`timeout` or
+//! `error`), the kind of the client and the milliseconds it took, never as the message of the
+//! client, which can name a host or a user.
+//!
 //! Every key starts with [`KEY_NAMESPACE`]: the Valkey of the platform is shared, and the ACL user of
 //! this service may touch no other key.
 
+use std::future::Future;
 use std::sync::LazyLock;
 use std::time::Duration;
 
@@ -162,7 +167,8 @@ impl ValkeyStore {
             }
             slot.connection = None;
         }
-        let opened = tokio::time::timeout(
+        let opened = within(
+            "connect",
             self.settings.connect_timeout,
             self.endpoint.connect(
                 self.settings.ca_pem.as_deref(),
@@ -171,7 +177,7 @@ impl ValkeyStore {
             ),
         )
         .await;
-        let Ok(Ok(connection)) = opened else {
+        let Ok(connection) = opened else {
             return Err(self.unavailable());
         };
         slot.generation = slot.generation.wrapping_add(1);
@@ -184,9 +190,9 @@ impl ValkeyStore {
     async fn alive(&self, mut connection: MultiplexedConnection) -> bool {
         let command = redis::cmd("PING");
         let ping = command.query_async::<String>(&mut connection);
-        tokio::time::timeout(self.settings.command_timeout, ping)
+        within("ping", self.settings.command_timeout, ping)
             .await
-            .is_ok_and(|pinged| pinged.is_ok())
+            .is_ok()
     }
 
     /// Forgets the connection of `generation`, if it is still the cached one.
@@ -234,16 +240,18 @@ impl ValkeyStore {
     /// as `Err(lost)`, where `lost` tells whether the connection was lost (see [`is_lost`]).
     async fn attempt(&self, call: &Call<'_>) -> Result<Result<redis::Value, bool>, KeyValueError> {
         let (generation, connection) = self.connected().await?;
-        let answered =
-            tokio::time::timeout(self.settings.command_timeout, call.send(connection)).await;
-        let reply = match answered {
-            Ok(Ok(value)) => return Ok(Ok(value)),
-            failed => failed,
+        let answered = within(
+            "command",
+            self.settings.command_timeout,
+            call.send(connection),
+        )
+        .await;
+        let failure = match answered {
+            Ok(value) => return Ok(Ok(value)),
+            Err(failure) => failure,
         };
         self.forget(generation).await;
-        Ok(Err(reply.is_ok_and(|failed| {
-            failed.is_err_and(|error| is_lost(&error))
-        })))
+        Ok(Err(failure.is_some_and(|error| is_lost(&error))))
     }
 
     /// Runs `script` over `keys` with `arguments`, in one round trip.
@@ -356,6 +364,40 @@ impl ValkeyStore {
         }
         self.query(repeat, command).await
     }
+}
+
+/// Runs `call` within `limit` and logs its failure under `stage`. The error of the client comes
+/// back, or `None` when `limit` passed first.
+async fn within<T>(
+    stage: &'static str,
+    limit: Duration,
+    call: impl Future<Output = redis::RedisResult<T>>,
+) -> Result<T, Option<redis::RedisError>> {
+    let started = Instant::now();
+    let failure = match tokio::time::timeout(limit, call).await {
+        Ok(Ok(value)) => return Ok(value),
+        Ok(Err(error)) => Some(error),
+        Err(_elapsed) => None,
+    };
+    log_failure(stage, failure.as_ref(), started.elapsed());
+    Err(failure)
+}
+
+/// Why a call failed; `None` is the limit of the service.
+fn reason_of(error: Option<&redis::RedisError>) -> &'static str {
+    if error.is_none_or(redis::RedisError::is_timeout) {
+        "timeout"
+    } else {
+        "error"
+    }
+}
+
+/// Logs one failed call. Only fixed words and the kind of the client are written.
+fn log_failure(stage: &'static str, error: Option<&redis::RedisError>, elapsed: Duration) {
+    let reason = reason_of(error);
+    let error_kind = error.map(|error| tracing::field::debug(error.kind()));
+    let elapsed_ms = u64::try_from(elapsed.as_millis()).unwrap_or(u64::MAX);
+    tracing::warn!(stage, reason, error_kind, elapsed_ms, "valkey call failed");
 }
 
 /// The duration in whole milliseconds, at least 1 (Valkey rejects a zero expiry) and at most what a

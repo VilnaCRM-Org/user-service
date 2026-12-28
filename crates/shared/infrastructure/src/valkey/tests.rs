@@ -3,7 +3,8 @@ use std::time::Duration;
 use rstest::rstest;
 use shared_domain::port::kv::{KeyValueError, KeyValueStore as _, Window};
 
-use super::{InvalidValkeyUrl, ValkeySettings, ValkeyStore, left_of, millis, window_of};
+use super::{InvalidValkeyUrl, ValkeySettings, ValkeyStore, left_of, millis, window_of, within};
+use crate::telemetry::log::tests::capture;
 
 const RETRY_AFTER: Duration = Duration::from_secs(3);
 
@@ -117,4 +118,92 @@ fn a_negative_answer_of_pttl_is_no_time_left_to_report() {
     assert_eq!(left_of(0), Some(Duration::ZERO));
     assert_eq!(left_of(-1), None);
     assert_eq!(left_of(-2), None);
+}
+
+/// The log lines that `call` writes on a runtime whose clock moves only while it waits.
+fn logged(call: impl Future<Output = ()>) -> Vec<serde_json::Value> {
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .start_paused(true)
+        .build()
+        .unwrap();
+    capture(|| runtime.block_on(call))
+}
+
+#[test]
+fn a_call_that_outlasts_its_limit_is_logged_as_a_timeout_without_a_kind() {
+    let lines = logged(async {
+        let limit = Duration::from_millis(250);
+        let answered = within(
+            "command",
+            limit,
+            std::future::pending::<redis::RedisResult<()>>(),
+        );
+        assert!(answered.await.unwrap_err().is_none());
+    });
+
+    assert_eq!(lines.len(), 1);
+    assert_eq!(lines[0]["level"], "WARN");
+    assert_eq!(lines[0]["message"], "valkey call failed");
+    assert_eq!(lines[0]["stage"], "command");
+    assert_eq!(lines[0]["reason"], "timeout");
+    assert_eq!(lines[0]["elapsed_ms"], 250);
+    assert!(lines[0].get("error_kind").is_none());
+}
+
+#[rstest]
+#[case(
+    redis::RedisError::from((redis::ErrorKind::AuthenticationFailed, "app:hunter2@valkey")),
+    "error",
+    "AuthenticationFailed"
+)]
+#[case(
+    redis::RedisError::from(std::io::Error::new(std::io::ErrorKind::TimedOut, "hunter2")),
+    "timeout",
+    "Io"
+)]
+fn an_error_of_the_client_is_logged_as_its_kind_and_never_its_text(
+    #[case] error: redis::RedisError,
+    #[case] reason: &str,
+    #[case] kind: &str,
+) {
+    let lines = logged(async {
+        let failed = std::future::ready(Err::<(), _>(error));
+        assert!(within("ping", RETRY_AFTER, failed).await.is_err());
+    });
+
+    assert_eq!(lines.len(), 1);
+    assert_eq!(lines[0]["stage"], "ping");
+    assert_eq!(lines[0]["reason"], reason);
+    assert_eq!(lines[0]["error_kind"], kind);
+    assert_eq!(lines[0]["elapsed_ms"], 0);
+    assert!(!lines[0].to_string().contains("hunter2"));
+}
+
+#[test]
+fn a_call_that_answers_is_not_logged() {
+    let lines = logged(async {
+        let answered = std::future::ready(Ok(1));
+        assert_eq!(within("command", RETRY_AFTER, answered).await.unwrap(), 1);
+    });
+
+    assert_eq!(lines, Vec::<serde_json::Value>::new());
+}
+
+#[test]
+fn a_refused_connection_is_logged_at_the_connect_stage_without_the_url() {
+    let lines = logged(async {
+        let url = "redis://app:hunter2@127.0.0.1:1/0";
+        let store = ValkeyStore::new(settings(url)).unwrap();
+        assert!(store.get("secret-key").await.is_err());
+    });
+
+    assert_eq!(lines.len(), 1);
+    assert_eq!(lines[0]["stage"], "connect");
+    assert_eq!(lines[0]["reason"], "error");
+    assert_eq!(lines[0]["error_kind"], "Io");
+    let line = lines[0].to_string();
+    for hidden in ["hunter2", "127.0.0.1", "secret-key"] {
+        assert!(!line.contains(hidden), "{line}");
+    }
 }

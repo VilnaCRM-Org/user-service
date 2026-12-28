@@ -114,7 +114,7 @@ Likely causes:
 
 Checks:
 
-1. Read the `cause` of the `health probe failed` line with `dependency` equal to `cache`.
+1. Read the `cause` of the `health probe failed` line with `dependency` equal to `cache`. The line `valkey call failed` before it tells why: `stage` (`connect`, `command` or `ping`), `reason` (`timeout` or `error`), `error_kind` (absent when the limit of the service passed first) and `elapsed_ms`. The same line explains `user_service_rate_limit_store_failures_total`.
 2. From the service's network connect with `valkey-cli` using the host and port of `VALKEY_URL` and run `SET` and `GET` on a key that begins with `us:`, the only prefix that the login of the service may use. Never paste the URL into a ticket: it can contain the password.
 3. Check that the Valkey connection and command timeouts are below `HEALTH_PROBE_TIMEOUT`; configuration validation enforces this.
 4. After Valkey is back, the connection is opened again by itself; no restart is needed.
