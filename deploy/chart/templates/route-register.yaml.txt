@@ -1,0 +1,17 @@
+{{- if and (not (include "user-service.inKafka" .)) (index .Values "vilna-service").routeRegister.enabled }}
+{{- if not (index .Values "vilna-service").routeRegister.image.digest }}
+{{- fail "vilna-service.routeRegister.image needs the repository and the digest of the client: the platform admits no other image" }}
+{{- end }}
+{{- if not .Values.rollout.enabled }}
+{{- fail "vilna-service.routeRegister.enabled needs rollout.enabled: the last step of the canary registers the routes" }}
+{{- end }}
+{{- $library := dict "root" . "v" (include "user-service.routeContext" . | fromYaml) }}
+# The routes of the service in the API gateway, and the Job that registers them: the last step of the canary
+# (user-service.canaryStrategy) runs it, when every check has passed and only the new version serves. So an aborted canary
+# changes no route, and a Job that fails aborts the release. The controller gives each Job a name of its own. The Job proves who it
+# is with a token of the ServiceAccount of the service, valid for the gateway only, and writes nothing when the gateway has the routes.
+# Both objects come from the library chart unchanged: the platform admits the image of the gateway in exactly this Job.
+{{ include "vilna-service.routesconfigmap" $library }}
+---
+{{ include "vilna-service.routetemplate" $library }}
+{{- end }}

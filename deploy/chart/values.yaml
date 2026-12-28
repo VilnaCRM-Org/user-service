@@ -82,6 +82,19 @@ vilna-service:
         pattern: prefixed
         operations: [Read]
 
+  # The Job that registers the routes of the service in the API gateway after a release (templates/route-register.yaml.txt).
+  # Off here; the values of an environment name the image of the client and the gateway. The chart computes `routes`
+  # (templates/_routes.tpl), so do not set them.
+  routeRegister:
+    enabled: false
+    command: [/app/service, route-register]
+
+# What the route file of the gateway needs besides apiBaseUrl and frontendBaseUrl (docs/platform.md, "Routes in the gateway").
+gatewayRoutes:
+  # Browser origins that may call POST /api/graphql besides frontendBaseUrl, and no other route: the website, whose sign-up
+  # form sends one mutation. No cookie goes with these calls. The reviewed list of the gateway has to name them too.
+  graphqlOrigins: []
+
 # A local or throw-away cluster only: allowUnpinned with a tag runs repository:tag instead of the released digest.
 # Never in test or production, where the admission policy refuses an image without a digest.
 image:

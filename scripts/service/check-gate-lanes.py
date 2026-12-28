@@ -10,7 +10,7 @@ of .github/workflows). The check fails when
     under `gate.lanes` of values.yaml or no deadline, or is switched off in values-test.yaml;
   * the chart defines a lane that the list does not name: an undeclared Job;
   * the effective canary steps of values-prod.yaml run no `canary-smoke` analysis, or the TEST values leave the gate off;
-  * the copy of the smoke scripts or of the OpenAPI snapshot under the chart's files/ differs from its source (a chart
+  * the copy of the smoke scripts, of the OpenAPI snapshot or of the route file under the chart's files/ differs from its source (a chart
     cannot read outside its directory); `--sync` refreshes the copies;
   * a required CI lane is missing from the list, or a listed one is removed or loosened: its workflow lost its trigger
     (or gained a path filter), no step runs `make <target>` with its exit status kept, the job or the step may fail
@@ -34,6 +34,7 @@ CHART = Path("deploy/chart")
 LANES = Path("tests/deployed-smoke/lanes.txt")
 SCRIPTS = Path("tests/deployed-smoke")
 SPEC = Path(".github/openapi-spec/spec.yaml")
+ROUTES = Path("deploy/routes/user-service.json")
 WORKFLOWS = Path(".github/workflows")
 # The test lanes that must stay listed, per workflow, with the event that has to start it.
 CI_LANES = {
@@ -100,7 +101,7 @@ def markers(path):
 
 def sync_pairs(root):
     chart = root / CHART / "files"
-    pairs = [(root / SPEC, chart / "openapi-spec.txt")]
+    pairs = [(root / SPEC, chart / "openapi-spec.txt"), (root / ROUTES, chart / "routes.json")]
     scripts = sorted(path for path in (root / SCRIPTS).iterdir() if path.suffix in {".js", ".toml"})
     pairs += [(source, chart / "deployed-smoke" / source.name) for source in scripts]
     return pairs
