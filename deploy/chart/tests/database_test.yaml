@@ -122,7 +122,7 @@ tests:
           path: spec.jobTemplate.spec.template.spec.containers[0].env
           content:
             name: DATABASE_ACQUIRE_TIMEOUT
-            value: 30s
+            value: 10s
 
   - it: declares the pooled connection of the reaper
     template: reap-cronjob.yaml.txt

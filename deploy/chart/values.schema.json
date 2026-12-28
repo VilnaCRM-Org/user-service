@@ -343,7 +343,7 @@
         "backoffLimit": { "type": "integer", "minimum": 0 },
         "activeDeadlineSeconds": { "type": "integer", "minimum": 1 },
         "ttlSecondsAfterFinished": { "type": "integer", "minimum": 0 },
-        "databaseAcquireTimeout": { "type": "string", "pattern": "^[1-9][0-9]*s$" },
+        "databaseAcquireTimeout": { "type": "string", "pattern": "^([1-9]|1[0-5])s$" },
         "resources": {
           "type": "object",
           "required": ["requests", "limits"],

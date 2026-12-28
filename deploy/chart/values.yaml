@@ -437,8 +437,9 @@ reap:
   activeDeadlineSeconds: 240
   ttlSecondsAfterFinished: 3600
   # Every run is a new pod, and the pooler refuses it until the network policies know its address. A refused connection
-  # is tried again until this time ends; the default of the service (2s) is too short for that.
-  databaseAcquireTimeout: 30s
+  # is tried again until this time ends; the default of the service (2s) is too short for that. A run asks for up to 15
+  # connections one after the other, so 15 times this value must stay below activeDeadlineSeconds: at most 15s.
+  databaseAcquireTimeout: 10s
   resources:
     requests:
       cpu: 25m
