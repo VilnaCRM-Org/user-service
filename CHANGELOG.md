@@ -2,6 +2,15 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## v2.19.1 (2026-12-29)
+
+### Bug Fixes
+
+- **#654:** count the failed Valkey calls and outlast short freezes in prod (#660) (d65ddd2)
+
+
+- - -
+
 ## v2.19.0 (2026-12-29)
 
 ### Features

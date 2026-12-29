@@ -318,6 +318,8 @@ fn the_exposed_metric_names_are_this_literal_catalogue() {
         ("user_service_signup_mails_today", "gauge"),
         ("user_service_users_registered_total", "counter"),
         ("user_service_users_updated_total", "counter"),
+        ("user_service_valkey_call_duration_seconds", "histogram"),
+        ("user_service_valkey_call_failures_total", "counter"),
     ];
     let expected: Vec<(String, String)> = expected
         .into_iter()

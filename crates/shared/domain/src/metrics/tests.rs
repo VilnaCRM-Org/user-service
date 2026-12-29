@@ -64,6 +64,11 @@ fn labels_are_the_declared_ones() {
     assert_eq!(Counter::AccountLockouts.labels(), []);
     assert_eq!(Counter::RateLimitRejections.labels(), [Label::Limiter]);
     assert_eq!(Counter::RateLimitStoreFailures.labels(), []);
+    assert_eq!(
+        Counter::ValkeyCallFailures.labels(),
+        [Label::Stage, Label::Reason]
+    );
+    assert_eq!(Histogram::ValkeyCallDuration.labels(), [Label::Stage]);
     assert_eq!(Counter::ConsumerMessagesConsumed.labels(), [Label::Topic]);
     assert_eq!(Counter::ConsumerMessagesFailed.labels(), [Label::Topic]);
     assert_eq!(
@@ -87,6 +92,7 @@ fn label_names_are_lower_case_words() {
         Label::Reason,
         Label::Topic,
         Label::Limiter,
+        Label::Stage,
     ]
     .iter()
     .map(|label| label.name())
@@ -101,7 +107,8 @@ fn label_names_are_lower_case_words() {
             "subscriber",
             "reason",
             "topic",
-            "limiter"
+            "limiter",
+            "stage"
         ]
     );
 }

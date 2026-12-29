@@ -18,19 +18,24 @@
 //! A failed connect, command or `PING` is logged as its stage, a fixed reason (`timeout` or
 //! `error`), the kind of the client and the milliseconds it took, never as the message of the
 //! client, which can name a host or a user. A second attempt through Sentinel is one fixed line.
+//! The same stage and reason are the labels of [`Counter::ValkeyCallFailures`]. It counts calls and
+//! not callers: a failed `PING` that a new connection makes good is counted and fails nobody.
 //!
 //! Every key starts with [`KEY_NAMESPACE`]: the Valkey of the platform is shared, and the ACL user of
 //! this service may touch no other key.
 
 use std::future::Future;
-use std::sync::LazyLock;
+use std::sync::{Arc, LazyLock};
 use std::time::Duration;
 
 use redis::aio::MultiplexedConnection;
 use redis::{FromRedisValue, Script};
 use shared_domain::port::kv::{FailureLimits, KeyValueError, KeyValueStore, Window};
+use shared_domain::{Counter, Histogram, Label, Metrics, NoMetrics};
 use tokio::sync::Mutex;
 use tokio::time::Instant;
+
+use crate::telemetry::PrometheusMetrics;
 
 mod endpoint;
 
@@ -48,6 +53,26 @@ pub const KEY_NAMESPACE: &str = "us:";
 /// The key that Valkey stores for `key`.
 fn namespaced(key: &str) -> String {
     format!("{KEY_NAMESPACE}{key}")
+}
+
+/// The stages of a call, as the log and the metrics name them.
+const PING: &str = "ping";
+const CONNECT: &str = "connect";
+const COMMAND: &str = "command";
+
+/// The reasons of a failed call, as the log and the metrics name them.
+const TIMEOUT: &str = "timeout";
+const ERROR: &str = "error";
+
+/// Exports every series of [`Counter::ValkeyCallFailures`] at 0, so that the first failure of a
+/// process is an increase.
+pub fn declare_metrics(metrics: &PrometheusMetrics) {
+    for stage in [PING, CONNECT, COMMAND] {
+        for reason in [TIMEOUT, ERROR] {
+            let labels = [(Label::Stage, stage), (Label::Reason, reason)];
+            metrics.declare(Counter::ValkeyCallFailures, &labels);
+        }
+    }
 }
 
 /// How long a connection may sit unused before it is checked with `PING` on its next use.
@@ -124,6 +149,7 @@ pub struct ValkeyStore {
     endpoint: ValkeyEndpoint,
     settings: ValkeySettings,
     slot: Mutex<Slot>,
+    metrics: Arc<dyn Metrics>,
 }
 
 impl std::fmt::Debug for ValkeyStore {
@@ -147,7 +173,15 @@ impl ValkeyStore {
             endpoint,
             settings,
             slot: Mutex::new(Slot::default()),
+            metrics: Arc::new(NoMetrics),
         })
+    }
+
+    /// Records the calls in `metrics`; a store records nothing until then.
+    #[must_use]
+    pub fn with_metrics(mut self, metrics: Arc<dyn Metrics>) -> Self {
+        self.metrics = metrics;
+        self
     }
 
     const fn unavailable(&self) -> KeyValueError {
@@ -158,7 +192,10 @@ impl ValkeyStore {
 
     async fn connected(&self) -> Result<(u64, MultiplexedConnection), KeyValueError> {
         // Declared before the lock, so it is dropped after it, also when the caller is cancelled.
-        let mut report = Report::default();
+        let mut report = Report {
+            metrics: &*self.metrics,
+            entries: Vec::new(),
+        };
         let connected = {
             let mut slot = self.slot.lock().await;
             self.cached_or_new(&mut slot, &mut report).await
@@ -170,7 +207,7 @@ impl ValkeyStore {
     async fn cached_or_new(
         &self,
         slot: &mut Slot,
-        report: &mut Report,
+        report: &mut Report<'_>,
     ) -> Option<(u64, MultiplexedConnection)> {
         if let Some(connection) = slot.connection.clone() {
             let idle = slot.last_used.is_some_and(|at| at.elapsed() > IDLE_PROBE);
@@ -184,23 +221,24 @@ impl ValkeyStore {
                     slot.last_used = Some(Instant::now());
                     return Some((slot.generation, connection));
                 }
-                Err(failure) => report.0.push(Entry::Failed(failure)),
+                Err(failure) => report.entries.push(Entry::Failed(failure)),
             }
             slot.connection = None;
         }
         let opened = within(
-            "connect",
+            &*self.metrics,
+            CONNECT,
             self.settings.connect_timeout,
             self.endpoint.connect(
                 self.settings.ca_pem.as_deref(),
                 self.settings.connect_timeout,
                 self.settings.command_timeout,
-                || report.0.push(Entry::SecondAttempt),
+                || report.entries.push(Entry::SecondAttempt),
             ),
         )
         .await;
         let connection = opened
-            .map_err(|failure| report.0.push(Entry::Failed(failure)))
+            .map_err(|failure| report.entries.push(Entry::Failed(failure)))
             .ok()?;
         slot.generation = slot.generation.wrapping_add(1);
         slot.connection = Some(connection.clone());
@@ -212,7 +250,7 @@ impl ValkeyStore {
     async fn ping(&self, mut connection: MultiplexedConnection) -> Result<(), Failure> {
         let command = redis::cmd("PING");
         let ping = command.query_async::<String>(&mut connection);
-        within("ping", self.settings.command_timeout, ping)
+        within(&*self.metrics, PING, self.settings.command_timeout, ping)
             .await
             .map(drop)
     }
@@ -263,7 +301,8 @@ impl ValkeyStore {
     async fn attempt(&self, call: &Call<'_>) -> Result<Result<redis::Value, bool>, KeyValueError> {
         let (generation, connection) = self.connected().await?;
         let answered = within(
-            "command",
+            &*self.metrics,
+            COMMAND,
             self.settings.command_timeout,
             call.send(connection),
         )
@@ -272,7 +311,7 @@ impl ValkeyStore {
             Ok(value) => return Ok(Ok(value)),
             Err(failure) => failure,
         };
-        failure.log();
+        failure.report(&*self.metrics);
         self.forget(generation).await;
         Ok(Err(failure.error.as_ref().is_some_and(is_lost)))
     }
@@ -404,15 +443,17 @@ impl Failure {
             .as_ref()
             .is_none_or(redis::RedisError::is_timeout)
         {
-            "timeout"
+            TIMEOUT
         } else {
-            "error"
+            ERROR
         }
     }
 
-    /// Logs the failure. Only fixed words and the kind of the client are written.
-    fn log(&self) {
+    /// Counts and logs the failure. Only fixed words and the kind of the client are written.
+    fn report(&self, metrics: &dyn Metrics) {
         let (stage, reason) = (self.stage, self.reason());
+        let labels = [(Label::Stage, stage), (Label::Reason, reason)];
+        metrics.increment(Counter::ValkeyCallFailures, &labels);
         let error_kind = self
             .error
             .as_ref()
@@ -430,9 +471,9 @@ enum Entry {
 }
 
 impl Entry {
-    fn log(&self) {
+    fn report(&self, metrics: &dyn Metrics) {
         match self {
-            Self::Failed(failure) => failure.log(),
+            Self::Failed(failure) => failure.report(metrics),
             Self::SecondAttempt => log_second_attempt(),
         }
     }
@@ -442,26 +483,40 @@ fn log_second_attempt() {
     tracing::info!(stage = "connect", "valkey is asked a second time");
 }
 
-/// The entries of one caller. They are logged when the report is dropped: after the lock is free, so
-/// that a slow log sink holds no other caller back, and also when the caller is cancelled.
-#[derive(Default)]
-struct Report(Vec<Entry>);
+/// The entries of one caller. They are counted and logged when the report is dropped: after the lock
+/// is free, so that a slow log sink holds no other caller back, and also when the caller is cancelled.
+struct Report<'a> {
+    metrics: &'a dyn Metrics,
+    entries: Vec<Entry>,
+}
 
-impl Drop for Report {
+impl Drop for Report<'_> {
     fn drop(&mut self) {
-        self.0.iter().for_each(Entry::log);
+        for entry in &self.entries {
+            entry.report(self.metrics);
+        }
     }
 }
 
-/// Runs `call` within `limit`; a failure says at which `stage` and how long it took.
+/// Runs `call` within `limit`. The time of an answer goes to `metrics`; a failure says at which
+/// `stage` and how long it took.
 async fn within<T>(
+    metrics: &dyn Metrics,
     stage: &'static str,
     limit: Duration,
     call: impl Future<Output = redis::RedisResult<T>>,
 ) -> Result<T, Failure> {
     let started = Instant::now();
     let error = match tokio::time::timeout(limit, call).await {
-        Ok(Ok(value)) => return Ok(value),
+        Ok(Ok(value)) => {
+            let seconds = started.elapsed().as_secs_f64();
+            metrics.observe(
+                Histogram::ValkeyCallDuration,
+                &[(Label::Stage, stage)],
+                seconds,
+            );
+            return Ok(value);
+        }
         Ok(Err(error)) => Some(error),
         Err(_elapsed) => None,
     };

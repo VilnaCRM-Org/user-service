@@ -1,9 +1,9 @@
 # Written only by release-pr.yml of bootstrap-infrastructure. Do not edit.
 schemaVersion: 1
 service: user-service
-source-sha: "5fc0df014ad16b24944b0c72506962c0aac18e66"
+source-sha: "d65ddd2a79a527bcb33e5282482c4d8967d5cdea"
 image:
-  digest: sha256:46b3d92d66d76e0fdd232610c5ff5353c9bcce54d1b132c44b851e7d765d4edd
+  digest: sha256:4272983a7fc053a2722c8cca3134e0181232c4bd4613ea9a7476d25423514de0
 chart:
   version: "0.1.0"
-  digest: sha256:f6a4070da844378ff56d2a37fcbb8fd01f50e8555ad34b6741489b18ddf60aac
+  digest: sha256:89cb4e287fe5207c16a8dd513c9dc3d7c32de3c20b542608e6395fd060fb34d5
