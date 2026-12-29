@@ -22,6 +22,10 @@ use super::signup_mail_quota::{QuotaError, SignupMailQuota};
 use super::{email_change_requests, password_reset_tokens, sessions};
 use crate::cache::CachedUserRepository;
 
+/// The mails of one address change to the present address: that it was requested, and that it was
+/// completed.
+const NOTICES_PER_CHANGE: i32 = 2;
+
 /// Locks the row of the account first in the transaction and reads the address and the password it
 /// holds now.
 const LOCK_ACCOUNT: &str = "SELECT email, password FROM users WHERE id = $1 FOR UPDATE";
@@ -123,7 +127,9 @@ impl PgProfileStore {
     }
 
     /// Takes the mails of an address change from the limits of the day, as the last statement of the
-    /// transaction: one of them goes to an address that the caller chose.
+    /// transaction. The mail to the new address, which the caller chose, counts for its recipient
+    /// too. The notices to the present address count for the day alone, and the one of the completed
+    /// change is taken here in advance, so that it is never refused.
     async fn take_quota(
         &self,
         connection: &mut PgConnection,
@@ -133,7 +139,15 @@ impl PgProfileStore {
             return Ok(());
         };
         self.quota
-            .take(connection, issue.mails.iter(), self.clock.now())
+            .take_with_notices(
+                connection,
+                issue
+                    .mails
+                    .iter()
+                    .filter(|mail| mail.recipient == issue.request.new_email),
+                NOTICES_PER_CHANGE,
+                self.clock.now(),
+            )
             .await
             .map_err(|error| match error {
                 QuotaError::Reached(reached) => reached.into(),

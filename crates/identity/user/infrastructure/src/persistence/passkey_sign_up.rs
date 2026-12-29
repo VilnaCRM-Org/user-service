@@ -37,7 +37,7 @@ pub struct PgPasskeySignUpStore {
 }
 
 impl PgPasskeySignUpStore {
-    /// The store over `pool`; `cache` forgets the keys of the new account once it is committed
+    /// The store over `pool`; `cache` forgets the keys of the new account once it is committed,
     /// `mail` writes the intents and `quota` limits them.
     #[must_use]
     pub fn new(

@@ -17,6 +17,16 @@ use crate::user::UserRepositoryError;
     "SIGNUP_RECIPIENT_LIMIT_REACHED",
     "error.signup-recipient-limit-reached"
 )]
+#[case(
+    MailLimitScope::Client,
+    "SIGNUP_CLIENT_LIMIT_REACHED",
+    "error.signup-client-limit-reached"
+)]
+#[case(
+    MailLimitScope::Account,
+    "EMAIL_CHANGE_LIMIT_REACHED",
+    "error.email-change-limit-reached"
+)]
 fn a_used_up_limit_has_a_stable_code_and_may_be_tried_again_later(
     #[case] scope: MailLimitScope,
     #[case] code: &str,

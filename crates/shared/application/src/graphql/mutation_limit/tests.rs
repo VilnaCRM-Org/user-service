@@ -4,7 +4,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use async_graphql::{EmptySubscription, Object, Request, Schema, Value};
 use rstest::rstest;
 
-use super::{MutationLimit, TOO_MANY_MUTATIONS};
+use super::{MutationLimit, REPEATED_MUTATION, TOO_MANY_MUTATIONS};
 
 struct Query;
 
@@ -59,6 +59,39 @@ async fn too_many_mutations_run_nothing(#[case] query: &str) {
     );
     assert_eq!(extensions.get("status"), Some(&Value::from(400)));
     assert_eq!(runs.load(Ordering::SeqCst), 0);
+}
+
+#[rstest]
+#[case::plain("mutation { change change }")]
+#[case::alias("mutation { a: change a: change }")]
+#[case::inline("mutation { change ... on Mutation { change } }")]
+#[case::fragment("mutation { ...F ...F } fragment F on Mutation { change }")]
+#[tokio::test]
+async fn two_mutations_of_one_response_name_run_nothing(#[case] query: &str) {
+    let runs = Arc::new(AtomicUsize::new(0));
+
+    let response = schema(&runs).execute(Request::new(query)).await;
+
+    assert_eq!(response.errors.len(), 1, "{query}");
+    let extensions = response.errors.first().unwrap().extensions.as_ref();
+    assert_eq!(
+        extensions.unwrap().get("code"),
+        Some(&Value::from(REPEATED_MUTATION))
+    );
+    assert_eq!(runs.load(Ordering::SeqCst), 0);
+}
+
+#[tokio::test]
+async fn two_operations_may_use_the_same_response_name() {
+    let runs = Arc::new(AtomicUsize::new(0));
+    let query = "mutation A { change } mutation B { change }";
+
+    let response = schema(&runs)
+        .execute(Request::new(query).operation_name("A"))
+        .await;
+
+    assert!(response.errors.is_empty(), "{:?}", response.errors);
+    assert_eq!(runs.load(Ordering::SeqCst), 1);
 }
 
 #[rstest]

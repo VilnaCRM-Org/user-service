@@ -44,7 +44,8 @@ use user_domain::email_change::{
 };
 use user_domain::lockout::{LockoutStore, LockoutStoreError};
 use user_domain::profile::{
-    EventsFailed, OtherSessions, ProfileChange, ProfileError, ProfileStore,
+    EmailChangeLimiter, EmailChangeRefusal, EventsFailed, OtherSessions, ProfileChange,
+    ProfileError, ProfileStore,
 };
 use user_domain::session::{RevocationReason, RevokedCount};
 use user_domain::user::{
@@ -123,8 +124,8 @@ pub enum UpdateUserError {
         /// How long the client should wait (the `Retry-After` of the sign-in).
         retry_after: Duration,
     },
-    /// The lockout store cannot answer, so the current password cannot be decided.
-    #[error("the lockout store is unavailable; retry after {retry_after:?}")]
+    /// The lockout store or the limits of the address changes cannot answer, so nothing is decided.
+    #[error("the counters are unavailable; retry after {retry_after:?}")]
     Unavailable {
         /// How long the client should wait before it tries again.
         retry_after: Duration,
@@ -178,6 +179,8 @@ pub struct UpdateUserPorts {
     pub hasher: Arc<dyn PasswordHasher>,
     /// The step-up checks of an e-mail or password change.
     pub step_up: StepUp,
+    /// Limits the address changes of an account and of a client.
+    pub email_changes: Arc<dyn EmailChangeLimiter>,
     /// Stores the update, the revocation and the events in one transaction.
     pub store: Arc<dyn ProfileStore>,
     /// The time.
@@ -340,6 +343,7 @@ impl UpdateUserHandler {
         {
             return Err(UpdateUserError::InvalidPassword);
         }
+        self.admit_address_change(command, user).await?;
         if sensitive {
             self.ports
                 .step_up
@@ -347,6 +351,29 @@ impl UpdateUserHandler {
                 .await?;
         }
         Ok(())
+    }
+
+    /// Takes an address change from the limits of the account and of the client. It comes after the
+    /// password, so that a stranger with a stolen token uses nothing up, and before the second
+    /// factor, so that a refusal spends no code.
+    async fn admit_address_change(
+        &self,
+        command: &UpdateUser,
+        user: &User,
+    ) -> Result<(), UpdateUserError> {
+        if !user.is_email_change(&command.email) {
+            return Ok(());
+        }
+        self.ports
+            .email_changes
+            .admit(&user.id().to_string(), &command.client_address)
+            .await
+            .map_err(|refusal| match refusal {
+                EmailChangeRefusal::Reached(reached) => UpdateUserError::MailLimit(reached),
+                EmailChangeRefusal::Unavailable { retry_after } => {
+                    UpdateUserError::Unavailable { retry_after }
+                }
+            })
     }
 
     /// Whether the current password is the password of the account, under the lockout of the

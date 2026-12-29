@@ -17,6 +17,10 @@ pub enum MailLimitScope {
     Everyone,
     /// The mails to one address.
     Recipient,
+    /// The requests of one client.
+    Client,
+    /// The address changes of one account.
+    Account,
 }
 
 /// The confirmation mails of the day are used up: nothing was stored and no mail will be sent.
@@ -25,7 +29,7 @@ pub enum MailLimitScope {
 pub struct SignupMailLimitReached {
     /// The limit that is used up.
     pub scope: MailLimitScope,
-    /// The time until the next day of the count begins, at midnight UTC.
+    /// The time until the limit allows a mail again: midnight UTC, or the next token of a bucket.
     pub retry_after: Duration,
 }
 
@@ -36,6 +40,8 @@ impl SignupMailLimitReached {
         match self.scope {
             MailLimitScope::Everyone => "SIGNUP_DAILY_LIMIT_REACHED",
             MailLimitScope::Recipient => "SIGNUP_RECIPIENT_LIMIT_REACHED",
+            MailLimitScope::Client => "SIGNUP_CLIENT_LIMIT_REACHED",
+            MailLimitScope::Account => "EMAIL_CHANGE_LIMIT_REACHED",
         }
     }
 
@@ -45,6 +51,8 @@ impl SignupMailLimitReached {
         match self.scope {
             MailLimitScope::Everyone => "error.signup-daily-limit-reached",
             MailLimitScope::Recipient => "error.signup-recipient-limit-reached",
+            MailLimitScope::Client => "error.signup-client-limit-reached",
+            MailLimitScope::Account => "error.email-change-limit-reached",
         }
     }
 }

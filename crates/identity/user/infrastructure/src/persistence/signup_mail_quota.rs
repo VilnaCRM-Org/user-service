@@ -90,8 +90,20 @@ impl SignupMailQuota {
         mails: impl Iterator<Item = &'a MailIntent> + Send,
         now: SystemTime,
     ) -> Result<(), QuotaError> {
+        self.take_with_notices(connection, mails, 0, now).await
+    }
+
+    /// Takes `mails` as [`Self::take`] does, and `notices` more from the day alone: mails to an
+    /// address that the caller did not choose, which the limit of a recipient must not count.
+    pub(super) async fn take_with_notices<'a>(
+        &self,
+        connection: &mut PgConnection,
+        mails: impl Iterator<Item = &'a MailIntent> + Send,
+        notices: i32,
+        now: SystemTime,
+    ) -> Result<(), QuotaError> {
         let day = OffsetDateTime::from(now).date();
-        let mut total: i32 = 0;
+        let mut total = notices;
         let mut recipients: BTreeMap<Vec<u8>, i32> = BTreeMap::new();
         for mail in mails {
             total = total.saturating_add(1);

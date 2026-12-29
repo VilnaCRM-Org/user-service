@@ -92,7 +92,7 @@ pub fn gate(
 }
 
 /// The bucket of each limiter of the catalogue that `settings` configures.
-fn limits(settings: &RateLimitsSettings) -> HashMap<&'static str, BucketSpec> {
+pub(crate) fn limits(settings: &RateLimitsSettings) -> HashMap<&'static str, BucketSpec> {
     LIMITERS
         .iter()
         .filter_map(|limiter| {

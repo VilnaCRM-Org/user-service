@@ -111,6 +111,7 @@ pub const LIMITER_NAMES: &[&str] = &[
     "signout",
     "signout_all",
     "signup_mail_ip",
+    "email_change_user",
 ];
 
 /// The arguments of the in-app limiters.
@@ -580,6 +581,22 @@ pub struct RateLimitsArgs {
         hide_env_values = true
     )]
     pub signup_mail_ip_interval: Option<String>,
+    /// Requests the `email_change_user` limiter allows per interval.
+    #[arg(
+        long = "email-change-user-rate-limit-max-requests",
+        value_name = "VALUE",
+        env = "EMAIL_CHANGE_USER_RATE_LIMIT_MAX_REQUESTS",
+        hide_env_values = true
+    )]
+    pub email_change_user_max_requests: Option<String>,
+    /// Interval of the `email_change_user` limiter, such as "1 day".
+    #[arg(
+        long = "email-change-user-rate-limit-interval",
+        value_name = "VALUE",
+        env = "EMAIL_CHANGE_USER_RATE_LIMIT_INTERVAL",
+        hide_env_values = true
+    )]
+    pub email_change_user_interval: Option<String>,
 }
 
 /// How to read a variable of a limiter from the arguments.
@@ -761,6 +778,12 @@ const ACCESSORS: &[(&str, Accessor)] = &[
     }),
     ("SIGNUP_MAIL_IP_RATE_LIMIT_INTERVAL", |args| {
         args.signup_mail_ip_interval.as_deref()
+    }),
+    ("EMAIL_CHANGE_USER_RATE_LIMIT_MAX_REQUESTS", |args| {
+        args.email_change_user_max_requests.as_deref()
+    }),
+    ("EMAIL_CHANGE_USER_RATE_LIMIT_INTERVAL", |args| {
+        args.email_change_user_interval.as_deref()
     }),
 ];
 
@@ -1064,5 +1087,15 @@ pub const RATE_LIMITS: &[Variable] = &[
         name: "SIGNUP_MAIL_IP_RATE_LIMIT_INTERVAL",
         default: Fallback::Value("1 day"),
         description: "Interval of the signup_mail_ip limiter, such as \"1 day\"",
+    },
+    Variable {
+        name: "EMAIL_CHANGE_USER_RATE_LIMIT_MAX_REQUESTS",
+        default: Fallback::Value("3"),
+        description: "Address changes that the email_change_user limiter allows one account per interval",
+    },
+    Variable {
+        name: "EMAIL_CHANGE_USER_RATE_LIMIT_INTERVAL",
+        default: Fallback::Value("1 day"),
+        description: "Interval of the email_change_user limiter, such as \"1 day\"",
     },
 ];

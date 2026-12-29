@@ -493,7 +493,7 @@ fn refresh_token_borrows_the_limit_of_oauth_token() {
     assert_eq!(found["oauth_token"].max_requests, 1);
     assert_eq!(found["refresh_token"], found["oauth_token"]);
     assert_eq!(found["signin_ip"].max_requests, 5);
-    assert_eq!(found.len(), 30);
+    assert_eq!(found.len(), 31);
 }
 
 async fn keys_of(request: Request) -> String {

@@ -105,14 +105,24 @@ Feature: Consent at sign-up and the daily limits of the sign-up mails
     And the response should contain "SIGNUP_DAILY_LIMIT_REACHED"
     And 0 mails should be ordered in total
 
-  Scenario: The sixth address change of a day is refused for the address that gets the notices
+  Scenario: The fourth address change of an account in a day is refused with a code of its own
     Given I am authenticated as user "mail-owner@test.com" with id "8be90127-9840-4235-a6da-39b8debfb403"
     And user with id "8be90127-9840-4235-a6da-39b8debfb403" and password "passWORD1" exists
-    When the user "8be90127-9840-4235-a6da-39b8debfb403" asks for 5 address changes with the password "passWORD1"
+    When the user "8be90127-9840-4235-a6da-39b8debfb403" asks for 3 address changes with the password "passWORD1"
     Then the response status code should be 200
     When the user "8be90127-9840-4235-a6da-39b8debfb403" asks for 1 address changes with the password "passWORD1"
     Then the response status code should be 429
-    And the response should contain "SIGNUP_RECIPIENT_LIMIT_REACHED"
+    And the response should contain "EMAIL_CHANGE_LIMIT_REACHED"
+
+  Scenario: The address changes of one client count with its sign-ups
+    Given I am authenticated as user "mail-client@test.com" with id "8be90127-9840-4235-a6da-39b8debfb404"
+    And user with id "8be90127-9840-4235-a6da-39b8debfb404" and password "passWORD1" exists
+    And 20 sign-ups have been sent from the same IP today
+    When the user "8be90127-9840-4235-a6da-39b8debfb404" asks for 1 address changes with the password "passWORD1"
+    Then the response status code should be 429
+    And the "Retry-After" header value should be a positive integer
+    And the response should contain "SIGNUP_CLIENT_LIMIT_REACHED"
+    And 0 mails should be ordered in total
 
   Scenario: One client that used up its sign-ups of the day is refused with another code
     Given 20 sign-ups have been sent from the same IP today

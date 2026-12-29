@@ -20,7 +20,7 @@ psql "$DATABASE_URL" -c "select date_trunc('hour', created_at) as hour, count(*)
 psql "$DATABASE_URL" -c "select status, count(*) from mail_deliveries where created_at > now() - interval '1 day' group by 1"
 ```
 
-Many new accounts of which almost none is confirmed point at a script; a rise with the usual share of confirmed accounts is real demand. `user_service_rate_limit_rejections_total{limiter="signup_mail_ip"}` grows when single clients reach their own limit.
+Many new accounts of which almost none is confirmed point at a script; a rise with the usual share of confirmed accounts is real demand. `user_service_rate_limit_rejections_total{limiter="signup_mail_ip"}` grows when single clients reach their own limit, and `limiter="email_change_user"` when accounts reach theirs.
 
 ## Mitigation
 

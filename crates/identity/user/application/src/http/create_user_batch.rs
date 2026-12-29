@@ -53,6 +53,7 @@ pub struct UserRegisterBatchDto {
 /// One user of a batch, as the contract documents it; [`input`] reads and checks the entries. A batch
 /// is sent by a service and not by the visitor, so it records no consent.
 #[derive(Debug, ToSchema)]
+#[serde(deny_unknown_fields)]
 #[schema(as = User::UserRegisterBatchEntryDto)]
 pub struct UserRegisterBatchEntryDto {
     /// The e-mail address of the account.

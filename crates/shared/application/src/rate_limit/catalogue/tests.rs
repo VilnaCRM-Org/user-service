@@ -19,7 +19,7 @@ fn the_table_is_the_inventory_of_the_limiters() {
         .collect();
 
     assert_eq!(table, inventory());
-    assert_eq!(table.len(), 30);
+    assert_eq!(table.len(), 31);
 }
 
 #[test]

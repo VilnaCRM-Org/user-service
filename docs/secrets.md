@@ -90,7 +90,7 @@ Every variable of `docs/environment.md` that holds a credential, with the team t
 | `APP_SECRET` | Application secret (signing of non-token values) | Service team | 180 days | Rotation invalidates what it signed; do it in a quiet window |
 | `OAUTH_ENCRYPTION_KEY` | Encrypts authorization codes and refresh tokens | Service team | 180 days | Rotation signs everyone out; announce it |
 | `TWO_FACTOR_ENCRYPTION_KEY` | Encrypts the two-factor secrets | Service team | 365 days | Re-encrypt the stored secrets first (a data migration); never swap the key alone |
-| `MAIL_PAYLOAD_ENCRYPTION_KEY` | Encrypts the payload of a pending mail | Service team | 180 days | Drain the mail backlog first, or pending mails become unreadable |
+| `MAIL_PAYLOAD_ENCRYPTION_KEY` | Encrypts the payload of a pending mail and keys the counts of the mails to one address | Service team | 180 days | Drain the mail backlog first, or pending mails become unreadable; the counts of today start again at zero |
 | `OAUTH_PASSPHRASE` | Passphrase of the OAuth private key | Service team | With the OAuth key pair | Empty when the key has none |
 | `VALKEY_URL` | Valkey cache and rate-limit state | Platform | 90 days | The password is in the URL; in prod it must be `rediss://`, or `rediss+sentinel://` when it names the Sentinels, as on the platform |
 | `VALKEY_LOCKOUT_URL` | Valkey of the sign-in lockout counters | Platform | 90 days | Omit when it equals `VALKEY_URL` |

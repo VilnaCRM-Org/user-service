@@ -2050,7 +2050,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/Problem'
         '429':
-          description: 'Too many requests: a short limit of the client (no `code`), or a daily limit of the confirmation mails, which `code` names'
+          description: 'Too many requests: a short limit of the client (no `code`), or a daily limit of the mails of an address change, which `code` names: EMAIL_CHANGE_LIMIT_REACHED, SIGNUP_CLIENT_LIMIT_REACHED, SIGNUP_RECIPIENT_LIMIT_REACHED or SIGNUP_DAILY_LIMIT_REACHED'
           headers:
             Retry-After:
               schema:
@@ -2220,7 +2220,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/Problem'
         '429':
-          description: 'Too many requests: a short limit of the client (no `code`), or a daily limit of the confirmation mails, which `code` names'
+          description: 'Too many requests: a short limit of the client (no `code`), or a daily limit of the mails of an address change, which `code` names: EMAIL_CHANGE_LIMIT_REACHED, SIGNUP_CLIENT_LIMIT_REACHED, SIGNUP_RECIPIENT_LIMIT_REACHED or SIGNUP_DAILY_LIMIT_REACHED'
           headers:
             Retry-After:
               schema:
@@ -3029,6 +3029,7 @@ components:
           maxLength: 64
           minLength: 8
           pattern: ^(?=[^\u0000]*[0-9])(?=[^\u0000]*[A-Z])[^\u0000]{8,64}$
+      additionalProperties: false
     User.UserRegisterDto:
       type: object
       description: The body of a registration.

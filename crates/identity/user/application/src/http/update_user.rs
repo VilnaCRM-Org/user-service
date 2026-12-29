@@ -265,7 +265,7 @@ pub async fn apply(
         (status = 404, description = "User not found", body = Problem, content_type = "application/problem+json"),
         (status = 422, description = "Validation error", body = ValidationProblem, content_type = "application/problem+json"),
         (status = 423, description = "The account is locked after too many wrong current passwords or wrong second-factor codes; Retry-After tells how long", body = Problem, content_type = "application/problem+json"),
-        (status = 429, description = "Too many requests: a short limit of the client (no `code`), or a daily limit of the confirmation mails, which `code` names", body = Problem, content_type = "application/problem+json", headers(("Retry-After" = inline(RetryAfterSeconds), description = "The seconds to wait before a retry"))),
+        (status = 429, description = "Too many requests: a short limit of the client (no `code`), or a daily limit of the mails of an address change, which `code` names: EMAIL_CHANGE_LIMIT_REACHED, SIGNUP_CLIENT_LIMIT_REACHED, SIGNUP_RECIPIENT_LIMIT_REACHED or SIGNUP_DAILY_LIMIT_REACHED", body = Problem, content_type = "application/problem+json", headers(("Retry-After" = inline(RetryAfterSeconds), description = "The seconds to wait before a retry"))),
         (status = 403, description = "Access denied", body = Problem, content_type = "application/problem+json"),
         (status = 406, description = "Not acceptable", body = Problem, content_type = "application/problem+json"),
         (status = 415, description = "Unsupported media type", body = Problem, content_type = "application/problem+json"),

@@ -914,7 +914,7 @@ async fn change_address(pool: &PgPool, quota: SignupMailQuota) -> Result<(), Pro
 async fn an_address_change_over_a_mail_limit_stores_nothing(pool: PgPool) {
     stored_user(&pool).await;
 
-    let error = change_address(&pool, quota(1, 0)).await.unwrap_err();
+    let error = change_address(&pool, quota(2, 0)).await.unwrap_err();
 
     assert!(matches!(error, ProfileError::MailLimit(_)), "{error:?}");
     assert!(request_of(&pool).await.is_none());
@@ -925,18 +925,18 @@ async fn an_address_change_over_a_mail_limit_stores_nothing(pool: PgPool) {
 }
 
 #[sqlx::test(migrator = "MIGRATOR")]
-async fn both_mails_of_an_address_change_count_for_the_day(pool: PgPool) {
+async fn an_address_change_reserves_its_three_mails_and_counts_for_the_new_address(pool: PgPool) {
     stored_user(&pool).await;
 
-    change_address(&pool, quota(2, 1)).await.unwrap();
+    change_address(&pool, quota(3, 1)).await.unwrap();
 
     assert_eq!(
         count(&pool, "SELECT SUM(ordered) FROM signup_mail_days").await,
-        2
+        3
     );
     assert_eq!(
         count(&pool, "SELECT COUNT(*) FROM signup_mail_recipients").await,
-        2
+        1
     );
 }
 
@@ -945,7 +945,7 @@ async fn a_mail_count_that_fails_stores_no_address_change(pool: PgPool) {
     stored_user(&pool).await;
     crate::support::drop_table(&pool, "signup_mail_days").await;
 
-    let error = change_address(&pool, quota(2, 0)).await.unwrap_err();
+    let error = change_address(&pool, quota(3, 0)).await.unwrap_err();
 
     assert_eq!(error, ProfileError::Unavailable);
     assert!(request_of(&pool).await.is_none());

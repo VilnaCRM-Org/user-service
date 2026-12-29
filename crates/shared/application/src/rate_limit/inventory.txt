@@ -31,3 +31,4 @@ social_link_start SOCIAL_LINK_START
 social_unlink SOCIAL_UNLINK
 # The limiters that this service added.
 signup_mail_ip SIGNUP_MAIL_IP
+email_change_user EMAIL_CHANGE_USER

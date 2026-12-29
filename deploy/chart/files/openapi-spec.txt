@@ -70,7 +70,7 @@ paths:
               schema:
                 type: integer
                 format: int64
-                description: The seconds of the `Retry-After` header of a 503.
+                description: The seconds of the `Retry-After` header.
                 minimum: 1
               description: The seconds to wait before a retry
           content:
@@ -133,7 +133,7 @@ paths:
               schema:
                 type: integer
                 format: int64
-                description: The seconds of the `Retry-After` header of a 503.
+                description: The seconds of the `Retry-After` header.
                 minimum: 1
               description: The seconds to wait before a retry
           content:
@@ -181,7 +181,7 @@ paths:
               schema:
                 type: integer
                 format: int64
-                description: The seconds of the `Retry-After` header of a 503.
+                description: The seconds of the `Retry-After` header.
                 minimum: 1
               description: The seconds to wait before a retry
           content:
@@ -1054,6 +1054,20 @@ paths:
                 $ref: '#/components/schemas/Problem'
         '422':
           description: Validation error
+        '429':
+          description: 'Too many requests: a short limit of the client (no `code`), or a daily limit of the confirmation mails, which `code` names'
+          headers:
+            Retry-After:
+              schema:
+                type: integer
+                format: int64
+                description: The seconds of the `Retry-After` header.
+                minimum: 1
+              description: The seconds to wait before a retry
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
         '500':
           description: Internal server error
           content:
@@ -1274,7 +1288,7 @@ paths:
               schema:
                 type: integer
                 format: int64
-                description: The seconds of the `Retry-After` header of a 503.
+                description: The seconds of the `Retry-After` header.
                 minimum: 1
               description: The seconds to wait before a retry
           content:
@@ -1390,7 +1404,7 @@ paths:
               schema:
                 type: integer
                 format: int64
-                description: The seconds of the `Retry-After` header of a 503.
+                description: The seconds of the `Retry-After` header.
                 minimum: 1
               description: The seconds to wait before a retry
           content:
@@ -1726,6 +1740,20 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ValidationProblem'
+        '429':
+          description: 'Too many requests: a short limit of the client (no `code`), or a daily limit, which `code` names: SIGNUP_CLIENT_LIMIT_REACHED, SIGNUP_RECIPIENT_LIMIT_REACHED or SIGNUP_DAILY_LIMIT_REACHED'
+          headers:
+            Retry-After:
+              schema:
+                type: integer
+                format: int64
+                description: The seconds of the `Retry-After` header.
+                minimum: 1
+              description: The seconds to wait before a retry
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
         '500':
           description: Internal server error
           content:
@@ -1739,7 +1767,7 @@ paths:
               schema:
                 type: integer
                 format: int64
-                description: The seconds of the `Retry-After` header of a 503.
+                description: The seconds of the `Retry-After` header.
                 minimum: 1
               description: The seconds to wait before a retry
           content:
@@ -1804,6 +1832,20 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ValidationProblem'
+        '429':
+          description: 'Too many requests: a short limit of the client (no `code`), or the day has fewer sign-up mails left than the batch needs, for everyone or for one address, which `code` names'
+          headers:
+            Retry-After:
+              schema:
+                type: integer
+                format: int64
+                description: The seconds of the `Retry-After` header.
+                minimum: 1
+              description: The seconds to wait before a retry
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
         '500':
           description: Internal server error
           content:
@@ -1817,7 +1859,7 @@ paths:
               schema:
                 type: integer
                 format: int64
-                description: The seconds of the `Retry-After` header of a 503.
+                description: The seconds of the `Retry-After` header.
                 minimum: 1
               description: The seconds to wait before a retry
           content:
@@ -2008,7 +2050,15 @@ paths:
               schema:
                 $ref: '#/components/schemas/Problem'
         '429':
-          description: Too many requests
+          description: 'Too many requests: a short limit of the client (no `code`), or a daily limit of the mails of an address change, which `code` names: EMAIL_CHANGE_LIMIT_REACHED, SIGNUP_CLIENT_LIMIT_REACHED, SIGNUP_RECIPIENT_LIMIT_REACHED or SIGNUP_DAILY_LIMIT_REACHED'
+          headers:
+            Retry-After:
+              schema:
+                type: integer
+                format: int64
+                description: The seconds of the `Retry-After` header.
+                minimum: 1
+              description: The seconds to wait before a retry
           content:
             application/problem+json:
               schema:
@@ -2086,7 +2136,7 @@ paths:
               schema:
                 type: integer
                 format: int64
-                description: The seconds of the `Retry-After` header of a 503.
+                description: The seconds of the `Retry-After` header.
                 minimum: 1
               description: The seconds to wait before a retry
           content:
@@ -2170,7 +2220,15 @@ paths:
               schema:
                 $ref: '#/components/schemas/Problem'
         '429':
-          description: Too many requests
+          description: 'Too many requests: a short limit of the client (no `code`), or a daily limit of the mails of an address change, which `code` names: EMAIL_CHANGE_LIMIT_REACHED, SIGNUP_CLIENT_LIMIT_REACHED, SIGNUP_RECIPIENT_LIMIT_REACHED or SIGNUP_DAILY_LIMIT_REACHED'
+          headers:
+            Retry-After:
+              schema:
+                type: integer
+                format: int64
+                description: The seconds of the `Retry-After` header.
+                minimum: 1
+              description: The seconds to wait before a retry
           content:
             application/problem+json:
               schema:
@@ -2328,7 +2386,15 @@ paths:
               schema:
                 $ref: '#/components/schemas/Problem'
         '429':
-          description: Too many requests
+          description: 'Too many requests: a short limit of the client (no `code`), or a daily limit of the confirmation mails, which `code` names'
+          headers:
+            Retry-After:
+              schema:
+                type: integer
+                format: int64
+                description: The seconds of the `Retry-After` header.
+                minimum: 1
+              description: The seconds to wait before a retry
           content:
             application/problem+json:
               schema:
@@ -2660,6 +2726,13 @@ components:
       - status
       - detail
       properties:
+        code:
+          type:
+          - string
+          - 'null'
+          description: |-
+            The stable code of the error, for the errors that a client shows in its own words; absent
+            from every other document.
         detail:
           type: string
           description: |-
@@ -2923,9 +2996,39 @@ components:
         users:
           type: array
           items:
-            $ref: '#/components/schemas/User.UserRegisterDto'
+            $ref: '#/components/schemas/User.UserRegisterBatchEntryDto'
           description: The users to register.
           minItems: 1
+      additionalProperties: false
+    User.UserRegisterBatchEntryDto:
+      type: object
+      description: |-
+        One user of a batch, as the contract documents it; [`input`] reads and checks the entries. A batch
+        is sent by a service and not by the visitor, so it records no consent.
+      required:
+      - email
+      - initials
+      - password
+      properties:
+        email:
+          type: string
+          format: email
+          description: The e-mail address of the account.
+          example: create-user@example.com
+          maxLength: 255
+        initials:
+          type: string
+          description: The initials of the owner.
+          example: Create User
+          maxLength: 255
+          pattern: ^(?!\d)[^\u0000]*\S[^\u0000]*$
+        password:
+          type: string
+          description: The password of the account.
+          example: CreatePass1!
+          maxLength: 64
+          minLength: 8
+          pattern: ^(?=[^\u0000]*[0-9])(?=[^\u0000]*[A-Z])[^\u0000]{8,64}$
       additionalProperties: false
     User.UserRegisterDto:
       type: object
@@ -2935,6 +3038,16 @@ components:
       - initials
       - password
       properties:
+        acceptedPrivacyVersion:
+          type:
+          - string
+          - 'null'
+          description: |-
+            The version of the privacy text that the visitor accepted. Optional: without it no consent
+            is recorded. A version that the service does not know is refused with the violation code
+            `PRIVACY_VERSION_UNKNOWN`; the service sets the time of the consent itself.
+          example: v2026-12
+          maxLength: 64
         email:
           type: string
           format: email

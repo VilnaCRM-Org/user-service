@@ -316,6 +316,7 @@ fn defines_exactly_the_problem_and_the_user_schemas() {
             "User.UserPatchDto.jsonMergePatch",
             "User.UserPutDto",
             "User.UserRegisterBatchDto",
+            "User.UserRegisterBatchEntryDto",
             "User.UserRegisterDto",
             "UserOutput",
             "ValidationProblem",
@@ -890,4 +891,8 @@ fn an_entry_of_a_batch_documents_only_the_members_that_a_batch_accepts() {
         .keys()
         .collect();
     assert_eq!(members, ["email", "initials", "password"]);
+    assert_eq!(
+        schemas["User.UserRegisterBatchEntryDto"]["additionalProperties"],
+        false
+    );
 }

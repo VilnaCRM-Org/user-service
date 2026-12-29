@@ -38,9 +38,12 @@ const fn limiter(name: &'static str, variable_prefix: &'static str) -> LimiterDe
 /// The limiter of the requests of one client that order a sign-up mail, which PHP did not have.
 pub const SIGNUP_MAIL_IP: &str = "signup_mail_ip";
 
+/// The limiter of the address changes that one account asks for, which PHP did not have.
+pub const EMAIL_CHANGE_USER: &str = "email_change_user";
+
 /// Every limiter, in the order of `config/packages/rate_limiter.yaml` of the PHP service, then the
 /// ones that this service added.
-pub const LIMITERS: [LimiterDef; 30] = [
+pub const LIMITERS: [LimiterDef; 31] = [
     limiter("global_api_anonymous", "GLOBAL_API_ANONYMOUS"),
     limiter("global_api_authenticated", "GLOBAL_API_AUTHENTICATED"),
     limiter("registration", "REGISTRATION"),
@@ -71,6 +74,7 @@ pub const LIMITERS: [LimiterDef; 30] = [
     limiter("social_link_start", "SOCIAL_LINK_START"),
     limiter("social_unlink", "SOCIAL_UNLINK"),
     limiter(SIGNUP_MAIL_IP, "SIGNUP_MAIL_IP"),
+    limiter(EMAIL_CHANGE_USER, "EMAIL_CHANGE_USER"),
 ];
 
 /// The limiter of that name.

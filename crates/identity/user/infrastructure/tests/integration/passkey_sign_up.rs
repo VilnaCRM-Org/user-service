@@ -291,6 +291,7 @@ async fn an_account_that_the_database_refuses_is_unavailable_and_stores_nothing(
 #[sqlx::test(migrator = "MIGRATOR")]
 async fn a_sign_up_over_the_daily_limit_writes_nothing(pool: PgPool) {
     challenge(&pool, "challenge-1").await;
+    challenge(&pool, "challenge-2").await;
     let store = limited_store(&pool, quota(1, 0));
     store
         .complete(&sign_up(1, "ann@example.com", "cred-1"))

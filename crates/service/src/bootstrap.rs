@@ -98,6 +98,7 @@ use two_factor::TwoFactorPorts;
 mod access_tokens;
 pub mod avatars;
 pub mod complete_two_factor;
+mod email_change_limiter;
 mod oauth;
 mod passkey;
 mod password_reset;

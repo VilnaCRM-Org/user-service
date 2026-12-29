@@ -114,6 +114,8 @@ async fn ordered_mails(world: &mut AppWorld, count: i64) {
 
 #[when(expr = "the user {string} asks for {int} address changes with the password {string}")]
 async fn address_changes(world: &mut AppWorld, id: String, count: u32, password: String) {
+    // The scenario may name no bucket, but the limit of the account judges the request all the same.
+    world.rate_limit_buckets();
     for number in 1..=count {
         let body = json!({"email": format!("moved{number}@test.com"), "oldPassword": password});
         world
