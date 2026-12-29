@@ -32,7 +32,7 @@ The alerts need kube-state-metrics. `UserServiceWebNotReady`, `UserServicePodRes
 
 ## Signals without an alert
 
-The service exports the metric catalogue of `crates/shared/domain/src/metrics.rs` and nothing else, and these signals are exported but have no alert of their own yet: the latency of the other endpoints (the p95 budgets are proven by the k6 scenarios), database pool saturation (`user_service_db_pool_*`) and failures of the rate-limiter store (`user_service_rate_limit_store_failures_total`). Pool saturation and a down Valkey show up as `UserServiceWebNotReady` (the readiness probe checks both), and consumer failures as `UserServiceEventSubscriberFailures`. An alert comes with its test and its runbook.
+The service exports the metric catalogue of `crates/shared/domain/src/metrics.rs` and nothing else, and these signals are exported but have no alert of their own yet: the latency of the other endpoints (the p95 budgets are proven by the k6 scenarios), database pool saturation (`user_service_db_pool_*`) and failures of the rate-limiter store (`user_service_rate_limit_store_failures_total`; the step and the reason are in `user_service_valkey_call_failures_total`). Pool saturation and a down Valkey show up as `UserServiceWebNotReady` (the readiness probe checks both), and consumer failures as `UserServiceEventSubscriberFailures`. An alert comes with its test and its runbook.
 
 ## Routing and dashboard
 

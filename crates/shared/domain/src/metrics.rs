@@ -20,6 +20,8 @@ pub enum Label {
     Topic,
     /// Name of a rate limiter of the catalogue.
     Limiter,
+    /// Step of a call to Valkey: `ping`, `connect` or `command`.
+    Stage,
 }
 
 impl Label {
@@ -34,6 +36,7 @@ impl Label {
             Self::Reason => "reason",
             Self::Topic => "topic",
             Self::Limiter => "limiter",
+            Self::Stage => "stage",
         }
     }
 }
@@ -63,6 +66,8 @@ pub enum Counter {
     RateLimitRejections,
     /// Requests refused because the store of the rate limiters could not answer.
     RateLimitStoreFailures,
+    /// Calls to Valkey that failed, also those that a new connection made good.
+    ValkeyCallFailures,
     /// Messages a consumer handled, by topic.
     ConsumerMessagesConsumed,
     /// Messages a consumer could not handle and sent to a retry or dead-letter topic, by topic.
@@ -73,7 +78,7 @@ pub enum Counter {
 
 impl Counter {
     /// Every counter, in the order of the exposition.
-    pub const ALL: [Self; 14] = [
+    pub const ALL: [Self; 15] = [
         Self::EndpointInvocations,
         Self::EndpointOperations,
         Self::UsersRegistered,
@@ -85,6 +90,7 @@ impl Counter {
         Self::AccountLockouts,
         Self::RateLimitRejections,
         Self::RateLimitStoreFailures,
+        Self::ValkeyCallFailures,
         Self::ConsumerMessagesConsumed,
         Self::ConsumerMessagesFailed,
         Self::ConsumerMessagesDropped,
@@ -105,6 +111,7 @@ impl Counter {
             Self::AccountLockouts => "user_service_account_lockouts_total",
             Self::RateLimitRejections => "user_service_rate_limit_rejections_total",
             Self::RateLimitStoreFailures => "user_service_rate_limit_store_failures_total",
+            Self::ValkeyCallFailures => "user_service_valkey_call_failures_total",
             Self::ConsumerMessagesConsumed => "user_service_consumer_messages_consumed_total",
             Self::ConsumerMessagesFailed => "user_service_consumer_messages_failed_total",
             Self::ConsumerMessagesDropped => "user_service_consumer_messages_dropped_total",
@@ -130,6 +137,7 @@ impl Counter {
             Self::RateLimitStoreFailures => {
                 "Requests refused because the store of the rate limiters could not answer."
             }
+            Self::ValkeyCallFailures => "Calls to Valkey that failed, by step and reason.",
             Self::ConsumerMessagesConsumed => "Messages a consumer handled.",
             Self::ConsumerMessagesFailed => {
                 "Messages a consumer could not handle and sent to a retry or dead-letter topic."
@@ -149,6 +157,7 @@ impl Counter {
             Self::EventSubscriberFailures => &[Label::Subscriber],
             Self::OutboxPublishFailures => &[Label::Reason],
             Self::RateLimitRejections => &[Label::Limiter],
+            Self::ValkeyCallFailures => &[Label::Stage, Label::Reason],
             Self::ConsumerMessagesConsumed
             | Self::ConsumerMessagesFailed
             | Self::ConsumerMessagesDropped => &[Label::Topic],
@@ -284,11 +293,13 @@ impl Gauge {
 pub enum Histogram {
     /// Seconds from the arrival of an API request to its response.
     HttpRequestDuration,
+    /// Seconds a call to Valkey took that was answered in time.
+    ValkeyCallDuration,
 }
 
 impl Histogram {
     /// Every histogram, in the order of the exposition.
-    pub const ALL: [Self; 1] = [Self::HttpRequestDuration];
+    pub const ALL: [Self; 2] = [Self::HttpRequestDuration, Self::ValkeyCallDuration];
 
     /// Upper bounds of the buckets in seconds, ascending; the `+Inf` bucket is implied.
     pub const BUCKETS: [f64; 11] = [
@@ -300,6 +311,7 @@ impl Histogram {
     pub const fn name(self) -> &'static str {
         match self {
             Self::HttpRequestDuration => "user_service_http_request_duration_seconds",
+            Self::ValkeyCallDuration => "user_service_valkey_call_duration_seconds",
         }
     }
 
@@ -310,6 +322,7 @@ impl Histogram {
             Self::HttpRequestDuration => {
                 "Seconds from the arrival of an API request to its response."
             }
+            Self::ValkeyCallDuration => "Seconds a call to Valkey took that was answered in time.",
         }
     }
 
@@ -318,6 +331,7 @@ impl Histogram {
     pub const fn labels(self) -> &'static [Label] {
         match self {
             Self::HttpRequestDuration => &[Label::Endpoint, Label::Operation, Label::Status],
+            Self::ValkeyCallDuration => &[Label::Stage],
         }
     }
 }

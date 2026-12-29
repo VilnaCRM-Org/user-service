@@ -24,12 +24,15 @@ tests:
       - notExists:
           path: spec.template.spec.dnsConfig
 
-  - it: sets the Valkey connect budget in prod
+  - it: sets the Valkey connect and command budgets in prod
     template: configmap.yaml.txt
     asserts:
       - equal:
           path: data.VALKEY_CONNECT_TIMEOUT
           value: 1500ms
+      - equal:
+          path: data.VALKEY_COMMAND_TIMEOUT
+          value: 400ms
 
   - it: renders the three environments (this suite runs on prod; the others are rendered by make helm-test)
     template: web.yaml.txt

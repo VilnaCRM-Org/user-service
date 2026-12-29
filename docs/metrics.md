@@ -12,7 +12,7 @@ address, a token or a raw path.
 
 | Process | Port | Metrics it records |
 | --- | --- | --- |
-| `service serve` (web pods) | 9090 | request counters and the duration histogram, the business counters, lockouts, rate-limiter counters, the database pool gauges, the outbox and mail backlog gauges |
+| `service serve` (web pods) | 9090 | request counters and the duration histogram, the calls to Valkey (failures and duration), the business counters, lockouts, rate-limiter counters, the database pool gauges, the outbox and mail backlog gauges |
 | `service outbox-relay` | 9090 | `user_service_outbox_publish_failures_total` and the database pool gauges |
 | `service consume` | 9090 | the consumer counters and timestamps and the database pool gauges |
 | `service mail-relay` | 9090 | the database pool gauges |
@@ -38,6 +38,7 @@ pods and take the `max` over them, because every web pod samples the same tables
 | `user_service_account_lockouts_total` | none | sign-in | accounts locked by the failure that reached the limit (a request refused while the lock stands is not counted again) |
 | `user_service_rate_limit_rejections_total` | `limiter` | rate-limit middleware | requests answered `429`, by limiter of the catalogue |
 | `user_service_rate_limit_store_failures_total` | none | rate-limit middleware | requests for which the bucket store (Valkey) did not answer: `503`, except for `/api/health`, which is served without limit |
+| `user_service_valkey_call_failures_total` | `stage` (`ping`, `connect`, `command`), `reason` (`timeout`, `error`) | Valkey client | calls to Valkey that failed, of every user of the client (rate limiter, caches, lockout, health probe) |
 | `user_service_consumer_messages_consumed_total` | `topic` | `consume` | messages applied, already applied or without a handler; the `.retry` suffix is dropped from the topic |
 | `user_service_consumer_messages_failed_total` | `topic` | `consume` | messages sent to the retry or dead-letter topic |
 | `user_service_consumer_messages_dropped_total` | `topic` | `consume` | messages committed past because the broker refused the dead letter |
@@ -47,17 +48,30 @@ pods and take the `max` over them, because every web pod samples the same tables
 `user_service_endpoint_operations_total` changed no name; a query that sums by `endpoint` and `status`
 keeps working.
 
-## Histogram
+`user_service_valkey_call_failures_total` counts calls and `user_service_rate_limit_store_failures_total`
+counts requests, so the two do not add up. One request can fail at `ping` and then at `connect`. A `ping`
+that failed before a new connection opened in time is counted here and fails no request. A caller that
+went away and a reply of an unexpected shape are not counted here. The six series exist at zero from the
+start of a web pod. The reason is not a label of the older counter, because that one would then have no
+series before its first failure, and the canary analysis reads a missing series as a failure. To see what
+fails: `sum by (pod, stage, reason) (increase(user_service_valkey_call_failures_total[15m]))`.
+
+## Histograms
 
 | Name | Labels | Buckets (seconds) |
 | --- | --- | --- |
 | `user_service_http_request_duration_seconds` | `endpoint`, `operation`, `status` | 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, `+Inf` |
+| `user_service_valkey_call_duration_seconds` | `stage` | the same |
 
-The series are `_bucket{le=...}`, `_sum` and `_count`. The duration runs from the arrival of the
+The series are `_bucket{le=...}`, `_sum` and `_count`. The duration of a request runs from the arrival of the
 request in the metrics layer to the response, so it includes the layers inside it (panic guard, time
 budget, rate limiters) and not the request id and trace layers outside it. Requests outside `/api`, the
 health check and unmatched routes are not observed. A p95 is
 `histogram_quantile(0.95, sum by (le) (rate(user_service_http_request_duration_seconds_bucket[5m])))`.
+
+The duration of a call to Valkey is observed only when the call was answered in time. The answers between
+0.25 and 0.5 seconds are those that the default `VALKEY_COMMAND_TIMEOUT` of 250 milliseconds would have
+failed (`stage` `ping` and `command`).
 
 ## Gauges
 

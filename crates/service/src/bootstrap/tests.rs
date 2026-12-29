@@ -30,7 +30,7 @@ use user_infrastructure::jwt::{UnavailableIssuer, UnavailableVerifier};
 
 use super::{
     Adapters, BootstrapError, avatar_urls, create_user_batch_handler, create_user_handler,
-    delete_user_handler, event_bus, key_files, rate_limit_state, register_commands,
+    delete_user_handler, event_bus, key_files, lockout_store, rate_limit_state, register_commands,
     register_queries, router,
 };
 use crate::bootstrap::AvatarPorts;
@@ -439,6 +439,31 @@ async fn the_sampler_reads_the_gauges_of_the_pool_of_the_adapters() {
     let sampled = connected.metrics.render();
     assert!(sampled.contains("\nuser_service_db_pool_max_connections 10\n"));
     assert!(sampled.contains("\nuser_service_db_pool_open_connections 0\n"));
+}
+
+#[tokio::test]
+async fn both_valkey_clients_count_their_failures_in_the_registry_of_the_process() {
+    let mut config = config("test");
+    config.valkey.url = "redis://127.0.0.1:1/0".to_owned();
+    let connected = Adapters::connect(&config).unwrap();
+    let failures = |count: u32| {
+        format!(
+            "\nuser_service_valkey_call_failures_total{{stage=\"connect\",reason=\"error\"}} {count}\n"
+        )
+    };
+    assert!(connected.metrics.render().contains(&failures(0)));
+
+    let cache = connected
+        .probes
+        .iter()
+        .find(|probe| probe.dependency() == Dependency::Cache)
+        .unwrap();
+    assert!(cache.check().await.is_err());
+
+    assert!(connected.metrics.render().contains(&failures(1)));
+    let store = lockout_store(&config, &connected.metrics).unwrap();
+    assert!(store.get("k").await.is_err());
+    assert!(connected.metrics.render().contains(&failures(2)));
 }
 
 #[tokio::test]
