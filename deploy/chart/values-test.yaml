@@ -17,6 +17,12 @@ replicaCount: 1
 vilna-service:
   image:
     digest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+  # A Job after each sync signs up, signs in and asks for accounts through the gateway of test. A failed one fails the
+  # sync. Test only: the library refuses it in another namespace (docs/platform.md, "The check through the gateway").
+  gatewayCheck:
+    enabled: true
+    host: api.vilnacrmtest.com
+    origin: https://app.vilnacrmtest.com
   # The client is a released image of api-gateway-service. The platform admits exactly this digest with this command
   # (images.routes of its admission policies), so it is listed there first (docs/platform.md, "Routes in the gateway").
   routeRegister:

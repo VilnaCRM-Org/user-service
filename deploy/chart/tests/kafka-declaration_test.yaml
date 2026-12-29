@@ -68,7 +68,7 @@ tests:
       - isKind:
           of: Job
         documentIndex: 2
-      - equal:
+      - matchRegex:
           path: metadata.name
-          value: provision-user-service
+          pattern: ^provision-user-service-[0-9a-f]{10}$
         documentIndex: 2
