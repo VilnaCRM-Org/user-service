@@ -2,6 +2,15 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## v2.19.0 (2026-12-29)
+
+### Features
+
+- **#573:** register the routes in the API gateway at the end of each release (#656) (8bf377f)
+
+
+- - -
+
 ## v2.18.2 (2026-12-28)
 
 ### Bug Fixes
