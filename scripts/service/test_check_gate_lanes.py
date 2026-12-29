@@ -9,7 +9,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = ROOT / "scripts/service/check-gate-lanes.py"
-COPIED = ("Makefile", ".github/workflows", ".github/openapi-spec", "deploy/chart", "tests/deployed-smoke")
+COPIED = ("Makefile", ".github/workflows", ".github/openapi-spec", "deploy/chart", "deploy/routes", "tests/deployed-smoke")
 TESTS = ".github/workflows/tests.yml"
 SCHEDULED = ".github/workflows/scheduled.yml"
 E2E = r"^( +)- run: make e2e-tests$"
@@ -35,6 +35,7 @@ CASES = (
     ),
     ("a nightly suite that does not run", SCHEDULED, r"^( +)make bats BATS_ARGS=.*$", r"\1echo"),
     ("a mutation shard that is switched off", SCHEDULED, r"count != '0'", "count == '0'"),
+    ("a route file that the chart does not carry", "deploy/routes/user-service.json", r'"anonymous": false', '"anonymous": true'),
     ("a target removed from make ci", "Makefile", r"^(CI_TESTS_TARGETS :=.*) e2e-tests", r"\1"),
 )
 

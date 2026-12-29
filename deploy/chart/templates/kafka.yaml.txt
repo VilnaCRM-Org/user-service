@@ -3,8 +3,9 @@
 {{- if not (dig "kafka" "enabled" false (index .Values "vilna-service")) -}}
 {{- fail (printf "the namespace %s belongs to Kafka: switch on vilna-service.kafka.enabled first (docs/platform.md, Switching on Kafka)" .Release.Namespace) -}}
 {{- end }}
-{{- /* The platform knows the service by the name of its release; the library carries the one of the web workload. */ -}}
-{{- $v := mergeOverwrite (deepCopy (index .Values "vilna-service")) (dict "name" .Release.Name) -}}
+{{- /* The platform knows the service by the name of its release; the library carries the one of the web workload. The routes
+belong to the other installation (route-register.yaml.txt). */ -}}
+{{- $v := mergeOverwrite (deepCopy (index .Values "vilna-service")) (dict "name" .Release.Name "routeRegister" (dict "enabled" false)) -}}
 {{- $ctx := dict "root" . "v" $v -}}
 {{- include "vilna-service.validate" $ctx }}
 {{ include "vilna-service.kafkaall" $ctx }}

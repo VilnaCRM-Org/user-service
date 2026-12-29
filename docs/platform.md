@@ -121,9 +121,48 @@ The user `user-service` of the service `valkey-acl` in `docker-compose.yml` has 
 | Mail catcher | `mailpit.mail-test.svc`, ports 1025 (SMTP) and 8025 (API), in a namespace of the class `mail`; the smoke test reads the confirmation and reset mails there |
 | Mail relay | none in test; production uses `smtp-relay.brevo.com:587`, whose free plan sends 300 mails a day |
 | Flag relay | `flags.flags.svc:1031` in both environments, which reads `deploy/flags/test.yaml` once items 9 and 10 of [the list](#what-the-platform-still-has-to-add) are done. The service itself evaluates no flag today: the callers do ([exposure-ladder.md](exposure-ladder.md)) |
-| Routes | the entries of `deploy/routes/user-service.json` in the gateway, with the upstream `http://user-service-web.user-service-test.svc:8080` and the origin `https://app.vilnacrmtest.com` in place of the two placeholders of the file. `GET /version.json` is not in that file, because it is no operation of the API: the gateway needs one more anonymous route for it, never cached |
+| Routes | the entries of `deploy/routes/user-service.json` and an anonymous `GET /version.json`, which each release registers itself: [Routes in the gateway](#routes-in-the-gateway) |
 | Hosts | `api.vilnacrmtest.com` to the gateway, `app.vilnacrmtest.com` to the frontend, with certificates |
 | Smoke client | nothing. The Job `gate-client` registers the OAuth client of the last gate Job in the database, with the credentials sealed under `sealedSecrets.smokeClient` |
+
+### Routes in the gateway
+
+A release registers its routes itself. The last step of the canary runs the client of api-gateway-service (its command `route-register`) in one Job, when every check has passed and only the new version serves. So a canary that a check aborts changes no route. If the Job fails, the release is aborted too, but the gateway can have the new routes by then: see [When the registration fails](#when-the-registration-fails). A rollback to an older version that had been replaced is a release, whose last step registers the older routes. A change of the routes alone also starts a canary, through the annotation `checksum/routes`.
+
+| Part | Where |
+| --- | --- |
+| The routes | `deploy/routes/user-service.json`, the generated file that `make routes-drift` checks, copied to `deploy/chart/files/routes.json` by `scripts/service/check-gate-lanes.py --sync`; `make check-gate-lanes` compares the two |
+| What the chart adds | the host of `apiBaseUrl`, the upstream `user-service`, the origin `frontendBaseUrl`, and an anonymous `GET /version.json`, which is no operation of the API (`deploy/chart/templates/_routes.tpl`) |
+| The website | `gatewayRoutes.graphqlOrigins` may call `POST /api/graphql` and nothing else. This route allows no credentials, so a page of the website cannot use a cookie of the CRM |
+| Open without a role | `POST /api/signout`, and `POST` and `DELETE /api/users/{id}/avatar` (decision of the owner, 2026-12-29). The gateway checks no token there. The service refuses a call without a token, with a session that has ended and, for the picture, for another user (`crates/service/tests/integration/gateway_open_routes.rs`) |
+| The client | `vilna-service.routeRegister`: the image of api-gateway-service by its digest, its command, and the address of the gateway of the same environment |
+| Who may register what | the gateway admits the ServiceAccount `user-service` for its reviewed hosts, paths, anonymous routes and origins, and answers 403 to anything else |
+
+`scripts/service/gateway-check.py` checks the whole way with real requests, as a browser sends them: register on the website, confirm, sign in, read the own account and sign out in the CRM, and the calls that the gateway or the service must refuse. It needs the address of the gateway and of a mail catcher, so it fits a disposable cluster and the test environment, never production.
+
+A change of the digest or of an origin has an order: first the list of the platform (`images.routes`) or of the gateway (`serviceAccounts`), then the release of this service. In the other order the Job is refused, and the release is aborted.
+
+#### When the registration fails
+
+The release is aborted and the old version serves again. This also happens when a release reaches production before the gateway there has the reviewed list for it: wait until the gateway is live, then start the release again (step 3). Every release needs the gateway for this step, a hotfix too: while the management API of the gateway is down, no release of user-service gets through.
+
+The routes can be stored although the Job failed. The client stores them first and then waits until every pod of the gateway confirms them, and it ends with `the gateway did not confirm that it serves them` when one does not. The limit of 300 seconds for the Job can also end a second try after the first one stored them. The old version then runs with the new routes: a new route gets 404 from the service, and a route that the release removed is closed.
+
+1. Read the log of the Job in the namespace of the service: `kubectl -n <namespace> logs -l app.kubernetes.io/component=route-register --tail=20`. The Jobs are deleted after an hour.
+2. An administrator of the gateway asks its management API: `GET /api/policy-status` shows whether every pod of the gateway has the newest version (`appliedVersion` equals `committedVersion`), and `GET /api/route-configurations/<host>` shows the stored routes.
+3. Remove the cause and release again. The same version starts its canary again with `Retry` in Argo Rollouts. Going back to the version that still serves starts no canary and registers nothing, so the new routes stay. To put the older ones back at once, register them by hand.
+
+| The log says | Cause |
+| --- | --- |
+| `gave up after` | the management API did not answer or answered 5xx for 200 seconds |
+| `was refused with 403` | the reviewed list of the gateway does not name a host, path, open route or origin. Or an administrator attached a rate policy to a route of this service: the route file cannot name one yet, and the gateway does not let the service take it off, so every later registration fails until the administrator removes the policy |
+| `did not confirm` | the routes are stored, and a pod of the gateway is behind |
+
+**Register by hand.** `Retry` of the Rollout is the way for the routes of the new version, because only the pod of the Job can prove who it is: the gateway refuses a token of the ServiceAccount that `kubectl create token` made for no pod. For the routes of an older version, render its chart from its tag, which gives the ConfigMap `user-service-routes`. An administrator of the gateway writes the routes of its `routes.json` with `PUT /api/route-configurations/<host>`, with the identifier of the upstream as `upstreamId` in place of `upstream`. The call replaces the whole set of the host, so the routes of other services on that host go into it too.
+
+**In an emergency** set `vilna-service.routeRegister.enabled: false` in the values file of the environment, in the same pull request as the hotfix. The release then has no such step, and the routes stay as they are. Switch it on again when the gateway is back; that starts a canary, which registers the routes.
+
+**Back to a version without this step.** Such a version registers nothing, so the routes stay in the gateway and point to the running service. When the gateway goes back too, keep this order: first release the older user-service, then an administrator deletes the routes of user-service, then the gateway goes back. In the other order the older list of the gateway refuses the registration, and every release of user-service is aborted.
 
 ### Observability
 
@@ -169,7 +208,7 @@ This is the whole list, measured against v0.84.0. What is there already is not r
 | 8 | The metrics of the service: `user-service-test` in `workloads`, `watch`, `victoria-metrics-operator.watchNamespaces` and `targets` (ports 9090 and 9091), and `argo-rollouts-user-service` in `metrics.clients` (and with port 8090 in `targets`, for the metrics of the controller itself). `clients` replaces the list of the base values, so it repeats the entries that are there | the add-on `observability`; the lines are ready in the values `backend.yaml` of its chart tests | the canary, whose analysis reads the metrics; the alerts |
 | 9 | Access of a test namespace to the relay: `shared: true` in the class `flags`, in `platform/tenancy/values.yaml` and in `_networkpolicy.tpl` of the library chart, with a release of that chart | not on `main` yet; part of the switch-on of the flags | the callers of the flag |
 | 10 | `deploy/flags/<env>.yaml` of this repository in `retriever.sources`, and a token for the relay that reads this repository too | the add-on `flags`; the token is made by the owner | the exposure ladder |
-| 11 | The routes of `deploy/routes/user-service.json` and an anonymous, uncached `GET /version.json`, on the host `api` | api-gateway-service and the edge | public traffic, item 7 |
+| 11 | The Job that registers the routes, in the list `images.routes` of the add-on `admission-policies`, with the digest and the command of `vilna-service.routeRegister`; and the website origins in the reviewed list of the gateway ([Routes in the gateway](#routes-in-the-gateway)) | bootstrap-infrastructure and api-gateway-service | the next release: without them its last canary step fails, and the release is aborted |
 | 12 | A pass at Cloudflare for the runners of GitHub to the host `api`, which answered them with 403 on 2026-12-23 | the edge | the suites after a deploy |
 | 13 | The commit status of the suites (`deploy` / `verify`): the permission "Commit statuses: write" of the release App, then the variable `DEPLOY_STATUS_ENABLED` | the owner | S14.14 |
 | 14 | `user-service` in the variable `DEPLOYED_VERIFY_REQUIRED`, after a few green runs. Without it a red suite stops no promotion | the owner | S14.14, production |
@@ -261,7 +300,7 @@ Without public traffic nobody uploads a picture and nobody registers. `check-con
 | Avatar bucket and its token, production | seal the token with `--asked-only` and add `AVATAR_S3_ACCESS_KEY_ID` and `AVATAR_S3_SECRET_ACCESS_KEY` to `sealedSecrets.secret.encryptedData`, always both | an upload ends with an error of the storage and stores nothing |
 | Avatar bucket and its token, test | the same two keys, and `AVATAR_STORAGE_DRIVER: s3` in place of `local` (delete `AVATAR_STORAGE_PATH`) | the pod keeps a picture in its memory, so that the gate can upload and delete one. It is gone after a restart, and its link opens nothing. **The way to R2 is not tested in the cluster until then**; the suites of this repository test it against MinIO |
 | Social sign-in, passkeys for production traffic | nothing to do, both are off | the sign-in with these methods |
-| Public host and routes | nothing to do | every request from outside; the suites after a deploy |
+| Public host | nothing to do | every request from outside; the suites after a deploy |
 
 `seal-values.py --asked-only` seals the token later, and a new SMTP key of Brevo, without new keys. Without `SMTP_USERNAME` and `SMTP_PASSWORD` no mail is sent, so no registration and no password reset can be completed. Always set or remove both together: with the user name alone the service refuses to start in production. In test nothing else may be left out: the gate Jobs read mails, sign in as the smoke client and upload a picture.
 

@@ -1,10 +1,15 @@
 use std::pin::Pin;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use rstest::rstest;
 use shared_domain::port::kv::{KeyValueError, KeyValueStore as _, Window};
+use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 
-use super::{InvalidValkeyUrl, ValkeySettings, ValkeyStore, left_of, millis, window_of, within};
+use super::{
+    IDLE_PROBE, InvalidValkeyUrl, ValkeySettings, ValkeyStore, left_of, millis, window_of, within,
+};
 use crate::telemetry::log::tests::capture;
 
 const RETRY_AFTER: Duration = Duration::from_secs(3);
@@ -208,5 +213,96 @@ fn a_refused_connection_is_logged_at_the_connect_stage_without_the_url() {
     let line = lines[0].to_string();
     for hidden in ["hunter2", "127.0.0.1", "secret-key"] {
         assert!(!line.contains(hidden), "{line}");
+    }
+}
+
+/// Answers `+OK` to each command of the connection until `silent` is set.
+async fn answer(mut stream: tokio::net::TcpStream, silent: Arc<AtomicBool>) {
+    let mut chunk = [0_u8; 4096];
+    while let Ok(read @ 1..) = stream.read(&mut chunk).await {
+        // A command is an array of bulk strings, which starts with `*`.
+        let commands = chunk.iter().take(read).filter(|byte| **byte == b'*');
+        let answers = if silent.load(Ordering::SeqCst) {
+            0
+        } else {
+            commands.count()
+        };
+        let text = "+OK\r\n".repeat(answers);
+        stream.write_all(text.as_bytes()).await.unwrap();
+    }
+}
+
+/// A server that falls silent when `silent` is set.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "a server that falls silent on purpose needs a listener of its own"
+)]
+async fn server(silent: Arc<AtomicBool>) -> String {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap().to_string();
+    tokio::spawn(async move {
+        while let Ok((stream, _peer)) = listener.accept().await {
+            tokio::spawn(answer(stream, Arc::clone(&silent)));
+        }
+    });
+    address
+}
+
+/// The log lines that `call` writes on a runtime with the clock of the host, which a server needs.
+fn logged_live(call: impl Future<Output = ()>) -> Vec<serde_json::Value> {
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    capture(|| runtime.block_on(call))
+}
+
+#[test]
+fn a_failed_ping_is_logged_when_the_caller_is_cancelled_during_the_reconnect() {
+    let lines = logged_live(async {
+        let silent = Arc::new(AtomicBool::new(false));
+        let address = server(Arc::clone(&silent)).await;
+        let store = ValkeyStore::new(ValkeySettings {
+            connect_timeout: Duration::from_mins(1),
+            ..settings(&format!("redis://{address}/0"))
+        })
+        .unwrap();
+        assert!(store.get("k").await.is_ok());
+        tokio::time::sleep(IDLE_PROBE.saturating_add(Duration::from_millis(50))).await;
+        silent.store(true, Ordering::SeqCst);
+
+        // The PING has 200 milliseconds; the caller goes away while the new connection opens.
+        let cancelled = tokio::time::timeout(Duration::from_millis(500), store.get("k")).await;
+
+        assert!(cancelled.is_err());
+        assert!(store.slot.try_lock().is_ok());
+    });
+
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    assert_eq!(lines[0]["stage"], "ping");
+    assert_eq!(lines[0]["reason"], "timeout");
+}
+
+#[test]
+fn a_second_attempt_through_sentinel_is_one_fixed_line_before_the_failure() {
+    let lines = logged_live(async {
+        let address = server(Arc::new(AtomicBool::new(true))).await;
+        let store = ValkeyStore::new(ValkeySettings {
+            connect_timeout: Duration::from_millis(1500),
+            ..settings(&format!("redis+sentinel://app:hunter2@{address}/valkey"))
+        })
+        .unwrap();
+        assert!(store.get("k").await.is_err());
+    });
+
+    let messages: Vec<_> = lines.iter().map(|line| &line["message"]).collect();
+    assert_eq!(
+        messages,
+        ["valkey is asked a second time", "valkey call failed"]
+    );
+    assert_eq!(lines[0]["level"], "INFO");
+    assert_eq!(lines[0]["stage"], "connect");
+    for hidden in ["hunter2", "127.0.0.1"] {
+        assert!(!lines[0].to_string().contains(hidden), "{}", lines[0]);
     }
 }

@@ -69,6 +69,18 @@ class PlatformChartCheck(unittest.TestCase):
                     "spec": {"metrics": [{"name": "k6", "provider": {"job": {}}}]}}
         self.assert_refused(run(workload(), analysis), "creates a Job")
 
+    def test_only_the_registration_of_the_routes_may_be_a_job_of_an_analysis(self):
+        def analysis(name="route-register", component="route-register", limit="128Mi", priority="vilna-test"):
+            job = workload("Job", limit=limit, priority=priority, labels={
+                "app.kubernetes.io/component": component, "vilna.io/egress-gateway-control": "true"})
+            return {"kind": "AnalysisTemplate", "metadata": {"name": name},
+                    "spec": {"metrics": [{"name": "routes", "provider": {"job": {"spec": job["spec"]}}}]}}
+        self.assertEqual(run(workload(), analysis()).returncode, 0)
+        self.assert_refused(run(workload(), analysis(name="other")), "creates a Job")
+        self.assert_refused(run(workload(), analysis(component="other")), "creates a Job")
+        self.assert_refused(run(workload(), analysis(priority="vilna-prod")), "priority class")
+        self.assert_refused(run(workload(limit="512Mi"), analysis(limit="600Mi")), "memory limit")
+
     def test_the_priority_class_of_the_other_environment_is_refused(self):
         self.assert_refused(run(workload(priority="vilna-prod")), "priority class")
         self.assert_refused(run(workload(priority=None)), "priority class")

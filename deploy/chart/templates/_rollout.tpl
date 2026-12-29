@@ -11,6 +11,10 @@ metadata:
     {{- with include "user-service.sealedChecksum" . }}
     {{- . | nindent 4 }}
     {{- end }}
+    {{- if (index .Values "vilna-service").routeRegister.enabled }}
+    # A release that changes only the routes must also run the canary, whose last step registers them.
+    checksum/routes: {{ include "user-service.gatewayRoutes" . | sha256sum }}
+    {{- end }}
     {{- with .Values.podAnnotations }}
     {{- toYaml . | nindent 4 }}
     {{- end }}
@@ -164,6 +168,7 @@ source. The schema of the library checks the static keys under `vilna-service`; 
 {{- range $kind, $path := dict "startup" "/healthz" "liveness" "/healthz" "readiness" "/api/health" -}}
 {{- $_ := set $probes $kind (merge (dict "path" $path "port" "http") (deepCopy (index $.Values.probes $kind))) -}}
 {{- end -}}
+{{- /* route-register.yaml.txt and user-service.canaryStrategy register the routes, under the name of the service and not of this workload. */ -}}
 {{- $own := dict
   "name" (include "user-service.webName" .)
   "replicas" (int .Values.replicaCount)
@@ -179,6 +184,7 @@ source. The schema of the library checks the static keys under `vilna-service`; 
   "resources" .Values.resources
   "egress" .Values.egress.web
   "priorityClassName" .Values.priorityClassName
+  "routeRegister" (dict "enabled" false)
 -}}
 {{- toYaml (mergeOverwrite $v $own) -}}
 {{- end -}}
@@ -258,5 +264,10 @@ steps:
   {{- else }}
   - {{ toYaml . | nindent 4 | trim }}
   {{- end }}
+  {{- end }}
+  {{- if (index .Values "vilna-service").routeRegister.enabled }}
+  - analysis:
+      templates:
+        - templateName: route-register
   {{- end }}
 {{- end -}}

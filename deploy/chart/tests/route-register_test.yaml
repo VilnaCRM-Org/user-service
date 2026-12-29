@@ -1,0 +1,233 @@
+suite: routes in the API gateway
+templates:
+  - route-register.yaml.txt
+  - rollout.yaml.txt
+  - configmap.yaml.txt
+values:
+  - ../values-test.yaml
+# Set here, so that these tests do not stop a hotfix that switches the step off in the values file.
+set:
+  vilna-service.routeRegister.enabled: true
+release:
+  name: user-service
+  namespace: user-service-test
+tests:
+  - it: renders the file with the routes and the template of the Job, and nothing else
+    template: route-register.yaml.txt
+    asserts:
+      - hasDocuments:
+          count: 2
+      - isKind:
+          of: ConfigMap
+        documentIndex: 0
+      - isKind:
+          of: AnalysisTemplate
+        documentIndex: 1
+
+  # vilna-tenancy-route-jobs of bootstrap-infrastructure admits only this pod.
+  - it: runs the client of the gateway as the platform admits it
+    template: route-register.yaml.txt
+    documentIndex: 1
+    asserts:
+      - equal:
+          path: spec.metrics[0].provider.job.spec.template.metadata.labels
+          value:
+            app.kubernetes.io/name: user-service-route-register
+            app.kubernetes.io/instance: user-service
+            app.kubernetes.io/managed-by: Helm
+            app.kubernetes.io/part-of: vilnacrm
+            app.kubernetes.io/component: route-register
+            vilna.io/egress-gateway-control: 'true'
+      - equal:
+          path: spec.metrics[0].provider.job.spec.template.spec.serviceAccountName
+          value: user-service
+      - equal:
+          path: spec.metrics[0].provider.job.spec.template.spec.automountServiceAccountToken
+          value: false
+      - equal:
+          path: spec.metrics[0].provider.job.spec.template.spec.priorityClassName
+          value: vilna-test
+      - matchRegex:
+          path: spec.metrics[0].provider.job.spec.template.spec.containers[0].image
+          pattern: ^ghcr\.io/vilnacrm-org/api-gateway-service@sha256:[0-9a-f]{64}$
+      - equal:
+          path: spec.metrics[0].provider.job.spec.template.spec.containers[0].command
+          value: [/app/service, route-register]
+      - equal:
+          path: spec.metrics[0].provider.job.spec.template.spec.containers[0].env
+          value:
+            - name: ROUTE_SERVICE
+              value: user-service
+            - name: ROUTE_FILE
+              value: /routes/routes.json
+            - name: ROUTE_GATEWAY_URL
+              value: http://iam-control.api-gateway-test.svc:8081
+            - name: ROUTE_TOKEN_FILE
+              value: /var/run/secrets/gateway/token
+      - equal:
+          path: spec.metrics[0].provider.job.spec.template.spec.volumes[1].projected.sources
+          value:
+            - serviceAccountToken:
+                audience: api-gateway
+                expirationSeconds: 600
+                path: token
+
+  - it: talks to the gateway of production in production only
+    template: route-register.yaml.txt
+    documentIndex: 1
+    values:
+      - ../values-prod.yaml
+    release:
+      name: user-service
+      namespace: user-service
+    asserts:
+      - contains:
+          path: spec.metrics[0].provider.job.spec.template.spec.containers[0].env
+          content:
+            name: ROUTE_GATEWAY_URL
+            value: http://iam-control.api-gateway.svc:8081
+      - equal:
+          path: spec.metrics[0].provider.job.spec.template.spec.priorityClassName
+          value: vilna-prod
+
+  - it: names the public host, the upstream and the origin of the CRM
+    template: route-register.yaml.txt
+    documentIndex: 0
+    asserts:
+      - matchRegex:
+          path: data["routes.json"]
+          pattern: ^\{"host":"api\.vilnacrmtest\.com","routes":\[
+      - matchRegex:
+          path: data["routes.json"]
+          pattern: '"origins":\["https://app\.vilnacrmtest\.com"\]\},"enforcement":"enforce","idleTimeoutMs":60000,"methods":\["POST"\],"pathPattern":"/api/signin",'
+      - notMatchRegex:
+          path: data["routes.json"]
+          pattern: UPSTREAM|crm\.example\.test
+
+  - it: opens GraphQL and no other route to the website, without cookies
+    template: route-register.yaml.txt
+    documentIndex: 0
+    asserts:
+      - matchRegex:
+          path: data["routes.json"]
+          pattern: '"allowCredentials":false,"headers":\[[^]]*\],"maxAgeSeconds":3600,"methods":\["POST"\],"origins":\["https://app\.vilnacrmtest\.com","https://vilnacrmtest\.com","https://www\.vilnacrmtest\.com"\]\},"enforcement":"enforce","idleTimeoutMs":60000,"methods":\["POST"\],"pathPattern":"/api/graphql",'
+      - notMatchRegex:
+          path: data["routes.json"]
+          pattern: 'https://www\.vilnacrmtest\.com.*https://www\.vilnacrmtest\.com'
+
+  - it: adds the version, which is no operation of the API
+    template: route-register.yaml.txt
+    documentIndex: 0
+    asserts:
+      - matchRegex:
+          path: data["routes.json"]
+          pattern: '\{"anonymous":true,"bodyLimitBytes":1024,[^{}]*"methods":\["GET"\],"pathPattern":"/version\.json",[^{}]*\}\]\}$'
+
+  - it: renders nothing when it is switched off, and nothing in the namespace of Kafka
+    template: route-register.yaml.txt
+    set:
+      vilna-service.routeRegister.enabled: false
+    asserts:
+      - hasDocuments:
+          count: 0
+
+  - it: renders nothing in the namespace of Kafka
+    template: route-register.yaml.txt
+    release:
+      name: user-service
+      namespace: kafka-test
+    asserts:
+      - hasDocuments:
+          count: 0
+
+  - it: refuses a workload without the canary that runs the Job
+    template: route-register.yaml.txt
+    set:
+      rollout.enabled: false
+    asserts:
+      - failedTemplate:
+          errorPattern: routeRegister.enabled needs rollout.enabled
+
+  - it: registers the routes as the last step, when only the new version serves
+    template: rollout.yaml.txt
+    documentIndex: 0
+    asserts:
+      - lengthEqual:
+          path: spec.strategy.canary.steps
+          count: 4
+      - equal:
+          path: spec.strategy.canary.steps[2]
+          value:
+            setWeight: 100
+      - equal:
+          path: spec.strategy.canary.steps[3]
+          value:
+            analysis:
+              templates:
+                - templateName: route-register
+
+  - it: starts a canary when only the routes change
+    template: rollout.yaml.txt
+    documentIndex: 0
+    asserts:
+      - matchRegex:
+          path: spec.template.metadata.annotations["checksum/routes"]
+          pattern: ^[0-9a-f]{64}$
+
+  - it: has no such step when the registration is off
+    template: rollout.yaml.txt
+    documentIndex: 0
+    set:
+      vilna-service.routeRegister.enabled: false
+    asserts:
+      - lengthEqual:
+          path: spec.strategy.canary.steps
+          count: 3
+      - notExists:
+          path: spec.template.metadata.annotations["checksum/routes"]
+---
+suite: routes in the API gateway without an image
+templates:
+  - route-register.yaml.txt
+values:
+  - ../values-local.yaml
+tests:
+  - it: refuses to register routes without the image of the client
+    set:
+      vilna-service.routeRegister.enabled: true
+      rollout.enabled: true
+    asserts:
+      - failedTemplate:
+          errorPattern: routeRegister.image needs the repository and the digest
+---
+suite: routes in the API gateway in production
+templates:
+  - route-register.yaml.txt
+  - rollout.yaml.txt
+  - configmap.yaml.txt
+values:
+  - ../values-prod.yaml
+# Set here, so that these tests do not stop a hotfix that switches the step off in the values file.
+set:
+  vilna-service.routeRegister.enabled: true
+release:
+  name: user-service
+  namespace: user-service
+tests:
+  - it: registers the routes as the last step in production too
+    template: rollout.yaml.txt
+    documentIndex: 0
+    asserts:
+      - lengthEqual:
+          path: spec.strategy.canary.steps
+          count: 7
+      - equal:
+          path: spec.strategy.canary.steps[5]
+          value:
+            setWeight: 100
+      - equal:
+          path: spec.strategy.canary.steps[6]
+          value:
+            analysis:
+              templates:
+                - templateName: route-register

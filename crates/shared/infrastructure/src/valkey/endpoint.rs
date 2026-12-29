@@ -6,9 +6,14 @@ use redis::{
     AsyncConnectionConfig, ConnectionAddr, IntoConnectionInfo as _, TlsCertificates, TlsMode,
 };
 use std::time::Duration;
+use tokio::time::Instant;
 
 /// The port Sentinel listens on when a node of `redis+sentinel://` names none.
 const DEFAULT_SENTINEL_PORT: u16 = 26379;
+
+/// The shortest limit of the client library for a step before the last connection. An attempt that
+/// failed later than this waited for something in vain.
+const SHORTEST_LIMIT: Duration = Duration::from_millis(500);
 
 /// The scheme of a URL that is read over TLS.
 const TLS_SCHEME: &str = "rediss";
@@ -118,11 +123,13 @@ impl ValkeyEndpoint {
 
     /// Opens a connection to the server, or to the master that Sentinel reports now. `ca` (PEM)
     /// replaces the trust store of the host for a TLS endpoint and is ignored for a plain one.
+    /// `on_second_attempt` is called when a second attempt through Sentinel starts.
     pub(super) async fn connect(
         &self,
         ca: Option<&[u8]>,
         connect_timeout: Duration,
         command_timeout: Duration,
+        on_second_attempt: impl FnOnce(),
     ) -> redis::RedisResult<MultiplexedConnection> {
         let config = AsyncConnectionConfig::new()
             .set_connection_timeout(Some(connect_timeout))
@@ -140,24 +147,32 @@ impl ValkeyEndpoint {
                     ca.filter(|_pem| self.is_tls()),
                     self.is_tls(),
                 )?;
-                master_of(client, &config).await
+                master_of(client, &config, on_second_attempt).await
             }
         }
     }
 }
 
-/// Connects to the master that `client` names, and tries once more when that attempt timed out.
+/// Connects to the master that `client` names, and tries once more when that attempt ran into a limit.
 ///
 /// The client of redis 1.8.5 applies `config` to the last connection only. It reaches the Sentinel
 /// and checks the role of the master with the limits of the library (1 second to connect,
 /// 500 milliseconds for an answer), and a lost DNS packet or TCP SYN is sent again only after
 /// about 1 second. The second attempt runs inside the same connect timeout of the caller.
+///
+/// With several Sentinels the error is the one of the last node, which can be a refusal although
+/// another node timed out. So the time that the attempt took counts too.
 async fn master_of(
     mut client: redis::sentinel::SentinelClient,
     config: &AsyncConnectionConfig,
+    on_second_attempt: impl FnOnce(),
 ) -> redis::RedisResult<MultiplexedConnection> {
+    let started = Instant::now();
     match client.get_async_connection_with_config(config).await {
-        Err(error) if error.is_timeout() => client.get_async_connection_with_config(config).await,
+        Err(error) if error.is_timeout() || started.elapsed() >= SHORTEST_LIMIT => {
+            on_second_attempt();
+            client.get_async_connection_with_config(config).await
+        }
         attempt => attempt,
     }
 }

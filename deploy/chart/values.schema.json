@@ -54,6 +54,18 @@
       "description": "The origin of the frontend (FRONTEND_BASE_URL): a scheme and a host, no path."
     },
     "apiBaseUrl": { "type": "string", "pattern": "^(https?://[^/?#\\s]+.*)?$" },
+    "gatewayRoutes": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["graphqlOrigins"],
+      "properties": {
+        "graphqlOrigins": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": { "type": "string", "pattern": "^https://[a-z0-9]([a-z0-9.-]*[a-z0-9])?$" }
+        }
+      }
+    },
     "containerPort": { "type": "integer", "minimum": 1, "maximum": 65535 },
     "managementPort": { "type": "integer", "minimum": 1, "maximum": 65535 },
     "service": {

@@ -17,6 +17,8 @@ mod event_subscribers;
 #[cfg(test)]
 mod export;
 #[cfg(test)]
+mod gateway_open_routes;
+#[cfg(test)]
 mod healthcheck;
 #[cfg(test)]
 mod held_bodies;

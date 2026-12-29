@@ -403,7 +403,7 @@
       "upstreamId": "UPSTREAM"
     },
     {
-      "anonymous": false,
+      "anonymous": true,
       "bodyLimitBytes": 65536,
       "cors": {
         "allowCredentials": true,
@@ -593,7 +593,7 @@
       "upstreamId": "UPSTREAM"
     },
     {
-      "anonymous": false,
+      "anonymous": true,
       "bodyLimitBytes": 1024,
       "cors": {
         "allowCredentials": true,
@@ -612,7 +612,7 @@
       "upstreamId": "UPSTREAM"
     },
     {
-      "anonymous": false,
+      "anonymous": true,
       "bodyLimitBytes": 2162688,
       "cors": {
         "allowCredentials": true,

@@ -7,11 +7,13 @@ Usage: helm template ... | platform-chart-check.py --env test|prod [--findings F
 the same render; every finding fails. The rest is what that checker does not look at:
 
   * no object that the project of the service may not write (NetworkPolicy, ResourceQuota, LimitRange, Argo CD objects);
-  * no AnalysisTemplate that creates a Job: the policies refuse a Job of the Rollouts controller;
+  * no AnalysisTemplate that creates a Job: the policies refuse a Job of the Rollouts controller. The one exception is the Job
+    that registers the routes in the gateway, by the names that vilna-tenancy-route-jobs of the platform admits;
   * the priority class of the environment on every pod, and only egress labels that the tenancy knows or is asked for;
   * the sizes fit the quota of the tenant size `small`, at the peak of a deploy: every steady pod, the reaper, and the canary
-    pod or the largest hook Job (the hooks run before the canary starts and after it ended, one at a time). The surge
-    pods of the workers wait for room when there is none.
+    pod or the largest Job (the hooks run before the canary starts and after it ended, one at a time, and the registration
+    of the routes is its last step). The surge pods of the workers, and the pod of the registration while the last pod of
+    the old version ends, wait for room when there is none.
 
 Exit status: 0 clean, 1 findings, 2 usage error.
 """
@@ -25,8 +27,10 @@ import yaml
 QUOTA = {"test": (500, 512, 1024, 10), "prod": (1000, 1024, 2048, 20)}
 PRIORITY = {"test": {"vilna-test"}, "prod": {"vilna-prod", "vilna-batch"}}
 FORBIDDEN = {"NetworkPolicy", "ResourceQuota", "LimitRange", "Namespace", "AppProject", "Application", "ApplicationSet"}
-# `mail` leads to the mail catcher, which only the test environment has.
-CLASSES = {"test": {"databases", "valkey", "kafka", "flags", "mail"}, "prod": {"databases", "valkey", "kafka", "flags"}}
+# `mail` leads to the mail catcher, which only the test environment has. `gateway-control` leads to the management API of the
+# gateway; the tenant entry has it for the Job that registers the routes.
+EVERYWHERE = {"databases", "valkey", "kafka", "flags", "gateway-control"}
+CLASSES = {"test": EVERYWHERE | {"mail"}, "prod": EVERYWHERE}
 UNITS = {"Ki": 1 / 1024, "Mi": 1, "Gi": 1024}
 
 
@@ -40,8 +44,20 @@ def memory(value):
     return float(text[:-2]) * UNITS[text[-2:]] if text[-2:] in UNITS else float(text) / 1024 / 1024
 
 
+def route_job(item):
+    """The Job spec of the AnalysisTemplate that registers the routes, or None."""
+    metrics = item["spec"].get("metrics") if item["kind"] == "AnalysisTemplate" else None
+    if item["metadata"]["name"] != "route-register" or not metrics or len(metrics) != 1:
+        return None
+    job = (metrics[0].get("provider") or {}).get("job") or {}
+    labels = job.get("spec", {}).get("template", {}).get("metadata", {}).get("labels") or {}
+    return job["spec"] if labels.get("app.kubernetes.io/component") == "route-register" else None
+
+
 def pod_of(item):
-    """The pod template of a workload, or None."""
+    """The pod template of a workload or of the route registration, or None."""
+    if route_job(item):
+        return route_job(item)["template"]
     spec = item.get("spec") or {}
     if item["kind"] == "CronJob":
         spec = spec["jobTemplate"]["spec"]
@@ -75,7 +91,7 @@ def peak(items):
         template = pod_of(item)
         if template is None:
             continue
-        if item["kind"] == "Job":
+        if item["kind"] in {"Job", "AnalysisTemplate"}:
             extra.append(size(template))
             continue
         count = 1
@@ -95,7 +111,7 @@ def check(items, env, findings):
         name = f"{item['kind']}/{item['metadata']['name']}"
         if item["kind"] in FORBIDDEN:
             problems.append(f"{name}: the project of the service may not write this kind")
-        if item["kind"] == "AnalysisTemplate":
+        if item["kind"] == "AnalysisTemplate" and not route_job(item):
             problems += [f"{name}: the metric {metric['name']} creates a Job, which the platform refuses"
                          for metric in item["spec"]["metrics"] if "job" in metric["provider"]]
         template = pod_of(item)

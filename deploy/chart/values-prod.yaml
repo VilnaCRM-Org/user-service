@@ -4,9 +4,22 @@ appEnv: prod
 frontendBaseUrl: https://app.vilnacrm.com
 apiBaseUrl: https://api.vilnacrm.com
 
+# The website answers on both names, without a redirect.
+gatewayRoutes:
+  graphqlOrigins: [https://vilnacrm.com, https://www.vilnacrm.com]
+
 vilna-service:
   image:
     digest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+  # The client is a released image of api-gateway-service. The platform admits exactly this digest with this command
+  # (images.routes of its admission policies), so it is listed there first (docs/platform.md, "Routes in the gateway").
+  routeRegister:
+    enabled: true
+    image:
+      repository: ghcr.io/vilnacrm-org/api-gateway-service
+      digest: sha256:bbd2f9466441471d5e0f754017eacb1f5644f449fca1ffc55a1861924af1a3d3
+    # The gateway of this environment, never the one of the other.
+    gatewayUrl: http://iam-control.api-gateway.svc:8081
   # The second Application makes the topics, the user and the rights from this declaration (docs/platform.md, "Switching on
   # Kafka"). The password is the one of KAFKA_SASL_PASSWORD below, sealed for the namespace kafka.
   kafka:

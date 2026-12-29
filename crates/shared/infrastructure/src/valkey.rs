@@ -17,7 +17,7 @@
 //!
 //! A failed connect, command or `PING` is logged as its stage, a fixed reason (`timeout` or
 //! `error`), the kind of the client and the milliseconds it took, never as the message of the
-//! client, which can name a host or a user.
+//! client, which can name a host or a user. A second attempt through Sentinel is one fixed line.
 //!
 //! Every key starts with [`KEY_NAMESPACE`]: the Valkey of the platform is shared, and the ACL user of
 //! this service may touch no other key.
@@ -157,21 +157,20 @@ impl ValkeyStore {
     }
 
     async fn connected(&self) -> Result<(u64, MultiplexedConnection), KeyValueError> {
-        let mut failures = Vec::new();
+        // Declared before the lock, so it is dropped after it, also when the caller is cancelled.
+        let mut report = Report::default();
         let connected = {
             let mut slot = self.slot.lock().await;
-            self.cached_or_new(&mut slot, &mut failures).await
+            self.cached_or_new(&mut slot, &mut report).await
         };
-        // Written after the lock is free: a slow log sink holds no other caller back.
-        failures.iter().for_each(Failure::log);
         connected.ok_or_else(|| self.unavailable())
     }
 
-    /// The connection of `slot`, or a new one that is kept there. What failed goes to `failures`.
+    /// The connection of `slot`, or a new one that is kept there. What failed goes to `report`.
     async fn cached_or_new(
         &self,
         slot: &mut Slot,
-        failures: &mut Vec<Failure>,
+        report: &mut Report,
     ) -> Option<(u64, MultiplexedConnection)> {
         if let Some(connection) = slot.connection.clone() {
             let idle = slot.last_used.is_some_and(|at| at.elapsed() > IDLE_PROBE);
@@ -185,7 +184,7 @@ impl ValkeyStore {
                     slot.last_used = Some(Instant::now());
                     return Some((slot.generation, connection));
                 }
-                Err(failure) => failures.push(failure),
+                Err(failure) => report.0.push(Entry::Failed(failure)),
             }
             slot.connection = None;
         }
@@ -196,10 +195,13 @@ impl ValkeyStore {
                 self.settings.ca_pem.as_deref(),
                 self.settings.connect_timeout,
                 self.settings.command_timeout,
+                || report.0.push(Entry::SecondAttempt),
             ),
         )
         .await;
-        let connection = opened.map_err(|failure| failures.push(failure)).ok()?;
+        let connection = opened
+            .map_err(|failure| report.0.push(Entry::Failed(failure)))
+            .ok()?;
         slot.generation = slot.generation.wrapping_add(1);
         slot.connection = Some(connection.clone());
         slot.last_used = Some(Instant::now());
@@ -417,6 +419,37 @@ impl Failure {
             .map(|error| tracing::field::debug(error.kind()));
         let elapsed_ms = u64::try_from(self.elapsed.as_millis()).unwrap_or(u64::MAX);
         tracing::warn!(stage, reason, error_kind, elapsed_ms, "valkey call failed");
+    }
+}
+
+/// What happened while a caller held the lock of the connection.
+enum Entry {
+    Failed(Failure),
+    /// The first attempt to reach the primary through Sentinel ran into a limit.
+    SecondAttempt,
+}
+
+impl Entry {
+    fn log(&self) {
+        match self {
+            Self::Failed(failure) => failure.log(),
+            Self::SecondAttempt => log_second_attempt(),
+        }
+    }
+}
+
+fn log_second_attempt() {
+    tracing::info!(stage = "connect", "valkey is asked a second time");
+}
+
+/// The entries of one caller. They are logged when the report is dropped: after the lock is free, so
+/// that a slow log sink holds no other caller back, and also when the caller is cancelled.
+#[derive(Default)]
+struct Report(Vec<Entry>);
+
+impl Drop for Report {
+    fn drop(&mut self) {
+        self.0.iter().for_each(Entry::log);
     }
 }
 

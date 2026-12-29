@@ -341,14 +341,7 @@ async fn silent_server() -> (String, Arc<AtomicUsize>) {
 #[tokio::test]
 async fn a_silent_sentinel_is_asked_again_inside_the_connect_timeout() {
     let (address, accepted) = silent_server().await;
-    let store = ValkeyStore::new(ValkeySettings {
-        url: format!("redis+sentinel://{address}/valkey"),
-        connect_timeout: Duration::from_millis(1500),
-        command_timeout: Duration::from_millis(250),
-        retry_after: Duration::from_secs(1),
-        ca_pem: None,
-    })
-    .unwrap();
+    let store = production(format!("redis+sentinel://{address}/valkey"));
 
     let started = tokio::time::Instant::now();
     let answer = store.get("k").await;
@@ -423,45 +416,88 @@ async fn serve_stalling(
     }
 }
 
-/// A Sentinel and its primary that both fall silent while the flag is set. The URL names the
-/// Sentinel.
+/// A Sentinel and its primary. `stall_of` gives the flag that silences a connection, from whether it
+/// goes to the Sentinel and its number there. The URL names the Sentinel.
 #[expect(
     clippy::disallowed_methods,
     reason = "a server that fails on purpose needs a listener of its own"
 )]
-async fn stalling_group() -> (String, Arc<AtomicBool>) {
+async fn group(
+    stall_of: impl Fn(bool, usize) -> Arc<AtomicBool> + Send + Clone + 'static,
+) -> String {
     let sentinel = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let primary = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = format!("redis+sentinel://{}/valkey", sentinel.local_addr().unwrap());
     let port = primary.local_addr().unwrap().port();
-    let stalled = Arc::new(AtomicBool::new(false));
     for (listener, is_sentinel) in [(sentinel, true), (primary, false)] {
-        let stalled = Arc::clone(&stalled);
+        let stall_of = stall_of.clone();
         tokio::spawn(async move {
-            while let Ok((stream, _peer)) = listener.accept().await {
-                tokio::spawn(serve_stalling(
-                    stream,
-                    Arc::clone(&stalled),
-                    is_sentinel,
-                    port,
-                ));
+            for number in 0.. {
+                let Ok((stream, _peer)) = listener.accept().await else {
+                    return;
+                };
+                let stalled = stall_of(is_sentinel, number);
+                tokio::spawn(serve_stalling(stream, stalled, is_sentinel, port));
             }
         });
     }
-    (url, stalled)
+    url
 }
 
-#[tokio::test]
-async fn the_first_call_after_a_stall_works_again() {
-    let (url, stalled) = stalling_group().await;
-    let store = ValkeyStore::new(ValkeySettings {
+/// The limits of production, over `url`.
+fn production(url: String) -> ValkeyStore {
+    ValkeyStore::new(ValkeySettings {
         url,
         connect_timeout: Duration::from_millis(1500),
         command_timeout: Duration::from_millis(250),
         retry_after: Duration::from_secs(1),
         ca_pem: None,
     })
-    .unwrap();
+    .unwrap()
+}
+
+#[tokio::test]
+async fn a_second_attempt_that_is_answered_gives_the_value_inside_the_connect_timeout() {
+    let first_to_sentinel = |sentinel, number| Arc::new(AtomicBool::new(sentinel && number == 0));
+    let store = production(group(first_to_sentinel).await);
+
+    let started = tokio::time::Instant::now();
+    let answer = store.get("k").await;
+    let elapsed = started.elapsed();
+
+    assert_eq!(answer, Ok(None));
+    assert!(
+        elapsed >= Duration::from_millis(400) && elapsed < Duration::from_millis(1500),
+        "{elapsed:?}"
+    );
+}
+
+/// An address on which nothing listens.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "a port that refuses is one that a listener has just left"
+)]
+async fn refusing_address() -> String {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    listener.local_addr().unwrap().to_string()
+}
+
+#[tokio::test]
+async fn a_silent_sentinel_is_asked_again_when_the_other_one_refuses() {
+    let (silent, accepted) = silent_server().await;
+    let refusing = refusing_address().await;
+    let store = production(format!("redis+sentinel://{silent},{refusing}/valkey"));
+
+    assert!(store.get("k").await.is_err());
+
+    assert_eq!(accepted.load(Ordering::SeqCst), 2);
+}
+
+#[tokio::test]
+async fn the_first_call_after_a_stall_works_again() {
+    let stalled = Arc::new(AtomicBool::new(false));
+    let flag = Arc::clone(&stalled);
+    let store = production(group(move |_sentinel, _number| Arc::clone(&flag)).await);
     assert_eq!(store.get("k").await, Ok(None));
 
     stalled.store(true, Ordering::SeqCst);
