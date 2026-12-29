@@ -124,6 +124,7 @@ pub async fn register(state: &BatchState, users: &[Value]) -> Result<Vec<UserOut
         (status = 422, description = "Validation error", body = ValidationProblem, content_type = "application/problem+json"),
         (status = 403, description = "Access denied", body = Problem, content_type = "application/problem+json"),
         (status = 409, description = "Conflict", body = Problem, content_type = "application/problem+json"),
+        (status = 429, description = "Too many requests: the day has fewer sign-up mails left than the batch needs", body = Problem, content_type = "application/problem+json", headers(("Retry-After" = inline(RetryAfterSeconds), description = "The seconds to wait before a retry"))),
         (status = 500, description = "Internal server error", body = Problem, content_type = "application/problem+json"),
         (status = 503, description = "The hasher is busy, retry after the delay of Retry-After", body = Problem, content_type = "application/problem+json", headers(("Retry-After" = inline(RetryAfterSeconds), description = "The seconds to wait before a retry"))),
     ),

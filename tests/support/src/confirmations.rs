@@ -5,7 +5,9 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use async_trait::async_trait;
 use shared_domain::Uuid;
-use user_domain::confirmation::{ConfirmationStore, ConfirmationToken, Consumption, Replacement};
+use user_domain::confirmation::{
+    ConfirmationStore, ConfirmationToken, Consumption, MailedWriteError, Replacement,
+};
 use user_domain::user::UserRepositoryError;
 
 /// What a consumption wrote.
@@ -154,7 +156,7 @@ impl ConfirmationStore for InMemoryConfirmations {
         Ok(true)
     }
 
-    async fn replace(&self, replacement: &Replacement) -> Result<bool, UserRepositoryError> {
+    async fn replace(&self, replacement: &Replacement) -> Result<bool, MailedWriteError> {
         self.check()?;
         let mut state = self.lock();
         if state.refuse_replace {

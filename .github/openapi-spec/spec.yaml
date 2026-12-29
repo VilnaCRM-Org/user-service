@@ -70,7 +70,7 @@ paths:
               schema:
                 type: integer
                 format: int64
-                description: The seconds of the `Retry-After` header of a 503.
+                description: The seconds of the `Retry-After` header.
                 minimum: 1
               description: The seconds to wait before a retry
           content:
@@ -133,7 +133,7 @@ paths:
               schema:
                 type: integer
                 format: int64
-                description: The seconds of the `Retry-After` header of a 503.
+                description: The seconds of the `Retry-After` header.
                 minimum: 1
               description: The seconds to wait before a retry
           content:
@@ -181,7 +181,7 @@ paths:
               schema:
                 type: integer
                 format: int64
-                description: The seconds of the `Retry-After` header of a 503.
+                description: The seconds of the `Retry-After` header.
                 minimum: 1
               description: The seconds to wait before a retry
           content:
@@ -1054,6 +1054,12 @@ paths:
                 $ref: '#/components/schemas/Problem'
         '422':
           description: Validation error
+        '429':
+          description: Too many requests, or the sign-up mails of the day are used up
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
         '500':
           description: Internal server error
           content:
@@ -1274,7 +1280,7 @@ paths:
               schema:
                 type: integer
                 format: int64
-                description: The seconds of the `Retry-After` header of a 503.
+                description: The seconds of the `Retry-After` header.
                 minimum: 1
               description: The seconds to wait before a retry
           content:
@@ -1390,7 +1396,7 @@ paths:
               schema:
                 type: integer
                 format: int64
-                description: The seconds of the `Retry-After` header of a 503.
+                description: The seconds of the `Retry-After` header.
                 minimum: 1
               description: The seconds to wait before a retry
           content:
@@ -1726,6 +1732,20 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ValidationProblem'
+        '429':
+          description: 'Too many requests: the limit of the client, or the sign-up mails of the day are used up; `code` says which'
+          headers:
+            Retry-After:
+              schema:
+                type: integer
+                format: int64
+                description: The seconds of the `Retry-After` header.
+                minimum: 1
+              description: The seconds to wait before a retry
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
         '500':
           description: Internal server error
           content:
@@ -1739,7 +1759,7 @@ paths:
               schema:
                 type: integer
                 format: int64
-                description: The seconds of the `Retry-After` header of a 503.
+                description: The seconds of the `Retry-After` header.
                 minimum: 1
               description: The seconds to wait before a retry
           content:
@@ -1804,6 +1824,20 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ValidationProblem'
+        '429':
+          description: 'Too many requests: the day has fewer sign-up mails left than the batch needs'
+          headers:
+            Retry-After:
+              schema:
+                type: integer
+                format: int64
+                description: The seconds of the `Retry-After` header.
+                minimum: 1
+              description: The seconds to wait before a retry
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
         '500':
           description: Internal server error
           content:
@@ -1817,7 +1851,7 @@ paths:
               schema:
                 type: integer
                 format: int64
-                description: The seconds of the `Retry-After` header of a 503.
+                description: The seconds of the `Retry-After` header.
                 minimum: 1
               description: The seconds to wait before a retry
           content:
@@ -2086,7 +2120,7 @@ paths:
               schema:
                 type: integer
                 format: int64
-                description: The seconds of the `Retry-After` header of a 503.
+                description: The seconds of the `Retry-After` header.
                 minimum: 1
               description: The seconds to wait before a retry
           content:
@@ -2660,6 +2694,13 @@ components:
       - status
       - detail
       properties:
+        code:
+          type:
+          - string
+          - 'null'
+          description: |-
+            The stable code of the error, for the errors that a client shows in its own words; absent
+            from every other document.
         detail:
           type: string
           description: |-
@@ -2935,6 +2976,16 @@ components:
       - initials
       - password
       properties:
+        acceptedPrivacyVersion:
+          type:
+          - string
+          - 'null'
+          description: |-
+            The version of the privacy text that the visitor accepted. Optional: without it no consent
+            is recorded. A version that the service does not know is refused with the violation code
+            `PRIVACY_VERSION_UNKNOWN`; the service sets the time of the consent itself.
+          example: v2026-12
+          maxLength: 64
         email:
           type: string
           format: email

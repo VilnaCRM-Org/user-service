@@ -21,7 +21,7 @@ use user_infrastructure::webauthn::{
     ConfigurationError, PasskeyConfiguration, PasskeySettings, WebauthnPasskeys,
 };
 
-use super::{Adapters, BootstrapError, mail_outbox};
+use super::{Adapters, BootstrapError, mail_outbox, signup_mail_quota};
 use crate::config::{AppEnv, Config};
 
 /// The relying party of the configuration, validated.
@@ -77,12 +77,15 @@ pub(super) fn sign_up_state(
             users: Arc::clone(&adapters.users),
             challenges: Arc::new(PgPasskeyChallenges::new(pool.clone())),
             verifier: Arc::new(verifier),
-            store: Arc::new(PgPasskeySignUpStore::new(
-                pool,
-                adapters.user_cache.clone(),
-                mail_outbox(config),
-                Arc::clone(&adapters.clock),
-            )),
+            store: Arc::new(
+                PgPasskeySignUpStore::new(
+                    pool,
+                    adapters.user_cache.clone(),
+                    mail_outbox(config),
+                    Arc::clone(&adapters.clock),
+                )
+                .with_signup_mail_quota(signup_mail_quota(config)),
+            ),
             hasher: Arc::clone(&sessions.passwords),
             tokens: Arc::new(RandomTokenGenerator::new()),
             token_hash: Arc::new(Sha256TokenHash::new()),

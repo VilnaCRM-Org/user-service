@@ -1,4 +1,5 @@
-//! The backlog of the outbox and of the mail deliveries, read with three plain queries.
+//! The backlog of the outbox and of the mail deliveries and the sign-up mails of the day, read with
+//! four plain queries.
 //!
 //! Every query is a plain statement on the pool, so it is safe behind `PgBouncer` in transaction
 //! mode. The unpublished outbox rows are read through `outbox_messages_pending_idx` and the pending
@@ -21,6 +22,8 @@ const OUTBOX: &str =
 const MAIL_PENDING: &str = "SELECT count(*) FROM mail_deliveries WHERE status = 'pending'";
 /// How many mail deliveries failed.
 const MAIL_FAILED: &str = "SELECT count(*) FROM mail_deliveries WHERE status = 'failed'";
+/// The sign-up mails of one day; a day without one has no row.
+const SIGNUP_MAILS: &str = "SELECT ordered FROM signup_mail_days WHERE day = $1";
 
 /// The backlog probe over PostgreSQL.
 #[derive(Debug, Clone)]
@@ -46,11 +49,16 @@ impl PgBacklogProbe {
         let failed: i64 = sqlx::query_scalar(MAIL_FAILED)
             .fetch_one(&self.pool)
             .await?;
+        let signup_mails: Option<i32> = sqlx::query_scalar(SIGNUP_MAILS)
+            .bind(OffsetDateTime::from(self.clock.now()).date())
+            .fetch_optional(&self.pool)
+            .await?;
         Ok(Backlog {
             outbox_pending: count(outbox),
             outbox_oldest_age: self.age(oldest),
             mail_pending: count(pending),
             mail_failed: count(failed),
+            signup_mails_today: count(signup_mails.map_or(0, i64::from)),
         })
     }
 

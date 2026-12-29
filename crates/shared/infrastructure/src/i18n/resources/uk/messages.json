@@ -23,6 +23,7 @@
   "error.invalid-avatar": "Некоректне зображення профілю: { reason }",
   "error.user-not-found": "Користувача не знайдено",
   "error.user-timed-out": "Не можна надіслати новий лист до { datetime }",
+  "error.signup-daily-limit-reached": "Сьогодні забагато реєстрацій. Спробуйте, будь ласка, завтра.",
   "error.password-already-set": "Пароль для цього облікового запису вже встановлено",
   "error.email-change-token-not-found": "Токен зміни електронної адреси не знайдено",
   "error.email-change-token-expired": "Термін дії токена зміни електронної адреси минув",

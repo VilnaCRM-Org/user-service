@@ -74,9 +74,7 @@ fn ip(limiter: &'static str) -> (&'static str, String) {
 #[case("cancelEmailChangeUser", "email_confirmation")]
 #[case("confirmUser", "email_confirmation")]
 #[case("requestPasswordResetUser", "password_reset_ip")]
-#[case("createUser", "registration")]
 #[case("passkeySignUpOptionsUser", "registration")]
-#[case("passkeySignUpCompleteUser", "registration")]
 #[case("passkeyRegistrationOptionsUser", "registration")]
 #[case("passkeyRegistrationCompleteUser", "registration")]
 fn an_anonymous_mutation_is_limited_per_address(
@@ -89,6 +87,18 @@ fn an_anonymous_mutation_is_limited_per_address(
     );
 
     assert_eq!(found, vec![ip(limiter)]);
+}
+
+#[rstest]
+#[case("createUser")]
+#[case("passkeySignUpCompleteUser")]
+fn a_sign_up_is_also_counted_per_day_and_address(#[case] mutation: &str) {
+    let found = named(
+        &body(&format!("mutation {{ {mutation}(input: {{}}) {{ id }} }}")),
+        "",
+    );
+
+    assert_eq!(found, vec![ip("registration"), ip("signup_mail_ip")]);
 }
 
 #[rstest]
@@ -175,6 +185,7 @@ fn a_resend_is_limited_per_address_and_per_target_user_of_the_id(
 
     let mut expected = vec![ip("resend_confirmation")];
     expected.extend(target.map(|id| ("resend_confirmation_target", format!("user:{id}"))));
+    expected.push(ip("signup_mail_ip"));
     assert_eq!(named(&request, ""), expected);
 }
 
@@ -189,7 +200,9 @@ fn several_mutations_of_one_request_are_limited_each() {
         named(&request, ""),
         vec![
             ip("registration"),
+            ip("signup_mail_ip"),
             ip("registration"),
+            ip("signup_mail_ip"),
             ip("email_confirmation")
         ]
     );

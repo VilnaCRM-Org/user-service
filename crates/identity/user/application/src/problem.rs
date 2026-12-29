@@ -18,7 +18,10 @@ pub mod update_user;
 
 use axum::http::StatusCode;
 use shared_application::http::Problem;
+use shared_application::http::problem::Violation;
 use shared_domain::BusError;
+
+use user_domain::confirmation::SignupMailLimitReached;
 
 use crate::command::create_user::CreateUserError;
 use crate::command::delete_user::UserDeletionError;
@@ -73,8 +76,32 @@ pub fn of_read(error: BusError<UserReadError>) -> Problem {
     }
 }
 
-/// The problem of a failed registration: the 409 of an address that another account took while the
-/// registration ran, or the 500 problem, whose cause is logged once.
+/// The 429 problem of a day whose sign-up mails are used up, with the wait until the next day.
+#[must_use]
+pub fn signup_mail_limit(reached: SignupMailLimitReached) -> Problem {
+    Problem::translated(
+        StatusCode::TOO_MANY_REQUESTS,
+        SignupMailLimitReached::TRANSLATION_TEMPLATE,
+        Vec::new(),
+    )
+    .with_public_code(SignupMailLimitReached::CODE)
+    .with_retry_after(reached.retry_after)
+}
+
+/// The 422 problem of a version of the privacy text that the service does not know.
+fn unknown_privacy_version() -> Problem {
+    Problem::validation_failed(vec![Violation {
+        property_path: "acceptedPrivacyVersion".to_owned(),
+        message: CreateUserError::UNKNOWN_PRIVACY_VERSION_TEMPLATE.to_owned(),
+        code: Some(CreateUserError::UNKNOWN_PRIVACY_VERSION_CODE.to_owned()),
+    }])
+}
+
+/// The problem of a failed registration.
+///
+/// It is the 409 of an address that another account took while the registration ran, the 422 of an
+/// unknown version of the privacy text, the 429 of a day whose sign-up mails are used up, or the
+/// 500 problem, whose cause is logged once.
 #[must_use]
 pub fn of_create(error: BusError<CreateUserError>) -> Problem {
     match error {
@@ -84,6 +111,8 @@ pub fn of_create(error: BusError<CreateUserError>) -> Problem {
             Vec::new(),
         )
         .with_code(CreateUserError::DUPLICATE_EMAIL_CODE),
+        BusError::Handler(CreateUserError::UnknownPrivacyVersion) => unknown_privacy_version(),
+        BusError::Handler(CreateUserError::MailLimit(reached)) => signup_mail_limit(reached),
         BusError::Handler(CreateUserError::Hashing(ref cause)) if cause.is_busy() => hasher_busy(),
         failure @ (BusError::NotRegistered { .. }
         | BusError::Handler(

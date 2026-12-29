@@ -6,7 +6,7 @@ use shared_domain::Uuid;
 use shared_domain::port::mail::MailIntent;
 use shared_domain::port::outbox::OutboxMessage;
 
-use super::ConfirmationToken;
+use super::{ConfirmationToken, MailedWriteError};
 use crate::user::{User, UserRepositoryError};
 
 /// What the confirmation of an account writes in one transaction.
@@ -79,8 +79,9 @@ pub trait ConfirmationStore: std::fmt::Debug + Send + Sync {
     ///
     /// # Errors
     ///
-    /// [`UserRepositoryError::Unavailable`] when the store fails.
-    async fn replace(&self, replacement: &Replacement) -> Result<bool, UserRepositoryError>;
+    /// [`MailedWriteError::Store`] when the store fails, [`MailedWriteError::Limit`] when the
+    /// sign-up mails of the day are used up.
+    async fn replace(&self, replacement: &Replacement) -> Result<bool, MailedWriteError>;
 }
 
 #[cfg(test)]

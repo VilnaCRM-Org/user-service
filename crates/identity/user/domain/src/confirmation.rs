@@ -5,6 +5,7 @@
 //! its sends: the first mail is the first send, and the next one waits for the backoff of
 //! [`RESEND_BACKOFF_MINUTES`].
 
+pub mod mail_limit;
 pub mod registration;
 pub mod resend;
 pub mod store;
@@ -13,6 +14,7 @@ use std::time::{Duration, SystemTime};
 
 use shared_domain::Uuid;
 
+pub use mail_limit::{MailedWriteError, SignupMailLimitReached};
 pub use registration::{Registration, RegistrationStore};
 pub use resend::ResendTooSoon;
 pub use store::{ConfirmationStore, Consumption, Replacement};

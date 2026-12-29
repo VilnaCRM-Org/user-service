@@ -6,9 +6,11 @@ use shared_domain::{Command as _, CommandHandler as _, Counter, Label, Metrics, 
 use test_support::clock::FakeClock;
 use test_support::id::SequenceUuidGenerator;
 use test_support::users::{InMemoryUsers, record};
-use user_domain::confirmation::{Registration, RegistrationStore};
+use user_domain::confirmation::{
+    MailedWriteError, Registration, RegistrationStore, SignupMailLimitReached,
+};
 use user_domain::credential::{HashingFailed, PasswordHasher, TokenGenerator, TokenHash};
-use user_domain::user::{Initials, Password, UserRepositoryError};
+use user_domain::user::{Initials, Password, PrivacyConsent, UserRepositoryError};
 
 use super::{CreateUser, CreateUserError, CreateUserHandler, CreateUserPorts, CreateUserSettings};
 
@@ -27,12 +29,13 @@ struct Kept {
     outbox: Vec<(String, String, String, String)>,
     mails: Vec<(String, String, String)>,
     registrations: usize,
+    consent: Option<PrivacyConsent>,
 }
 
 #[derive(Debug)]
 struct Store {
     kept: Mutex<Kept>,
-    answer: Result<(), UserRepositoryError>,
+    answer: Result<(), MailedWriteError>,
 }
 
 impl Store {
@@ -43,10 +46,10 @@ impl Store {
         })
     }
 
-    fn answering(error: UserRepositoryError) -> Arc<Self> {
+    fn answering<E: Into<MailedWriteError>>(error: E) -> Arc<Self> {
         Arc::new(Self {
             kept: Mutex::default(),
-            answer: Err(error),
+            answer: Err(error.into()),
         })
     }
 
@@ -61,10 +64,11 @@ impl Store {
 
 #[async_trait]
 impl RegistrationStore for Store {
-    async fn register(&self, registration: &Registration) -> Result<(), UserRepositoryError> {
+    async fn register(&self, registration: &Registration) -> Result<(), MailedWriteError> {
         self.answer.clone()?;
         let mut kept = self.lock();
         kept.registrations = kept.registrations.saturating_add(1);
+        kept.consent.clone_from(&registration.consent);
         kept.user_id = Some(registration.user.id());
         kept.email = registration.user.email().to_owned();
         kept.hash = registration.user.password_hash().to_owned();
@@ -104,10 +108,7 @@ impl RegistrationStore for Store {
         Ok(())
     }
 
-    async fn register_all(
-        &self,
-        registrations: &[Registration],
-    ) -> Result<(), UserRepositoryError> {
+    async fn register_all(&self, registrations: &[Registration]) -> Result<(), MailedWriteError> {
         for registration in registrations {
             self.register(registration).await?;
         }
@@ -209,6 +210,7 @@ fn fixture(users: InMemoryUsers, store: Arc<Store>, hasher: bool, start: SystemT
         CreateUserSettings {
             frontend_base_url: "https://app.example.com".to_owned(),
             events_topic: "user.events.v1".to_owned(),
+            privacy_versions: vec!["2026-06-01".to_owned(), "2026-12-01".to_owned()],
         },
     );
     Fixture {
@@ -407,5 +409,69 @@ async fn an_event_that_cannot_be_written_stores_nothing() {
 
     assert!(matches!(error, CreateUserError::Event(_)));
     assert_eq!(fixture.store.kept().registrations, 0);
+    assert!(fixture.metrics.0.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn an_accepted_privacy_version_is_stored_with_the_time_of_the_service() {
+    let fixture = working();
+
+    fixture
+        .handler
+        .handle(command("a@b.co").with_accepted_privacy_version(Some("2026-12-01".to_owned())))
+        .await
+        .unwrap();
+
+    let kept = fixture.store.kept();
+    let consent = kept.consent.unwrap();
+    assert_eq!(consent.version, "2026-12-01");
+    assert_eq!(
+        consent.accepted_at,
+        SystemTime::UNIX_EPOCH.checked_add(NOW).unwrap()
+    );
+    let [(_topic, _key, _kind, payload)] = kept.outbox.as_slice() else {
+        panic!("one event is expected");
+    };
+    assert!(!payload.contains("2026-12-01"));
+}
+
+#[tokio::test]
+async fn a_registration_without_a_privacy_version_stores_no_consent() {
+    let fixture = working();
+
+    fixture.handler.handle(command("a@b.co")).await.unwrap();
+
+    assert_eq!(fixture.store.kept().consent, None);
+}
+
+#[tokio::test]
+async fn an_unknown_privacy_version_is_refused_and_nothing_is_stored() {
+    let fixture = working();
+
+    let error = fixture
+        .handler
+        .handle(command("a@b.co").with_accepted_privacy_version(Some("2020-01-01".to_owned())))
+        .await
+        .unwrap_err();
+
+    assert_eq!(error, CreateUserError::UnknownPrivacyVersion);
+    assert_eq!(fixture.store.kept().registrations, 0);
+}
+
+#[tokio::test]
+async fn a_used_up_day_is_reported_and_not_counted_as_a_registration() {
+    let reached = SignupMailLimitReached {
+        retry_after: Duration::from_hours(2),
+    };
+    let fixture = fixture(
+        InMemoryUsers::new(),
+        Store::answering(reached),
+        true,
+        SystemTime::UNIX_EPOCH.checked_add(NOW).unwrap(),
+    );
+
+    let error = fixture.handler.handle(command("a@b.co")).await.unwrap_err();
+
+    assert_eq!(error, CreateUserError::MailLimit(reached));
     assert!(fixture.metrics.0.lock().unwrap().is_empty());
 }

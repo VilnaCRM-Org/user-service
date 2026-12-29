@@ -2,6 +2,7 @@
 
 use shared_application::outbox::EnvelopeError;
 use user_domain::access_token::IssueFailed;
+use user_domain::confirmation::SignupMailLimitReached;
 use user_domain::credential::HashingFailed;
 use user_domain::passkey::{PasskeyError, PasskeySignUpStoreError, PasskeyStoreError};
 use user_domain::user::UserRepositoryError;
@@ -15,6 +16,9 @@ pub enum PasskeySignUpError {
     /// A credential with the same credential id is stored already.
     #[error("Passkey credential is already registered.")]
     CredentialTaken,
+    /// The sign-up mails of the day are used up.
+    #[error(transparent)]
+    MailLimit(SignupMailLimitReached),
     /// The challenge is unknown, claimed, expired or not of a sign-up.
     #[error("Invalid or expired passkey challenge.")]
     InvalidChallenge,
@@ -63,6 +67,7 @@ impl From<PasskeySignUpStoreError> for PasskeySignUpError {
         match error {
             PasskeySignUpStoreError::DuplicateEmail => Self::EmailTaken,
             PasskeySignUpStoreError::DuplicateCredential => Self::CredentialTaken,
+            PasskeySignUpStoreError::MailLimit(reached) => Self::MailLimit(reached),
             PasskeySignUpStoreError::Unavailable => {
                 Self::Failed(PasskeySignUpFailure::Store(PasskeyStoreError))
             }

@@ -8,7 +8,7 @@
 use shared_domain::{Classified, ErrorClass};
 
 use super::PasskeyCredential;
-use crate::confirmation::Registration;
+use crate::confirmation::{Registration, SignupMailLimitReached};
 use crate::session::{RefreshToken, Session};
 
 /// Everything one passkey sign-up writes in one transaction.
@@ -36,6 +36,9 @@ pub enum PasskeySignUpStoreError {
     /// A credential with the same credential id is stored already.
     #[error("Passkey credential is already registered.")]
     DuplicateCredential,
+    /// The sign-up mails of the day are used up.
+    #[error(transparent)]
+    MailLimit(#[from] SignupMailLimitReached),
     /// The store could not answer.
     #[error("the passkey sign-up store is unavailable")]
     Unavailable,
@@ -45,7 +48,7 @@ impl Classified for PasskeySignUpStoreError {
     fn class(&self) -> ErrorClass {
         match self {
             Self::DuplicateEmail | Self::DuplicateCredential => ErrorClass::Conflict,
-            Self::Unavailable => ErrorClass::Transient,
+            Self::MailLimit(_) | Self::Unavailable => ErrorClass::Transient,
         }
     }
 }
@@ -59,8 +62,9 @@ pub trait PasskeySignUpStore: std::fmt::Debug + Send + Sync {
     /// # Errors
     ///
     /// [`PasskeySignUpStoreError::DuplicateEmail`] when another account owns the normalised
-    /// address, [`PasskeySignUpStoreError::DuplicateCredential`] when the credential id is taken
-    /// and [`PasskeySignUpStoreError::Unavailable`] when the store fails.
+    /// address, [`PasskeySignUpStoreError::DuplicateCredential`] when the credential id is taken,
+    /// [`PasskeySignUpStoreError::MailLimit`] when the sign-up mails of the day are used up and
+    /// [`PasskeySignUpStoreError::Unavailable`] when the store fails.
     async fn complete(&self, sign_up: &PasskeySignUp) -> Result<(), PasskeySignUpStoreError>;
 }
 

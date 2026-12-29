@@ -8,6 +8,7 @@ use test_support::id::SequenceUuidGenerator;
 use crate::command::create_user::CreateUserError;
 use crate::graphql::{UsersMutation, UsersQuery};
 use crate::registration_testing::Buses;
+use user_domain::confirmation::SignupMailLimitReached;
 use user_domain::user::UserRepositoryError;
 
 type RegistrationSchema = Schema<UsersQuery, UsersMutation, EmptySubscription>;
@@ -144,4 +145,41 @@ fn the_schema_names_the_input_and_the_payload_as_the_php_contract_does() {
     assert!(sdl.contains("input createUserInput {"));
     assert!(sdl.contains("type createUserPayload {"));
     assert!(sdl.contains("createUser(input: createUserInput!): createUserPayload"));
+}
+
+#[test]
+fn the_accepted_privacy_version_reaches_the_command() {
+    let buses = Buses::new(false);
+    let mut input = input("gql@mail.com", "name", "passWORD1");
+    input["acceptedPrivacyVersion"] = json!("2026-12-01");
+
+    let response = run(&buses, &input);
+
+    assert!(response.errors.is_empty(), "{:?}", response.errors);
+    let dispatched = buses.dispatched.lock().unwrap();
+    assert_eq!(
+        dispatched[0].accepted_privacy_version.as_deref(),
+        Some("2026-12-01")
+    );
+}
+
+#[test]
+fn a_used_up_day_has_its_own_code_and_an_unknown_version_is_a_validation_error() {
+    let used_up = Buses::refusing(CreateUserError::MailLimit(SignupMailLimitReached {
+        retry_after: std::time::Duration::from_mins(1),
+    }));
+    let unknown = Buses::refusing(CreateUserError::UnknownPrivacyVersion);
+    let input = input("gql@mail.com", "name", "passWORD1");
+
+    let limited = run(&used_up, &input);
+    let refused = run(&unknown, &input);
+
+    assert_eq!(error_code(&limited), "SIGNUP_DAILY_LIMIT_REACHED");
+    assert_eq!(error_code(&refused), "VALIDATION_FAILED");
+    let extensions = refused.errors.first().unwrap().extensions.as_ref().unwrap();
+    let violations = extensions.get("violations").unwrap().clone();
+    assert_eq!(
+        violations.into_json().unwrap()[0]["code"],
+        "PRIVACY_VERSION_UNKNOWN"
+    );
 }

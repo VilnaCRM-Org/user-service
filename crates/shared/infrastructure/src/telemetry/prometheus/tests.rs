@@ -314,6 +314,8 @@ fn the_exposed_metric_names_are_this_literal_catalogue() {
         ("user_service_password_reset_requests_total", "counter"),
         ("user_service_rate_limit_rejections_total", "counter"),
         ("user_service_rate_limit_store_failures_total", "counter"),
+        ("user_service_signup_mail_daily_limit", "gauge"),
+        ("user_service_signup_mails_today", "gauge"),
         ("user_service_users_registered_total", "counter"),
         ("user_service_users_updated_total", "counter"),
     ];

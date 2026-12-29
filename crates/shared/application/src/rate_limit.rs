@@ -1,5 +1,7 @@
-//! The in-app rate limiters: the 29 limiters of the PHP service, the endpoints and GraphQL
-//! mutations that each of them counts, and the token-bucket engine behind them.
+//! The in-app rate limiters and the token-bucket engine behind them.
+//!
+//! The limiters are the 29 of the PHP service and the daily limiter of the sign-up mails of a
+//! client, each with the endpoints and GraphQL mutations that it counts.
 //!
 //! [`RateLimitGate::check`] is the whole decision for one request: it takes the tokens of the
 //! limiters of the endpoint, then those that need a lookup, then the global limiter of the

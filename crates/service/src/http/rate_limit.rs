@@ -16,7 +16,7 @@ use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, header};
 use axum::middleware::Next;
 use axum::response::{IntoResponse as _, Response};
 use shared_application::http::Problem;
-use shared_application::rate_limit::catalogue::LIMITERS;
+use shared_application::rate_limit::catalogue::{LIMITERS, SIGNUP_MAIL_IP};
 use shared_application::rate_limit::{
     BearerIdentity, Callers, MissingLimit, PendingSessions, RateLimitGate, RateLimiter,
     RequestFacts, Verdict,
@@ -220,6 +220,9 @@ fn with_retry_after(mut response: Response, wait: Duration) -> Response {
     response
 }
 
+/// The code of the `429` of a client that used up its sign-up mails.
+const SIGNUP_CLIENT_LIMIT: &str = "SIGNUP_CLIENT_LIMIT_REACHED";
+
 /// The `event` of the log line of a request that was limited.
 const EVENT: &str = "api.rate_limit.exceeded";
 
@@ -227,9 +230,19 @@ fn limited(parts: &Parts, limiter: &str, wait: Duration) -> Response {
     let (endpoint, method) = (parts.uri.path(), parts.method.as_str());
     #[rustfmt::skip]
     warn!(event = EVENT, endpoint, method, limiter, "Rate limit exceeded");
+    with_retry_after(refusal(limiter).into_response(), wait)
+}
+
+/// The `429` of a limiter; the one of the sign-up mails has a code, because a client shows it in its
+/// own words.
+fn refusal(limiter: &str) -> Problem {
     let problem = Problem::titled(StatusCode::TOO_MANY_REQUESTS, "Too Many Requests")
         .with_detail("Rate limit exceeded. Please try again later.");
-    with_retry_after(problem.into_response(), wait)
+    if limiter == SIGNUP_MAIL_IP {
+        problem.with_public_code(SIGNUP_CLIENT_LIMIT)
+    } else {
+        problem
+    }
 }
 
 fn unavailable(wait: Duration) -> Response {

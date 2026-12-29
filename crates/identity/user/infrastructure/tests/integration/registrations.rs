@@ -11,8 +11,12 @@ use shared_infrastructure::mail::{MailOutbox, PayloadCipher};
 use shared_infrastructure::persistence::MIGRATOR;
 use sqlx::PgPool;
 use test_support::clock::FakeClock;
-use user_domain::confirmation::{ConfirmationToken, Registration, RegistrationStore as _};
-use user_domain::user::{EventContext, Initials, User, UserRepository as _, UserRepositoryError};
+use user_domain::confirmation::{
+    ConfirmationToken, MailedWriteError, Registration, RegistrationStore as _,
+};
+use user_domain::user::{
+    EventContext, Initials, PrivacyConsent, User, UserRepository as _, UserRepositoryError,
+};
 use user_infrastructure::cache::CachedUserRepository;
 use user_infrastructure::persistence::{
     PgConfirmationTokens, PgRegistrationStore, PgUserRepository,
@@ -37,6 +41,7 @@ pub(crate) fn registration(number: u128, email: &str) -> Registration {
     let user = User::register(user_id, email, &initials, "$2y$12$hash".to_owned(), context);
     Registration {
         user,
+        consent: None,
         token: ConfirmationToken::issue(token_hash(), user_id, email.to_owned(), at(0)),
         outbox: vec![OutboxMessage {
             id: event_id,
@@ -70,15 +75,26 @@ pub(crate) fn registration(number: u128, email: &str) -> Registration {
     }
 }
 
-pub(crate) fn store(pool: &PgPool) -> PgRegistrationStore {
+pub(crate) fn cache(pool: &PgPool) -> CachedUserRepository {
     let valkey =
         Arc::new(shared_infrastructure::valkey::ValkeyStore::new(valkey_settings()).unwrap());
-    let cache = CachedUserRepository::new(Arc::new(PgUserRepository::new(pool.clone())), valkey);
-    let mail = MailOutbox::new(
+    CachedUserRepository::new(Arc::new(PgUserRepository::new(pool.clone())), valkey)
+}
+
+pub(crate) fn mail_outbox() -> MailOutbox {
+    MailOutbox::new(
         Arc::new(PayloadCipher::new("integration-key")),
         "example.com",
-    );
-    PgRegistrationStore::new(pool.clone(), cache, mail, Arc::new(FakeClock::at(at(0))))
+    )
+}
+
+pub(crate) fn store(pool: &PgPool) -> PgRegistrationStore {
+    PgRegistrationStore::new(
+        pool.clone(),
+        cache(pool),
+        mail_outbox(),
+        Arc::new(FakeClock::at(at(0))),
+    )
 }
 
 pub(crate) async fn count(pool: &PgPool, table: &str) -> i64 {
@@ -175,7 +191,10 @@ async fn a_duplicate_address_writes_nothing_and_is_reported_as_one(pool: PgPool)
         .unwrap_err();
 
     assert!(
-        matches!(error, UserRepositoryError::DuplicateEmail { .. }),
+        matches!(
+            error,
+            MailedWriteError::Store(UserRepositoryError::DuplicateEmail { .. })
+        ),
         "{error:?}"
     );
     assert_eq!(count(&pool, "users").await, 1);
@@ -197,7 +216,7 @@ async fn a_failure_after_the_account_rolls_the_account_back(pool: PgPool) {
         .await
         .unwrap_err();
 
-    assert_eq!(error, UserRepositoryError::Unavailable);
+    assert_eq!(error, UserRepositoryError::Unavailable.into());
     assert_eq!(count(&pool, "users").await, 1);
     assert_eq!(count(&pool, "outbox_messages").await, 1);
 }
@@ -270,4 +289,57 @@ async fn the_currency_check_fails_when_the_store_does(pool: PgPool) {
         check.is_current(&reference).await,
         Err(CurrencyError::Store)
     );
+}
+
+async fn consents(pool: &PgPool) -> Vec<(Option<String>, Option<i64>)> {
+    sqlx::query_as(
+        "SELECT privacy_version, EXTRACT(EPOCH FROM privacy_accepted_at)::bigint FROM users ORDER BY id",
+    )
+    .fetch_all(pool)
+    .await
+    .unwrap()
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn a_consent_is_kept_with_the_account_and_goes_with_it(pool: PgPool) {
+    let mut accepted = registration(1, "ann@example.com");
+    accepted.consent = Some(PrivacyConsent {
+        version: "2026-12-01".to_owned(),
+        accepted_at: at(5),
+    });
+    store(&pool).register(&accepted).await.unwrap();
+    let moment = i64::try_from(
+        at(5)
+            .duration_since(std::time::SystemTime::UNIX_EPOCH)
+            .unwrap()
+            .as_secs(),
+    )
+    .unwrap();
+    let expected = vec![(Some("2026-12-01".to_owned()), Some(moment))];
+    assert_eq!(consents(&pool).await, expected);
+
+    let users = PgUserRepository::new(pool.clone());
+    let saved = users
+        .find_by_email("ann@example.com")
+        .await
+        .unwrap()
+        .unwrap();
+    users.save(&saved).await.unwrap();
+    assert_eq!(consents(&pool).await, expected);
+
+    sqlx::query("DELETE FROM users")
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert_eq!(consents(&pool).await, Vec::new());
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn an_account_without_a_consent_has_none_recorded(pool: PgPool) {
+    store(&pool)
+        .register(&registration(1, "ann@example.com"))
+        .await
+        .unwrap();
+
+    assert_eq!(consents(&pool).await, vec![(None, None)]);
 }

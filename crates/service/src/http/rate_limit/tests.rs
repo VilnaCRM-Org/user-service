@@ -493,7 +493,7 @@ fn refresh_token_borrows_the_limit_of_oauth_token() {
     assert_eq!(found["oauth_token"].max_requests, 1);
     assert_eq!(found["refresh_token"], found["oauth_token"]);
     assert_eq!(found["signin_ip"].max_requests, 5);
-    assert_eq!(found.len(), 29);
+    assert_eq!(found.len(), 30);
 }
 
 async fn keys_of(request: Request) -> String {
@@ -538,4 +538,21 @@ async fn the_body_of_a_post_to_another_path_is_not_read() {
     .await;
 
     assert_eq!(status, StatusCode::OK);
+}
+
+#[tokio::test]
+async fn a_client_that_used_up_its_signup_mails_is_told_so_by_a_code() {
+    let app = app(Arc::new(InMemoryBuckets::new()), 1, 1024);
+    let sign_up = r#"{"query":"mutation { createUser(input: {}) { user { id } } }"}"#;
+    let resend =
+        r#"{"query":"mutation { resendEmailToUser(input: {id: \"u-1\"}) { user { id } } }"}"#;
+
+    let first = send(&app, request(Method::POST, "/api/graphql", sign_up)).await;
+    let refused = send(&app, request(Method::POST, "/api/graphql", resend)).await;
+
+    assert_eq!(first.0, StatusCode::OK);
+    assert_eq!(refused.0, StatusCode::TOO_MANY_REQUESTS);
+    assert!(refused.1.contains_key(header::RETRY_AFTER));
+    let problem: Value = serde_json::from_str(&refused.2).unwrap();
+    assert_eq!(problem["code"], "SIGNUP_CLIENT_LIMIT_REACHED");
 }

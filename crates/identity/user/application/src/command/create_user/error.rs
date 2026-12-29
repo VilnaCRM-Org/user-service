@@ -1,6 +1,7 @@
 //! Why a registration failed.
 
 use shared_application::outbox::EnvelopeError;
+use user_domain::confirmation::{MailedWriteError, SignupMailLimitReached};
 use user_domain::credential::HashingFailed;
 use user_domain::user::UserRepositoryError;
 
@@ -13,6 +14,12 @@ pub enum CreateUserError {
         /// The address that was refused.
         email: String,
     },
+    /// The service does not know the version of the privacy text that the visitor accepted.
+    #[error("the version of the privacy text is not known")]
+    UnknownPrivacyVersion,
+    /// The sign-up mails of the day are used up.
+    #[error(transparent)]
+    MailLimit(#[from] SignupMailLimitReached),
     /// The password could not be hashed.
     #[error("the password could not be hashed")]
     Hashing(#[source] HashingFailed),
@@ -31,6 +38,21 @@ impl CreateUserError {
     /// The translation template of [`CreateUserError::DuplicateEmail`].
     pub const DUPLICATE_EMAIL_TEMPLATE: &'static str =
         UserRepositoryError::DUPLICATE_EMAIL_TRANSLATION_TEMPLATE;
+
+    /// The stable, machine-readable code of [`CreateUserError::UnknownPrivacyVersion`].
+    pub const UNKNOWN_PRIVACY_VERSION_CODE: &'static str = "PRIVACY_VERSION_UNKNOWN";
+
+    /// The key of the violation of [`CreateUserError::UnknownPrivacyVersion`].
+    pub const UNKNOWN_PRIVACY_VERSION_TEMPLATE: &'static str = "privacy.version.unknown";
+}
+
+impl From<MailedWriteError> for CreateUserError {
+    fn from(error: MailedWriteError) -> Self {
+        match error {
+            MailedWriteError::Limit(reached) => Self::MailLimit(reached),
+            MailedWriteError::Store(refused) => Self::from(refused),
+        }
+    }
 }
 
 impl From<UserRepositoryError> for CreateUserError {

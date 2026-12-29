@@ -650,3 +650,96 @@ tests:
       - eval_time: 40m
         alertname: UserServiceTokenLatency
         exp_alerts: []
+
+  - interval: 1m
+    name: fewer than 80 percent of the sign-up mails of a day
+    input_series:
+      - series: 'user_service_signup_mails_today{namespace="users",service="rel-user-service-metrics",pod="a"}'
+        values: '159x20'
+      - series: 'user_service_signup_mail_daily_limit{namespace="users",service="rel-user-service-metrics",pod="a"}'
+        values: '200x20'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: UserServiceSignupMailsNearLimit
+        exp_alerts: []
+      - eval_time: 10m
+        alertname: UserServiceSignupMailsUsedUp
+        exp_alerts: []
+
+  - interval: 1m
+    name: 80 percent of the sign-up mails of a day
+    input_series:
+      - series: 'user_service_signup_mails_today{namespace="users",service="rel-user-service-metrics",pod="a"}'
+        values: '160x20'
+      - series: 'user_service_signup_mail_daily_limit{namespace="users",service="rel-user-service-metrics",pod="a"}'
+        values: '200x20'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: UserServiceSignupMailsNearLimit
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+            exp_annotations:
+              summary: The sign-up mails of today are nearly used up
+              description: At least 80 percent of the sign-up mails that SIGNUP_MAIL_DAILY_LIMIT allows today are ordered.
+              runbook_url: https://github.com/VilnaCRM-Org/user-service/blob/main/docs/runbooks/UserServiceSignupMailsNearLimit.md
+      - eval_time: 10m
+        alertname: UserServiceSignupMailsUsedUp
+        exp_alerts: []
+
+  - interval: 1m
+    name: all sign-up mails of a day
+    input_series:
+      - series: 'user_service_signup_mails_today{namespace="users",service="rel-user-service-metrics",pod="a"}'
+        values: '200x20'
+      - series: 'user_service_signup_mail_daily_limit{namespace="users",service="rel-user-service-metrics",pod="a"}'
+        values: '200x20'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: UserServiceSignupMailsNearLimit
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+            exp_annotations:
+              summary: The sign-up mails of today are nearly used up
+              description: At least 80 percent of the sign-up mails that SIGNUP_MAIL_DAILY_LIMIT allows today are ordered.
+              runbook_url: https://github.com/VilnaCRM-Org/user-service/blob/main/docs/runbooks/UserServiceSignupMailsNearLimit.md
+      - eval_time: 10m
+        alertname: UserServiceSignupMailsUsedUp
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+            exp_annotations:
+              summary: Nobody can sign up until midnight UTC
+              description: 'The sign-up mails that SIGNUP_MAIL_DAILY_LIMIT allows today are used up: sign-ups and resends answer 429 SIGNUP_DAILY_LIMIT_REACHED.'
+              runbook_url: https://github.com/VilnaCRM-Org/user-service/blob/main/docs/runbooks/UserServiceSignupMailsUsedUp.md
+
+  - interval: 1m
+    name: a day without a limit of the sign-up mails
+    input_series:
+      - series: 'user_service_signup_mails_today{namespace="users",service="rel-user-service-metrics",pod="a"}'
+        values: '900x20'
+      - series: 'user_service_signup_mail_daily_limit{namespace="users",service="rel-user-service-metrics",pod="a"}'
+        values: '0x20'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: UserServiceSignupMailsNearLimit
+        exp_alerts: []
+      - eval_time: 10m
+        alertname: UserServiceSignupMailsUsedUp
+        exp_alerts: []
+
+  - interval: 1m
+    name: the day after the limit was reached
+    input_series:
+      - series: 'user_service_signup_mails_today{namespace="users",service="rel-user-service-metrics",pod="a"}'
+        values: '200x5 0x20'
+      - series: 'user_service_signup_mail_daily_limit{namespace="users",service="rel-user-service-metrics",pod="a"}'
+        values: '200x25'
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: UserServiceSignupMailsNearLimit
+        exp_alerts: []
+      - eval_time: 15m
+        alertname: UserServiceSignupMailsUsedUp
+        exp_alerts: []

@@ -10,7 +10,7 @@ use axum::response::{IntoResponse, Response};
 use shared_application::http::Problem;
 
 use crate::command::passkey_sign_up::{PasskeySignUpError, PasskeySignUpFailure};
-use crate::problem::hasher_busy;
+use crate::problem::{hasher_busy, signup_mail_limit};
 use user_domain::passkey::PasskeyError;
 
 /// The detail of the 409 document of an address that an account owns.
@@ -68,13 +68,14 @@ fn detailed(status: StatusCode, detail: &'static str) -> Problem {
     Problem::new(status).with_detail(detail)
 }
 
-/// The rejection of a failed passkey sign-up: 400, 401, 409, or the 500 problem, whose cause is
+/// The rejection of a failed passkey sign-up: 400, 401, 409, 429, or the 500 problem, whose cause is
 /// logged once.
 #[must_use]
 pub fn of_passkey_sign_up(error: PasskeySignUpError) -> PasskeySignUpRejection {
     let problem = match error {
         PasskeySignUpError::EmailTaken => detailed(StatusCode::CONFLICT, EMAIL_TAKEN),
         PasskeySignUpError::CredentialTaken => detailed(StatusCode::CONFLICT, CREDENTIAL_TAKEN),
+        PasskeySignUpError::MailLimit(reached) => signup_mail_limit(reached),
         PasskeySignUpError::InvalidChallenge => {
             detailed(StatusCode::UNAUTHORIZED, INVALID_CHALLENGE)
         }

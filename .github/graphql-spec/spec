@@ -494,6 +494,7 @@ type createHealthCheckPayload {
 
 "Creates a User."
 input createUserInput {
+  acceptedPrivacyVersion: String
   clientMutationId: String
   email: String!
   initials: String!

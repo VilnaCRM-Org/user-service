@@ -68,6 +68,8 @@ health check and unmatched routes are not observed. A p95 is
 | `user_service_outbox_oldest_age_seconds` | web | age of the oldest unpublished outbox message, 0 when none waits |
 | `user_service_mail_delivery_backlog` | web | mail deliveries with status `pending` |
 | `user_service_mail_deliveries_failed_unacknowledged` | web | mail deliveries with status `failed` (there is no acknowledgement yet, so every failed delivery counts) |
+| `user_service_signup_mails_today` | web | sign-up mails ordered since midnight UTC, counted while `SIGNUP_MAIL_DAILY_LIMIT` is above 0 |
+| `user_service_signup_mail_daily_limit` | web | sign-up mails that a day may order (`SIGNUP_MAIL_DAILY_LIMIT`); 0 is no limit |
 | `user_service_db_pool_max_connections` | all | most connections the pool opens (`DATABASE_MAX_CONNECTIONS`) |
 | `user_service_db_pool_open_connections` | all | connections the pool holds open |
 | `user_service_db_pool_idle_connections` | all | open connections nobody uses |
@@ -80,10 +82,11 @@ health check and unmatched routes are not observed. A p95 is
 
 The pool and backlog gauges are sampled every 15 seconds by a task of the process, not on scrape, so a
 scrape never waits for the database. The pool gauges read the pool in memory. The backlog gauges run
-three queries on the pool: one over the unpublished outbox rows (a `count` and a `min(occurred_at)`,
+four queries on the pool: one over the unpublished outbox rows (a `count` and a `min(occurred_at)`,
 served by the partial index `outbox_messages_pending_idx`), one that counts the `pending` mail deliveries
-(served by `mail_deliveries_due_idx`) and one that counts the `failed` ones (no index covers them, so it
-reads the table, which holds the deliveries of the retention only). They are plain statements, safe
+(served by `mail_deliveries_due_idx`), one that counts the `failed` ones (no index covers them, so it
+reads the table, which holds the deliveries of the retention only) and one that reads the row of today in
+`signup_mail_days` by its key. They are plain statements, safe
 behind `PgBouncer` in transaction mode. When the database cannot answer, the gauges keep their last values and the sampler
 logs `the backlog gauges keep their last values`; the `/api/health` readiness probe tells the database
 is down.

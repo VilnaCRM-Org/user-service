@@ -23,6 +23,7 @@
   "error.invalid-avatar": "Invalid avatar: { reason }",
   "error.user-not-found": "User not found",
   "error.user-timed-out": "Cannot send new email till { datetime }",
+  "error.signup-daily-limit-reached": "Too many sign-ups today. Please try again tomorrow.",
   "error.password-already-set": "A password is already set for this account",
   "error.email-change-token-not-found": "Email change token not found",
   "error.email-change-token-expired": "Email change token has expired",

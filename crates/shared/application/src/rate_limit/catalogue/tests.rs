@@ -1,6 +1,6 @@
 use super::{LIMITERS, find, limiter};
 
-/// The inventory of the PHP limiters, committed next to the table.
+/// The inventory of the limiters, committed next to the table.
 const INVENTORY: &str = include_str!("../inventory.txt");
 
 fn inventory() -> Vec<(&'static str, &'static str)> {
@@ -12,14 +12,14 @@ fn inventory() -> Vec<(&'static str, &'static str)> {
 }
 
 #[test]
-fn the_table_is_the_inventory_of_the_php_limiters() {
+fn the_table_is_the_inventory_of_the_limiters() {
     let table: Vec<_> = LIMITERS
         .iter()
         .map(|limiter| (limiter.name, limiter.variable_prefix))
         .collect();
 
     assert_eq!(table, inventory());
-    assert_eq!(table.len(), 29);
+    assert_eq!(table.len(), 30);
 }
 
 #[test]

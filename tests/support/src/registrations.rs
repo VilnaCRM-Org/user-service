@@ -3,7 +3,7 @@
 use std::sync::{Mutex, PoisonError};
 
 use async_trait::async_trait;
-use user_domain::confirmation::{Registration, RegistrationStore};
+use user_domain::confirmation::{MailedWriteError, Registration, RegistrationStore};
 use user_domain::user::UserRepositoryError;
 
 /// Keeps the user of every registration it is given, or refuses them all.
@@ -41,9 +41,9 @@ impl InMemoryRegistrations {
 
 #[async_trait]
 impl RegistrationStore for InMemoryRegistrations {
-    async fn register(&self, registration: &Registration) -> Result<(), UserRepositoryError> {
+    async fn register(&self, registration: &Registration) -> Result<(), MailedWriteError> {
         if self.failing {
-            return Err(UserRepositoryError::Unavailable);
+            return Err(UserRepositoryError::Unavailable.into());
         }
         self.emails
             .lock()
@@ -52,12 +52,9 @@ impl RegistrationStore for InMemoryRegistrations {
         Ok(())
     }
 
-    async fn register_all(
-        &self,
-        registrations: &[Registration],
-    ) -> Result<(), UserRepositoryError> {
+    async fn register_all(&self, registrations: &[Registration]) -> Result<(), MailedWriteError> {
         if self.failing {
-            return Err(UserRepositoryError::Unavailable);
+            return Err(UserRepositoryError::Unavailable.into());
         }
         self.emails
             .lock()

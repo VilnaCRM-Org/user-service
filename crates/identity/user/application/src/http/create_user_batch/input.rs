@@ -197,6 +197,7 @@ pub fn check_entries(entries: &Entries, taken: &[bool]) -> Result<Vec<ValidRegis
             email: entry.email.clone(),
             initials: text_or(&entry.initials, PLACEHOLDER_INITIALS).to_owned(),
             password: text_or(&entry.password, PLACEHOLDER_PASSWORD).to_owned(),
+            accepted_privacy_version: None,
         };
         match check(&raw, *taken) {
             Ok(registration) => valid.push(registration),

@@ -29,3 +29,5 @@ oauth_social_initiate OAUTH_SOCIAL_INITIATE
 oauth_social_callback OAUTH_SOCIAL_CALLBACK
 social_link_start SOCIAL_LINK_START
 social_unlink SOCIAL_UNLINK
+# The limiters that this service added.
+signup_mail_ip SIGNUP_MAIL_IP

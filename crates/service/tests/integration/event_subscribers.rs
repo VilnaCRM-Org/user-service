@@ -64,6 +64,7 @@ fn registration(number: u128, email: &str) -> Registration {
     );
     Registration {
         user,
+        consent: None,
         token: ConfirmationToken::issue(hash.clone(), user_id, email.to_owned(), start()),
         outbox: vec![OutboxMessage {
             id: event_id,

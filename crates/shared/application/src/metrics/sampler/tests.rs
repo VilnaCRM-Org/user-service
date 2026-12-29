@@ -74,6 +74,7 @@ fn backlog(pending: u64) -> Backlog {
         outbox_oldest_age: Duration::from_millis(90_500),
         mail_pending: 4,
         mail_failed: 2,
+        signup_mails_today: 3,
     }
 }
 
@@ -123,6 +124,11 @@ async fn the_backlog_gauges_are_the_backlog() {
     assert_eq!(metrics.get(Gauge::OutboxPending), Some(7.0));
     assert_eq!(metrics.get(Gauge::OutboxOldestAgeSeconds), Some(90.5));
     assert_eq!(metrics.get(Gauge::MailDeliveryBacklog), Some(4.0));
+    assert_eq!(
+        metrics.get(Gauge::SignupMailsToday),
+        Some(3.0),
+        "the sign-up mails of the day"
+    );
     assert_eq!(
         metrics.get(Gauge::MailDeliveriesFailedUnacknowledged),
         Some(2.0)

@@ -22,6 +22,7 @@ fn registration(number: u128, email: &str) -> Registration {
             email.to_owned(),
             SystemTime::UNIX_EPOCH,
         ),
+        consent: None,
         outbox: Vec::new(),
         mails: Vec::new(),
     }
@@ -42,6 +43,6 @@ fn a_failing_store_refuses_a_batch() {
 
     let error = block_on(store.register_all(&[registration(1, "a@b.co")])).unwrap_err();
 
-    assert_eq!(error, UserRepositoryError::Unavailable);
+    assert_eq!(error, UserRepositoryError::Unavailable.into());
     assert_eq!(store.emails(), Vec::<String>::new());
 }

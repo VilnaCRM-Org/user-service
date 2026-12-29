@@ -55,6 +55,12 @@ pub struct UserRegisterDto {
         example = "CreatePass1!"
     )]
     pub password: String,
+    /// The version of the privacy text that the visitor accepted. Optional: without it no consent
+    /// is recorded. A version that the service does not know is refused with the violation code
+    /// `PRIVACY_VERSION_UNKNOWN`; the service sets the time of the consent itself.
+    #[serde(default, rename = "acceptedPrivacyVersion")]
+    #[schema(required = false, max_length = 64, example = "v2026-12")]
+    pub accepted_privacy_version: Option<String>,
 }
 
 /// Registers a user over the buses and returns the account as the client reads it.
@@ -62,7 +68,8 @@ pub struct UserRegisterDto {
 /// # Errors
 ///
 /// The 422 problem with every violation of the input, among them an address that is taken; the 409
-/// problem of an address that another registration took in between; the 500 problem when the
+/// problem of an address that another registration took in between; the 429 problem when the sign-up
+/// mails of the day are used up; the 500 problem when the
 /// registration cannot be stored.
 pub async fn register(
     queries: &Arc<dyn QueryBus>,
@@ -77,7 +84,8 @@ pub async fn register(
         .await
         .map_err(of_read)?;
     let valid = check(raw, taken).map_err(Problem::validation_failed)?;
-    let command = CreateUser::new(ids.generate(), &valid.email, valid.initials, valid.password);
+    let command = CreateUser::new(ids.generate(), &valid.email, valid.initials, valid.password)
+        .with_accepted_privacy_version(raw.accepted_privacy_version.clone());
     let view = command.view();
     commands.dispatch(command).await.map_err(of_create)?;
     Ok(view)
@@ -89,7 +97,7 @@ pub async fn register(
 ///
 /// 415 for a body of another media type, 406 for a format other than JSON and JSON-LD, 400 for a
 /// body that is not the expected JSON, 422 for input that breaks a rule, 409 for an address that was
-/// taken meanwhile.
+/// taken meanwhile, 429 when the sign-up mails of the client or of the day are used up.
 #[utoipa::path(
     post,
     path = "/users",
@@ -106,6 +114,7 @@ pub async fn register(
         (status = 422, description = "Validation error", body = ValidationProblem, content_type = "application/problem+json"),
         (status = 406, description = "Not acceptable", body = Problem, content_type = "application/problem+json"),
         (status = 409, description = "Conflict", body = Problem, content_type = "application/problem+json"),
+        (status = 429, description = "Too many requests: the limit of the client, or the sign-up mails of the day are used up; `code` says which", body = Problem, content_type = "application/problem+json", headers(("Retry-After" = inline(RetryAfterSeconds), description = "The seconds to wait before a retry"))),
         (status = 500, description = "Internal server error", body = Problem, content_type = "application/problem+json"),
         (status = 503, description = "The hasher is busy, retry after the delay of Retry-After", body = Problem, content_type = "application/problem+json", headers(("Retry-After" = inline(RetryAfterSeconds), description = "The seconds to wait before a retry"))),
     ),
@@ -122,6 +131,7 @@ pub async fn create_user(
         email: body.email,
         initials: body.initials,
         password: body.password,
+        accepted_privacy_version: body.accepted_privacy_version,
     };
     let view = register(&queries, &commands, &ids, &raw).await?;
     let mut response = format.item(&view);

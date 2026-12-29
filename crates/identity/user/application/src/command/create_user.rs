@@ -18,7 +18,9 @@ use shared_domain::port::outbox::OutboxMessage;
 use shared_domain::{AggregateRoot as _, Clock, Command, CommandHandler, Counter, Metrics, Uuid};
 use user_domain::confirmation::{ConfirmationToken, Registration, RegistrationStore, TOKEN_BYTES};
 use user_domain::credential::{PasswordHasher, TokenGenerator, TokenHash};
-use user_domain::user::{EventContext, Initials, Password, User, UserRepository, normalize_email};
+use user_domain::user::{
+    EventContext, Initials, Password, PrivacyConsent, User, UserRepository, normalize_email,
+};
 
 pub use error::CreateUserError;
 
@@ -35,6 +37,8 @@ pub struct CreateUser {
     pub initials: Initials,
     /// The password, which satisfies the policy.
     pub password: Password,
+    /// The version of the privacy text that the visitor accepted, as the client sent it.
+    pub accepted_privacy_version: Option<String>,
 }
 
 impl CreateUser {
@@ -46,7 +50,15 @@ impl CreateUser {
             email: normalize_email(email),
             initials,
             password,
+            accepted_privacy_version: None,
         }
+    }
+
+    /// The same command of a visitor who accepted the `version` of the privacy text.
+    #[must_use]
+    pub fn with_accepted_privacy_version(mut self, version: Option<String>) -> Self {
+        self.accepted_privacy_version = version;
+        self
     }
 
     /// The account as the client reads it right after the registration: unconfirmed, with a
@@ -99,6 +111,8 @@ pub struct CreateUserSettings {
     pub frontend_base_url: String,
     /// The topic of the events of the users.
     pub events_topic: String,
+    /// The versions of the privacy text that a visitor may accept.
+    pub privacy_versions: Vec<String>,
 }
 
 /// Handles [`CreateUser`].
@@ -121,6 +135,7 @@ impl CreateUserHandler {
     }
 
     async fn register(&self, command: CreateUser) -> Result<(), CreateUserError> {
+        self.ensure_known_version(&command)?;
         self.ensure_free(&command.email).await?;
         let registration = self.prepare(command).await?;
         self.ports.registrations.register(&registration).await?;
@@ -160,7 +175,24 @@ impl CreateUserHandler {
             )],
             outbox,
             user,
+            consent: command
+                .accepted_privacy_version
+                .map(|version| PrivacyConsent {
+                    version,
+                    accepted_at: now,
+                }),
         })
+    }
+
+    /// Refuses a version of the privacy text that the service does not know; a command without one
+    /// passes, as the clients that do not ask for the consent yet send none.
+    fn ensure_known_version(&self, command: &CreateUser) -> Result<(), CreateUserError> {
+        match &command.accepted_privacy_version {
+            Some(version) if !self.settings.privacy_versions.contains(version) => {
+                Err(CreateUserError::UnknownPrivacyVersion)
+            }
+            _ => Ok(()),
+        }
     }
 
     async fn ensure_free(&self, email: &str) -> Result<(), CreateUserError> {

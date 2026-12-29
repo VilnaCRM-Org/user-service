@@ -10,6 +10,7 @@ use tower::ServiceExt as _;
 use super::router;
 use crate::command::create_user::CreateUserError;
 use crate::registration_testing::{Buses, RegistrationState};
+use user_domain::confirmation::SignupMailLimitReached;
 use user_domain::user::UserRepositoryError;
 
 fn app(buses: &Arc<Buses>) -> Router {
@@ -179,6 +180,60 @@ async fn an_address_taken_meanwhile_answers_409() {
 }
 
 #[tokio::test]
+async fn the_accepted_privacy_version_reaches_the_command_and_is_optional() {
+    let buses = Buses::new(false);
+    let mut body: Value = serde_json::from_str(&valid()).unwrap();
+    body["acceptedPrivacyVersion"] = json!("2026-12-01");
+
+    let (with, _content_type, answer) = post(&buses, None, &body.to_string()).await;
+    body["acceptedPrivacyVersion"] = Value::Null;
+    let (null, _content_type, _answer) = post(&buses, None, &body.to_string()).await;
+    let (without, _content_type, _answer) = post(&buses, None, &valid()).await;
+
+    assert_eq!([with, null, without], [StatusCode::CREATED; 3]);
+    assert!(!answer.to_string().contains("2026-12-01"));
+    let versions: Vec<Option<String>> = buses
+        .dispatched
+        .lock()
+        .unwrap()
+        .iter()
+        .map(|command| command.accepted_privacy_version.clone())
+        .collect();
+    assert_eq!(versions, [Some("2026-12-01".to_owned()), None, None]);
+}
+
+#[tokio::test]
+async fn an_unknown_privacy_version_answers_422_with_its_code() {
+    let buses = Buses::refusing(CreateUserError::UnknownPrivacyVersion);
+
+    let (status, content_type, body) = post(&buses, None, &valid()).await;
+
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(content_type, "application/problem+json");
+    assert_eq!(
+        body["violations"],
+        json!([{
+            "propertyPath": "acceptedPrivacyVersion",
+            "message": "privacy.version.unknown",
+            "code": "PRIVACY_VERSION_UNKNOWN"
+        }])
+    );
+}
+
+#[tokio::test]
+async fn a_used_up_day_answers_429_with_its_code() {
+    let buses = Buses::refusing(CreateUserError::MailLimit(SignupMailLimitReached {
+        retry_after: std::time::Duration::from_mins(1),
+    }));
+
+    let (status, _content_type, body) = post(&buses, None, &valid()).await;
+
+    assert_eq!(status, StatusCode::TOO_MANY_REQUESTS);
+    assert_eq!(body["code"], "SIGNUP_DAILY_LIMIT_REACHED");
+    assert_eq!(body["type"], "/errors/429");
+}
+
+#[tokio::test]
 async fn a_store_that_fails_answers_500_with_the_reason_phrase() {
     let buses = Buses::refusing(CreateUserError::Store(UserRepositoryError::Unavailable));
 
@@ -217,7 +272,7 @@ fn the_route_is_documented_as_the_php_contract_names_it() {
     assert_eq!(
         statuses,
         [
-            "201", "400", "406", "409", "413", "415", "422", "500", "503"
+            "201", "400", "406", "409", "413", "415", "422", "429", "500", "503"
         ]
     );
 }

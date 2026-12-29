@@ -11,13 +11,14 @@ use shared_infrastructure::persistence::MIGRATOR;
 use sqlx::PgPool;
 use test_support::clock::FakeClock;
 use user_domain::confirmation::{
-    ConfirmationStore as _, ConfirmationToken, Consumption, Registration, RegistrationStore as _,
-    Replacement,
+    ConfirmationStore as _, ConfirmationToken, Consumption, MailedWriteError, Registration,
+    RegistrationStore as _, Replacement,
 };
 use user_domain::user::{EventContext, Initials, User, UserRepository as _};
 use user_infrastructure::cache::CachedUserRepository;
 use user_infrastructure::persistence::{
     PgConfirmationStore, PgConfirmationTokens, PgRegistrationStore, PgUserRepository,
+    SignupMailQuota,
 };
 
 use crate::support::{at, drop_table, id, valkey_settings};
@@ -58,6 +59,7 @@ async fn register(pool: &PgPool, number: u128, email: &str, hash: &str) -> User 
     let user = User::register(user_id, email, &initials, "$2y$12$hash".to_owned(), context);
     let registration = Registration {
         user,
+        consent: None,
         token: ConfirmationToken::issue(hash.to_owned(), user_id, email.to_owned(), at(0)),
         outbox: Vec::new(),
         mails: Vec::new(),
@@ -573,5 +575,33 @@ async fn a_resend_whose_mail_table_fails_is_unavailable(pool: PgPool) {
             .replace(&replacement(previous, id(1), &digest("b"), 60))
             .await
             .is_err()
+    );
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn a_resend_over_the_daily_limit_keeps_the_token_and_writes_no_mail(pool: PgPool) {
+    register(&pool, 1, "ann@example.com", &digest("a")).await;
+    let store = store(&pool, 60).with_signup_mail_quota(SignupMailQuota::new(1));
+    let first = store.find_by_hash(&digest("a")).await.unwrap();
+    assert!(
+        store
+            .replace(&replacement(first, id(1), &digest("b"), 60))
+            .await
+            .unwrap()
+    );
+    let second = store.find_by_hash(&digest("b")).await.unwrap();
+
+    let refused = store
+        .replace(&replacement(second, id(1), &digest("c"), 60))
+        .await;
+
+    assert!(
+        matches!(refused, Err(MailedWriteError::Limit(_))),
+        "{refused:?}"
+    );
+    assert!(store.find_by_hash(&digest("b")).await.unwrap().is_some());
+    assert_eq!(
+        count(&pool, "SELECT COUNT(*) FROM mail_deliveries").await,
+        1
     );
 }

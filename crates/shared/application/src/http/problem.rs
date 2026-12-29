@@ -1,8 +1,10 @@
 //! The `application/problem+json` document and its conversions (AD-06).
 
+use std::time::Duration;
+
 use axum::Json;
 use axum::extract::rejection::{JsonRejection, PathRejection, QueryRejection};
-use axum::http::header::CONTENT_TYPE;
+use axum::http::header::{CONTENT_TYPE, RETRY_AFTER};
 use axum::http::{HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
 use serde::Serialize;
@@ -63,6 +65,8 @@ pub struct Translation {
 pub struct Extra {
     translation: Option<Translation>,
     code: Option<&'static str>,
+    published: bool,
+    retry_after: Option<Duration>,
     title: Option<String>,
 }
 
@@ -88,14 +92,15 @@ pub struct Problem {
     /// Failed probes, for `/problems/dependency-unavailable`; absent from every other document.
     #[schema(required = false)]
     pub failures: Vec<DependencyFailure>,
-    /// The translation, the GraphQL code and the translated title; never serialised.
-    #[schema(ignore)]
+    /// The stable code of the error, for the errors that a client shows in its own words; absent
+    /// from every other document.
+    #[schema(rename = "code", value_type = Option<String>, required = false)]
     pub extra: Option<Box<Extra>>,
 }
 
 impl Serialize for Problem {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        let mut document = serializer.serialize_struct("Problem", 6)?;
+        let mut document = serializer.serialize_struct("Problem", 7)?;
         document.serialize_field("type", self.r#type)?;
         document.serialize_field("title", self.displayed_title())?;
         document.serialize_field("status", &self.status)?;
@@ -105,6 +110,9 @@ impl Serialize for Problem {
         }
         if !self.failures.is_empty() {
             document.serialize_field("failures", &self.failures)?;
+        }
+        if let Some(code) = self.public_code() {
+            document.serialize_field("code", code)?;
         }
         document.end()
     }
@@ -186,6 +194,16 @@ impl Problem {
         self.extra.as_ref().and_then(|extra| extra.code)
     }
 
+    /// The code that the document itself carries as `code`; `None` for the errors whose code only
+    /// GraphQL shows.
+    #[must_use]
+    pub fn public_code(&self) -> Option<&'static str> {
+        self.extra
+            .as_ref()
+            .filter(|extra| extra.published)
+            .and_then(|extra| extra.code)
+    }
+
     /// The title as it is rendered: the translated one when there is one.
     #[must_use]
     pub fn displayed_title(&self) -> &str {
@@ -254,6 +272,21 @@ impl Problem {
     #[must_use]
     pub fn with_code(mut self, code: &'static str) -> Self {
         self.extra_mut().code = Some(code);
+        self
+    }
+
+    /// The same problem with an error code that GraphQL and the document itself carry.
+    #[must_use]
+    pub fn with_public_code(self, code: &'static str) -> Self {
+        let mut problem = self.with_code(code);
+        problem.extra_mut().published = true;
+        problem
+    }
+
+    /// The same problem, whose response tells the client in `Retry-After` how long to wait.
+    #[must_use]
+    pub fn with_retry_after(mut self, wait: Duration) -> Self {
+        self.extra_mut().retry_after = Some(wait);
         self
     }
 
@@ -369,6 +402,13 @@ pub fn violation_lines(violations: &[Violation]) -> String {
         .join("\n")
 }
 
+/// Whole seconds, rounded up and at least one, as the `Retry-After` header names them.
+fn retry_after_seconds(wait: Duration) -> u64 {
+    wait.as_secs()
+        .saturating_add(u64::from(wait.subsec_nanos() > 0))
+        .max(1)
+}
+
 fn log_request_failed(error: &str) {
     tracing::error!(error = %error, "request failed");
 }
@@ -377,9 +417,15 @@ impl IntoResponse for Problem {
     /// The plain response; a problem with text to translate also travels in the extensions of
     /// the response for [`render_problems`](super::render::render_problems).
     fn into_response(self) -> Response {
+        let retry_after = self.extra.as_ref().and_then(|extra| extra.retry_after);
         let mut response = self.plain_response();
         if self.translation().is_some() || !self.violations.is_empty() {
             response.extensions_mut().insert(self);
+        }
+        if let Some(wait) = retry_after {
+            response
+                .headers_mut()
+                .insert(RETRY_AFTER, HeaderValue::from(retry_after_seconds(wait)));
         }
         response
     }

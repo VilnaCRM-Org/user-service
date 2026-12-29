@@ -18,6 +18,7 @@ use user_domain::confirmation::Registration;
 use user_domain::passkey::{PasskeySignUp, PasskeySignUpStore, PasskeySignUpStoreError};
 use user_domain::user::{SavedUser, UserRepositoryError};
 
+use super::signup_mail_quota::{QuotaError, SignupMailQuota};
 use super::users::PgUserRepository;
 use super::{
     confirmation_tokens, passkey_challenges, passkey_credentials, refresh_tokens, sessions,
@@ -32,6 +33,7 @@ pub struct PgPasskeySignUpStore {
     cache: CachedUserRepository,
     mail: MailOutbox,
     clock: Arc<dyn Clock>,
+    quota: SignupMailQuota,
 }
 
 impl PgPasskeySignUpStore {
@@ -50,7 +52,15 @@ impl PgPasskeySignUpStore {
             cache,
             mail,
             clock,
+            quota: SignupMailQuota::default(),
         }
+    }
+
+    /// The same store within the daily `quota` of the sign-up mails; without it there is no limit.
+    #[must_use]
+    pub const fn with_signup_mail_quota(mut self, quota: SignupMailQuota) -> Self {
+        self.quota = quota;
+        self
     }
 
     async fn store(&self, sign_up: &PasskeySignUp) -> Result<(), PasskeySignUpStoreError> {
@@ -59,6 +69,14 @@ impl PgPasskeySignUpStore {
         self.write_notices(work.connection(), &sign_up.registration)
             .await?;
         write_session(work.connection(), sign_up).await?;
+        self.quota
+            .take(
+                work.connection(),
+                sign_up.registration.mails.len(),
+                self.clock.now(),
+            )
+            .await
+            .map_err(quota_refused)?;
         work.commit().await.map_err(unavailable)?;
         self.cache
             .forget(&sign_up.registration.user, saved.previous_email.as_deref())
@@ -128,6 +146,13 @@ async fn write_session(
 fn unavailable(error: impl std::error::Error) -> PasskeySignUpStoreError {
     tracing::warn!(%error, "a passkey sign-up could not be stored");
     PasskeySignUpStoreError::Unavailable
+}
+
+fn quota_refused(error: QuotaError) -> PasskeySignUpStoreError {
+    match error {
+        QuotaError::Reached(reached) => reached.into(),
+        QuotaError::Database(error) => unavailable(error),
+    }
 }
 
 const fn of_user(error: &UserRepositoryError) -> PasskeySignUpStoreError {

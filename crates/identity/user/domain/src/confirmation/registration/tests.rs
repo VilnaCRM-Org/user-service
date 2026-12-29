@@ -23,6 +23,7 @@ fn the_debug_form_names_the_user_and_hides_the_rest() {
     );
     let registration = Registration {
         user,
+        consent: None,
         token,
         outbox: Vec::new(),
         mails: Vec::new(),

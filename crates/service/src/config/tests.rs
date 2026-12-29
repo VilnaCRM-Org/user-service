@@ -2576,3 +2576,41 @@ fn an_empty_database_pooled_is_not_declared(#[case] raw: &str) {
 
     assert_eq!(config.database_pooling.declared, None);
 }
+
+#[test]
+fn the_versions_of_the_privacy_text_are_a_list_and_empty_by_default() {
+    let config = |versions: Option<&str>| {
+        Config::from_args(ServeArgs {
+            app_env: some("dev"),
+            database: DatabaseArgs {
+                url: some("postgresql://u:p@db:5433/name"),
+                ..DatabaseArgs::default()
+            },
+            app: AppArgs {
+                privacy_policy_versions: versions.map(ToOwned::to_owned),
+                ..AppArgs::default()
+            },
+            ..ServeArgs::default()
+        })
+    };
+
+    assert_eq!(
+        config(Some("2026-06-01, 2026-12-01_b"))
+            .unwrap()
+            .app
+            .privacy_policy_versions,
+        ["2026-06-01", "2026-12-01_b"]
+    );
+    assert_eq!(
+        config(None).unwrap().app.privacy_policy_versions,
+        Vec::<String>::new()
+    );
+    for wrong in ["a b", "<script>", &"1".repeat(65)] {
+        let error = config(Some(wrong)).unwrap_err();
+        let [problem] = error.problems() else {
+            panic!("one problem is expected: {error:?}");
+        };
+        assert_eq!(problem.variable, "PRIVACY_POLICY_VERSIONS");
+        assert!(!problem.reason.contains(wrong), "{}", problem.reason);
+    }
+}

@@ -217,3 +217,12 @@ The GraphQL arms and the REST routes of the same operation count the same limite
 | Area | PHP and plan (FR-16) | Rust | Why |
 | --- | --- | --- | --- |
 | `GET /api/health` and the message broker | The queue service is part of readiness: a broker that is down answers 500 (`features/health_check.feature`, "Checking the health when the queue service is unavailable"). | 204 while the database, the cache and the key files are fine, whatever Kafka does. The outbox relay beats its heartbeat only once the brokers have answered it, so a release with wrong Kafka settings still fails (`docs/adr/0006-health-and-liveness.md`). | Requests only write to the outbox, so an outage of Kafka delays events and must not take the API out of rotation. |
+
+## Consent at sign-up and daily limits of the sign-up mails (issue 573, 2026-12-29)
+
+| Area | PHP | Rust | Why |
+| --- | --- | --- | --- |
+| Consent of a sign-up | Not recorded; only the form of the website checked its box. | `createUser` takes the optional `acceptedPrivacyVersion` (REST and GraphQL). A version of `PRIVACY_POLICY_VERSIONS` is stored with the time of the service, another one is `422` `PRIVACY_VERSION_UNKNOWN`. A client that sends nothing works as before. | The operator has to show which text a person accepted and when. |
+| Sign-up mails of all clients | No daily limit. | `SIGNUP_MAIL_DAILY_LIMIT` (200) a day in UTC, else `429` `SIGNUP_DAILY_LIMIT_REACHED`. | The mail plan sends 300 mails a day for everything; password resets need some of them. |
+| Sign-up mails of one client | Limits per minute only, which allow thousands a day. | `SIGNUP_MAIL_IP_RATE_LIMIT_*` (20 a day), else `429` `SIGNUP_CLIENT_LIMIT_REACHED`. | One address could use up the mails of the day in about an hour. |
+| Problem documents | No `code` member. | The two `429` documents carry `code`. | The website has to tell them from the limits per minute. |

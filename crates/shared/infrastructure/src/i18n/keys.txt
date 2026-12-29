@@ -42,6 +42,7 @@ en/messages error.password-reset-token-mismatch
 en/messages error.password-reset-token-not-found
 en/messages error.provider-account-already-linked
 en/messages error.provider-already-linked
+en/messages error.signup-daily-limit-reached
 en/messages error.social-identity-not-found
 en/messages error.social-identity-unlinked
 en/messages error.token-not-found
@@ -70,6 +71,7 @@ en/validators not.blank
 en/validators password.invalid.length
 en/validators password.missing.number
 en/validators password.missing.uppercase
+en/validators privacy.version.unknown
 en/validators text.nul
 uk/messages email.confirm.subject
 uk/messages email.confirm.text
@@ -115,6 +117,7 @@ uk/messages error.password-reset-token-mismatch
 uk/messages error.password-reset-token-not-found
 uk/messages error.provider-account-already-linked
 uk/messages error.provider-already-linked
+uk/messages error.signup-daily-limit-reached
 uk/messages error.social-identity-not-found
 uk/messages error.social-identity-unlinked
 uk/messages error.token-not-found
@@ -143,4 +146,5 @@ uk/validators not.blank
 uk/validators password.invalid.length
 uk/validators password.missing.number
 uk/validators password.missing.uppercase
+uk/validators privacy.version.unknown
 uk/validators text.nul

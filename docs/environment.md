@@ -48,6 +48,7 @@ Every variable below is optional: an unset or blank value takes the default of t
 | `FRONTEND_BASE_URL` | empty | Origin of the frontend, which every link in a mail is built on; an https origin without a path, required in prod (dev and test fall back to `http://localhost:3000`) |
 | `CORS_ALLOW_ORIGIN` | `(?!)` | Regular expression of the origins that CORS allows; the default matches nothing |
 | `COMMIT_SHA` | empty | Commit that the image was built from, which /version.json answers; the build sets it |
+| `PRIVACY_POLICY_VERSIONS` | empty | Versions of the privacy text that a sign-up may accept (`acceptedPrivacyVersion`), separated by commas: up to 64 letters, digits, dots, underscores or hyphens each. A sign-up that names another version is refused, so the default refuses every version, and a sign-up that names none is always taken. Keep an old version in the list as long as a client may still send it ([operations.md](operations.md#sign-up-consent-and-the-daily-mail-limits)) |
 | `VALKEY_URL` | `redis://valkey:6379/0` | redis:// or rediss:// URL of Valkey, or redis+sentinel:// or rediss+sentinel:// with the name of the primary as the path (PHP REDIS_URL) |
 | `VALKEY_LOCKOUT_URL` | empty | URL, as VALKEY_URL, of the Valkey that holds the sign-in lockout counters; VALKEY_URL when empty (PHP REDIS_LOCKOUT_URL) |
 | `VALKEY_SSL_CA_FILE` | empty | PEM file of the certificate authority of Valkey and its Sentinels, trusted in place of the public ones; the public ones when empty |
@@ -172,6 +173,7 @@ Every variable below is optional: an unset or blank value takes the default of t
 | `GATEWAY_TRUSTED_CIDRS` | `127.0.0.1/32` | Comma-separated networks of the gateway peers that are trusted (PHP TRUSTED_PROXIES) |
 | `USER_BATCH_MAX_SIZE` | `100` | Largest number of users in one batch registration |
 | `USER_INSERT_BATCH_SIZE` | `5000` | Number of users written to the database in one statement of a batch |
+| `SIGNUP_MAIL_DAILY_LIMIT` | `200` | Sign-up mails (confirmation mails and their resends) of all clients together that one day in UTC may order, 0 to 1000000; `0` is no limit and counts nothing. The next sign-up or resend is `429` `SIGNUP_DAILY_LIMIT_REACHED` until midnight UTC. Password resets and security notices do not count. The default leaves them 100 of the 300 mails a day of the mail relay |
 | `GRAPHQL_MAX_ROOT_MUTATIONS` | `10` | Mutations that one GraphQL document may ask for, 1 to 1000; root fields are counted with every alias and fragment spread, over all mutation operations of the document. A document over it runs nothing and answers an error with `extensions.code` `TOO_MANY_MUTATIONS` |
 | `HTTP_MAX_CONNECTIONS` | `768` | Open connections of the API listener, 1 to 1000000. At the cap no connection is accepted until one closes: a new client waits in the accept backlog of the kernel, and no connection is reset. The connections of the management port are not counted. Gauge: `user_service_http_open_connections`. The default is about twice the load-test peak of 400 and fits the 320 MiB limit of the web pod in test and production: at 768 connections the process held 74 MiB with idle ones, 131 MiB with request heads near their largest size and 253 MiB with 64 KiB of an unfinished body on each, which leaves room for the password hashes. A connection buffers at most 64 KiB of a request head; a longer head is answered 431. Raise the memory limit with the value, and the threshold of the alert `UserServiceConnectionsNearCap`. While the process shuts down, clients still in the accept backlog are not served |
 | `PASSWORD_RESET_RATE_LIMIT_MAX_REQUESTS` | `3` | Requests the password_reset limiter allows per interval |
@@ -230,6 +232,8 @@ Every variable below is optional: an unset or blank value takes the default of t
 | `SIGNOUT_RATE_LIMIT_INTERVAL` | `1 minute` | Interval of the signout limiter, such as "1 minute" |
 | `SIGNOUT_ALL_RATE_LIMIT_MAX_REQUESTS` | `5` | Requests the signout_all limiter allows per interval |
 | `SIGNOUT_ALL_RATE_LIMIT_INTERVAL` | `1 minute` | Interval of the signout_all limiter, such as "1 minute" |
+| `SIGNUP_MAIL_IP_RATE_LIMIT_MAX_REQUESTS` | `20` | Sign-ups and resends of the confirmation that one client address (an IPv6 `/64`) may ask for per interval; the next one is `429` `SIGNUP_CLIENT_LIMIT_REACHED` ([operations.md](operations.md#sign-up-consent-and-the-daily-mail-limits)) |
+| `SIGNUP_MAIL_IP_RATE_LIMIT_INTERVAL` | `1 day` | Interval of the signup_mail_ip limiter, such as "1 day" |
 
 ## Compose and local stack
 

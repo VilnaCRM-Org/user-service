@@ -14,6 +14,8 @@ group! {
             "Largest number of users in one batch registration";
         user_insert_batch_size: u32 = "USER_INSERT_BATCH_SIZE" "user-insert-batch-size", Fallback::Value("5000"), read::int(1..=100_000),
             "Number of users written to the database in one statement of a batch";
+        signup_mail_daily_limit: u32 = "SIGNUP_MAIL_DAILY_LIMIT" "signup-mail-daily-limit", Fallback::Value("200"), read::int(0..=1_000_000),
+            "Sign-up mails (confirmation mails and their resends) of all clients that one day in UTC may order; 0 is no limit";
         graphql_max_root_mutations: u32 = "GRAPHQL_MAX_ROOT_MUTATIONS" "graphql-max-root-mutations", Fallback::Value("10"), read::int(1..=1_000),
             "Mutations (root fields, aliases and fragments counted) that one GraphQL document may ask for";
         http_max_connections: u32 = "HTTP_MAX_CONNECTIONS" "http-max-connections", Fallback::Value("768"), read::int(1..=1_000_000),
@@ -106,6 +108,7 @@ pub const LIMITER_NAMES: &[&str] = &[
     "social_unlink",
     "signout",
     "signout_all",
+    "signup_mail_ip",
 ];
 
 /// The arguments of the in-app limiters.
@@ -559,6 +562,22 @@ pub struct RateLimitsArgs {
         hide_env_values = true
     )]
     pub signout_all_interval: Option<String>,
+    /// Requests the `signup_mail_ip` limiter allows per interval.
+    #[arg(
+        long = "signup-mail-ip-rate-limit-max-requests",
+        value_name = "VALUE",
+        env = "SIGNUP_MAIL_IP_RATE_LIMIT_MAX_REQUESTS",
+        hide_env_values = true
+    )]
+    pub signup_mail_ip_max_requests: Option<String>,
+    /// Interval of the `signup_mail_ip` limiter, such as "1 day".
+    #[arg(
+        long = "signup-mail-ip-rate-limit-interval",
+        value_name = "VALUE",
+        env = "SIGNUP_MAIL_IP_RATE_LIMIT_INTERVAL",
+        hide_env_values = true
+    )]
+    pub signup_mail_ip_interval: Option<String>,
 }
 
 /// How to read a variable of a limiter from the arguments.
@@ -734,6 +753,12 @@ const ACCESSORS: &[(&str, Accessor)] = &[
     }),
     ("SIGNOUT_ALL_RATE_LIMIT_INTERVAL", |args| {
         args.signout_all_interval.as_deref()
+    }),
+    ("SIGNUP_MAIL_IP_RATE_LIMIT_MAX_REQUESTS", |args| {
+        args.signup_mail_ip_max_requests.as_deref()
+    }),
+    ("SIGNUP_MAIL_IP_RATE_LIMIT_INTERVAL", |args| {
+        args.signup_mail_ip_interval.as_deref()
     }),
 ];
 
@@ -1027,5 +1052,15 @@ pub const RATE_LIMITS: &[Variable] = &[
         name: "SIGNOUT_ALL_RATE_LIMIT_INTERVAL",
         default: Fallback::Value("1 minute"),
         description: "Interval of the signout_all limiter, such as \"1 minute\"",
+    },
+    Variable {
+        name: "SIGNUP_MAIL_IP_RATE_LIMIT_MAX_REQUESTS",
+        default: Fallback::Value("20"),
+        description: "Requests for a sign-up mail that the signup_mail_ip limiter allows one client per interval",
+    },
+    Variable {
+        name: "SIGNUP_MAIL_IP_RATE_LIMIT_INTERVAL",
+        default: Fallback::Value("1 day"),
+        description: "Interval of the signup_mail_ip limiter, such as \"1 day\"",
     },
 ];

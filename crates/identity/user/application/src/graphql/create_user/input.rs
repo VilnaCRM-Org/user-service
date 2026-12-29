@@ -11,6 +11,8 @@ pub struct CreateUserInput {
     pub initials: String,
     /// The password of the new account.
     pub password: String,
+    /// The version of the privacy text that the visitor accepted.
+    pub accepted_privacy_version: Option<String>,
 }
 
 impl std::fmt::Debug for CreateUserInput {
@@ -23,7 +25,7 @@ impl std::fmt::Debug for CreateUserInput {
     }
 }
 
-crate::graphql::input::input_object!(CreateUserInput, "createUserInput", "Creates a User.", { client_mutation_id: Option<String> => "clientMutationId", email: String => "email", initials: String => "initials", password: String => "password" });
+crate::graphql::input::input_object!(CreateUserInput, "createUserInput", "Creates a User.", { client_mutation_id: Option<String> => "clientMutationId", email: String => "email", initials: String => "initials", password: String => "password", accepted_privacy_version: Option<String> => "acceptedPrivacyVersion" });
 
 #[cfg(test)]
 mod tests;

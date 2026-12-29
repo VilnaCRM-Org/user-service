@@ -241,3 +241,38 @@ fn graphql_updating_user_email(
         literal(&old_password)
     ));
 }
+
+#[then(expr = "the account {string} should have accepted the privacy version {string}")]
+async fn accepted_privacy_version(world: &mut AppWorld, email: String, version: String) {
+    let stored: (Option<String>, bool) = sqlx::query_as(
+        "SELECT privacy_version, privacy_accepted_at IS NOT NULL FROM users WHERE normalized_email = $1",
+    )
+    .bind(user_domain::user::normalize_email(&email))
+    .fetch_one(&mut world.connect().await)
+    .await
+    .expect("the account exists");
+    assert_eq!(stored, (Some(version), true));
+}
+
+#[then(expr = "the account {string} should have no accepted privacy version")]
+async fn no_accepted_privacy_version(world: &mut AppWorld, email: String) {
+    let stored: (Option<String>, bool) = sqlx::query_as(
+        "SELECT privacy_version, privacy_accepted_at IS NOT NULL FROM users WHERE normalized_email = $1",
+    )
+    .bind(user_domain::user::normalize_email(&email))
+    .fetch_one(&mut world.connect().await)
+    .await
+    .expect("the account exists");
+    assert_eq!(stored, (None, false));
+}
+
+#[then(expr = "no account {string} should exist")]
+async fn no_account(world: &mut AppWorld, email: String) {
+    let accounts: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM users WHERE normalized_email = $1")
+            .bind(user_domain::user::normalize_email(&email))
+            .fetch_one(&mut world.connect().await)
+            .await
+            .expect("the accounts are counted");
+    assert_eq!(accounts, 0);
+}

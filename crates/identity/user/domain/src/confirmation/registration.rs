@@ -4,13 +4,15 @@
 use shared_domain::port::mail::MailIntent;
 use shared_domain::port::outbox::OutboxMessage;
 
-use super::ConfirmationToken;
-use crate::user::{User, UserRepositoryError};
+use super::{ConfirmationToken, MailedWriteError};
+use crate::user::{PrivacyConsent, User};
 
 /// Everything one registration writes in one transaction.
 pub struct Registration {
     /// The new account.
     pub user: User,
+    /// The consent of the visitor to the privacy text, when the client sent one.
+    pub consent: Option<PrivacyConsent>,
     /// The token of its confirmation mail, as the digest.
     pub token: ConfirmationToken,
     /// The envelopes of the events the account recorded.
@@ -35,19 +37,19 @@ pub trait RegistrationStore: std::fmt::Debug + Send + Sync {
     ///
     /// # Errors
     ///
-    /// [`UserRepositoryError::DuplicateEmail`] when another account owns the normalised address,
-    /// [`UserRepositoryError::Unavailable`] when the store fails.
-    async fn register(&self, registration: &Registration) -> Result<(), UserRepositoryError>;
+    /// [`MailedWriteError::Store`] when another account owns the normalised address or the store
+    /// fails, [`MailedWriteError::Limit`] when the sign-up mails of the day are used up.
+    async fn register(&self, registration: &Registration) -> Result<(), MailedWriteError>;
 
     /// Inserts every registration of a batch, with their tokens, outbox rows and mail intents, in
     /// one transaction: when one of them fails, none is stored.
     ///
     /// # Errors
     ///
-    /// [`UserRepositoryError::DuplicateEmail`] when another account owns the normalised address of
-    /// one of them, [`UserRepositoryError::Unavailable`] when the store fails.
-    async fn register_all(&self, registrations: &[Registration])
-    -> Result<(), UserRepositoryError>;
+    /// [`MailedWriteError::Store`] when another account owns the normalised address of one of them
+    /// or the store fails, [`MailedWriteError::Limit`] when the day has fewer sign-up mails left
+    /// than the batch needs.
+    async fn register_all(&self, registrations: &[Registration]) -> Result<(), MailedWriteError>;
 }
 
 #[cfg(test)]

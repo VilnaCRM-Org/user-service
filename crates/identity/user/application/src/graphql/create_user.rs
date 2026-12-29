@@ -45,6 +45,7 @@ impl CreateUserMutation {
             email: input.email,
             initials: input.initials,
             password: input.password,
+            accepted_privacy_version: input.accepted_privacy_version,
         };
         let view = register(queries, commands, ids, &raw)
             .await

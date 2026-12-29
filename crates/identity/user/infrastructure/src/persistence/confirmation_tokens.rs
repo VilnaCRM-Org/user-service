@@ -16,9 +16,12 @@ use shared_infrastructure::persistence::UnitOfWork;
 use shared_infrastructure::persistence::outbox;
 use sqlx::{PgConnection, PgPool};
 use time::OffsetDateTime;
-use user_domain::confirmation::{ConfirmationToken, Registration, RegistrationStore};
-use user_domain::user::{SavedUser, User, UserRepositoryError};
+use user_domain::confirmation::{
+    ConfirmationToken, MailedWriteError, Registration, RegistrationStore,
+};
+use user_domain::user::{PrivacyConsent, SavedUser, User, UserRepositoryError};
 
+use super::signup_mail_quota::{QuotaError, SignupMailQuota};
 use super::users::PgUserRepository;
 use crate::cache::CachedUserRepository;
 
@@ -44,6 +47,29 @@ pub async fn insert(
     .execute(connection)
     .await
     .map(|_inserted| ())
+}
+
+/// Records the consent of a new account on `connection`. Only a registration writes these columns:
+/// the upsert of the user leaves them alone, so no later save changes or loses them.
+///
+/// # Errors
+///
+/// The error of the database.
+pub(super) async fn insert_consent(
+    connection: &mut PgConnection,
+    user: &User,
+    consent: Option<&PrivacyConsent>,
+) -> Result<(), sqlx::Error> {
+    let Some(consent) = consent else {
+        return Ok(());
+    };
+    sqlx::query("UPDATE users SET privacy_version = $2, privacy_accepted_at = $3 WHERE id = $1")
+        .bind(user.id().as_uuid())
+        .bind(&consent.version)
+        .bind(OffsetDateTime::from(consent.accepted_at))
+        .execute(connection)
+        .await
+        .map(|_updated| ())
 }
 
 /// The confirmation tokens over PostgreSQL, as the currency check of the mail relay.
@@ -96,6 +122,7 @@ pub struct PgRegistrationStore {
     cache: CachedUserRepository,
     mail: MailOutbox,
     clock: Arc<dyn Clock>,
+    quota: SignupMailQuota,
 }
 
 impl PgRegistrationStore {
@@ -114,7 +141,15 @@ impl PgRegistrationStore {
             cache,
             mail,
             clock,
+            quota: SignupMailQuota::default(),
         }
+    }
+
+    /// The same store within the daily `quota` of the sign-up mails; without it there is no limit.
+    #[must_use]
+    pub const fn with_signup_mail_quota(mut self, quota: SignupMailQuota) -> Self {
+        self.quota = quota;
+        self
     }
 
     /// Writes one registration on the connection of a transaction and returns what the account
@@ -125,6 +160,13 @@ impl PgRegistrationStore {
         registration: &Registration,
     ) -> Result<SavedUser, UserRepositoryError> {
         let saved = self.users.save_on(connection, &registration.user).await?;
+        insert_consent(
+            connection,
+            &registration.user,
+            registration.consent.as_ref(),
+        )
+        .await
+        .map_err(unavailable)?;
         insert(connection, &registration.token)
             .await
             .map_err(unavailable)?;
@@ -165,9 +207,28 @@ impl PgRegistrationStore {
         &self.pool
     }
 
-    async fn store(&self, registration: &Registration) -> Result<(), UserRepositoryError> {
+    /// Takes the mails of the registrations from the quota of the day, as the last statement of the
+    /// transaction.
+    pub(super) async fn take_quota(
+        &self,
+        connection: &mut PgConnection,
+        registrations: &[Registration],
+    ) -> Result<(), MailedWriteError> {
+        let mails = registrations
+            .iter()
+            .map(|registration| registration.mails.len())
+            .sum();
+        self.quota
+            .take(connection, mails, self.clock.now())
+            .await
+            .map_err(quota_refused)
+    }
+
+    async fn store(&self, registration: &Registration) -> Result<(), MailedWriteError> {
         let mut work = UnitOfWork::begin(&self.pool).await.map_err(unavailable)?;
         let saved = self.write(work.connection(), registration).await?;
+        self.take_quota(work.connection(), std::slice::from_ref(registration))
+            .await?;
         work.commit().await.map_err(unavailable)?;
         self.forget(&registration.user, &saved).await;
         Ok(())
@@ -179,16 +240,21 @@ pub(super) fn unavailable(error: impl std::error::Error) -> UserRepositoryError 
     UserRepositoryError::Unavailable
 }
 
+/// The refusal of a used-up day, or the unavailable store.
+pub(super) fn quota_refused(error: QuotaError) -> MailedWriteError {
+    match error {
+        QuotaError::Reached(reached) => reached.into(),
+        QuotaError::Database(error) => unavailable(error).into(),
+    }
+}
+
 #[async_trait]
 impl RegistrationStore for PgRegistrationStore {
-    async fn register(&self, registration: &Registration) -> Result<(), UserRepositoryError> {
+    async fn register(&self, registration: &Registration) -> Result<(), MailedWriteError> {
         self.store(registration).await
     }
 
-    async fn register_all(
-        &self,
-        registrations: &[Registration],
-    ) -> Result<(), UserRepositoryError> {
+    async fn register_all(&self, registrations: &[Registration]) -> Result<(), MailedWriteError> {
         super::users_batch::store_all(self, registrations).await
     }
 }

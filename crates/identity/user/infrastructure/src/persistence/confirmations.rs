@@ -16,9 +16,13 @@ use shared_infrastructure::persistence::{UnitOfWork, outbox};
 use sqlx::postgres::PgRow;
 use sqlx::{PgConnection, PgPool, Row as _};
 use time::OffsetDateTime;
-use user_domain::confirmation::{ConfirmationStore, ConfirmationToken, Consumption, Replacement};
+use user_domain::confirmation::{
+    ConfirmationStore, ConfirmationToken, Consumption, MailedWriteError, Replacement,
+};
 use user_domain::user::UserRepositoryError;
 
+use super::confirmation_tokens::quota_refused;
+use super::signup_mail_quota::SignupMailQuota;
 use super::users;
 use crate::cache::CachedUserRepository;
 
@@ -35,6 +39,7 @@ pub struct PgConfirmationStore {
     cache: CachedUserRepository,
     mail: MailOutbox,
     clock: Arc<dyn Clock>,
+    quota: SignupMailQuota,
 }
 
 impl PgConfirmationStore {
@@ -52,7 +57,15 @@ impl PgConfirmationStore {
             cache,
             mail,
             clock,
+            quota: SignupMailQuota::default(),
         }
+    }
+
+    /// The same store within the daily `quota` of the sign-up mails; without it there is no limit.
+    #[must_use]
+    pub const fn with_signup_mail_quota(mut self, quota: SignupMailQuota) -> Self {
+        self.quota = quota;
+        self
     }
 
     async fn one(
@@ -157,7 +170,7 @@ impl PgConfirmationStore {
         .map(|inserted| inserted.rows_affected() == 1)
     }
 
-    async fn replace_token(&self, replacement: &Replacement) -> Result<bool, UserRepositoryError> {
+    async fn replace_token(&self, replacement: &Replacement) -> Result<bool, MailedWriteError> {
         let mut work = UnitOfWork::begin(&self.pool)
             .await
             .map_err(unavailable_sql)?;
@@ -177,6 +190,10 @@ impl PgConfirmationStore {
             )
             .await
             .map_err(|error| unavailable(&error))?;
+        self.quota
+            .take(work.connection(), replacement.mails.len(), self.clock.now())
+            .await
+            .map_err(quota_refused)?;
         work.commit().await.map_err(unavailable_sql)?;
         Ok(true)
     }
@@ -231,7 +248,7 @@ impl ConfirmationStore for PgConfirmationStore {
         self.consume_token(consumption).await
     }
 
-    async fn replace(&self, replacement: &Replacement) -> Result<bool, UserRepositoryError> {
+    async fn replace(&self, replacement: &Replacement) -> Result<bool, MailedWriteError> {
         self.replace_token(replacement).await
     }
 }

@@ -10,6 +10,7 @@ Runbooks for operating the service and for maintaining the repository that hosts
 - [PostgreSQL](#postgresql)
 - [Logs and request ids](#logs-and-request-ids)
 - [Shutdown sequence](#shutdown-sequence)
+- [Sign-up: consent and the daily mail limits](#sign-up-consent-and-the-daily-mail-limits)
 - [Transport security, Kafka ACLs and the gateway network](#transport-security-kafka-acls-and-the-gateway-network)
 - [OAuth clients: grants](#oauth-clients-grants)
 - [Canary release and post-deploy gate](#canary-release-and-post-deploy-gate)
@@ -394,7 +395,7 @@ Nothing in PostgreSQL deletes a row by itself. The `reap` subcommand does it: th
 | `oauth2_access_tokens`, `oauth2_refresh_tokens`, `oauth2_authorization_codes` | `expiry` has passed | none after expiry |
 | `users` (unconfirmed) | unconfirmed for `UNCONFIRMED_ACCOUNT_TTL` | default 2592000 (30 days), range 86400 to 31536000; removed through the account removal, at most 10,000 accounts per run |
 
-Tables that no reaper clears: `oauth2_family_generations` (one row per user and OAuth client pair, removed with the account by `deleteUser` and by the reaper of unconfirmed accounts, never by age, because a missing row reads as generation 0; 200k rows are about 30 MB) and `social_identity_unlinks` (removed with the user). `confirmation_tokens` is bounded by `UNIQUE (user_id)`.
+Tables that no reaper clears: `oauth2_family_generations` (one row per user and OAuth client pair, removed with the account by `deleteUser` and by the reaper of unconfirmed accounts, never by age, because a missing row reads as generation 0; 200k rows are about 30 MB) , `social_identity_unlinks` (removed with the user) and `signup_mail_days` (one row of a date and a number per day). `confirmation_tokens` is bounded by `UNIQUE (user_id)`.
 
 The pace is not a limit: on a seeded copy, 300 batches of 1000 rows of `password_reset_tokens` (five indexes) took 2.0 seconds, about 6.6 ms per 1000 rows, and a backlog of 5M rows is about 35 seconds. A run that cannot finish inside the 5-minute slot is a signal to look at partitioning (below).
 
@@ -538,6 +539,31 @@ The subscriber `account_notifications` of `service consume` turns the account ev
 | none: the check of a second-factor code queues the record itself | `user.account.two_factor_locked`, `params` `lockSeconds` | the wrong code that locks the second factor of the account (`TWO_FACTOR_LOCKOUT_MAX_ATTEMPTS`); once per lock |
 
 `ACCOUNT_NOTIFICATIONS_ENABLED=false` (the default) is a kill switch: the subscriber still consumes the events and writes nothing. Keep it off until notification-service filters by `userId`. A queue failure is a transient error of the message (retried, then parked in the dead-letter topic); a request never waits for it. The social link and unlink codes and the passkey codes are an addition of the rewrite: PHP told the owner of the social changes by e-mail only and wrote nothing for a registered or removed passkey (PHP had no way to remove one).
+
+## Sign-up: consent and the daily mail limits
+
+**The accepted privacy version.** `POST /api/users` and the mutation `createUser` take the optional field `acceptedPrivacyVersion`. The service stores the version and its own time with the account (`users.privacy_version`, `users.privacy_accepted_at`): no address of the client, no browser data, and no value of it in a log, an event, a metric or an answer. A deletion of the account deletes both with the row. An account without them was made without the field, by a batch, a passkey sign-up or a social sign-in: these ways record no consent.
+
+`PRIVACY_POLICY_VERSIONS` lists the versions that may be accepted. Order of a new version: add it to the list, roll the service out, then let the website or the CRM send it, and take the old one out once no client sends it. A version that is not in the list is refused: `422`, a violation of `acceptedPrivacyVersion` with the code `PRIVACY_VERSION_UNKNOWN` (REST: `violations[].propertyPath`; GraphQL: `extensions.code` `VALIDATION_FAILED` and `extensions.violations[].path`), and no account is made.
+
+The service has no export of the data of a person. When a person asks for theirs, an operator reads these two columns with the rest of the row:
+
+```sh
+psql "$DATABASE_URL" -c "select id, email, initials, confirmed, created_at, privacy_version, privacy_accepted_at from users where id = '<user id>'"
+```
+
+**The daily limits of the sign-up mails.** The plan of the mail relay sends 300 mails a day for everything ([platform.md](platform.md)), so two limits keep mails for password resets and security notices. Both answer `429` with a `Retry-After`; GraphQL answers the first one as an error of the mutation (HTTP 200) and the second one as the same problem document as REST.
+
+| Limit | Default | Code | Where it is counted |
+| --- | --- | --- | --- |
+| All clients, per day in UTC | `SIGNUP_MAIL_DAILY_LIMIT` = 200 | `SIGNUP_DAILY_LIMIT_REACHED` | table `signup_mail_days` (one row a day, a date and a number), in the transaction that orders the mail: a sign-up that fails takes no mail, and parallel ones never pass the limit |
+| One client address (an IPv6 `/64`) | `SIGNUP_MAIL_IP_RATE_LIMIT_MAX_REQUESTS` = 20 in `SIGNUP_MAIL_IP_RATE_LIMIT_INTERVAL` = 1 day | `SIGNUP_CLIENT_LIMIT_REACHED` | a token bucket in Valkey under a hashed key. It counts requests, refused input included, and refills evenly, so a client that starts with a full bucket gets up to about 40 in its first 24 hours |
+
+A sign-up, each account of a batch, a sign-up with a passkey and a resend of the confirmation order one mail each. A batch needs a service token and is counted by the first limit only; one that does not fit into the day is refused as a whole. Change notices, password resets and security notices are never counted or stopped.
+
+Each environment counts on its own. An environment that shares a mail plan with another one needs a smaller limit.
+
+While Valkey does not answer, a sign-up and a resend get `503` with a `Retry-After`, as every limited request does ([Valkey lost](#valkey-lost)). They are refused and not let through, because a client could otherwise use up the day while the cache is away. The limit of all clients does not need Valkey and never opens. The alerts [UserServiceSignupMailsNearLimit](runbooks/UserServiceSignupMailsNearLimit.md) (80 percent) and [UserServiceSignupMailsUsedUp](runbooks/UserServiceSignupMailsUsedUp.md) watch the first limit.
 
 ## Transport security, Kafka ACLs and the gateway network
 

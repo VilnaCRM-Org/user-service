@@ -84,6 +84,25 @@ async fn registration(world: &mut AppWorld, count: u32) {
     consume_loopback(world, "registration", count).await;
 }
 
+#[given(expr = "{int} sign-ups have been sent from the same IP today")]
+async fn sign_ups(world: &mut AppWorld, count: u32) {
+    consume_loopback(world, "signup_mail_ip", count).await;
+}
+
+#[given(expr = "{int} sign-up mails have been ordered today")]
+async fn signup_mails(world: &mut AppWorld, count: i32) {
+    // The stores read the system clock. Tomorrow is filled too, for a scenario that runs over midnight.
+    sqlx::query(
+        "INSERT INTO signup_mail_days (day, ordered) \
+         SELECT (now() AT TIME ZONE 'UTC')::date + ahead, $1 FROM generate_series(0, 1) AS ahead \
+         ON CONFLICT (day) DO UPDATE SET ordered = EXCLUDED.ordered",
+    )
+    .bind(count)
+    .execute(&mut world.connect().await)
+    .await
+    .expect("the day is written");
+}
+
 #[given(expr = "{int} GET requests to {string} have been sent within 1 minute")]
 async fn collection(world: &mut AppWorld, count: u32, path: String) {
     assert!(path.starts_with("/api/users"), "unsupported path {path}");

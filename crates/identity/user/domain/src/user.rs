@@ -6,6 +6,7 @@
 //! never reads a clock or generates an identifier.
 
 pub mod avatar_key;
+pub mod consent;
 pub mod error;
 pub mod event;
 pub mod initials;
@@ -15,6 +16,7 @@ pub mod repository;
 use shared_domain::{AggregateRoot, RecordedEvents, Uuid};
 
 pub use avatar_key::{AvatarKey, InvalidAvatarKey};
+pub use consent::PrivacyConsent;
 pub use error::PasswordAlreadySet;
 pub use event::{
     AllSessionsRevoked, EmailChangeRequested, EmailChanged, EventContext, PasswordChanged,

@@ -18,7 +18,7 @@ use hyper_util::service::TowerToHyperService;
 use tower::Layer as _;
 
 use shared_application::metrics::sampler::{SAMPLE_INTERVAL, Sampler};
-use shared_domain::BoxError;
+use shared_domain::{BoxError, Gauge, Metrics as _};
 use shared_infrastructure::persistence::backlog::PgBacklogProbe;
 use shared_infrastructure::persistence::pool::PgPoolProbe;
 use shared_infrastructure::telemetry::PrometheusMetrics;
@@ -234,8 +234,13 @@ async fn drained(
 }
 
 /// The sampler of the gauges that are read, not counted: the database pool, and the backlogs of
-/// the outbox and of the mail deliveries, all read from the pool of the adapters.
-pub(crate) fn sampler(adapters: &Adapters) -> Sampler {
+/// the outbox and of the mail deliveries, all read from the pool of the adapters;
+/// the daily limit of the sign-up mails is set once, next to the count that it limits.
+pub(crate) fn sampler(adapters: &Adapters, config: &Config) -> Sampler {
+    adapters.metrics.set(
+        Gauge::SignupMailDailyLimit,
+        f64::from(config.limits.signup_mail_daily_limit),
+    );
     Sampler::new(
         Arc::<PrometheusMetrics>::clone(&adapters.metrics),
         SAMPLE_INTERVAL,
@@ -266,7 +271,7 @@ async fn serve(config: &Config) -> Result<Shutdown, BoxError> {
     let signals = Signals::install()?;
     let adapters = Adapters::connect(config)?;
     let registry = Arc::clone(&adapters.metrics);
-    let sampler = sampler(&adapters);
+    let sampler = sampler(&adapters, config);
     let guard = KeyGuard::new(adapters.pool.clone(), config);
     let (router, pending_stores) = bootstrap::draining_router(adapters, config)?;
     let listener = bind(config.host, config.port).await?;

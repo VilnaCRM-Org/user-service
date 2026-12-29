@@ -1,11 +1,13 @@
-//! The limiters of the GraphQL endpoint: one or two targets per throttled mutation of the request.
+//! The limiters of the GraphQL endpoint: one to three targets per throttled mutation of the request.
 //!
-//! The tables are those of the PHP `ApiRateLimitGraphQlResolver`. A mutation that is in neither
+//! The tables are those of the PHP `ApiRateLimitGraphQlResolver`, with the daily limiter of the
+//! sign-up mails on top. A mutation that is in neither
 //! table has no limiter of its own and is counted only by the global one.
 
 mod document;
 mod parameters;
 
+use super::catalogue::SIGNUP_MAIL_IP;
 use super::request::{Callers, PendingSessions, RequestFacts};
 use super::target::Target;
 use super::text::percent_decode;
@@ -49,6 +51,9 @@ pub const THROTTLED_MUTATIONS: [&str; 27] = [
     "disableTwoFactorUser",
     "regenerateRecoveryCodesUser",
 ];
+
+/// The mutations that order a confirmation mail without a proof of who asks, besides the resend.
+const SIGNUP_MAIL: [&str; 2] = ["createUser", "passkeySignUpCompleteUser"];
 
 /// The mutation, and the limiter that counts it per client address.
 fn ip_limiter(mutation: &str) -> Option<&'static str> {
@@ -150,12 +155,17 @@ fn resend(facts: &RequestFacts<'_>, invocation: &Invocation) -> Vec<Target> {
     if !last.is_empty() {
         targets.push(Target::user_path("resend_confirmation_target", last));
     }
+    targets.push(Target::ip(SIGNUP_MAIL_IP, facts.client_ip));
     targets
 }
 
 fn account(facts: &RequestFacts<'_>, callers: &Callers, field: &str) -> Vec<Target> {
     if let Some(limiter) = ip_limiter(field) {
-        return vec![Target::ip(limiter, facts.client_ip)];
+        let mut targets = vec![Target::ip(limiter, facts.client_ip)];
+        if SIGNUP_MAIL.contains(&field) {
+            targets.push(Target::ip(SIGNUP_MAIL_IP, facts.client_ip));
+        }
+        return targets;
     }
     user_limiter(field)
         .map(|limiter| {

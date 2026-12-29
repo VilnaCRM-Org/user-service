@@ -70,7 +70,9 @@ fn error_of(error: BusError<ResendConfirmationError>, iri: &str) -> async_graphq
         }
         other @ (BusError::NotRegistered { .. }
         | BusError::Handler(
-            ResendConfirmationError::Forbidden | ResendConfirmationError::Store(_),
+            ResendConfirmationError::Forbidden
+            | ResendConfirmationError::MailLimit(_)
+            | ResendConfirmationError::Store(_),
         )) => problem_to_error(of_resend(other)),
     }
 }

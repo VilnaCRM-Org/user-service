@@ -1,6 +1,6 @@
 use shared_infrastructure::persistence::MIGRATOR;
 use sqlx::PgPool;
-use user_domain::confirmation::{Registration, RegistrationStore as _};
+use user_domain::confirmation::{MailedWriteError, Registration, RegistrationStore as _};
 use user_domain::user::{UserRepository as _, UserRepositoryError};
 use user_infrastructure::persistence::PgUserRepository;
 
@@ -44,7 +44,7 @@ async fn a_failure_at_the_fifth_insert_writes_no_row(pool: PgPool) {
 
     let result = store(&pool).register_all(&batch).await;
 
-    assert_eq!(result, Err(UserRepositoryError::Unavailable));
+    assert_eq!(result, Err(UserRepositoryError::Unavailable.into()));
     assert_eq!(counts(&pool).await, [0, 0, 0, 0]);
 }
 
@@ -60,7 +60,9 @@ async fn an_address_that_an_account_owns_refuses_the_whole_batch(pool: PgPool) {
 
     assert!(matches!(
         result,
-        Err(UserRepositoryError::DuplicateEmail { .. })
+        Err(MailedWriteError::Store(
+            UserRepositoryError::DuplicateEmail { .. }
+        ))
     ));
     assert_eq!(counts(&pool).await, [1, 1, 1, 1]);
 }
@@ -86,7 +88,8 @@ async fn an_address_that_an_account_owns_is_named_in_the_refusal(pool: PgPool) {
         result,
         Err(UserRepositoryError::DuplicateEmail {
             email: "USER9@example.com".to_owned()
-        })
+        }
+        .into())
     );
 }
 
@@ -102,7 +105,8 @@ async fn an_address_that_two_registrations_of_the_batch_share_names_the_later_on
         result,
         Err(UserRepositoryError::DuplicateEmail {
             email: "USER2@example.com".to_owned()
-        })
+        }
+        .into())
     );
     assert_eq!(counts(&pool).await, [0, 0, 0, 0]);
 }
@@ -170,7 +174,7 @@ async fn a_database_that_cannot_begin_a_transaction_reports_unavailable(pool: Pg
 
     let result = store.register_all(&batch).await;
 
-    assert_eq!(result, Err(UserRepositoryError::Unavailable));
+    assert_eq!(result, Err(UserRepositoryError::Unavailable.into()));
 }
 
 #[sqlx::test(migrator = "MIGRATOR")]
@@ -180,7 +184,7 @@ async fn a_batch_whose_events_cannot_be_appended_writes_no_row(pool: PgPool) {
 
     let result = store(&pool).register_all(&batch).await;
 
-    assert_eq!(result, Err(UserRepositoryError::Unavailable));
+    assert_eq!(result, Err(UserRepositoryError::Unavailable.into()));
     assert_eq!(count(&pool, "users").await, 0);
     assert_eq!(count(&pool, "confirmation_tokens").await, 0);
 }
@@ -192,7 +196,7 @@ async fn a_batch_whose_mails_cannot_be_queued_writes_no_row(pool: PgPool) {
 
     let result = store(&pool).register_all(&batch).await;
 
-    assert_eq!(result, Err(UserRepositoryError::Unavailable));
+    assert_eq!(result, Err(UserRepositoryError::Unavailable.into()));
     assert_eq!(count(&pool, "users").await, 0);
     assert_eq!(count(&pool, "outbox_messages").await, 0);
 }
@@ -214,6 +218,6 @@ async fn a_commit_that_fails_writes_no_row_and_reports_unavailable(pool: PgPool)
 
     let result = store(&pool).register_all(&batch).await;
 
-    assert_eq!(result, Err(UserRepositoryError::Unavailable));
+    assert_eq!(result, Err(UserRepositoryError::Unavailable.into()));
     assert_eq!(counts(&pool).await, [0, 0, 0, 0]);
 }
