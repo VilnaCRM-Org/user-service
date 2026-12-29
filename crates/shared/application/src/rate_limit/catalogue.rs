@@ -1,5 +1,5 @@
-//! The 29 limiters of the PHP service and the daily limiter of the sign-up mails of a client: their
-//! names and the prefixes of their variables.
+//! The 29 limiters of the PHP service and the daily limiters of the sign-up mails of a client and of
+//! the address changes of an account: their names and the prefixes of their variables.
 //!
 //! `<prefix>_RATE_LIMIT_MAX_REQUESTS` is the capacity and the refill per interval, and
 //! `<prefix>_RATE_LIMIT_INTERVAL` the interval. `refresh_token` has no variables of its own: like

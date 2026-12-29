@@ -354,8 +354,9 @@ impl UpdateUserHandler {
     }
 
     /// Takes an address change from the limits of the account and of the client. It comes after the
-    /// password, so that a stranger with a stolen token uses nothing up, and before the second
-    /// factor, so that a refusal spends no code.
+    /// password and after the check that a code was sent, so that a request that lacks its proof
+    /// uses nothing up, and before the code is checked, so that a refusal spends no code. A wrong
+    /// code does use up a change.
     async fn admit_address_change(
         &self,
         command: &UpdateUser,
@@ -364,6 +365,7 @@ impl UpdateUserHandler {
         if !user.is_email_change(&command.email) {
             return Ok(());
         }
+        StepUp::assert_code_sent(user, command.two_factor_code.as_deref())?;
         self.ports
             .email_changes
             .admit(&user.id().to_string(), &command.client_address)

@@ -196,7 +196,8 @@ fn with_defaults(
     variables
 }
 
-/// The root fields, fragments followed once, the first of each response key kept.
+/// The root mutations, fragments followed once, the first of each response key kept: the schema
+/// refuses a document in which a mutation shares its key. `__typename` is no mutation and never hides one.
 fn root_fields<'d>(
     document: &'d ExecutableDocument,
     operation: &'d OperationDefinition,
@@ -212,6 +213,7 @@ fn root_fields<'d>(
     let mut seen = HashSet::new();
     fields
         .into_iter()
+        .filter(|field| field.name.node.as_str() != "__typename")
         .filter(|field| seen.insert(response_key(field)))
         .collect()
 }

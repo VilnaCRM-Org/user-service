@@ -2070,7 +2070,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/Problem'
         '503':
-          description: The lockout cannot be checked
+          description: The lockout or the limits of the address changes cannot be checked; Retry-After tells how long to wait
           content:
             application/problem+json:
               schema:
@@ -2240,7 +2240,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/Problem'
         '503':
-          description: The lockout cannot be checked
+          description: The lockout or the limits of the address changes cannot be checked; Retry-After tells how long to wait
           content:
             application/problem+json:
               schema:

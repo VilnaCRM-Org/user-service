@@ -116,7 +116,7 @@ impl UserPutDto {
         (status = 403, description = "Access denied", body = Problem, content_type = "application/problem+json"),
         (status = 406, description = "Not acceptable", body = Problem, content_type = "application/problem+json"),
         (status = 415, description = "Unsupported media type", body = Problem, content_type = "application/problem+json"),
-        (status = 503, description = "The lockout cannot be checked", body = Problem, content_type = "application/problem+json"),
+        (status = 503, description = "The lockout or the limits of the address changes cannot be checked; Retry-After tells how long to wait", body = Problem, content_type = "application/problem+json"),
         (status = 500, description = "Internal server error", body = Problem, content_type = "application/problem+json"),
     ),
 )]

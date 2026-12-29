@@ -41,7 +41,7 @@ fn a_used_up_limit_has_a_stable_code_and_may_be_tried_again_later(
     assert_eq!(reached.translation_template(), template);
     assert_eq!(
         MailedWriteError::from(reached).to_string(),
-        "the confirmation mails of the day are used up"
+        "a daily limit of the confirmation mails is used up"
     );
     assert_eq!(
         MailedWriteError::from(reached).class(),

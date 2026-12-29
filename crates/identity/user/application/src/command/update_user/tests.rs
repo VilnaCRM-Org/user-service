@@ -1168,3 +1168,52 @@ async fn an_address_change_that_cannot_be_counted_is_not_let_through() {
     );
     assert!(rig.store.is_empty());
 }
+
+/// An owner whose second factor is on.
+fn two_factor_setup() -> Setup {
+    Setup {
+        users: InMemoryUsers::new().with(UserRecord {
+            two_factor_enabled: true,
+            two_factor_secret: Some(ENCRYPTED.to_owned()),
+            ..owner_record()
+        }),
+        ..setup()
+    }
+}
+
+#[tokio::test]
+async fn an_address_change_without_the_second_factor_uses_nothing_up() {
+    let rig = two_factor_setup().rig();
+
+    let error = rig.handler.handle(address_change()).await.unwrap_err();
+
+    assert!(matches!(
+        error,
+        UpdateUserError::StepUp(StepUpError::CodeRequired)
+    ));
+    assert!(rig.limiter.asked.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn an_address_change_over_the_limit_does_not_look_at_the_code() {
+    let mut setup = two_factor_setup();
+    setup.limiter.refusal = Some(
+        SignupMailLimitReached {
+            scope: MailLimitScope::Client,
+            retry_after: Duration::from_hours(1),
+        }
+        .into(),
+    );
+    let rig = setup.rig();
+
+    let error = rig
+        .handler
+        .handle(UpdateUser {
+            two_factor_code: Some("no-code-at-all".to_owned()),
+            ..address_change()
+        })
+        .await
+        .unwrap_err();
+
+    assert!(matches!(error, UpdateUserError::MailLimit(_)));
+}

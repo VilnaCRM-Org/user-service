@@ -1,8 +1,8 @@
 //! The limits of the requested address changes, over the token buckets of the rate limiters.
 //!
 //! The middleware cannot tell an address change from another update without reading its body, so the
-//! handler of the update takes these tokens: one of the account, and one of the bucket that the
-//! sign-ups of the same client use.
+//! handler of the update takes these tokens: one of the bucket that the sign-ups of the same client
+//! use, and then one of the account, which a busy network must not use up.
 
 use std::sync::Arc;
 
@@ -48,8 +48,8 @@ impl EmailChangeLimiter for BucketEmailChangeLimiter {
             return Ok(());
         };
         let targets = [
-            Target::user(EMAIL_CHANGE_USER, user_id),
             Target::ip(SIGNUP_MAIL_IP, client_address),
+            Target::user(EMAIL_CHANGE_USER, user_id),
         ];
         match limiter.consume_all(&targets).await {
             Verdict::Allowed => Ok(()),

@@ -75,6 +75,15 @@ fn fragments_and_inline_fragments_are_followed_once_and_a_response_key_counts_on
     assert_eq!(fields(&found), ["signInUser", "updateUser", "signOutUser"]);
 }
 
+#[rstest]
+#[case("mutation { a: __typename ... on Mutation { a: createUser(input: {}) { id } } }")]
+#[case(
+    "mutation { a: __typename ...F } fragment F on Mutation { a: createUser(input: {}) { id } }"
+)]
+fn the_name_of_the_type_never_hides_a_mutation(#[case] query: &str) {
+    assert_eq!(fields(&invocations(query, None, &none())), ["createUser"]);
+}
+
 #[test]
 fn an_unknown_fragment_is_ignored() {
     let found = invocations(

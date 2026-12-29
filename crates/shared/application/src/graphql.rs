@@ -16,4 +16,6 @@ pub use error::problem_to_error;
 pub use finalize::{Finalize, MAX_COMPLEXITY, MAX_DEPTH};
 pub use introspection::ForbidIntrospection;
 pub use iterable::Iterable;
-pub use mutation_limit::{MutationLimit, REPEATED_MUTATION, TOO_MANY_MUTATIONS};
+pub use mutation_limit::{
+    MutationLimit, REPEATED_MUTATION, TOO_MANY_MUTATIONS, TOO_MANY_SELECTIONS,
+};

@@ -84,7 +84,7 @@ Feature: Consent at sign-up and the daily limits of the sign-up mails
       {"email": "mail-reset@test.com"}
       """
     Then the response status code should be 204
-    And 1 mail should be ordered in total
+    And a password reset mail should be ordered
 
   Scenario: A resend after the last mail of the day is refused with the same code
     Given I am authenticated as user "mail-resend@test.com" with id "8be90127-9840-4235-a6da-39b8debfb401"

@@ -25,7 +25,7 @@ pub enum MailLimitScope {
 
 /// The confirmation mails of the day are used up: nothing was stored and no mail will be sent.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
-#[error("the confirmation mails of the day are used up")]
+#[error("a daily limit of the confirmation mails is used up")]
 pub struct SignupMailLimitReached {
     /// The limit that is used up.
     pub scope: MailLimitScope,

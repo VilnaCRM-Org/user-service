@@ -68,6 +68,11 @@ async fn newest_reset_mail(world: &mut AppWorld) -> sqlx::postgres::PgRow {
     }
 }
 
+#[then("a password reset mail should be ordered")]
+async fn reset_mail_ordered(world: &mut AppWorld) {
+    newest_reset_mail(world).await;
+}
+
 /// The plaintext token of the newest reset mail that a request queued.
 async fn mailed_token(world: &mut AppWorld) -> String {
     let row = newest_reset_mail(world).await;

@@ -138,6 +138,18 @@ impl StepUp {
         }
     }
 
+    /// Whether an account with two-factor authentication on sent a code at all; nothing is spent.
+    ///
+    /// # Errors
+    ///
+    /// [`StepUpError::CodeRequired`] for a missing or empty code.
+    pub fn assert_code_sent(user: &User, code: Option<&str>) -> Result<(), StepUpError> {
+        if user.is_two_factor_enabled() && code.is_none_or(str::is_empty) {
+            return Err(StepUpError::CodeRequired);
+        }
+        Ok(())
+    }
+
     /// An account with two-factor authentication on must send a code, which is checked and spent.
     ///
     /// # Errors

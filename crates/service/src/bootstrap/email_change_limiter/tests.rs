@@ -98,6 +98,10 @@ async fn a_client_has_twenty_changes_a_day_with_all_its_accounts() {
     let refusal = limiter.admit("one-more", CLIENT).await.unwrap_err();
 
     assert_eq!(scope(refusal), Some(MailLimitScope::Client));
+    // The refusals took nothing from the account: another network still has its three changes.
+    for _ in 0..3 {
+        assert_eq!(limiter.admit("one-more", "198.51.100.1").await, Ok(()));
+    }
 }
 
 #[tokio::test]
