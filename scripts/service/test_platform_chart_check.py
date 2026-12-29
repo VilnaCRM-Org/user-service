@@ -88,6 +88,11 @@ class PlatformChartCheck(unittest.TestCase):
     def test_an_unknown_egress_class_is_refused(self):
         self.assert_refused(run(workload(labels={"vilna.io/egress-kafak": "true"})), "kafak")
 
+    def test_the_class_of_the_gateway_check_exists_in_test_only(self):
+        labels = {"vilna.io/egress-gateway-check": "true"}
+        self.assertEqual(run(workload(labels=labels)).returncode, 0)
+        self.assert_refused(run(workload(priority="vilna-prod", labels=labels), env="prod"), "gateway-check")
+
     def test_an_empty_render_is_a_usage_error(self):
         self.assertEqual(run().returncode, 2)
 

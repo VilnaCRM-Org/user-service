@@ -117,9 +117,18 @@ validate_schemas() {
   return "${result}"
 }
 
+# The namespace of a values file. The one of TEST ends in -test, which its gateway check requires.
+namespace_of() {
+  if [[ "$(basename "$1")" == values-test.yaml ]]; then
+    echo user-service-test
+  else
+    echo default
+  fi
+}
+
 for values in "${values_files[@]}"; do
   echo "helm-test: helm lint --strict with ${values}"
-  "${helm[@]}" lint "${chart}" --strict --values "${values}" || status=1
+  "${helm[@]}" lint "${chart}" --strict --namespace "$(namespace_of "${values}")" --values "${values}" || status=1
 done
 
 echo "helm-test: a render without values fails"
@@ -140,7 +149,7 @@ forbidden='^kind: (StatefulSet|PersistentVolumeClaim|Cluster)$|^  volumeClaimTem
 for values in "${values_files[@]}"; do
   echo "helm-test: render and kubeconform with ${values}"
   rendered="${work_dir}/$(basename "${values}")"
-  if ! "${helm[@]}" template release "${chart}" --namespace default --values "${values}" > "${rendered}"; then
+  if ! "${helm[@]}" template release "${chart}" --namespace "$(namespace_of "${values}")" --values "${values}" > "${rendered}"; then
     fail "helm template failed with ${values}"
     continue
   fi
@@ -153,7 +162,7 @@ done
 echo "helm-test: every release names its hook Jobs anew, and the same release does not"
 # The names of the hook Jobs in the TEST render of a chart directory; more arguments go to helm.
 hook_jobs() {
-  "${helm[@]}" template release "$1" --values "${chart}/values-test.yaml" "${@:2}" | sed -n '/^kind: Job$/,/^spec:$/s/^  name: //p' | sort
+  "${helm[@]}" template release "$1" --namespace user-service-test --values "${chart}/values-test.yaml" "${@:2}" | sed -n '/^kind: Job$/,/^spec:$/s/^  name: //p' | tr -d '"' | sort
 }
 # expect_renamed <what changed> <names before> <names after>
 expect_renamed() {
@@ -162,15 +171,15 @@ expect_renamed() {
   fi
 }
 jobs="$(hook_jobs "${chart}")"
-if [[ "$(sed -E 's/^release-user-service-(.*)-[0-9a-f]{10}$/\1/' <<< "${jobs}" | sort | xargs)" != "gate-client gate-k6-smoke gate-schemathesis gate-smoke migrate" ]]; then
-  fail "expected the Jobs migrate and gate-client and three lanes of the gate, each name with a hash, found: ${jobs}"
+if [[ "$(sed -E 's/^release-user-service-(.*)-[0-9a-f]{10}$/\1/' <<< "${jobs}" | sort | xargs)" != "gate-client gate-k6-smoke gate-schemathesis gate-smoke gateway-check migrate" ]]; then
+  fail "expected the Jobs migrate, gate-client, gateway-check and three lanes of the gate, each name with a hash, found: ${jobs}"
 fi
 if [[ "$(hook_jobs "${chart}")" != "${jobs}" ]]; then
   fail "the same release gives its hook Jobs other names"
 fi
 # The end of a long name is cut. The four Jobs of the gate then have the same beginning, and only the hash tells them apart.
-# Kafka of the platform is off here: its library refuses the long name.
-long_jobs="$(hook_jobs "${chart}" --set vilna-service.kafka.enabled=false --set "fullnameOverride=$(printf 'n%.0s' {1..48})")"
+# Kafka of the platform and the gateway check are off here: the library refuses the long name for both.
+long_jobs="$(hook_jobs "${chart}" --set vilna-service.kafka.enabled=false --set vilna-service.gatewayCheck.enabled=false --set "fullnameOverride=$(printf 'n%.0s' {1..48})")"
 if [[ "$(sort -u <<< "${long_jobs}" | grep -cE '^.{1,52}-[0-9a-f]{10}$')" -ne 5 ]]; then
   fail "expected five different names of at most 63 characters for a long release name, found: ${long_jobs}"
 fi

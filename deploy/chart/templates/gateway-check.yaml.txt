@@ -1,0 +1,7 @@
+{{- if and (not (include "user-service.inKafka" .)) (index .Values "vilna-service").gatewayCheck.enabled }}
+{{- /* The check of the way through the API gateway, in test only (docs/platform.md, "The check through the gateway"). It
+takes the context of the route registration: the same name, priority class and validation as the routes that it asks for. */}}
+{{- $library := dict "root" . "v" (include "user-service.routeContext" . | fromYaml) }}
+{{- include "vilna-service.validate" $library }}
+{{ include "vilna-service.gatewaycheck" $library }}
+{{- end }}

@@ -1,6 +1,6 @@
 # The service on the VilnaCRM platform
 
-What the k3s platform of `VilnaCRM-Org/bootstrap-infrastructure` accepts, how the chart in `deploy/chart/` meets it, and what must exist before the first serve in the test cluster (epic E14, issue 573). The comparison was last made on 2026-12-27 with bootstrap-infrastructure at v0.84.0 (commit `537ec850e54998a12e8a98cfef8a37f98b21268d`) and the library chart `vilna-service` 0.12.0. That commit holds the pull requests [902](https://github.com/VilnaCRM-Org/bootstrap-infrastructure/pull/902) (Kafka, Valkey), [904](https://github.com/VilnaCRM-Org/bootstrap-infrastructure/pull/904) (flags), [905](https://github.com/VilnaCRM-Org/bootstrap-infrastructure/pull/905) (databases), [910](https://github.com/VilnaCRM-Org/bootstrap-infrastructure/pull/910) (tenants of the services) and [926](https://github.com/VilnaCRM-Org/bootstrap-infrastructure/pull/926) (suites after a deploy). Kafka, Valkey, the databases, the flags, Sealed Secrets and the mail catcher are switched off in test and prod.
+What the k3s platform of `VilnaCRM-Org/bootstrap-infrastructure` accepts, how the chart in `deploy/chart/` meets it, and what must exist before the first serve in the test cluster (epic E14, issue 573). The comparison was last made on 2026-12-27 with bootstrap-infrastructure at v0.84.0 (commit `537ec850e54998a12e8a98cfef8a37f98b21268d`) and the library chart `vilna-service` 0.12.0; the chart pins 0.15.0 since 2026-12-29, for the [check through the gateway](#the-check-through-the-gateway). That commit holds the pull requests [902](https://github.com/VilnaCRM-Org/bootstrap-infrastructure/pull/902) (Kafka, Valkey), [904](https://github.com/VilnaCRM-Org/bootstrap-infrastructure/pull/904) (flags), [905](https://github.com/VilnaCRM-Org/bootstrap-infrastructure/pull/905) (databases), [910](https://github.com/VilnaCRM-Org/bootstrap-infrastructure/pull/910) (tenants of the services) and [926](https://github.com/VilnaCRM-Org/bootstrap-infrastructure/pull/926) (suites after a deploy). Kafka, Valkey, the databases, the flags, Sealed Secrets and the mail catcher are switched off in test and prod.
 
 ## Contents
 
@@ -164,6 +164,10 @@ The routes can be stored although the Job failed. The client stores them first a
 
 **Back to a version without this step.** Such a version registers nothing, so the routes stay in the gateway and point to the running service. When the gateway goes back too, keep this order: first release the older user-service, then an administrator deletes the routes of user-service, then the gateway goes back. In the other order the older list of the gateway refuses the registration, and every release of user-service is aborted.
 
+### The check through the gateway
+
+In test only, a PostSync Job (`vilna-service.gatewayCheck`, library chart 0.15.0) signs up, signs in and asks for accounts through the API gateway after the gate lanes. A failed Job fails the sync, so the release cannot go to prod. The steps, the accounts that can stay behind and the way to switch it off are in [gateway-check.md](https://github.com/VilnaCRM-Org/bootstrap-infrastructure/blob/main/docs/gateway-check.md) of the platform. `values-prod.yaml` does not set it, and the library refuses it outside a `-test` namespace. The tenancy of the platform must list the egress classes `gateway-check` and `mail` for the service before the first release with it.
+
 ### Observability
 
 The alerts below need metrics of kube-state-metrics with the plain labels `namespace` and `pod`. The platform copies all of them for each namespace that `workloads` names (item 8 of [the list](#what-the-platform-still-has-to-add)). Until then these alerts never fire:
@@ -191,6 +195,7 @@ Each class of the network policies is proven by a request that cannot succeed wi
 | `mail` | the gate Job `smoke` waits for the confirmation mail, which the mail relay hands to the catcher |
 | `external` | none while `AVATAR_STORAGE_DRIVER` is `local` in test: the picture stays in the pod. With `s3`, the gate Job `smoke` uploads a picture to the object storage and deletes it |
 | `flags` | none: the service sends no request to the relay today. The class is allowed for the day it reads its first flag |
+| `gateway-check` (test only) | the [check through the gateway](#the-check-through-the-gateway) fails at its first step without it; it also uses `mail` |
 
 ## What the platform still has to add
 
