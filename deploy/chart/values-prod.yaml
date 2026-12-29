@@ -67,6 +67,9 @@ config:
   # One budget for the three connections that a Sentinel URL opens, and for a second attempt after one that timed out
   # (the client library gives the first two 1 s of its own): docs/operations.md, "Name lookups".
   VALKEY_CONNECT_TIMEOUT: 1500ms
+  # The servers of the cluster freeze for short moments; a freeze of Valkey below this limit fails no call. The sums of
+  # /api/health leave no room for 500ms: docs/operations.md, "Name lookups and the Valkey connection budget".
+  VALKEY_COMMAND_TIMEOUT: 400ms
   # A planned rotation of the key pair of the tokens, 2026-12-28 (docs/secrets.md, "Key change detection"). Take this line
   # out with the first change after a release with the new key has fully reached prod: while it is here, the key is not
   # protected.

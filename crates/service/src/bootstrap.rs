@@ -31,7 +31,9 @@ use shared_infrastructure::id::UuidV7Generator;
 use shared_infrastructure::mail::{MailOutbox, PayloadCipher};
 use shared_infrastructure::persistence::connect_lazy;
 use shared_infrastructure::telemetry::{PrometheusMetrics, TracingAuditLog};
-use shared_infrastructure::valkey::{InvalidValkeyUrl, ValkeySettings, ValkeyStore};
+use shared_infrastructure::valkey::{
+    InvalidValkeyUrl, ValkeySettings, ValkeyStore, declare_metrics,
+};
 use sqlx::PgPool;
 
 use user_application::command::confirm_password_reset::{
@@ -229,8 +231,13 @@ pub fn argon2_hasher(config: &Config) -> Argon2PasswordHasher {
     }
 }
 
-/// The Valkey client of `url` with the timeouts of the configuration.
-fn valkey_store(config: &Config, url: String) -> Result<ValkeyStore, BootstrapError> {
+/// The Valkey client of `url` with the timeouts of the configuration, which records its calls in
+/// `metrics`.
+fn valkey_store(
+    config: &Config,
+    url: String,
+    metrics: &Arc<PrometheusMetrics>,
+) -> Result<ValkeyStore, BootstrapError> {
     let ca_pem = config
         .valkey
         .ca_pem()
@@ -241,7 +248,17 @@ fn valkey_store(config: &Config, url: String) -> Result<ValkeyStore, BootstrapEr
         command_timeout: config.valkey.command_timeout,
         retry_after: VALKEY_RETRY_AFTER,
         ca_pem,
-    })?)
+    })?
+    .with_metrics(Arc::<PrometheusMetrics>::clone(metrics)))
+}
+
+/// The Valkey client of the lockout counters.
+fn lockout_store(
+    config: &Config,
+    metrics: &Arc<PrometheusMetrics>,
+) -> Result<Arc<dyn KeyValueStore>, BootstrapError> {
+    let url = config.valkey.lockout_url().to_owned();
+    Ok(Arc::new(valkey_store(config, url, metrics)?))
 }
 
 impl Adapters {
@@ -258,17 +275,16 @@ impl Adapters {
     /// dependency are unusable.
     pub fn connect(config: &Config) -> Result<Self, BootstrapError> {
         let pool = connect_lazy(&config.database)?;
-        let valkey = Arc::new(valkey_store(config, config.valkey.url.clone())?);
+        let metrics = Arc::new(PrometheusMetrics::new());
+        declare_metrics(&metrics);
+        let valkey = Arc::new(valkey_store(config, config.valkey.url.clone(), &metrics)?);
         let users = CachedUserRepository::new(
             Arc::new(PgUserRepository::new(pool.clone())),
             Arc::<ValkeyStore>::clone(&valkey),
         );
         let account_remover = PgAccountRemover::new(pool.clone(), users.clone());
         let kv = Arc::<ValkeyStore>::clone(&valkey);
-        let lockout_store: Arc<dyn KeyValueStore> = Arc::new(valkey_store(
-            config,
-            config.valkey.lockout_url().to_owned(),
-        )?);
+        let lockout_store = lockout_store(config, &metrics)?;
         let sign_in = SignInPorts::new(pool.clone(), Arc::clone(&lockout_store), config);
         let two_factor = TwoFactorPorts::new(pool.clone(), users.clone(), lockout_store, config)?;
         let social = SocialPorts::new(pool.clone(), Arc::<ValkeyStore>::clone(&valkey), config)?;
@@ -288,7 +304,7 @@ impl Adapters {
             event_bus: event_bus(),
             clock,
             uuid_generator,
-            metrics: Arc::new(PrometheusMetrics::new()),
+            metrics,
             audit: Arc::new(TracingAuditLog::new(config.app.secret.expose())),
             access_tokens,
             verifier,
