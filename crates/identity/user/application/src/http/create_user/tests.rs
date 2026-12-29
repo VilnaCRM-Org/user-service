@@ -10,7 +10,7 @@ use tower::ServiceExt as _;
 use super::router;
 use crate::command::create_user::CreateUserError;
 use crate::registration_testing::{Buses, RegistrationState};
-use user_domain::confirmation::SignupMailLimitReached;
+use user_domain::confirmation::{MailLimitScope, SignupMailLimitReached};
 use user_domain::user::UserRepositoryError;
 
 fn app(buses: &Arc<Buses>) -> Router {
@@ -223,6 +223,7 @@ async fn an_unknown_privacy_version_answers_422_with_its_code() {
 #[tokio::test]
 async fn a_used_up_day_answers_429_with_its_code() {
     let buses = Buses::refusing(CreateUserError::MailLimit(SignupMailLimitReached {
+        scope: MailLimitScope::Everyone,
         retry_after: std::time::Duration::from_mins(1),
     }));
 

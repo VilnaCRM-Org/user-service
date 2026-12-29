@@ -37,6 +37,7 @@ use shared_domain::{
     CommandHandler, Counter, DomainEvent, Metrics, Uuid, UuidGenerator,
 };
 use user_domain::access_token::Principal;
+use user_domain::confirmation::SignupMailLimitReached;
 use user_domain::credential::{HashingFailed, PasswordHasher, TokenGenerator, TokenHash};
 use user_domain::email_change::{
     EmailChangeIssue, EmailChangeRequest, EmailChangeWrite, RequestedChange, TOKEN_BYTES,
@@ -137,6 +138,9 @@ pub enum UpdateUserError {
     /// The user store could not answer.
     #[error("the user store is unavailable")]
     Users(#[source] UserRepositoryError),
+    /// The confirmation mails of the day are used up, so the address was not changed.
+    #[error(transparent)]
+    MailLimit(#[from] SignupMailLimitReached),
     /// The update could not be stored.
     #[error("the update could not be stored")]
     Store(#[source] ProfileError),
@@ -159,6 +163,7 @@ impl UpdateUserError {
             | Self::Unavailable { .. }
             | Self::Hashing(..)
             | Self::Users(..)
+            | Self::MailLimit(..)
             | Self::Store(..) => None,
         }
     }
@@ -435,6 +440,7 @@ const fn not_stored(error: ProfileError) -> UpdateUserError {
         ProfileError::CredentialsChanged => {
             UpdateUserError::StepUp(StepUpError::ReauthenticationRequired)
         }
+        ProfileError::MailLimit(reached) => UpdateUserError::MailLimit(reached),
         other @ (ProfileError::Events(_) | ProfileError::Unavailable) => {
             UpdateUserError::Store(other)
         }

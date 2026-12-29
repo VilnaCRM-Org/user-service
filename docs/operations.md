@@ -397,6 +397,7 @@ Nothing in PostgreSQL deletes a row by itself. The `reap` subcommand does it: th
 | `mail_deliveries` | status `sent`, `skipped` or `failed` and `settled_at` plus 30 days | fixed (`SETTLED_RETENTION`); a `pending` mail is never reaped |
 | `outbox_messages` | `published_at` plus the retention | `OUTBOX_PUBLISHED_RETENTION_DAYS`, default 14, range 1 to 365; an unpublished row is never reaped |
 | `processed_messages` | `expires_at` has passed | `PROCESSED_MESSAGE_TTL_SECONDS`, default 604800 (7 days), range 1 to 31536000, read by `consume`, which stamps the row |
+| `signup_mail_recipients` | `expires_at` has passed | none: the end of the day in UTC that the row counts |
 | `oauth2_access_tokens`, `oauth2_refresh_tokens`, `oauth2_authorization_codes` | `expiry` has passed | none after expiry |
 | `users` (unconfirmed) | unconfirmed for `UNCONFIRMED_ACCOUNT_TTL` | default 2592000 (30 days), range 86400 to 31536000; removed through the account removal, at most 10,000 accounts per run |
 
@@ -418,6 +419,7 @@ Migration `20271221000100_tune_churn_table_storage` sets them (a transaction, `S
 | `password_reset_tokens` | default | 0.02 | 10000 | `autovacuum_vacuum_insert_scale_factor` 0.05 |
 | `outbox_messages` | default | 0.02 | 5000 | `autovacuum_vacuum_insert_scale_factor` 0.02 |
 | `processed_messages` | default | 0.02 | 5000 | |
+| `signup_mail_recipients` | `expires_at` has passed | none: the end of the day in UTC that the row counts |
 | `oauth2_access_tokens`, `oauth2_refresh_tokens`, `oauth2_authorization_codes` | default | 0.02 | 5000 | |
 
 A `fillfactor` of 85 leaves room on a page for the new version of an updated row, so an update that touches no indexed column is a HOT update (no new index entries, and the dead version is pruned in the page). Measured on PostgreSQL 19.0: mail claim and renew 0% to 87% HOT, refresh-token rotation 0% to 78%. It applies to pages filled after the change; existing pages keep their layout until the table is rewritten. These are table storage parameters, not session state, so they are safe behind the pooler. The cluster-wide defaults in [Server parameters](#server-parameters-cloudnativepg-postgresqlparameters) stay as the floor for every other table.
@@ -557,18 +559,21 @@ The service has no export of the data of a person. When a person asks for theirs
 psql "$DATABASE_URL" -c "select id, email, initials, confirmed, created_at, privacy_version, privacy_accepted_at from users where id = '<user id>'"
 ```
 
-**The daily limits of the sign-up mails.** The plan of the mail relay sends 300 mails a day for everything ([platform.md](platform.md)), so two limits keep mails for password resets and security notices. Both answer `429` with a `Retry-After`; GraphQL answers the first one as an error of the mutation (HTTP 200) and the second one as the same problem document as REST.
+**The daily limits of the sign-up mails.** The plan of the mail relay sends 300 mails a day for everything ([platform.md](platform.md)), so three limits keep mails for password resets and security notices. REST answers `429` with a `Retry-After` for each. GraphQL answers the limits for all clients and for one recipient as an error of the mutation (HTTP 200, `extensions.code`, no wait), and the limit for one client as the same problem document as REST.
 
 | Limit | Default | Code | Where it is counted |
 | --- | --- | --- | --- |
 | All clients, per day in UTC | `SIGNUP_MAIL_DAILY_LIMIT` = 200 | `SIGNUP_DAILY_LIMIT_REACHED` | table `signup_mail_days` (one row a day, a date and a number), in the transaction that orders the mail: a sign-up that fails takes no mail, and parallel ones never pass the limit |
+| One recipient, per day in UTC | `SIGNUP_MAIL_RECIPIENT_DAILY_LIMIT` = 5 | `SIGNUP_RECIPIENT_LIMIT_REACHED` | table `signup_mail_recipients`, in the same transaction. The row holds an HMAC of the day and the address (trimmed, in lower case) under `MAIL_PAYLOAD_ENCRYPTION_KEY`, never the address, and the reaper removes it after the day. It outlives a deletion of the account, so that a new sign-up does not start at zero |
 | One client address (an IPv6 `/64`) | `SIGNUP_MAIL_IP_RATE_LIMIT_MAX_REQUESTS` = 20 in `SIGNUP_MAIL_IP_RATE_LIMIT_INTERVAL` = 1 day | `SIGNUP_CLIENT_LIMIT_REACHED` | a token bucket in Valkey under a hashed key. It counts requests, refused input included, and refills evenly, so a client that starts with a full bucket gets up to about 40 in its first 24 hours |
 
-A sign-up, each account of a batch, a sign-up with a passkey and a resend of the confirmation order one mail each. A batch needs a service token and is counted by the first limit only; one that does not fit into the day is refused as a whole. Change notices, password resets and security notices are never counted or stopped.
+A sign-up, each account of a batch, a sign-up with a passkey and a resend of the confirmation order one mail each. A requested address change orders two, one to the new address, which the caller chooses, and one to the old address; without the limits one account could use up the plan with them in 15 minutes. A batch needs a service token and is not counted by the limit for one client; one that does not fit into the day is refused as a whole. Password resets and the notices of a completed change are never counted or stopped.
 
-Each environment counts on its own. An environment that shares a mail plan with another one needs a smaller limit.
+The limits do not know that two spellings reach one mailbox (`ann+1@…`, dots in a Gmail address): each counts as its own recipient. Password resets have limits of their own by the hour (`PASSWORD_RESET_RATE_LIMIT_*` for an address, `PASSWORD_RESET_IP_RATE_LIMIT_*` for a client) and none for the day.
 
-While Valkey does not answer, a sign-up and a resend get `503` with a `Retry-After`, as every limited request does ([Valkey lost](#valkey-lost)). They are refused and not let through, because a client could otherwise use up the day while the cache is away. The limit of all clients does not need Valkey and never opens. The alerts [UserServiceSignupMailsNearLimit](runbooks/UserServiceSignupMailsNearLimit.md) (80 percent) and [UserServiceSignupMailsUsedUp](runbooks/UserServiceSignupMailsUsedUp.md) watch the first limit.
+Each environment counts on its own. An environment that shares a mail plan with another one needs a smaller limit. During the rollout of the first version with the limits, the instances of the old version send mails that nobody counts. A rollback to an older version refuses a REST sign-up that sends `acceptedPrivacyVersion` (an unknown member is a `400`), so let the clients stop sending it first.
+
+While Valkey does not answer, a sign-up and a resend get `503` with a `Retry-After`, as every limited request does ([Valkey lost](#valkey-lost)). They are refused and not let through, because a client could otherwise use up the day while the cache is away. The limits for all clients and for one recipient do not need Valkey and never open. The alerts [UserServiceSignupMailsNearLimit](runbooks/UserServiceSignupMailsNearLimit.md) (80 percent) and [UserServiceSignupMailsUsedUp](runbooks/UserServiceSignupMailsUsedUp.md) watch the limit for all clients.
 
 ## Transport security, Kafka ACLs and the gateway network
 

@@ -224,5 +224,7 @@ The GraphQL arms and the REST routes of the same operation count the same limite
 | --- | --- | --- | --- |
 | Consent of a sign-up | Not recorded; only the form of the website checked its box. | `createUser` takes the optional `acceptedPrivacyVersion` (REST and GraphQL). A version of `PRIVACY_POLICY_VERSIONS` is stored with the time of the service, another one is `422` `PRIVACY_VERSION_UNKNOWN`. A client that sends nothing works as before. | The operator has to show which text a person accepted and when. |
 | Sign-up mails of all clients | No daily limit. | `SIGNUP_MAIL_DAILY_LIMIT` (200) a day in UTC, else `429` `SIGNUP_DAILY_LIMIT_REACHED`. | The mail plan sends 300 mails a day for everything; password resets need some of them. |
+| Sign-up mails to one address | A wait between resends only; a deletion of the account ends it. | `SIGNUP_MAIL_RECIPIENT_DAILY_LIMIT` (5) a day in UTC, else `429` `SIGNUP_RECIPIENT_LIMIT_REACHED`. | Nobody can fill the mailbox of somebody else. |
+| Mails of a requested address change | No daily limit. | They count for the limits for all clients and for one address. | One account could use up the mails of the day in 15 minutes. |
 | Sign-up mails of one client | Limits per minute only, which allow thousands a day. | `SIGNUP_MAIL_IP_RATE_LIMIT_*` (20 a day), else `429` `SIGNUP_CLIENT_LIMIT_REACHED`. | One address could use up the mails of the day in about an hour. |
 | Problem documents | No `code` member. | The two `429` documents carry `code`. | The website has to tell them from the limits per minute. |

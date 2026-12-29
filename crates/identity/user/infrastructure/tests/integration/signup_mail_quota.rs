@@ -5,17 +5,18 @@ use std::time::Duration;
 
 use shared_infrastructure::persistence::MIGRATOR;
 use sqlx::PgPool;
-use test_support::clock::FakeClock;
-use user_domain::confirmation::{MailedWriteError, Registration, RegistrationStore as _};
-use user_infrastructure::persistence::{PgRegistrationStore, SignupMailQuota};
+use user_domain::confirmation::{
+    MailLimitScope, MailedWriteError, Registration, RegistrationStore as _,
+};
+use user_infrastructure::persistence::PgRegistrationStore;
 
-use crate::registrations::{count, registration, store};
+use crate::registrations::{count, limited_store, quota, registration};
 use crate::support::{at, drop_table};
 
 const DAY: u64 = 86_400;
 
 fn limited(pool: &PgPool, limit: u32) -> PgRegistrationStore {
-    store(pool).with_signup_mail_quota(SignupMailQuota::new(limit))
+    limited_store(pool, quota(limit, 0), 0)
 }
 
 fn distinct(number: u128) -> Registration {
@@ -42,6 +43,7 @@ async fn the_mail_after_the_last_of_the_day_is_refused_and_writes_nothing(pool: 
     let MailedWriteError::Limit(reached) = error else {
         panic!("the limit is expected: {error:?}");
     };
+    assert_eq!(reached.scope, MailLimitScope::Everyone);
     assert_eq!(
         reached.retry_after,
         Duration::from_secs(DAY.saturating_sub(seconds_of_day()))
@@ -64,13 +66,7 @@ fn seconds_of_day() -> u64 {
 #[sqlx::test(migrator = "MIGRATOR")]
 async fn the_next_day_starts_at_zero(pool: PgPool) {
     limited(&pool, 1).register(&distinct(1)).await.unwrap();
-    let tomorrow = PgRegistrationStore::new(
-        pool.clone(),
-        crate::registrations::cache(&pool),
-        crate::registrations::mail_outbox(),
-        Arc::new(FakeClock::at(at(DAY))),
-    )
-    .with_signup_mail_quota(SignupMailQuota::new(1));
+    let tomorrow = limited_store(&pool, quota(1, 0), DAY);
 
     tomorrow.register(&distinct(2)).await.unwrap();
 
@@ -144,4 +140,93 @@ async fn a_count_that_cannot_be_read_stops_the_registration(pool: PgPool) {
 
     assert!(matches!(error, MailedWriteError::Store(_)), "{error:?}");
     assert_eq!(count(&pool, "users").await, 0);
+}
+
+/// Another account with the address of `distinct(1)`, as after a deletion: only the mail counts here.
+fn again(number: u128, recipient: &str) -> Registration {
+    let mut one = distinct(number);
+    for mail in &mut one.mails {
+        recipient.clone_into(&mut mail.recipient);
+    }
+    one
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn one_address_gets_no_more_than_its_limit_and_other_addresses_still_do(pool: PgPool) {
+    let store = limited_store(&pool, quota(0, 2), 0);
+    store.register(&again(1, "ann@example.com")).await.unwrap();
+    store.register(&again(2, " ANN@example.com")).await.unwrap();
+
+    let error = store
+        .register(&again(3, "ann@example.com"))
+        .await
+        .unwrap_err();
+
+    let MailedWriteError::Limit(reached) = error else {
+        panic!("the limit is expected: {error:?}");
+    };
+    assert_eq!(reached.scope, MailLimitScope::Recipient);
+    assert_eq!(
+        reached.retry_after,
+        Duration::from_secs(DAY.saturating_sub(seconds_of_day()))
+    );
+    assert_eq!(count(&pool, "users").await, 2);
+    assert_eq!(count(&pool, "mail_deliveries").await, 2);
+    store.register(&again(4, "bob@example.com")).await.unwrap();
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn the_limit_of_an_address_ends_with_the_day(pool: PgPool) {
+    limited_store(&pool, quota(0, 1), 0)
+        .register(&again(1, "ann@example.com"))
+        .await
+        .unwrap();
+
+    limited_store(&pool, quota(0, 1), DAY)
+        .register(&again(2, "ann@example.com"))
+        .await
+        .unwrap();
+
+    assert_eq!(count(&pool, "mail_deliveries").await, 2);
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn a_mail_refused_for_its_address_is_not_taken_from_the_day(pool: PgPool) {
+    let store = limited_store(&pool, quota(9, 1), 0);
+    store.register(&again(1, "ann@example.com")).await.unwrap();
+
+    store
+        .register_all(&[again(2, "bob@example.com"), again(3, "ann@example.com")])
+        .await
+        .unwrap_err();
+
+    assert_eq!(ordered(&pool).await, [1]);
+    let counted: Vec<i32> = sqlx::query_scalar("SELECT ordered FROM signup_mail_recipients")
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+    assert_eq!(counted, [1]);
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn a_batch_with_one_address_too_often_is_refused(pool: PgPool) {
+    let store = limited_store(&pool, quota(0, 1), 0);
+
+    let error = store
+        .register_all(&[again(1, "ann@example.com"), again(2, "ann@example.com")])
+        .await
+        .unwrap_err();
+
+    assert!(matches!(error, MailedWriteError::Limit(_)), "{error:?}");
+    assert_eq!(count(&pool, "users").await, 0);
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn an_address_that_cannot_be_counted_stops_the_registration(pool: PgPool) {
+    let store = limited_store(&pool, quota(0, 5), 0);
+    drop_table(&pool, "signup_mail_recipients").await;
+
+    let error = store.register(&distinct(1)).await.unwrap_err();
+
+    assert!(matches!(error, MailedWriteError::Store(_)), "{error:?}");
 }

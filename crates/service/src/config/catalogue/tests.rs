@@ -164,6 +164,7 @@ const EXPECTED_DEFAULTS: &[(&str, &str)] = &[
     ("SIGNUP_MAIL_DAILY_LIMIT", "200"),
     ("SIGNUP_MAIL_IP_RATE_LIMIT_INTERVAL", "1 day"),
     ("SIGNUP_MAIL_IP_RATE_LIMIT_MAX_REQUESTS", "20"),
+    ("SIGNUP_MAIL_RECIPIENT_DAILY_LIMIT", "5"),
     ("SMTP_ENCRYPTION", "none"),
     ("SMTP_HOST", "mailer"),
     ("SMTP_PASSWORD", ""),

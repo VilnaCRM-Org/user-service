@@ -17,6 +17,7 @@ use utoipa_axum::routes;
 
 use crate::http::caller::Caller;
 use crate::http::get_user::document::{Format, OwnUserOutput};
+use crate::http::two_factor::RetryAfterSeconds;
 use crate::http::update_user::input::{Mode, Sent};
 use crate::http::update_user::{UpdateBuses, apply, parse_body, read_target, validated};
 use crate::problem::update_user::UpdateRejection;
@@ -111,7 +112,7 @@ impl UserPutDto {
         (status = 404, description = "User not found", body = Problem, content_type = "application/problem+json"),
         (status = 422, description = "Validation error", body = ValidationProblem, content_type = "application/problem+json"),
         (status = 423, description = "The account is locked after too many wrong current passwords or wrong second-factor codes; Retry-After tells how long", body = Problem, content_type = "application/problem+json"),
-        (status = 429, description = "Too many requests", body = Problem, content_type = "application/problem+json"),
+        (status = 429, description = "Too many requests: a short limit of the client (no `code`), or a daily limit of the confirmation mails, which `code` names", body = Problem, content_type = "application/problem+json", headers(("Retry-After" = inline(RetryAfterSeconds), description = "The seconds to wait before a retry"))),
         (status = 403, description = "Access denied", body = Problem, content_type = "application/problem+json"),
         (status = 406, description = "Not acceptable", body = Problem, content_type = "application/problem+json"),
         (status = 415, description = "Unsupported media type", body = Problem, content_type = "application/problem+json"),

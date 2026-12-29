@@ -6,11 +6,11 @@ Severity: warning. Alert defined in `deploy/chart/templates/prometheusrule.yaml.
 
 ## Meaning
 
-At least 80 percent of `SIGNUP_MAIL_DAILY_LIMIT` (default 200) is ordered since midnight UTC. A sign-up, each account of a batch, a sign-up with a passkey and a resend of the confirmation order one mail each.
+At least 80 percent of `SIGNUP_MAIL_DAILY_LIMIT` (default 200) is ordered since midnight UTC. A sign-up, each account of a batch, a sign-up with a passkey and a resend of the confirmation order one mail each, a requested address change two.
 
 ## Impact
 
-None yet. At 100 percent nobody can sign up until midnight UTC ([UserServiceSignupMailsUsedUp](UserServiceSignupMailsUsedUp.md)). Password resets and security notices do not count and go on.
+None yet. At 100 percent nobody can sign up with a password or a passkey, or change an address, until midnight UTC ([UserServiceSignupMailsUsedUp](UserServiceSignupMailsUsedUp.md)). Password resets and security notices do not count and go on.
 
 ## Diagnosis
 

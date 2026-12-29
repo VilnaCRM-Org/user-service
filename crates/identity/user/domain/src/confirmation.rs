@@ -14,7 +14,7 @@ use std::time::{Duration, SystemTime};
 
 use shared_domain::Uuid;
 
-pub use mail_limit::{MailedWriteError, SignupMailLimitReached};
+pub use mail_limit::{MailLimitScope, MailedWriteError, SignupMailLimitReached};
 pub use registration::{Registration, RegistrationStore};
 pub use resend::ResendTooSoon;
 pub use store::{ConfirmationStore, Consumption, Replacement};

@@ -1,6 +1,6 @@
 # UserServiceSignupMailsUsedUp
 
-Nobody can sign up until midnight UTC.
+Nobody can sign up with a password or a passkey until midnight UTC.
 
 Severity: critical. Alert defined in `deploy/chart/templates/prometheusrule.yaml.txt`. Metrics: `user_service_signup_mails_today` and `user_service_signup_mail_daily_limit` ([metrics.md](../metrics.md)).
 
@@ -10,7 +10,7 @@ The sign-up mails of the day are used up: `ordered` of today reached `SIGNUP_MAI
 
 ## Impact
 
-A sign-up, a batch, a sign-up with a passkey and a resend of the confirmation answer `429` with the code `SIGNUP_DAILY_LIMIT_REACHED` and a `Retry-After` until midnight UTC, and store nothing. Signing in, password resets and security notices go on.
+A sign-up, a batch, a sign-up with a passkey, a resend of the confirmation and an address change answer `429` with the code `SIGNUP_DAILY_LIMIT_REACHED` and a `Retry-After` until midnight UTC, and store nothing. Signing in (a new account through a social provider included), password resets and security notices go on.
 
 ## Diagnosis
 

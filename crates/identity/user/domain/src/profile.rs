@@ -10,6 +10,7 @@ use std::time::SystemTime;
 use shared_domain::port::outbox::OutboxMessage;
 use shared_domain::{Classified, ErrorClass};
 
+use crate::confirmation::SignupMailLimitReached;
 use crate::email_change::EmailChangeWrite;
 use crate::session::RevokedCount;
 use crate::user::User;
@@ -29,6 +30,9 @@ pub enum ProfileError {
     /// so nothing was stored.
     #[error("the credentials of the account changed during the update")]
     CredentialsChanged,
+    /// The confirmation mails of the day are used up, so the address change was not stored.
+    #[error(transparent)]
+    MailLimit(#[from] SignupMailLimitReached),
     /// The store failed, so nothing was stored.
     #[error("the profile store is unavailable")]
     Unavailable,
@@ -39,7 +43,7 @@ impl Classified for ProfileError {
         match self {
             Self::Events(_) => ErrorClass::Internal,
             Self::CredentialsChanged => ErrorClass::Conflict,
-            Self::Unavailable => ErrorClass::Transient,
+            Self::MailLimit(_) | Self::Unavailable => ErrorClass::Transient,
         }
     }
 }
@@ -81,7 +85,8 @@ pub trait ProfileStore: std::fmt::Debug + Send + Sync {
     /// # Errors
     ///
     /// [`ProfileError::Events`] when `events` fails, [`ProfileError::CredentialsChanged`] when the
-    /// account no longer has the password or the address of `checked` and
+    /// account no longer has the password or the address of `checked`,
+    /// [`ProfileError::MailLimit`] when the mails of an address change are over a daily limit and
     /// [`ProfileError::Unavailable`] when the store fails; nothing is stored then.
     async fn store(
         &self,

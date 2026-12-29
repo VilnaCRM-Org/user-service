@@ -43,6 +43,7 @@ en/messages error.password-reset-token-not-found
 en/messages error.provider-account-already-linked
 en/messages error.provider-already-linked
 en/messages error.signup-daily-limit-reached
+en/messages error.signup-recipient-limit-reached
 en/messages error.social-identity-not-found
 en/messages error.social-identity-unlinked
 en/messages error.token-not-found
@@ -118,6 +119,7 @@ uk/messages error.password-reset-token-not-found
 uk/messages error.provider-account-already-linked
 uk/messages error.provider-already-linked
 uk/messages error.signup-daily-limit-reached
+uk/messages error.signup-recipient-limit-reached
 uk/messages error.social-identity-not-found
 uk/messages error.social-identity-unlinked
 uk/messages error.token-not-found

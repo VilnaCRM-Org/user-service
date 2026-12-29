@@ -76,15 +76,16 @@ pub fn of_read(error: BusError<UserReadError>) -> Problem {
     }
 }
 
-/// The 429 problem of a day whose sign-up mails are used up, with the wait until the next day.
+/// The 429 problem of a day whose confirmation mails are used up, for everyone or for one address,
+/// with the wait until the next day.
 #[must_use]
 pub fn signup_mail_limit(reached: SignupMailLimitReached) -> Problem {
     Problem::translated(
         StatusCode::TOO_MANY_REQUESTS,
-        SignupMailLimitReached::TRANSLATION_TEMPLATE,
+        reached.translation_template(),
         Vec::new(),
     )
-    .with_public_code(SignupMailLimitReached::CODE)
+    .with_public_code(reached.code())
     .with_retry_after(reached.retry_after)
 }
 

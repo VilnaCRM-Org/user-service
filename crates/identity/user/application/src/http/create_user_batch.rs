@@ -20,7 +20,6 @@ use utoipa_axum::routes;
 use crate::command::create_user::CreateUser;
 use crate::command::create_user_batch::{BatchOutcome, CreateUserBatch};
 use crate::http::caller::Caller;
-use crate::http::create_user::UserRegisterDto;
 use crate::http::get_user::document::UserOutput;
 use crate::http::two_factor::RetryAfterSeconds;
 use crate::problem::{access_denied, insufficient_scope_users_create, of_create, of_read};
@@ -47,8 +46,40 @@ pub struct BatchState {
 pub struct UserRegisterBatchDto {
     /// The users to register.
     #[serde(default)]
-    #[schema(required = true, value_type = Vec<UserRegisterDto>, min_items = 1)]
+    #[schema(required = true, value_type = Vec<UserRegisterBatchEntryDto>, min_items = 1)]
     pub users: Vec<Value>,
+}
+
+/// One user of a batch, as the contract documents it; [`input`] reads and checks the entries. A batch
+/// is sent by a service and not by the visitor, so it records no consent.
+#[derive(Debug, ToSchema)]
+#[schema(as = User::UserRegisterBatchEntryDto)]
+pub struct UserRegisterBatchEntryDto {
+    /// The e-mail address of the account.
+    #[schema(
+        required = true,
+        format = "email",
+        max_length = 255,
+        example = "create-user@example.com"
+    )]
+    pub email: String,
+    /// The initials of the owner.
+    #[schema(
+        required = true,
+        max_length = 255,
+        pattern = r"^(?!\d)[^\u0000]*\S[^\u0000]*$",
+        example = "Create User"
+    )]
+    pub initials: String,
+    /// The password of the account.
+    #[schema(
+        required = true,
+        min_length = 8,
+        max_length = 64,
+        pattern = r"^(?=[^\u0000]*[0-9])(?=[^\u0000]*[A-Z])[^\u0000]{8,64}$",
+        example = "CreatePass1!"
+    )]
+    pub password: String,
 }
 
 /// Validates the batch as the PHP validators did and registers it over the buses.
@@ -124,7 +155,7 @@ pub async fn register(state: &BatchState, users: &[Value]) -> Result<Vec<UserOut
         (status = 422, description = "Validation error", body = ValidationProblem, content_type = "application/problem+json"),
         (status = 403, description = "Access denied", body = Problem, content_type = "application/problem+json"),
         (status = 409, description = "Conflict", body = Problem, content_type = "application/problem+json"),
-        (status = 429, description = "Too many requests: the day has fewer sign-up mails left than the batch needs", body = Problem, content_type = "application/problem+json", headers(("Retry-After" = inline(RetryAfterSeconds), description = "The seconds to wait before a retry"))),
+        (status = 429, description = "Too many requests: a short limit of the client (no `code`), or the day has fewer sign-up mails left than the batch needs, for everyone or for one address, which `code` names", body = Problem, content_type = "application/problem+json", headers(("Retry-After" = inline(RetryAfterSeconds), description = "The seconds to wait before a retry"))),
         (status = 500, description = "Internal server error", body = Problem, content_type = "application/problem+json"),
         (status = 503, description = "The hasher is busy, retry after the delay of Retry-After", body = Problem, content_type = "application/problem+json", headers(("Retry-After" = inline(RetryAfterSeconds), description = "The seconds to wait before a retry"))),
     ),

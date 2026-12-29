@@ -10,6 +10,7 @@ use test_support::clock::FakeClock;
 use test_support::id::SequenceUuidGenerator;
 use test_support::users::{InMemoryUsers, record};
 use user_domain::access_token::{Principal, ROLE_USER};
+use user_domain::confirmation::{MailLimitScope, SignupMailLimitReached};
 use user_domain::credential::{HashingFailed, PasswordHasher, TokenGenerator, TokenHash};
 use user_domain::email_change::{EmailChangeIssue, EmailChangeWrite};
 use user_domain::profile::{ProfileChange, ProfileError, ProfileEvents, ProfileStore};
@@ -1057,4 +1058,17 @@ fn a_change_of_the_account_that_overtook_the_update_asks_for_a_new_sign_in() {
         super::not_stored(ProfileError::CredentialsChanged),
         UpdateUserError::StepUp(StepUpError::ReauthenticationRequired)
     ));
+}
+
+#[test]
+fn an_address_change_over_a_mail_limit_keeps_the_refusal() {
+    let reached = SignupMailLimitReached {
+        scope: MailLimitScope::Recipient,
+        retry_after: Duration::from_mins(1),
+    };
+
+    let error = super::not_stored(ProfileError::MailLimit(reached));
+
+    assert!(matches!(error, UpdateUserError::MailLimit(kept) if kept == reached));
+    assert_eq!(error.refusal(), None);
 }

@@ -19,17 +19,22 @@ use user_infrastructure::cache::CachedUserRepository;
 use user_infrastructure::persistence::email_change_requests::replace_on;
 use user_infrastructure::persistence::users::address_taken_on;
 use user_infrastructure::persistence::{
-    CredentialsRevocation, PgProfileStore, PgSessionStore, PgUserRepository,
+    CredentialsRevocation, PgProfileStore, PgSessionStore, PgUserRepository, SignupMailQuota,
 };
 
 use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
 
 use crate::password_reset_confirmation::{confirmation, stack};
 use crate::password_reset_tokens::{issue as reset_issue, owner_email, store as reset_tokens};
+use crate::registrations::quota;
 use crate::sessions::{session, token};
 use crate::support::{RecordingRevoker, at, busy_pool, id, record, valkey_settings};
 
 fn store(pool: &PgPool) -> PgProfileStore {
+    limited_store(pool, quota(0, 0))
+}
+
+fn limited_store(pool: &PgPool, quota: SignupMailQuota) -> PgProfileStore {
     let valkey =
         Arc::new(shared_infrastructure::valkey::ValkeyStore::new(valkey_settings()).unwrap());
     let cache = CachedUserRepository::new(Arc::new(PgUserRepository::new(pool.clone())), valkey);
@@ -38,6 +43,7 @@ fn store(pool: &PgPool) -> PgProfileStore {
         cache,
         mail_outbox(),
         Arc::new(FakeClock::at(at(0))),
+        quota,
     )
 }
 
@@ -884,4 +890,63 @@ async fn a_reset_confirmation_racing_a_password_change_of_the_same_user_never_de
             "round {round}: the update failed (deadlock?): {updated:?}"
         );
     }
+}
+
+/// Asks for the change of the address of the stored account within `quota`.
+async fn change_address(pool: &PgPool, quota: SignupMailQuota) -> Result<(), ProfileError> {
+    let mut user = stored_user_ref(pool).await;
+    user.update("new@example.com", None, None, crate::support::context(1));
+    let issue = issue('a', 'b', "new@example.com");
+    limited_store(pool, quota)
+        .store(
+            &ProfileChange {
+                checked: None,
+                user: &user,
+                revoke_others: None,
+                email_change: EmailChangeWrite::Replace(&issue),
+            },
+            &|_revoked| Ok(vec![message("email.change_requested")]),
+        )
+        .await
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn an_address_change_over_a_mail_limit_stores_nothing(pool: PgPool) {
+    stored_user(&pool).await;
+
+    let error = change_address(&pool, quota(1, 0)).await.unwrap_err();
+
+    assert!(matches!(error, ProfileError::MailLimit(_)), "{error:?}");
+    assert!(request_of(&pool).await.is_none());
+    assert_eq!(
+        count(&pool, "SELECT COUNT(*) FROM mail_deliveries").await,
+        0
+    );
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn both_mails_of_an_address_change_count_for_the_day(pool: PgPool) {
+    stored_user(&pool).await;
+
+    change_address(&pool, quota(2, 1)).await.unwrap();
+
+    assert_eq!(
+        count(&pool, "SELECT SUM(ordered) FROM signup_mail_days").await,
+        2
+    );
+    assert_eq!(
+        count(&pool, "SELECT COUNT(*) FROM signup_mail_recipients").await,
+        2
+    );
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn a_mail_count_that_fails_stores_no_address_change(pool: PgPool) {
+    stored_user(&pool).await;
+    crate::support::drop_table(&pool, "signup_mail_days").await;
+
+    let error = change_address(&pool, quota(2, 0)).await.unwrap_err();
+
+    assert_eq!(error, ProfileError::Unavailable);
+    assert!(request_of(&pool).await.is_none());
 }

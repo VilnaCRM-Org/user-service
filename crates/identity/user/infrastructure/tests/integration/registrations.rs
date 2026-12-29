@@ -19,7 +19,7 @@ use user_domain::user::{
 };
 use user_infrastructure::cache::CachedUserRepository;
 use user_infrastructure::persistence::{
-    PgConfirmationTokens, PgRegistrationStore, PgUserRepository,
+    PgConfirmationTokens, PgRegistrationStore, PgUserRepository, SignupMailLimits, SignupMailQuota,
 };
 
 use crate::support::{at, id, valkey_settings};
@@ -88,12 +88,33 @@ pub(crate) fn mail_outbox() -> MailOutbox {
     )
 }
 
+/// The quota of `everyone` and `recipient` mails a day; 0 is no limit.
+pub(crate) fn quota(everyone: u32, recipient: u32) -> SignupMailQuota {
+    SignupMailQuota::new(
+        SignupMailLimits {
+            everyone,
+            recipient,
+        },
+        "integration-key",
+    )
+}
+
 pub(crate) fn store(pool: &PgPool) -> PgRegistrationStore {
+    limited_store(pool, quota(0, 0), 0)
+}
+
+/// A store within `quota` whose clock stands `seconds` after the start of the tests.
+pub(crate) fn limited_store(
+    pool: &PgPool,
+    quota: SignupMailQuota,
+    seconds: u64,
+) -> PgRegistrationStore {
     PgRegistrationStore::new(
         pool.clone(),
         cache(pool),
         mail_outbox(),
-        Arc::new(FakeClock::at(at(0))),
+        Arc::new(FakeClock::at(at(seconds))),
+        quota,
     )
 }
 

@@ -21,6 +21,7 @@ use user_infrastructure::persistence::{
     SignupMailQuota,
 };
 
+use crate::registrations::quota;
 use crate::support::{at, drop_table, id, valkey_settings};
 
 fn digest(letter: &str) -> String {
@@ -41,11 +42,16 @@ fn mail_outbox() -> MailOutbox {
 }
 
 fn store(pool: &PgPool, seconds: u64) -> PgConfirmationStore {
+    limited_store(pool, seconds, quota(0, 0))
+}
+
+fn limited_store(pool: &PgPool, seconds: u64, quota: SignupMailQuota) -> PgConfirmationStore {
     PgConfirmationStore::new(
         pool.clone(),
         cache(pool),
         mail_outbox(),
         Arc::new(FakeClock::at(at(seconds))),
+        quota,
     )
 }
 
@@ -69,6 +75,7 @@ async fn register(pool: &PgPool, number: u128, email: &str, hash: &str) -> User 
         cache(pool),
         mail_outbox(),
         Arc::new(FakeClock::at(at(0))),
+        quota(0, 0),
     );
     registrations.register(&registration).await.unwrap();
     PgUserRepository::new(pool.clone())
@@ -581,7 +588,7 @@ async fn a_resend_whose_mail_table_fails_is_unavailable(pool: PgPool) {
 #[sqlx::test(migrator = "MIGRATOR")]
 async fn a_resend_over_the_daily_limit_keeps_the_token_and_writes_no_mail(pool: PgPool) {
     register(&pool, 1, "ann@example.com", &digest("a")).await;
-    let store = store(&pool, 60).with_signup_mail_quota(SignupMailQuota::new(1));
+    let store = limited_store(&pool, 60, quota(1, 0));
     let first = store.find_by_hash(&digest("a")).await.unwrap();
     assert!(
         store

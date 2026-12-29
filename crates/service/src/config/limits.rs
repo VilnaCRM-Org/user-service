@@ -15,7 +15,9 @@ group! {
         user_insert_batch_size: u32 = "USER_INSERT_BATCH_SIZE" "user-insert-batch-size", Fallback::Value("5000"), read::int(1..=100_000),
             "Number of users written to the database in one statement of a batch";
         signup_mail_daily_limit: u32 = "SIGNUP_MAIL_DAILY_LIMIT" "signup-mail-daily-limit", Fallback::Value("200"), read::int(0..=1_000_000),
-            "Sign-up mails (confirmation mails and their resends) of all clients that one day in UTC may order; 0 is no limit";
+            "Sign-up mails (confirmation mails, their resends and the mails of address changes) of all clients that one day in UTC may order; 0 is no limit";
+        signup_mail_recipient_daily_limit: u32 = "SIGNUP_MAIL_RECIPIENT_DAILY_LIMIT" "signup-mail-recipient-daily-limit", Fallback::Value("5"), read::int(0..=1_000_000),
+            "Sign-up mails that one day in UTC may order for one address; 0 is no limit";
         graphql_max_root_mutations: u32 = "GRAPHQL_MAX_ROOT_MUTATIONS" "graphql-max-root-mutations", Fallback::Value("10"), read::int(1..=1_000),
             "Mutations (root fields, aliases and fragments counted) that one GraphQL document may ask for";
         http_max_connections: u32 = "HTTP_MAX_CONNECTIONS" "http-max-connections", Fallback::Value("768"), read::int(1..=1_000_000),

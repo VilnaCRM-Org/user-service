@@ -8,7 +8,7 @@ use test_support::id::SequenceUuidGenerator;
 use crate::command::create_user::CreateUserError;
 use crate::graphql::{UsersMutation, UsersQuery};
 use crate::registration_testing::Buses;
-use user_domain::confirmation::SignupMailLimitReached;
+use user_domain::confirmation::{MailLimitScope, SignupMailLimitReached};
 use user_domain::user::UserRepositoryError;
 
 type RegistrationSchema = Schema<UsersQuery, UsersMutation, EmptySubscription>;
@@ -166,6 +166,7 @@ fn the_accepted_privacy_version_reaches_the_command() {
 #[test]
 fn a_used_up_day_has_its_own_code_and_an_unknown_version_is_a_validation_error() {
     let used_up = Buses::refusing(CreateUserError::MailLimit(SignupMailLimitReached {
+        scope: MailLimitScope::Everyone,
         retry_after: std::time::Duration::from_mins(1),
     }));
     let unknown = Buses::refusing(CreateUserError::UnknownPrivacyVersion);

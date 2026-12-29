@@ -56,7 +56,7 @@ pub use profile_updates::PgProfileStore;
 pub use recovery_codes::PgTwoFactorStore;
 pub use sessions::PgSessionStore;
 pub use sign_out::PgSessionSignOut;
-pub use signup_mail_quota::SignupMailQuota;
+pub use signup_mail_quota::{SignupMailLimits, SignupMailQuota};
 pub use social_events::PgSocialEvents;
 pub use social_identities::{PgSocialIdentities, SocialIdentityCleanup, unlink_all};
 pub use social_identity_unlinks::PgSocialUnlinks;

@@ -11,6 +11,7 @@ use std::sync::mpsc::{self, Receiver};
 use std::time::Duration;
 
 use serde_json::Value;
+use user_infrastructure::persistence::{SignupMailLimits, SignupMailQuota};
 
 /// Every variable of a valid production configuration that has no default, or whose default is a
 /// cleartext connection that production refuses: the database, the frontend origin, the four keys,
@@ -507,4 +508,9 @@ impl Drop for Server {
             let _reaped = self.child.wait();
         }
     }
+}
+
+/// The quota of a store whose mails no test limits.
+pub(crate) fn no_mail_limit() -> SignupMailQuota {
+    SignupMailQuota::new(SignupMailLimits::default(), "integration-key")
 }

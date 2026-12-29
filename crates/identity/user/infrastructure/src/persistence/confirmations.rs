@@ -44,28 +44,22 @@ pub struct PgConfirmationStore {
 
 impl PgConfirmationStore {
     /// The store over `pool`; `cache` forgets the keys of a confirmed account once it is committed,
-    /// `mail` writes the intents and `clock` says when they are due.
+    /// `mail` writes the intents, `clock` says when they are due and `quota` limits them.
     #[must_use]
     pub fn new(
         pool: PgPool,
         cache: CachedUserRepository,
         mail: MailOutbox,
         clock: Arc<dyn Clock>,
+        quota: SignupMailQuota,
     ) -> Self {
         Self {
             pool,
             cache,
             mail,
             clock,
-            quota: SignupMailQuota::default(),
+            quota,
         }
-    }
-
-    /// The same store within the daily `quota` of the sign-up mails; without it there is no limit.
-    #[must_use]
-    pub const fn with_signup_mail_quota(mut self, quota: SignupMailQuota) -> Self {
-        self.quota = quota;
-        self
     }
 
     async fn one(
@@ -191,7 +185,11 @@ impl PgConfirmationStore {
             .await
             .map_err(|error| unavailable(&error))?;
         self.quota
-            .take(work.connection(), replacement.mails.len(), self.clock.now())
+            .take(
+                work.connection(),
+                replacement.mails.iter(),
+                self.clock.now(),
+            )
             .await
             .map_err(quota_refused)?;
         work.commit().await.map_err(unavailable_sql)?;

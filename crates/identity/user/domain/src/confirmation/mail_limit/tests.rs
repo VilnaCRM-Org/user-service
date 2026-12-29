@@ -1,24 +1,37 @@
 use std::time::Duration;
 
+use rstest::rstest;
 use shared_domain::{Classified as _, ErrorClass};
 
-use super::{MailedWriteError, SignupMailLimitReached};
+use super::{MailLimitScope, MailedWriteError, SignupMailLimitReached};
 use crate::user::UserRepositoryError;
 
-#[test]
-fn a_used_up_day_has_a_stable_code_and_may_be_tried_again_later() {
+#[rstest]
+#[case(
+    MailLimitScope::Everyone,
+    "SIGNUP_DAILY_LIMIT_REACHED",
+    "error.signup-daily-limit-reached"
+)]
+#[case(
+    MailLimitScope::Recipient,
+    "SIGNUP_RECIPIENT_LIMIT_REACHED",
+    "error.signup-recipient-limit-reached"
+)]
+fn a_used_up_limit_has_a_stable_code_and_may_be_tried_again_later(
+    #[case] scope: MailLimitScope,
+    #[case] code: &str,
+    #[case] template: &str,
+) {
     let reached = SignupMailLimitReached {
+        scope,
         retry_after: Duration::from_mins(5),
     };
 
-    assert_eq!(SignupMailLimitReached::CODE, "SIGNUP_DAILY_LIMIT_REACHED");
-    assert_eq!(
-        SignupMailLimitReached::TRANSLATION_TEMPLATE,
-        "error.signup-daily-limit-reached"
-    );
+    assert_eq!(reached.code(), code);
+    assert_eq!(reached.translation_template(), template);
     assert_eq!(
         MailedWriteError::from(reached).to_string(),
-        "the sign-up mails of the day are used up"
+        "the confirmation mails of the day are used up"
     );
     assert_eq!(
         MailedWriteError::from(reached).class(),

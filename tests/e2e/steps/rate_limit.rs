@@ -7,7 +7,7 @@
 
 use std::time::SystemTime;
 
-use cucumber::{given, when};
+use cucumber::{given, then, when};
 use serde_json::{Value, json};
 use shared_application::rate_limit::Target;
 use shared_domain::Clock as _;
@@ -101,6 +101,30 @@ async fn signup_mails(world: &mut AppWorld, count: i32) {
     .execute(&mut world.connect().await)
     .await
     .expect("the day is written");
+}
+
+#[then(expr = "{int} mail(s) should be ordered in total")]
+async fn ordered_mails(world: &mut AppWorld, count: i64) {
+    let ordered: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM mail_deliveries")
+        .fetch_one(&mut world.connect().await)
+        .await
+        .expect("the mails are counted");
+    assert_eq!(ordered, count);
+}
+
+#[when(expr = "the user {string} asks for {int} address changes with the password {string}")]
+async fn address_changes(world: &mut AppWorld, id: String, count: u32, password: String) {
+    for number in 1..=count {
+        let body = json!({"email": format!("moved{number}@test.com"), "oldPassword": password});
+        world
+            .send(
+                "PATCH",
+                &format!("/api/users/{id}"),
+                Some("application/json"),
+                &body.to_string(),
+            )
+            .await;
+    }
 }
 
 #[given(expr = "{int} GET requests to {string} have been sent within 1 minute")]

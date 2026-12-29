@@ -122,7 +122,8 @@ pub async fn endpoint_targets(
     found.extend(sign_in(facts, &path, &method));
     found.extend(sign_in_two_factor(facts, sessions, &path, &method).await);
     found.extend(two_factor_setup(facts, callers, &path, &method));
-    // Last: a request that a shorter window refuses takes no mail of the day.
+    // Last of the endpoint limiters: a request that one of their shorter windows refuses takes nothing
+    // from the day of the client.
     found.extend(
         orders_signup_mail(&path, &method).then(|| Target::ip(SIGNUP_MAIL_IP, facts.client_ip)),
     );

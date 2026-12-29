@@ -22,6 +22,7 @@ use crate::command::passkey_sign_up::{
     CompletePasskeySignUp, PasskeySignUpHandler, StartPasskeySignUp,
 };
 use crate::http::sign_in::cookie::AuthCookie;
+use crate::http::two_factor::RetryAfterSeconds;
 use crate::problem::passkey_sign_up::{PasskeySignUpRejection, of_passkey_sign_up};
 use input::{check_complete, check_options};
 
@@ -268,7 +269,7 @@ pub async fn passkey_signup_options_http(
         (status = 409, description = "Email or passkey credential is already registered"),
         (status = 415, description = "Unsupported media type", body = Problem, content_type = "application/problem+json"),
         (status = 422, description = "Validation error"),
-        (status = 429, description = "Too many requests, or the sign-up mails of the day are used up", body = Problem, content_type = "application/problem+json"),
+        (status = 429, description = "Too many requests: a short limit of the client (no `code`), or a daily limit of the confirmation mails, which `code` names", body = Problem, content_type = "application/problem+json", headers(("Retry-After" = inline(RetryAfterSeconds), description = "The seconds to wait before a retry"))),
         (status = 503, description = "Production passkey traffic disabled until monitoring is ready, or the password hasher is busy; a new attempt starts from the options", body = Problem, content_type = "application/problem+json"),
         (status = 500, description = "Internal server error", body = Problem, content_type = "application/problem+json"),
     ),

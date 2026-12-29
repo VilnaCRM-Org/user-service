@@ -77,15 +77,13 @@ pub(super) fn sign_up_state(
             users: Arc::clone(&adapters.users),
             challenges: Arc::new(PgPasskeyChallenges::new(pool.clone())),
             verifier: Arc::new(verifier),
-            store: Arc::new(
-                PgPasskeySignUpStore::new(
-                    pool,
-                    adapters.user_cache.clone(),
-                    mail_outbox(config),
-                    Arc::clone(&adapters.clock),
-                )
-                .with_signup_mail_quota(signup_mail_quota(config)),
-            ),
+            store: Arc::new(PgPasskeySignUpStore::new(
+                pool,
+                adapters.user_cache.clone(),
+                mail_outbox(config),
+                Arc::clone(&adapters.clock),
+                signup_mail_quota(config),
+            )),
             hasher: Arc::clone(&sessions.passwords),
             tokens: Arc::new(RandomTokenGenerator::new()),
             token_hash: Arc::new(Sha256TokenHash::new()),

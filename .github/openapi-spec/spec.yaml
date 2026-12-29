@@ -1055,7 +1055,15 @@ paths:
         '422':
           description: Validation error
         '429':
-          description: Too many requests, or the sign-up mails of the day are used up
+          description: 'Too many requests: a short limit of the client (no `code`), or a daily limit of the confirmation mails, which `code` names'
+          headers:
+            Retry-After:
+              schema:
+                type: integer
+                format: int64
+                description: The seconds of the `Retry-After` header.
+                minimum: 1
+              description: The seconds to wait before a retry
           content:
             application/problem+json:
               schema:
@@ -1733,7 +1741,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/ValidationProblem'
         '429':
-          description: 'Too many requests: the limit of the client, or the sign-up mails of the day are used up; `code` says which'
+          description: 'Too many requests: a short limit of the client (no `code`), or a daily limit, which `code` names: SIGNUP_CLIENT_LIMIT_REACHED, SIGNUP_RECIPIENT_LIMIT_REACHED or SIGNUP_DAILY_LIMIT_REACHED'
           headers:
             Retry-After:
               schema:
@@ -1825,7 +1833,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/ValidationProblem'
         '429':
-          description: 'Too many requests: the day has fewer sign-up mails left than the batch needs'
+          description: 'Too many requests: a short limit of the client (no `code`), or the day has fewer sign-up mails left than the batch needs, for everyone or for one address, which `code` names'
           headers:
             Retry-After:
               schema:
@@ -2042,7 +2050,15 @@ paths:
               schema:
                 $ref: '#/components/schemas/Problem'
         '429':
-          description: Too many requests
+          description: 'Too many requests: a short limit of the client (no `code`), or a daily limit of the confirmation mails, which `code` names'
+          headers:
+            Retry-After:
+              schema:
+                type: integer
+                format: int64
+                description: The seconds of the `Retry-After` header.
+                minimum: 1
+              description: The seconds to wait before a retry
           content:
             application/problem+json:
               schema:
@@ -2204,7 +2220,15 @@ paths:
               schema:
                 $ref: '#/components/schemas/Problem'
         '429':
-          description: Too many requests
+          description: 'Too many requests: a short limit of the client (no `code`), or a daily limit of the confirmation mails, which `code` names'
+          headers:
+            Retry-After:
+              schema:
+                type: integer
+                format: int64
+                description: The seconds of the `Retry-After` header.
+                minimum: 1
+              description: The seconds to wait before a retry
           content:
             application/problem+json:
               schema:
@@ -2362,7 +2386,15 @@ paths:
               schema:
                 $ref: '#/components/schemas/Problem'
         '429':
-          description: Too many requests
+          description: 'Too many requests: a short limit of the client (no `code`), or a daily limit of the confirmation mails, which `code` names'
+          headers:
+            Retry-After:
+              schema:
+                type: integer
+                format: int64
+                description: The seconds of the `Retry-After` header.
+                minimum: 1
+              description: The seconds to wait before a retry
           content:
             application/problem+json:
               schema:
@@ -2964,10 +2996,39 @@ components:
         users:
           type: array
           items:
-            $ref: '#/components/schemas/User.UserRegisterDto'
+            $ref: '#/components/schemas/User.UserRegisterBatchEntryDto'
           description: The users to register.
           minItems: 1
       additionalProperties: false
+    User.UserRegisterBatchEntryDto:
+      type: object
+      description: |-
+        One user of a batch, as the contract documents it; [`input`] reads and checks the entries. A batch
+        is sent by a service and not by the visitor, so it records no consent.
+      required:
+      - email
+      - initials
+      - password
+      properties:
+        email:
+          type: string
+          format: email
+          description: The e-mail address of the account.
+          example: create-user@example.com
+          maxLength: 255
+        initials:
+          type: string
+          description: The initials of the owner.
+          example: Create User
+          maxLength: 255
+          pattern: ^(?!\d)[^\u0000]*\S[^\u0000]*$
+        password:
+          type: string
+          description: The password of the account.
+          example: CreatePass1!
+          maxLength: 64
+          minLength: 8
+          pattern: ^(?=[^\u0000]*[0-9])(?=[^\u0000]*[A-Z])[^\u0000]{8,64}$
     User.UserRegisterDto:
       type: object
       description: The body of a registration.

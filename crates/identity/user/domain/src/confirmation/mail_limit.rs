@@ -1,7 +1,8 @@
-//! The daily limit of the confirmation mails, and why a write that sends one failed.
+//! The daily limits of the confirmation mails, and why a write that sends one failed.
 //!
-//! Every mail that a visitor can cause without an account (the mail of a sign-up and its resends)
-//! counts, so that they never use up the mails that password resets and security notices need.
+//! Every mail that a client can send to an address of its choice counts: the mail of a sign-up, its
+//! resends and the mails of an address change. So they never use up the mails that password resets
+//! and security notices need, and nobody can fill the mailbox of somebody else.
 
 use std::time::Duration;
 
@@ -9,26 +10,49 @@ use shared_domain::{Classified, ErrorClass};
 
 use crate::user::UserRepositoryError;
 
-/// The sign-up mails of the day are used up: nothing was stored and no mail will be sent.
+/// What the used-up limit counts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MailLimitScope {
+    /// The mails of all clients together.
+    Everyone,
+    /// The mails to one address.
+    Recipient,
+}
+
+/// The confirmation mails of the day are used up: nothing was stored and no mail will be sent.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
-#[error("the sign-up mails of the day are used up")]
+#[error("the confirmation mails of the day are used up")]
 pub struct SignupMailLimitReached {
+    /// The limit that is used up.
+    pub scope: MailLimitScope,
     /// The time until the next day of the count begins, at midnight UTC.
     pub retry_after: Duration,
 }
 
 impl SignupMailLimitReached {
     /// The stable, machine-readable code.
-    pub const CODE: &'static str = "SIGNUP_DAILY_LIMIT_REACHED";
+    #[must_use]
+    pub const fn code(self) -> &'static str {
+        match self.scope {
+            MailLimitScope::Everyone => "SIGNUP_DAILY_LIMIT_REACHED",
+            MailLimitScope::Recipient => "SIGNUP_RECIPIENT_LIMIT_REACHED",
+        }
+    }
 
     /// The translation template of the message.
-    pub const TRANSLATION_TEMPLATE: &'static str = "error.signup-daily-limit-reached";
+    #[must_use]
+    pub const fn translation_template(self) -> &'static str {
+        match self.scope {
+            MailLimitScope::Everyone => "error.signup-daily-limit-reached",
+            MailLimitScope::Recipient => "error.signup-recipient-limit-reached",
+        }
+    }
 }
 
 /// A write that also orders a confirmation mail failed; nothing was stored.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum MailedWriteError {
-    /// The sign-up mails of the day are used up.
+    /// The confirmation mails of the day are used up.
     #[error(transparent)]
     Limit(#[from] SignupMailLimitReached),
     /// The store refused the account or could not answer.

@@ -127,13 +127,14 @@ pub struct PgRegistrationStore {
 
 impl PgRegistrationStore {
     /// The store over `pool`; `cache` forgets the keys of the new account once it is committed and
-    /// `mail` writes the intents.
+    /// `mail` writes the intents and `quota` limits them.
     #[must_use]
     pub fn new(
         pool: PgPool,
         cache: CachedUserRepository,
         mail: MailOutbox,
         clock: Arc<dyn Clock>,
+        quota: SignupMailQuota,
     ) -> Self {
         Self {
             users: PgUserRepository::new(pool.clone()),
@@ -141,15 +142,8 @@ impl PgRegistrationStore {
             cache,
             mail,
             clock,
-            quota: SignupMailQuota::default(),
+            quota,
         }
-    }
-
-    /// The same store within the daily `quota` of the sign-up mails; without it there is no limit.
-    #[must_use]
-    pub const fn with_signup_mail_quota(mut self, quota: SignupMailQuota) -> Self {
-        self.quota = quota;
-        self
     }
 
     /// Writes one registration on the connection of a transaction and returns what the account
@@ -216,8 +210,7 @@ impl PgRegistrationStore {
     ) -> Result<(), MailedWriteError> {
         let mails = registrations
             .iter()
-            .map(|registration| registration.mails.len())
-            .sum();
+            .flat_map(|registration| registration.mails.iter());
         self.quota
             .take(connection, mails, self.clock.now())
             .await

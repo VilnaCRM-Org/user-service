@@ -7,7 +7,7 @@ use test_support::clock::FakeClock;
 use test_support::id::SequenceUuidGenerator;
 use test_support::users::{InMemoryUsers, record};
 use user_domain::confirmation::{
-    MailedWriteError, Registration, RegistrationStore, SignupMailLimitReached,
+    MailLimitScope, MailedWriteError, Registration, RegistrationStore, SignupMailLimitReached,
 };
 use user_domain::credential::{HashingFailed, PasswordHasher, TokenGenerator, TokenHash};
 use user_domain::user::{Initials, Password, PrivacyConsent, UserRepositoryError};
@@ -461,6 +461,7 @@ async fn an_unknown_privacy_version_is_refused_and_nothing_is_stored() {
 #[tokio::test]
 async fn a_used_up_day_is_reported_and_not_counted_as_a_registration() {
     let reached = SignupMailLimitReached {
+        scope: MailLimitScope::Everyone,
         retry_after: Duration::from_hours(2),
     };
     let fixture = fixture(

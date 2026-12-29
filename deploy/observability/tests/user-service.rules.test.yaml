@@ -710,8 +710,8 @@ tests:
           - exp_labels:
               severity: critical
             exp_annotations:
-              summary: Nobody can sign up until midnight UTC
-              description: 'The sign-up mails that SIGNUP_MAIL_DAILY_LIMIT allows today are used up: sign-ups and resends answer 429 SIGNUP_DAILY_LIMIT_REACHED.'
+              summary: Nobody can sign up with a password or a passkey until midnight UTC
+              description: 'The sign-up mails that SIGNUP_MAIL_DAILY_LIMIT allows today are used up: sign-ups, resends and address changes answer 429 SIGNUP_DAILY_LIMIT_REACHED.'
               runbook_url: https://github.com/VilnaCRM-Org/user-service/blob/main/docs/runbooks/UserServiceSignupMailsUsedUp.md
 
   - interval: 1m

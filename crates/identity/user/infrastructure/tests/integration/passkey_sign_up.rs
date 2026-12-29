@@ -22,6 +22,7 @@ use user_infrastructure::persistence::{
     PgPasskeyChallenges, PgPasskeySignUpStore, PgUserRepository, SignupMailQuota,
 };
 
+use crate::registrations::quota;
 use crate::support::{at, id, valkey_settings};
 
 const HASH: &str = "ab";
@@ -118,6 +119,10 @@ fn sign_up(number: u128, email: &str, credential_id: &str) -> PasskeySignUp {
 }
 
 fn store(pool: &PgPool) -> PgPasskeySignUpStore {
+    limited_store(pool, quota(0, 0))
+}
+
+fn limited_store(pool: &PgPool, quota: SignupMailQuota) -> PgPasskeySignUpStore {
     let valkey =
         Arc::new(shared_infrastructure::valkey::ValkeyStore::new(valkey_settings()).unwrap());
     let cache = CachedUserRepository::new(Arc::new(PgUserRepository::new(pool.clone())), valkey);
@@ -125,7 +130,13 @@ fn store(pool: &PgPool) -> PgPasskeySignUpStore {
         Arc::new(PayloadCipher::new("integration-key")),
         "example.com",
     );
-    PgPasskeySignUpStore::new(pool.clone(), cache, mail, Arc::new(FakeClock::at(at(0))))
+    PgPasskeySignUpStore::new(
+        pool.clone(),
+        cache,
+        mail,
+        Arc::new(FakeClock::at(at(0))),
+        quota,
+    )
 }
 
 async fn challenge(pool: &PgPool, id: &str) {
@@ -280,7 +291,7 @@ async fn an_account_that_the_database_refuses_is_unavailable_and_stores_nothing(
 #[sqlx::test(migrator = "MIGRATOR")]
 async fn a_sign_up_over_the_daily_limit_writes_nothing(pool: PgPool) {
     challenge(&pool, "challenge-1").await;
-    let store = store(&pool).with_signup_mail_quota(SignupMailQuota::new(1));
+    let store = limited_store(&pool, quota(1, 0));
     store
         .complete(&sign_up(1, "ann@example.com", "cred-1"))
         .await

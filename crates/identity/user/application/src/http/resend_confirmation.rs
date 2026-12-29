@@ -18,6 +18,7 @@ use utoipa_axum::routes;
 
 use crate::command::resend_confirmation::{ResendConfirmation, ResendConfirmationError};
 use crate::http::caller::Caller;
+use crate::http::two_factor::RetryAfterSeconds;
 use crate::problem::{access_denied, signup_mail_limit};
 
 /// The detail of the 400 problem of a body that is not JSON.
@@ -150,7 +151,7 @@ pub async fn resend(
         (status = 400, description = "Bad request", body = Problem, content_type = "application/problem+json"),
         (status = 401, description = "Unauthorized", body = Problem, content_type = "application/problem+json"),
         (status = 404, description = "User not found", body = Problem, content_type = "application/problem+json"),
-        (status = 429, description = "Too many requests", body = Problem, content_type = "application/problem+json"),
+        (status = 429, description = "Too many requests: a short limit of the client (no `code`), or a daily limit of the confirmation mails, which `code` names", body = Problem, content_type = "application/problem+json", headers(("Retry-After" = inline(RetryAfterSeconds), description = "The seconds to wait before a retry"))),
         (status = 403, description = "Access denied", body = Problem, content_type = "application/problem+json"),
         (status = 500, description = "Internal server error", body = Problem, content_type = "application/problem+json"),
     ),

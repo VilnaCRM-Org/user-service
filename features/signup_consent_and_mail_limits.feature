@@ -83,7 +83,36 @@ Feature: Consent at sign-up and the daily limits of the sign-up mails
       """
       {"email": "mail-reset@test.com"}
       """
-    Then the response status code should not be 429
+    Then the response status code should be 204
+    And 1 mail should be ordered in total
+
+  Scenario: A resend after the last mail of the day is refused with the same code
+    Given I am authenticated as user "mail-resend@test.com" with id "8be90127-9840-4235-a6da-39b8debfb401"
+    And 200 sign-up mails have been ordered today
+    When POST request is send to "/api/users/8be90127-9840-4235-a6da-39b8debfb401/resend-confirmation-email" with body:
+      """
+      {}
+      """
+    Then the response status code should be 429
+    And the response should contain "SIGNUP_DAILY_LIMIT_REACHED"
+
+  Scenario: An address change after the last mail of the day is refused with the same code
+    Given I am authenticated as user "mail-change@test.com" with id "8be90127-9840-4235-a6da-39b8debfb402"
+    And user with id "8be90127-9840-4235-a6da-39b8debfb402" and password "passWORD1" exists
+    And 200 sign-up mails have been ordered today
+    When the user "8be90127-9840-4235-a6da-39b8debfb402" asks for 1 address changes with the password "passWORD1"
+    Then the response status code should be 429
+    And the response should contain "SIGNUP_DAILY_LIMIT_REACHED"
+    And 0 mails should be ordered in total
+
+  Scenario: The sixth address change of a day is refused for the address that gets the notices
+    Given I am authenticated as user "mail-owner@test.com" with id "8be90127-9840-4235-a6da-39b8debfb403"
+    And user with id "8be90127-9840-4235-a6da-39b8debfb403" and password "passWORD1" exists
+    When the user "8be90127-9840-4235-a6da-39b8debfb403" asks for 5 address changes with the password "passWORD1"
+    Then the response status code should be 200
+    When the user "8be90127-9840-4235-a6da-39b8debfb403" asks for 1 address changes with the password "passWORD1"
+    Then the response status code should be 429
+    And the response should contain "SIGNUP_RECIPIENT_LIMIT_REACHED"
 
   Scenario: One client that used up its sign-ups of the day is refused with another code
     Given 20 sign-ups have been sent from the same IP today
