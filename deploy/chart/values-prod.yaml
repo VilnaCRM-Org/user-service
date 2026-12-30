@@ -75,6 +75,9 @@ config:
   # protected.
   ACCEPTED_KEY_CHANGES: jwt
   CORS_ALLOW_ORIGIN: '^https://app\.vilnacrm\.com$'
+  # The versions of the privacy text that a sign-up may accept: the one of the website. A new version is added here and
+  # released before the website sends it (docs/operations.md, "Sign-up: consent").
+  PRIVACY_POLICY_VERSIONS: '2026-12-30'
   PASSKEY_RP_ID: vilnacrm.com
   PASSKEY_ALLOWED_ORIGINS: https://app.vilnacrm.com
   # Story 621 (FR-27): the avatars live in Cloudflare R2. The first start is without the token of the bucket
