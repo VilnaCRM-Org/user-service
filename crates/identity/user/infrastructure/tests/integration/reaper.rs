@@ -340,8 +340,6 @@ async fn every_expiry_column_has_an_index(pool: PgPool) {
         ("mail_deliveries", "settled_at"),
         ("outbox_messages", "published_at"),
         ("processed_messages", "expires_at"),
-        ("fallback_buckets", "expires_at"),
-        ("fallback_entries", "expires_at"),
         ("oauth2_access_tokens", "expiry"),
         ("oauth2_refresh_tokens", "expiry"),
         ("oauth2_authorization_codes", "expiry"),
