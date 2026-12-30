@@ -26,7 +26,7 @@ curl -sS --retry 10 --retry-delay 1 --retry-connrefused --max-time 5 localhost:9
 kubectl -n $NS logs "${WEB_POD:?}" --tail=500 | grep -iE 'valkey'
 kubectl get pods -A -l app.kubernetes.io/name=valkey   # the add-on of the platform
 valkey-cli -u "$VALKEY_URL" ping   # a Sentinel URL (prod): see "Asking Valkey by hand" in ../operations.md#valkey-lost
-valkey-cli -u "$VALKEY_URL" info commandstats   # needs an admin login; NOPERM is no fault
+valkey-cli -u "$VALKEY_URL" info commandstats   # needs an admin login; NOPERM is no fault; in prod the primary with the options of that section and `info commandstats` in place of `ping`
 ```
 
 ## Mitigation

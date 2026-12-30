@@ -7,7 +7,7 @@ use std::time::Duration;
 use shared_domain::port::kv::{FailureLimits, KeyValueError, KeyValueStore, Window};
 use shared_domain::{Metrics, UuidGenerator as _};
 
-use super::guard::ValkeyGuard;
+use super::guard::{Refused, ValkeyGuard};
 use super::standby::{Recorder, StandbyStore, StoreUse};
 use crate::id::UuidV7Generator;
 
@@ -17,7 +17,8 @@ const REMOVE_LATER: &str = "remove_later:";
 /// The start of the standby key of the process that is removing a key of Valkey now.
 const REMOVING: &str = "removing:";
 
-/// The start of the standby key that says a lock was lifted a moment ago.
+/// The start of the standby key that says a lock was lifted a moment ago; each lift has a value of its
+/// own.
 const LIFTED: &str = "lifted:";
 
 /// How long the two notes above stay, beside the time of a call to Valkey: longer than the calls to
@@ -37,8 +38,8 @@ const CONSUMED: &str = "consumed:";
 /// - **A lock of Valkey is copied to the database** by the failure that meets or sets it. Valkey
 ///   counts nothing while its lock stands, so without the copy one lost read would let a guess
 ///   through that neither store counts. A lock that is lifted leaves a short note before it leaves the
-///   database, so a copy that comes later finds the note and is withdrawn. Each copy has a value of
-///   its own, so what is withdrawn is never a newer lock.
+///   database, so a copy that was under way finds a note that was not there before, and is withdrawn.
+///   Each copy has a value of its own, so what is withdrawn is never a newer lock.
 /// - **A failure is counted in one store.** Each store keeps its count when the other takes over, so
 ///   any number of switches inside one window gives a guesser at most one more budget, beside the guess
 ///   that Valkey answers with its lock, which no store counts, and those in flight with it.
@@ -219,47 +220,75 @@ impl FallbackKeyValue {
     }
 
     /// Gives the database the lock that Valkey has, for the time that is left of it, or for the whole
-    /// `ttl` when Valkey does not say. A password reset may lift the lock in the meantime, so this copy,
-    /// and no newer lock, is withdrawn when it did.
-    async fn copy_lock(&self, lock: &str, ttl: Duration) -> Result<(), KeyValueError> {
-        let left = self
-            .recorder
-            .guard
-            .call(self.primary.expires_in(lock))
-            .await;
-        let Some(left) = left.unwrap_or(Some(ttl)) else {
+    /// `ttl` when Valkey does not say. `before` is the note of the last lift from before the failure
+    /// was counted.
+    ///
+    /// When the lock was lifted in the meantime the copy is withdrawn, and a newer lock that Valkey may
+    /// have by now is copied instead: its own copy can have found this one in its place.
+    async fn copy_lock(
+        &self,
+        lock: &str,
+        ttl: Duration,
+        before: Option<String>,
+    ) -> Result<(), KeyValueError> {
+        let left = self.left_in_valkey(lock).await.unwrap_or(Some(ttl));
+        if !self.is_copy_withdrawn(lock, left, before).await? {
             return Ok(());
-        };
-        let own = UuidV7Generator.generate().to_string();
-        let copy = self.standby.set_if_absent(lock, &own, left);
-        if self.beside(copy).await? && self.is_lifted(lock).await? {
-            self.beside(self.standby.delete_value(lock, &own)).await?;
+        }
+        let before = self.last_lift(lock).await?;
+        let due = format!("{REMOVE_LATER}{lock}");
+        if self.beside(self.standby.get(&due)).await?.is_none() {
+            let left = self.left_in_valkey(lock).await.unwrap_or_default();
+            self.is_copy_withdrawn(lock, left, before).await?;
         }
         Ok(())
     }
 
-    /// Whether `lock` was lifted a moment ago. Only a lock that Valkey has, and does not still have to
-    /// remove, is a new one.
-    async fn is_lifted(&self, lock: &str) -> Result<bool, KeyValueError> {
-        let lifted = format!("{LIFTED}{lock}");
-        if self.beside(self.standby.get(&lifted)).await?.is_none() {
-            return Ok(false);
-        }
-        let held = self.recorder.guard.call(self.primary.get(lock)).await;
-        if !matches!(held, Ok(Some(_))) {
-            return Ok(true);
-        }
-        let note = format!("{REMOVE_LATER}{lock}");
-        Ok(self.beside(self.standby.get(&note)).await?.is_some())
+    async fn left_in_valkey(&self, lock: &str) -> Result<Option<Duration>, Refused> {
+        self.recorder
+            .guard
+            .call(self.primary.expires_in(lock))
+            .await
     }
 
-    /// Lifts `lock` in both stores. The note comes after the removal from Valkey, so that a lock that
-    /// Valkey has beside the note is a new one, and before the removal from the database, so that a
+    /// Copies `lock` to the database for the time that is `left` of it, and withdraws this copy, and
+    /// no newer lock, when the lock was lifted since `before` was read.
+    async fn is_copy_withdrawn(
+        &self,
+        lock: &str,
+        left: Option<Duration>,
+        before: Option<String>,
+    ) -> Result<bool, KeyValueError> {
+        let Some(left) = left else {
+            return Ok(false);
+        };
+        let own = UuidV7Generator.generate().to_string();
+        let copy = self.standby.set_if_absent(lock, &own, left);
+        if !self.beside(copy).await? {
+            return Ok(false);
+        }
+        let now = self.last_lift(lock).await?;
+        let lifted = now.is_some() && now != before;
+        if lifted {
+            self.beside(self.standby.delete_value(lock, &own)).await?;
+        }
+        Ok(lifted)
+    }
+
+    /// The note of the last lift of `lock`, while it stands.
+    async fn last_lift(&self, lock: &str) -> Result<Option<String>, KeyValueError> {
+        let note = format!("{LIFTED}{lock}");
+        self.beside(self.standby.get(&note)).await
+    }
+
+    /// Lifts `lock` in both stores. The note comes after the removal from Valkey, so that a failure
+    /// that is counted after the note meets no lock of before, and before the removal from the database, so that a
     /// copy that this removal does not meet meets the note.
     async fn lifted(&self, lock: &str) -> Result<bool, KeyValueError> {
         let answered = self.removed_from_valkey(&[lock.to_owned()]).await?;
         let note = format!("{LIFTED}{lock}");
-        self.beside(self.standby.set(&note, "1", self.removing_ttl()))
+        let own = UuidV7Generator.generate().to_string();
+        self.beside(self.standby.set(&note, &own, self.removing_ttl()))
             .await?;
         let kept = self.standby(answered.is_some(), self.standby.delete(lock));
         Ok(kept.await? || answered.unwrap_or_default() > 0)
@@ -372,6 +401,7 @@ impl KeyValueStore for FallbackKeyValue {
         lock: &str,
         limits: FailureLimits,
     ) -> Result<bool, KeyValueError> {
+        let before = self.last_lift(lock).await?;
         let (locked, by_valkey) = self
             .count(
                 &[counter, lock],
@@ -380,7 +410,7 @@ impl KeyValueStore for FallbackKeyValue {
             )
             .await?;
         if locked && by_valkey {
-            self.copy_lock(lock, limits.lock_ttl).await?;
+            self.copy_lock(lock, limits.lock_ttl, before).await?;
         }
         Ok(locked)
     }

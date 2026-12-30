@@ -42,6 +42,8 @@ pub(super) struct Switch {
     state: Mutex<(Mode, u32)>,
     /// How many calls still work, and how many fail after them.
     failing: Mutex<(u32, u32)>,
+    /// What another process writes to the next key that is removed, right before it is.
+    newer: Mutex<Option<&'static str>>,
 }
 
 impl Switch {
@@ -51,6 +53,7 @@ impl Switch {
             held: FakeKeyValueStore::new(clock),
             state: Mutex::new((Mode::Up, 0)),
             failing: Mutex::new((0, 0)),
+            newer: Mutex::new(None),
         })
     }
 
@@ -67,6 +70,18 @@ impl Switch {
     /// Fails one call after `works` calls that work.
     pub(super) fn fail_after(&self, works: u32) {
         *self.failing.lock().unwrap() = (works, 1);
+    }
+
+    /// Writes `value` to the next key that is removed, right before it is.
+    pub(super) fn replace_before_removal(&self, value: &'static str) {
+        *self.newer.lock().unwrap() = Some(value);
+    }
+
+    fn overtake(&self, key: &str) -> Result<(), KeyValueError> {
+        let newer = self.newer.lock().unwrap().take();
+        newer.map_or(Ok(()), |value| {
+            self.held.set_now(key, value, Duration::from_mins(15))
+        })
     }
 
     fn fails_now(&self) -> bool {
@@ -163,7 +178,11 @@ impl KeyValueStore for Switch {
     }
 
     async fn delete(&self, key: &str) -> Result<bool, KeyValueError> {
-        self.through(|| self.held.delete_now(key)).await
+        self.through(|| {
+            self.overtake(key)?;
+            self.held.delete_now(key)
+        })
+        .await
     }
 
     async fn delete_many(&self, keys: &[String]) -> Result<u64, KeyValueError> {
@@ -175,6 +194,7 @@ impl KeyValueStore for Switch {
 impl StandbyStore for Switch {
     async fn delete_value(&self, key: &str, value: &str) -> Result<bool, KeyValueError> {
         self.through(|| {
+            self.overtake(key)?;
             let ours = self.held.get_now(key)?.as_deref() == Some(value);
             Ok(ours && self.held.delete_now(key)?)
         })

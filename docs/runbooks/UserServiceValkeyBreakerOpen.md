@@ -10,7 +10,7 @@ Severity: warning. Alert defined in `deploy/chart/templates/prometheusrule.yaml.
 
 ## Impact
 
-The database counts the rate limits and the lockouts and keeps the states of the social sign-in, so no request is refused for the outage, with one exception: a social sign-in that began before it fails, and the user has to start it again. Requests take a few milliseconds longer, and reads of the cache go to the database. A guesser gets at most one more budget for the window that is running, and a lock of Valkey that has no copy in the database does not hold until it is back. See [Valkey lost](../operations.md#valkey-lost).
+The database counts the rate limits and the lockouts and keeps the states of the social sign-in, so no request is refused for the outage, with one exception: a social sign-in that began before it fails, and the user has to start it again. Requests take a few milliseconds longer while the breaker is open; when Valkey hangs instead of refusing, the first calls and one probe every 5 seconds each wait for its timeouts first (up to 2.3 seconds in prod). Reads of the cache go to the database. A guesser gets at most one more budget for the window that is running, and a lock of Valkey that has no copy in the database does not hold until it is back. See [Valkey lost](../operations.md#valkey-lost).
 
 ## Diagnosis
 
