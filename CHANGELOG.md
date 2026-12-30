@@ -2,6 +2,15 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## v2.20.1 (2026-12-30)
+
+### Bug Fixes
+
+- **#573:** let an older release accept the migrations of a newer one (#666) (b69c9f3)
+
+
+- - -
+
 ## v2.20.0 (2026-12-29)
 
 ### Features

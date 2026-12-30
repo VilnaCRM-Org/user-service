@@ -54,6 +54,123 @@ async fn migrate_applies_every_migration_once_and_nothing_the_second_time(pool: 
     assert!(migration_table_exists(&pool).await);
 }
 
+/// The applied versions with their checksums, in their order.
+async fn applied_versions(pool: &PgPool) -> Vec<(i64, Vec<u8>)> {
+    sqlx::query_as("SELECT version, checksum FROM _sqlx_migrations ORDER BY version")
+        .fetch_all(pool)
+        .await
+        .unwrap()
+}
+
+/// Records `version` as applied by a release that this binary does not know.
+async fn record_unknown(pool: &PgPool, version: i64) {
+    sqlx::query(
+        "INSERT INTO _sqlx_migrations (version, description, success, checksum, execution_time) \
+         VALUES ($1, 'unknown', TRUE, '\\x00', 0)",
+    )
+    .bind(version)
+    .execute(pool)
+    .await
+    .unwrap();
+}
+
+/// The version `distance` after the newest migration that the binary embeds.
+fn beside_newest(distance: i64) -> i64 {
+    let newest = MIGRATOR.iter().map(|m| m.version).max().unwrap();
+    newest.checked_add(distance).unwrap()
+}
+
+#[sqlx::test(migrations = false)]
+async fn migrate_leaves_the_migrations_of_a_newer_release_as_they_are(pool: PgPool) {
+    let url = direct_database_url(&pool).await;
+    let scratch = Scratch::new();
+    let variables = [("APP_ENV", "test"), ("DATABASE_URL", url.as_str())];
+    assert!(scratch.run(&["migrate"], &variables).status.success());
+    let (next, last) = (beside_newest(1), beside_newest(2));
+    record_unknown(&pool, next).await;
+    record_unknown(&pool, last).await;
+    let before = applied_versions(&pool).await;
+
+    let output = scratch.run(&["migrate"], &variables);
+
+    assert!(output.status.success(), "{}", stderr(&output));
+    assert_eq!(stdout(&output), "applied 0 migration(s)\n");
+    assert_eq!(
+        stderr(&output),
+        format!(
+            "the database is ahead of this release, newer migrations stay applied: {next}, {last}\n"
+        )
+    );
+    assert_eq!(applied_versions(&pool).await, before);
+}
+
+#[sqlx::test(migrations = false)]
+async fn migrate_refuses_an_unknown_migration_below_its_newest(pool: PgPool) {
+    let url = direct_database_url(&pool).await;
+    let scratch = Scratch::new();
+    let variables = [("APP_ENV", "test"), ("DATABASE_URL", url.as_str())];
+    assert!(scratch.run(&["migrate"], &variables).status.success());
+    let unknown = 1;
+    assert!(!MIGRATOR.version_exists(unknown));
+    record_unknown(&pool, unknown).await;
+    record_unknown(&pool, beside_newest(1)).await;
+    let before = applied_versions(&pool).await;
+
+    let output = scratch.run(&["migrate"], &variables);
+
+    assert_eq!(output.status.code(), Some(1));
+    assert_eq!(stdout(&output), "");
+    assert_eq!(
+        stderr(&output),
+        format!(
+            "error: migration {unknown} was previously applied but is missing in the resolved migrations\n"
+        )
+    );
+    assert_eq!(applied_versions(&pool).await, before);
+}
+
+#[sqlx::test(migrations = false)]
+async fn migrate_refuses_a_changed_checksum_also_when_the_database_is_ahead(pool: PgPool) {
+    let url = direct_database_url(&pool).await;
+    let scratch = Scratch::new();
+    let variables = [("APP_ENV", "test"), ("DATABASE_URL", url.as_str())];
+    assert!(scratch.run(&["migrate"], &variables).status.success());
+    let changed = beside_newest(0);
+    sqlx::query("UPDATE _sqlx_migrations SET checksum = '\\x00' WHERE version = $1")
+        .bind(changed)
+        .execute(&pool)
+        .await
+        .unwrap();
+    record_unknown(&pool, beside_newest(1)).await;
+
+    let output = scratch.run(&["migrate"], &variables);
+
+    assert_eq!(output.status.code(), Some(1));
+    assert_eq!(stdout(&output), "");
+    assert_eq!(
+        stderr(&output),
+        format!("error: migration {changed} was previously applied but has been modified\n")
+    );
+}
+
+#[sqlx::test(migrations = false)]
+async fn revert_refuses_a_migration_that_it_does_not_know_and_changes_nothing(pool: PgPool) {
+    let url = direct_database_url(&pool).await;
+    let scratch = Scratch::new();
+    let variables = [("APP_ENV", "test"), ("DATABASE_URL", url.as_str())];
+    assert!(scratch.run(&["migrate"], &variables).status.success());
+    let unknown = beside_newest(1);
+    record_unknown(&pool, unknown).await;
+    let before = applied_versions(&pool).await;
+
+    let output = scratch.run(&["migrate", "revert"], &variables);
+
+    assert_eq!(output.status.code(), Some(1));
+    assert_eq!(stdout(&output), "");
+    assert!(stderr(&output).contains(&unknown.to_string()));
+    assert_eq!(applied_versions(&pool).await, before);
+}
+
 #[sqlx::test(migrations = false)]
 async fn revert_walks_back_every_applied_migration_and_then_has_nothing_to_revert(pool: PgPool) {
     let url = direct_database_url(&pool).await;
