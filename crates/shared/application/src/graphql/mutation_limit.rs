@@ -29,7 +29,7 @@ pub const TOO_MANY_MUTATIONS: &str = "TOO_MANY_MUTATIONS";
 pub const REPEATED_MUTATION: &str = "REPEATED_MUTATION";
 
 /// `extensions.code` of a document that is too large, its fragments and variables written out,
-/// nested too deeply or has a name that is too long.
+/// nested too deeply, or has a name that is too long or a block string that does not end.
 pub const DOCUMENT_TOO_LARGE: &str = "DOCUMENT_TOO_LARGE";
 
 /// Extension factory: a document whose mutations select more than `max` root fields is refused
@@ -127,7 +127,7 @@ fn refusal(excess: Excess, max: usize) -> ServerError {
     let detail = match excess {
         Excess::Mutations => format!("A request may hold at most {max} mutations."),
         Excess::Size => {
-            "The request is too large, nested too deeply or has a name that is too long.".to_owned()
+            "The request is too large, nested too deeply, or has a name that is too long or a block string that does not end.".to_owned()
         }
         Excess::Repeated => {
             "Each mutation of a request needs a response name of its own: give it an alias."

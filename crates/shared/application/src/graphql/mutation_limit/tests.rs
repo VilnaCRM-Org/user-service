@@ -148,7 +148,7 @@ async fn a_mutation_with_too_many_selections_runs_nothing_and_says_so() {
     let error = response.errors.first().unwrap();
     assert_eq!(
         error.message,
-        "The request is too large, nested too deeply or has a name that is too long."
+        "The request is too large, nested too deeply, or has a name that is too long or a block string that does not end."
     );
     assert_eq!(runs.load(Ordering::SeqCst), 0);
 }

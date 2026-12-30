@@ -2071,6 +2071,14 @@ paths:
                 $ref: '#/components/schemas/Problem'
         '503':
           description: The lockout or the limits of the address changes cannot be checked; Retry-After tells how long to wait
+          headers:
+            Retry-After:
+              schema:
+                type: integer
+                format: int64
+                description: The seconds of the `Retry-After` header.
+                minimum: 1
+              description: The seconds to wait before a retry
           content:
             application/problem+json:
               schema:
@@ -2241,6 +2249,14 @@ paths:
                 $ref: '#/components/schemas/Problem'
         '503':
           description: The lockout or the limits of the address changes cannot be checked; Retry-After tells how long to wait
+          headers:
+            Retry-After:
+              schema:
+                type: integer
+                format: int64
+                description: The seconds of the `Retry-After` header.
+                minimum: 1
+              description: The seconds to wait before a retry
           content:
             application/problem+json:
               schema:
