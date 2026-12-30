@@ -512,23 +512,24 @@ fn implicit_consent(collector: &mut Collector, config: &Config) {
 }
 
 /// The relations between the timeouts: a probe waits at least as long as the calls it makes, and a
-/// request outlives a probe.
+/// request outlives a probe. The check of the cache makes a connection and two commands, and has to
+/// have time left to ask the standby after them.
 fn timeouts(collector: &mut Collector, config: &Config) {
     at_least(
         collector,
         ("HEALTH_PROBE_TIMEOUT", config.health_probe_timeout),
         ("DATABASE_ACQUIRE_TIMEOUT", config.database.acquire_timeout),
     );
-    at_least(
-        collector,
-        ("HEALTH_PROBE_TIMEOUT", config.health_probe_timeout),
-        ("VALKEY_COMMAND_TIMEOUT", config.valkey.command_timeout),
-    );
-    at_least(
-        collector,
-        ("HEALTH_PROBE_TIMEOUT", config.health_probe_timeout),
-        ("VALKEY_CONNECT_TIMEOUT", config.valkey.connect_timeout),
-    );
+    let valkey = &config.valkey;
+    let check = valkey
+        .connect_timeout
+        .saturating_add(valkey.command_timeout.saturating_mul(2));
+    if config.health_probe_timeout <= check {
+        collector.reject(
+            "HEALTH_PROBE_TIMEOUT",
+            "must be longer than VALKEY_CONNECT_TIMEOUT and two VALKEY_COMMAND_TIMEOUT",
+        );
+    }
     if config.request_timeout <= config.health_probe_timeout {
         collector.reject(
             "HTTP_REQUEST_TIMEOUT",

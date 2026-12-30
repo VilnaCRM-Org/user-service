@@ -33,7 +33,7 @@ psql "$DATABASE_URL" -c "select relname, n_live_tup, n_dead_tup, n_tup_hot_upd, 
 ## Mitigation
 
 - Restore Valkey (platform on-call). Nothing has to be restarted here: each pod probes it every 5 seconds and logs `valkey breaker closed`. With a separate `VALKEY_LOCKOUT_URL`, that server is probed only by a sign-in or a second-factor check, so the gauge of a pod can stay 1 until it serves one.
-- One pod only: its network path or its node, not Valkey. Delete the pod.
+- One pod only: with a separate `VALKEY_LOCKOUT_URL`, first check that server and let the pod serve a sign-in, which probes it. If the gauge stays 1 while both servers answer other pods, the fault is the network path or the node of the pod: delete the pod.
 - After a rotation of the password or the authority: compare the sealed `VALKEY_URL` and the ConfigMap `valkey-ca` with the platform ([secrets](../secrets.md#rotating-a-secret)).
 - Do not empty `fallback_buckets` or `fallback_entries`: that gives an attacker a new budget and lifts locks.
 - Watch [UserServiceStoreFallbackSlow](UserServiceStoreFallbackSlow.md) and `UserServiceStoreFallbackFailed` while it lasts, and start no maintenance of the database.

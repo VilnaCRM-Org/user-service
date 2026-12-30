@@ -326,11 +326,7 @@ async fn without_valkey_the_second_factor_is_checked_and_locks_at_its_limit(pool
         answers.push(service.call("POST", "/api/signin/2fa", body).await.status);
     }
 
-    assert!(
-        answers.iter().all(|status| (400..500).contains(status)),
-        "{answers:?}"
-    );
-    assert_eq!(answers.last(), Some(&423), "{answers:?}");
+    assert_eq!(answers, [401, 401, 423, 423]);
     assert!(
         service
             .sample("user_service_store_fallback_total{use=\"second_factor\",outcome=\"served\"}")

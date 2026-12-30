@@ -312,7 +312,7 @@ impl Gauge {
             }
             Self::HttpOpenConnections => "Open connections of the API listener.",
             Self::ValkeyBreakerOpen => {
-                "1 while the breaker of Valkey is open and the database answers, 0 otherwise."
+                "1 while a breaker of Valkey is open, also while a call probes it, 0 otherwise."
             }
         }
     }

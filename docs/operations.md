@@ -64,7 +64,7 @@ Rollback of a deployment:
 1. Deploy the previous image. The schema is expand-only, so the previous release runs on the newer one, and the migrations of the failed release stay applied.
 2. Check the readiness endpoint `GET /api/health` (see the next section).
 
-Only a rollback to the immediately previous release is proven: `make schema-compat` runs the tests of the merge base against the new schema, and of nothing older. A much older image passes its `migrate` step too, but when a migration in between has removed something that it reads, its queries fail. Go back one release at a time, or check the migrations in between for a removal first.
+Only a rollback to the immediately previous release is proven: `make schema-compat` runs the tests of the merge base against the new schema, and of nothing older. A much older image passes its `migrate` step too, but when a migration in between has removed something that it reads, its queries fail. Going back one release at a time does not help, because the removal stays applied: check every migration that is newer than the target image for a removal first.
 
 The `migrate` step of the previous image finds applied migrations that it does not know. When they are newer than its own newest migration, it leaves them as they are, writes `the database is ahead of this release, newer migrations stay applied:` with their versions to stderr and succeeds. It still fails for an unknown version below its newest one, for a changed checksum of a migration it knows and for an invalid index. A fix that starts from the previous release therefore keeps the migration files of the failed release: with a newer migration of its own and without them, its `migrate` step fails. An image built before this rule refuses every version it does not know, so a rollback to one fails in the `migrate` step when a newer release has added a migration.
 
@@ -121,7 +121,7 @@ Checks:
 
 1. Read the `cause` of the `health probe failed` line with `dependency` equal to `cache`. The line `valkey call failed` before it tells why: `stage` (`connect`, `command` or `ping`), `reason` (`timeout` or `error`), `error_kind` (absent when the limit of the service passed first) and `elapsed_ms`. The same line explains `user_service_rate_limit_store_failures_total`, which counts neither the call of the health check itself nor the read cache, and without the log `user_service_valkey_call_failures_total` counts the same failures by `stage` and `reason`.
 2. From the service's network connect with `valkey-cli` using the host and port of `VALKEY_URL` and run `SET` and `GET` on a key that begins with `us:`, the only prefix that the login of the service may use. Never paste the URL into a ticket: it can contain the password.
-3. Check that the Valkey connection and command timeouts are below `HEALTH_PROBE_TIMEOUT`; configuration validation enforces this.
+3. Check that `HEALTH_PROBE_TIMEOUT` is longer than the Valkey connection timeout and two command timeouts, so that time is left to ask the standby; configuration validation enforces this.
 4. After Valkey is back, the connection is opened again by itself; no restart is needed.
 
 An outage of Valkey alone does not show here: see [Valkey lost](#valkey-lost).
@@ -203,7 +203,7 @@ The price of the longer budget shows when Valkey accepts no connection and does 
 
 What the longer limit costs: while Valkey does not answer, a request waits up to 0.15 seconds longer for each command, and up to 0.3 seconds longer (2.3 instead of 2 seconds) for the database after a failed `PING`, a late connect and a command that times out. The callers that wait for the connection wait once more for the `PING`, 0.15 seconds longer, and not once per caller: the first of them drops the dead connection. All cases stay below `HTTP_REQUEST_TIMEOUT` (10 seconds).
 
-The sums are those of the first requests of an outage. A request gives up on Valkey after `VALKEY_CONNECT_TIMEOUT` and two commands (2.3 seconds in production), also when other callers connect before it, and then the database answers. After five such failures the breaker is open and only one request in 5 seconds waits for Valkey ([Valkey lost](#valkey-lost)).
+The sums are those of the first requests of an outage. Each call to Valkey is given up after `VALKEY_CONNECT_TIMEOUT` and two commands (2.3 seconds in production), also when other callers connect before it, and then the database answers; a request that makes several calls, as a sign-in does, can wait for each of them. After five such failures the breaker is open and only one request in 5 seconds waits for Valkey ([Valkey lost](#valkey-lost)).
 
 What it does not cover: a command that is under way when Valkey stops for longer than 400 milliseconds fails, and it is not sent again. A connection that was idle for more than 1 second has more room, because a failed `PING` is followed by a new connection within `VALKEY_CONNECT_TIMEOUT`, and the caller fails only when that fails too. `user_service_valkey_call_failures_total` tells the two apart ([metrics.md](metrics.md)).
 

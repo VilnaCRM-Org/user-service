@@ -10,7 +10,7 @@ The 95th percentile of `user_service_store_fallback_duration_seconds` was above 
 
 ## Impact
 
-Requests are slower while Valkey is away. Above 500 milliseconds they begin to fail ([UserServiceStoreFallbackFailed](UserServiceStoreFallbackFailed.md)).
+Requests are slower while Valkey is away. A use fails when it waits 1 second for a connection, when a statement takes 500 milliseconds, or when it waits 250 milliseconds for a row that another request holds ([UserServiceStoreFallbackFailed](UserServiceStoreFallbackFailed.md)).
 
 ## Diagnosis
 

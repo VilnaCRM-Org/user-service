@@ -16,7 +16,8 @@ const REMOVE_LATER: &str = "remove_later:";
 /// The start of the standby key of the process that is removing a key of Valkey now.
 const REMOVING: &str = "removing:";
 
-/// How long that process keeps the removal to itself: longer than the calls to both stores take.
+/// How long that process keeps the removal to itself, beside the time of the call to Valkey: longer
+/// than the calls to the database take.
 const REMOVING_TTL: Duration = Duration::from_secs(30);
 
 /// The start of the standby key that says a value was consumed.
@@ -112,13 +113,18 @@ impl FallbackKeyValue {
             return Ok(Removal::None);
         }
         let claim = format!("{REMOVING}{key}");
-        let claimed = self.standby.set_if_absent(&claim, "1", REMOVING_TTL);
+        let claimed = self.standby.set_if_absent(&claim, "1", self.removing_ttl());
         if !self.beside(claimed).await? {
             return Ok(Removal::Due);
         }
         let removal = self.remove_noted(key, &note).await;
         self.beside(self.standby.delete(&claim)).await?;
         removal
+    }
+
+    /// The claim outlasts the call to Valkey, whatever its timeouts are.
+    fn removing_ttl(&self) -> Duration {
+        REMOVING_TTL.saturating_add(self.recorder.guard.limit())
     }
 
     async fn remove_noted(&self, key: &str, note: &str) -> Result<Removal, KeyValueError> {

@@ -5,7 +5,7 @@ use shared_domain::breaker::OPEN_DURATION;
 use shared_domain::port::kv::{FailureLimits, KeyValueStore as _};
 use tokio::time::timeout;
 
-use super::super::doubles::{COMMAND, Mode, Pair, Switch};
+use super::super::doubles::{COMMAND, CONNECT, Mode, Pair, Switch};
 use super::super::standby::StoreUse;
 use super::{FallbackKeyValue, REMOVE_LATER, REMOVING, REMOVING_TTL, Removal};
 
@@ -370,4 +370,15 @@ async fn a_lock_that_cannot_be_copied_fails_the_use() {
     pair.database.fail_after(2);
 
     assert!(store.count_failure("count", "lock", LIMITS).await.is_err());
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_claim_of_a_removal_outlasts_the_longest_call_to_valkey() {
+    let pair = Pair::new();
+    let store = store(&pair, StoreUse::Lockout);
+
+    assert_eq!(
+        store.removing_ttl(),
+        REMOVING_TTL + CONNECT + COMMAND + COMMAND
+    );
 }

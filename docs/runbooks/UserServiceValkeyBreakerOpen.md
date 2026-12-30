@@ -10,7 +10,7 @@ Severity: warning. Alert defined in `deploy/chart/templates/prometheusrule.yaml.
 
 ## Impact
 
-No request is refused: the database counts the rate limits and the lockouts and keeps the states of the social sign-in. Requests take a few milliseconds longer, and reads of the cache go to the database. A guesser gets at most one more budget for the window that is running, and a lock that only Valkey holds does not hold until it is back. See [Valkey lost](../operations.md#valkey-lost).
+The database counts the rate limits and the lockouts and keeps the states of the social sign-in, so no request is refused for the outage, with one exception: a social sign-in that began before it fails, and the user has to start it again. Requests take a few milliseconds longer, and reads of the cache go to the database. A guesser gets at most one more budget for the window that is running, and a lock of Valkey that has no copy in the database does not hold until it is back. See [Valkey lost](../operations.md#valkey-lost).
 
 ## Diagnosis
 
@@ -31,6 +31,6 @@ valkey-cli -u "$VALKEY_URL" ping
 ## Mitigation
 
 - Restore Valkey (platform on-call). Nothing has to be restarted here: each pod probes it every 5 seconds and logs `valkey breaker closed`. With a separate `VALKEY_LOCKOUT_URL`, that server is probed only by a sign-in or a second-factor check, so the gauge of a pod can stay 1 until it serves one.
-- One pod only: its network path or its node, not Valkey. Delete the pod.
+- One pod only: with a separate `VALKEY_LOCKOUT_URL`, first check that server and let the pod serve a sign-in, which probes it. If the gauge stays 1 while both servers answer other pods, the fault is the network path or the node of the pod: delete the pod.
 - After a rotation of the password or the authority: compare the sealed `VALKEY_URL` and the ConfigMap `valkey-ca` with the platform ([secrets](../secrets.md#rotating-a-secret)).
 - Do not empty `fallback_buckets` or `fallback_entries`: that gives an attacker a new budget and lifts locks.

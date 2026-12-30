@@ -17,7 +17,14 @@ The request was refused: 503 with `Retry-After`, or 500 for a second-factor code
 ```sh
 NS=users                # the namespace of the release
 REL=user-service        # the release name
-WEB_POD=$(kubectl -n $NS get pods -l app.kubernetes.io/instance=$REL,app.kubernetes.io/component=web --field-selector=status.phase=Running -o name | head -n 1)   # the web workload of prod is an Argo Rollout: name a pod
+```
+
+The alert adds up all pods. Name the pod that logged the failure, which need not be the first one:
+
+```sh
+WEB_POD=$(kubectl -n $NS logs -l app.kubernetes.io/instance=$REL,app.kubernetes.io/component=web --prefix --tail=-1 --since=15m --max-log-requests=20 |
+  grep 'the standby of valkey failed' | tail -n 1 | sed 's/^\[\(pod\/[^/]*\)\/.*/\1/')   # the prefix of the line is [pod/<name>/<container>]
+echo "${WEB_POD:?no pod logged the failure}"
 ```
 
 ```sh

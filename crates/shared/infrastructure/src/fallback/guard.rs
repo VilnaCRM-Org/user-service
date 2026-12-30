@@ -85,6 +85,11 @@ impl ValkeyGuard {
         }
     }
 
+    /// The longest time that a call takes.
+    pub(super) const fn limit(&self) -> Duration {
+        self.limit
+    }
+
     /// A guard for another server of the same process: its breaker is its own, because the answers of
     /// one server say nothing about the other. The gauge is 1 while either breaker is open.
     #[must_use]
