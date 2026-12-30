@@ -2,6 +2,15 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## v2.20.0 (2026-12-29)
+
+### Features
+
+- **#573:** check the way through the API gateway after each release in test (#662) (4e252a9)
+
+
+- - -
+
 ## v2.19.1 (2026-12-29)
 
 ### Bug Fixes

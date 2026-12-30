@@ -28,9 +28,10 @@ QUOTA = {"test": (500, 512, 1024, 10), "prod": (1000, 1024, 2048, 20)}
 PRIORITY = {"test": {"vilna-test"}, "prod": {"vilna-prod", "vilna-batch"}}
 FORBIDDEN = {"NetworkPolicy", "ResourceQuota", "LimitRange", "Namespace", "AppProject", "Application", "ApplicationSet"}
 # `mail` leads to the mail catcher, which only the test environment has. `gateway-control` leads to the management API of the
-# gateway; the tenant entry has it for the Job that registers the routes.
+# gateway; the tenant entry has it for the Job that registers the routes. `gateway-check` leads to the public port of the
+# gateway, for the check through the gateway, and exists only in test.
 EVERYWHERE = {"databases", "valkey", "kafka", "flags", "gateway-control"}
-CLASSES = {"test": EVERYWHERE | {"mail"}, "prod": EVERYWHERE}
+CLASSES = {"test": EVERYWHERE | {"mail", "gateway-check"}, "prod": EVERYWHERE}
 UNITS = {"Ki": 1 / 1024, "Mi": 1, "Gi": 1024}
 
 

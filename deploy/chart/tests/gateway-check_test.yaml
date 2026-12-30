@@ -1,0 +1,82 @@
+suite: check through the API gateway
+templates:
+  - gateway-check.yaml.txt
+release:
+  name: user-service
+  namespace: user-service-test
+tests:
+  - it: renders the script and the Job in test
+    values:
+      - ../values-test.yaml
+    asserts:
+      - hasDocuments:
+          count: 2
+      - isKind:
+          of: ConfigMap
+        documentIndex: 0
+      - isKind:
+          of: Job
+        documentIndex: 1
+      - matchRegex:
+          path: metadata.name
+          pattern: ^user-service-gateway-check-[0-9a-f]{10}$
+        documentIndex: 1
+      - equal:
+          path: metadata.annotations["argocd.argoproj.io/hook"]
+          value: PostSync
+        documentIndex: 1
+      - equal:
+          path: spec.template.spec.priorityClassName
+          value: vilna-test
+        documentIndex: 1
+      - isSubset:
+          path: spec.template.metadata.labels
+          content:
+            vilna.io/egress-gateway-check: 'true'
+            vilna.io/egress-mail: 'true'
+        documentIndex: 1
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: CHECK_HOST
+            value: api.vilnacrmtest.com
+        documentIndex: 1
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: CHECK_ORIGIN
+            value: https://app.vilnacrmtest.com
+        documentIndex: 1
+
+  - it: renders nothing in production
+    values:
+      - ../values-prod.yaml
+    release:
+      name: user-service
+      namespace: user-service
+    asserts:
+      - hasDocuments:
+          count: 0
+
+  - it: renders nothing in the namespace of Kafka
+    values:
+      - ../values-test.yaml
+    release:
+      name: user-service
+      namespace: kafka-test
+    asserts:
+      - hasDocuments:
+          count: 0
+
+  - it: is refused outside a test namespace
+    values:
+      - ../values-test.yaml
+    release:
+      name: user-service
+      namespace: user-service
+    set:
+      # The route registration of values-test refuses this namespace first.
+      vilna-service.routeRegister.enabled: false
+    asserts:
+      - failedTemplate:
+          errorPattern: gatewayCheck\.enabled is for test only

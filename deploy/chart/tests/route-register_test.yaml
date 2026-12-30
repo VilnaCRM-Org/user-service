@@ -80,6 +80,9 @@ tests:
     release:
       name: user-service
       namespace: user-service
+    set:
+      # values-test of the suite stays under values-prod, and its gateway check is refused outside test.
+      vilna-service.gatewayCheck.enabled: false
     asserts:
       - contains:
           path: spec.metrics[0].provider.job.spec.template.spec.containers[0].env
