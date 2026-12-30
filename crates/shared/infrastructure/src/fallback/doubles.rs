@@ -204,7 +204,7 @@ impl Pair {
             .render()
             .lines()
             .find_map(|line| line.strip_prefix(&start).map(str::to_owned))
-            .unwrap_or_else(|| panic!("{series} is not exported"))
+            .unwrap()
     }
 
     /// Fails calls of Valkey until the breaker is open.

@@ -151,9 +151,7 @@ impl ValkeyGuard {
         self.show_open(|open| open.saturating_sub(1));
         let outage = state.outage.take();
         drop(state);
-        if let Some(outage) = outage {
-            log_closed(outage);
-        }
+        outage.into_iter().for_each(log_closed);
     }
 
     fn failed(&self, permit: Permit, elapsed: Duration) {
@@ -194,11 +192,7 @@ impl ValkeyGuard {
 
 fn log_opened(reason: &str) {
     let failures = FAILURE_THRESHOLD;
-    tracing::warn!(
-        reason,
-        failures,
-        "valkey breaker opened, the database answers"
-    );
+    tracing::warn!(reason, failures, "valkey breaker opened");
 }
 
 fn log_closed(outage: Outage) {

@@ -361,4 +361,9 @@ async fn a_lost_lockout_server_opens_a_breaker_that_the_main_one_does_not_close(
     }
     assert_eq!(service.health().await, 204);
     assert!(service.is_open());
+    let limited = "user_service_store_fallback_total{use=\"rate_limit\",outcome=\"served\"}";
+    assert!(
+        service.sample(limited) < 0.5,
+        "the main server still counts the requests"
+    );
 }
