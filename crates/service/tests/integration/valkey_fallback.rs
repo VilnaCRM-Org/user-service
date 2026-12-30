@@ -5,7 +5,7 @@
 //! router answers every request of a test, as one process does, so the breaker is one too.
 
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock};
 use std::time::Duration;
 
 use axum::Router;
@@ -35,8 +35,16 @@ use user_infrastructure::crypto::{AesGcmSecretCipher, Argon2PasswordHasher};
 use crate::in_process::{Reply, TWO_FACTOR_KEY, base_config};
 use crate::support::{database_url, from_environment};
 
-const PASSWORD: &str = "Quartz-Marble-4471";
-const WRONG_PASSWORD: &str = "Wrong-Anvil-9082";
+static PASSWORD: LazyLock<String> = LazyLock::new(fresh_password);
+static WRONG_PASSWORD: LazyLock<String> = LazyLock::new(fresh_password);
+
+/// A password of this run: capital letters and digits.
+fn fresh_password() -> String {
+    let [first, second] = [(); 2].map(|()| UuidV7Generator.generate().to_string());
+    let (_, end) = second.split_at_checked(24).unwrap();
+    format!("{first}{end}").to_uppercase()
+}
+
 const TOTP_SECRET: &str = "JBSWY3DPEHPK3PXP";
 /// The failures that lock an account, and its second factor, in these tests.
 const LIMIT: u32 = 3;
@@ -202,7 +210,7 @@ impl Running {
         let id = UuidV7Generator.generate().to_string();
         let email = format!("{id}@fallback.example");
         let hash = Argon2PasswordHasher::with_params(8, 1, 1)
-            .hash(PASSWORD)
+            .hash(&PASSWORD)
             .await
             .unwrap();
         let sealed = AesGcmSecretCipher::new("v1", TWO_FACTOR_KEY)
@@ -240,18 +248,18 @@ async fn serves_without_valkey(way: Way, pool: PgPool) {
     let sign_up = json!({ "email": new, "initials": "NW", "password": "passWORD1" });
     let sign_up = service.call("POST", "/api/users", sign_up).await;
     assert_eq!(sign_up.status, 201, "{}", sign_up.body);
-    assert_eq!(service.sign_in(&email, PASSWORD).await.status, 200);
+    assert_eq!(service.sign_in(&email, &PASSWORD).await.status, 200);
     assert_eq!(service.health().await, 204);
     for attempt in 1..LIMIT {
-        let reply = service.sign_in(&locked, WRONG_PASSWORD).await;
+        let reply = service.sign_in(&locked, &WRONG_PASSWORD).await;
         assert_eq!(reply.status, 401, "failure {attempt}: {}", reply.body);
     }
-    assert_eq!(service.sign_in(&locked, WRONG_PASSWORD).await.status, 423);
-    assert_eq!(service.sign_in(&locked, PASSWORD).await.status, 423);
+    assert_eq!(service.sign_in(&locked, &WRONG_PASSWORD).await.status, 423);
+    assert_eq!(service.sign_in(&locked, &PASSWORD).await.status, 423);
 
     assert!(service.is_open());
     let quick = Instant::now();
-    assert_eq!(service.sign_in(&email, PASSWORD).await.status, 200);
+    assert_eq!(service.sign_in(&email, &PASSWORD).await.status, 200);
     assert!(quick.elapsed() < Duration::from_secs(1));
     for purpose in ["rate_limit", "lockout"] {
         let series =
@@ -261,9 +269,9 @@ async fn serves_without_valkey(way: Way, pool: PgPool) {
 
     service.proxy.turn(Way::Open);
     tokio::time::sleep(PAUSE).await;
-    assert_eq!(service.sign_in(&email, PASSWORD).await.status, 200);
+    assert_eq!(service.sign_in(&email, &PASSWORD).await.status, 200);
     assert!(!service.is_open());
-    let reply = service.sign_in(&locked, PASSWORD).await;
+    let reply = service.sign_in(&locked, &PASSWORD).await;
     assert_eq!(reply.status, 423, "the lock outlives the outage");
 }
 
@@ -294,9 +302,9 @@ async fn without_valkey_a_client_gets_429_at_its_limit(pool: PgPool) {
     service.proxy.turn(Way::Stopped);
 
     for _ in 0..2 {
-        assert_eq!(service.sign_in(&email, PASSWORD).await.status, 200);
+        assert_eq!(service.sign_in(&email, &PASSWORD).await.status, 200);
     }
-    let refused = service.sign_in(&email, PASSWORD).await;
+    let refused = service.sign_in(&email, &PASSWORD).await;
 
     assert_eq!(refused.status, 429, "{}", refused.body);
     assert!(refused.headers.contains_key("retry-after"));
@@ -307,7 +315,7 @@ async fn without_valkey_the_second_factor_is_checked_and_locks_at_its_limit(pool
     let service = Running::start(pool, |_| {}).await;
     let email = service.seed(true).await;
     service.proxy.turn(Way::Stopped);
-    let signed_in = service.sign_in(&email, PASSWORD).await;
+    let signed_in = service.sign_in(&email, &PASSWORD).await;
     assert_eq!(signed_in.status, 200, "{}", signed_in.body);
     let pending = signed_in.json()["pending_session_id"].clone();
 
@@ -339,7 +347,7 @@ async fn health_fails_when_neither_store_answers(pool: PgPool) {
     service.proxy.turn(Way::Stopped);
 
     assert_eq!(service.health().await, 500);
-    let refused = service.sign_in("nobody@fallback.example", PASSWORD).await;
+    let refused = service.sign_in("nobody@fallback.example", &PASSWORD).await;
     assert_eq!(refused.status, 503, "{}", refused.body);
 }
 
@@ -353,10 +361,10 @@ async fn a_lost_lockout_server_opens_a_breaker_that_the_main_one_does_not_close(
 
     for _ in 1..LIMIT {
         assert_eq!(service.health().await, 204);
-        assert_eq!(service.sign_in(&email, WRONG_PASSWORD).await.status, 401);
+        assert_eq!(service.sign_in(&email, &WRONG_PASSWORD).await.status, 401);
     }
 
-    for password in [WRONG_PASSWORD, PASSWORD] {
+    for password in [&WRONG_PASSWORD, &PASSWORD] {
         assert_eq!(service.sign_in(&email, password).await.status, 423);
     }
     assert_eq!(service.health().await, 204);
