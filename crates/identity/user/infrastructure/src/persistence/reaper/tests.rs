@@ -39,6 +39,8 @@ fn the_windows_are_those_of_the_design() {
     assert_eq!(rule("recovery_codes").window, Duration::from_hours(720));
     assert_eq!(rule("outbox_messages").window, Duration::from_hours(336));
     assert_eq!(rule("processed_messages").window, Duration::ZERO);
+    assert_eq!(rule("fallback_buckets").window, Duration::ZERO);
+    assert_eq!(rule("fallback_entries").window, Duration::ZERO);
 }
 
 #[test]

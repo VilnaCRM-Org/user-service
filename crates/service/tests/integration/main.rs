@@ -80,6 +80,8 @@ mod unconfirmed_accounts;
 mod user_read;
 
 #[cfg(test)]
+mod valkey_fallback;
+#[cfg(test)]
 mod valkey_loss;
 #[cfg(test)]
 mod worker_broker;

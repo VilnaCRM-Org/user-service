@@ -6,11 +6,11 @@ Severity: critical. Alert defined in `deploy/chart/templates/prometheusrule.yaml
 
 ## Meaning
 
-The readiness probe (`/api/health`) fails on most web pods for 5 minutes. It checks the database (`SELECT 1` on the pool) and Valkey, so the cause is one of: the pooler or the database is down or saturated (the pool waits `DATABASE_ACQUIRE_TIMEOUT`, 2 seconds, and fails), Valkey (the rate limiter, the lockout counters and the cache) is down, or a rollout is stuck. A pod whose API listener is at `HTTP_MAX_CONNECTIONS` (`user_service_http_open_connections`) does not answer the probe either; it is not restarted (see [UserServiceConnectionsNearCap](UserServiceConnectionsNearCap.md)).
+The readiness probe (`/api/health`) fails on most web pods for 5 minutes. It checks the database (`SELECT 1` on the pool), the key files and Valkey or its standby in the database, so the cause is one of: the pooler or the database is down or saturated (the pool waits `DATABASE_ACQUIRE_TIMEOUT`, 2 seconds, and fails), the key files are missing, or a rollout is stuck. A pod whose API listener is at `HTTP_MAX_CONNECTIONS` (`user_service_http_open_connections`) does not answer the probe either; it is not restarted (see [UserServiceConnectionsNearCap](UserServiceConnectionsNearCap.md)).
 
 ## Impact
 
-The gateway drops not-ready pods from its endpoints: with no ready pod every request fails with a 5xx and the SLO alerts follow. A saturated pool and a down rate-limiter store both show up here; the service exports no metric of its own for them.
+The gateway drops not-ready pods from its endpoints: with no ready pod every request fails with a 5xx and the SLO alerts follow. A saturated pool shows up here. A loss of Valkey alone does not: see [UserServiceValkeyBreakerOpen](UserServiceValkeyBreakerOpen.md).
 
 ## Diagnosis
 
@@ -44,5 +44,5 @@ kubectl argo rollouts status ${FULL:?}-web -n $NS   # where rollout.enabled is f
 - Kafka is never the cause: readiness does not ask it.
 - Database down: fix the CloudNativePG cluster (`kubectl cnpg status <cluster>`); the pool reconnects by itself, no restart is needed.
 - Pool exhausted (`pg_stat_activity` full of `active` or `idle in transaction` sessions, probe cause `timed out`): find the slow statement, cancel it with `select pg_cancel_backend(pid)`, and scale the pooler or lower the web replica count before raising `DATABASE_MAX_CONNECTIONS`.
-- Valkey down: sign-in lockout and rate limiting fail closed or open as designed; restore Valkey (`kubectl -n <platform> get pods -l app.kubernetes.io/name=valkey`). Readiness returns when the ping succeeds.
+- Valkey down: it is never the only cause, because the database stands in for it. Follow [UserServiceValkeyBreakerOpen](UserServiceValkeyBreakerOpen.md) and fix the database first.
 - Stuck rollout: `kubectl argo rollouts abort ${FULL:?}-web -n $NS`, or `kubectl argo rollouts undo ${FULL:?}-web -n $NS` after a promotion (where `rollout.enabled` is false: `kubectl -n $NS rollout undo deploy/${FULL:?}-web`).

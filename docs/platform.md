@@ -190,7 +190,7 @@ Each class of the network policies is proven by a request that cannot succeed wi
 
 | Class | Proof |
 | --- | --- |
-| `databases`, `valkey` | the readiness check `GET /api/health` answers 204 only when both answer; the gate Job `smoke` calls it first |
+| `databases`, `valkey` | the readiness check `GET /api/health` answers 204 only when the database answers, and the canary check `canary-valkey-failures` passes only when Valkey does; the gate Job `smoke` calls it first |
 | `kafka` | at its start only: the outbox relay of `worker-outbox` passes its startup probe once the brokers have answered it. A change that restarts no relay pod, such as one of the network policy alone, is not proven by this. Readiness of the web pods does not ask Kafka ([operations](operations.md), "Kafka is not part of readiness") |
 | `mail` | the gate Job `smoke` waits for the confirmation mail, which the mail relay hands to the catcher |
 | `external` | none while `AVATAR_STORAGE_DRIVER` is `local` in test: the picture stays in the pod. With `s3`, the gate Job `smoke` uploads a picture to the object storage and deletes it |

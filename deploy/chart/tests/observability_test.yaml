@@ -90,10 +90,10 @@ tests:
           path: spec.groups[2].rules[0].expr
           pattern: namespace="users", service="rel-user-service-metrics"
       - matchRegex:
-          path: spec.groups[3].rules[0].expr
+          path: spec.groups[4].rules[0].expr
           pattern: user_service_outbox_pending\{ namespace="users" \}
       - notMatchRegex:
-          path: spec.groups[3].rules[0].expr
+          path: spec.groups[4].rules[0].expr
           pattern: service=
 
   - it: gives the management ports of each worker a headless Service, which selects that worker only
@@ -176,7 +176,7 @@ tests:
           path: spec.groups[1].rules[0].expr
           pattern: \(14\.4 \* 0\.01\)
       - matchRegex:
-          path: spec.groups[3].rules[0].expr
+          path: spec.groups[4].rules[0].expr
           pattern: '> 7$'
 
   - it: alerts on the consumer lag above its threshold and on any dead letter
@@ -185,16 +185,16 @@ tests:
       observability.thresholds.consumerLag: 9
     asserts:
       - equal:
-          path: spec.groups[3].rules[6].expr
+          path: spec.groups[4].rules[6].expr
           value: max(user_service_consumer_lag{ namespace="users" }) > 9
       - equal:
-          path: spec.groups[3].rules[7].expr
+          path: spec.groups[4].rules[7].expr
           value: max(user_service_dead_letter_messages{ namespace="users" }) > 0
       - equal:
-          path: spec.groups[3].rules[8].expr
+          path: spec.groups[4].rules[8].expr
           value: time() - max(user_service_consumer_backlog_last_success_timestamp_seconds{ namespace="users", app_kubernetes_io_instance="rel", app_kubernetes_io_component="worker-events" }) > 600
       - equal:
-          path: spec.groups[3].rules[9].expr
+          path: spec.groups[4].rules[9].expr
           value: sum(increase(user_service_consumer_messages_dropped_total{ namespace="users" }[1h])) > 0 or sum(user_service_consumer_messages_dropped_total{ namespace="users" } and on (namespace, pod) (time() - kube_pod_start_time{namespace="users"} < 3600)) > 0 or sum(user_service_consumer_messages_dropped_total{ namespace="users" } and on (namespace, pod) (increase(kube_pod_container_status_restarts_total{namespace="users"}[1h]) > 0)) > 0
 
   - it: copies the labels of the release and of the role onto the series of the workers
@@ -218,8 +218,30 @@ tests:
           path: spec.groups[1].rules[0].annotations.runbook_url
           value: https://runbooks.example.com/user-service/UserServiceSigninErrorBudgetBurnFast.md
       - equal:
-          path: spec.groups[3].rules[0].annotations.runbook_url
+          path: spec.groups[4].rules[0].annotations.runbook_url
           value: https://runbooks.example.com/user-service/UserServiceOutboxBacklog.md
+
+  - it: warns after 2 minutes without Valkey and pages after 15 or when nothing answers
+    template: prometheusrule.yaml.txt
+    asserts:
+      - equal:
+          path: spec.groups[3].rules[0].for
+          value: 2m
+      - equal:
+          path: spec.groups[3].rules[0].labels.severity
+          value: warning
+      - equal:
+          path: spec.groups[3].rules[1].for
+          value: 15m
+      - equal:
+          path: spec.groups[3].rules[1].labels.severity
+          value: critical
+      - equal:
+          path: spec.groups[3].rules[2].alert
+          value: UserServiceStoreFallbackFailed
+      - equal:
+          path: spec.groups[3].rules[2].labels.severity
+          value: critical
 
   - it: ships the dashboard as a ConfigMap with the label of the dashboard loader
     template: dashboards.yaml.txt

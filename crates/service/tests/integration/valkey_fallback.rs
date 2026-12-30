@@ -13,10 +13,10 @@ use axum::body::Body;
 use axum::extract::ConnectInfo;
 use axum::http::{Request, header};
 use http_body_util::BodyExt as _;
-use rand::Rng as _;
 use serde_json::{Value, json};
 use service::bootstrap::{Adapters, AvatarPorts, router};
 use service::config::Config;
+use service::config::read::RateLimit;
 use shared_domain::UuidGenerator as _;
 use shared_infrastructure::id::UuidV7Generator;
 use shared_infrastructure::persistence::MIGRATOR;
@@ -27,6 +27,7 @@ use tokio::io::copy_bidirectional;
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::watch;
 use tokio::time::Instant;
+use tower::ServiceExt as _;
 use user_domain::credential::{PasswordHasher as _, SecretCipher as _};
 use user_domain::user::normalize_email;
 use user_infrastructure::crypto::{AesGcmSecretCipher, Argon2PasswordHasher};
@@ -131,12 +132,12 @@ impl Running {
         let metrics = Arc::clone(&adapters.metrics);
         let app = router(adapters, &config).expect("assembled router");
         // Buckets live in the shared Valkey, so every test is a client of its own.
-        let [a, b, c] = rand::rng().random::<[u8; 3]>();
+        let id = UuidV7Generator.generate().as_u128().to_be_bytes();
         Self {
             app,
             metrics,
             proxy,
-            peer: IpAddr::V4(Ipv4Addr::new(100, a, b, c)),
+            peer: IpAddr::V4(Ipv4Addr::new(100, id[13], id[14], id[15])),
             pool,
         }
     }
@@ -269,7 +270,14 @@ async fn a_hanging_valkey_costs_no_request(pool: PgPool) {
 #[sqlx::test(migrator = "MIGRATOR")]
 async fn without_valkey_a_client_gets_429_at_its_limit(pool: PgPool) {
     let service = Running::start(pool, |config| {
-        config.rate_limits = limited(&config.rate_limits);
+        for limiter in &mut config.rate_limits.0 {
+            if limiter.name == "signin_ip" {
+                limiter.limit = RateLimit {
+                    max_requests: 2,
+                    interval: Duration::from_hours(1),
+                };
+            }
+        }
     })
     .await;
     let email = service.seed(false).await;

@@ -104,11 +104,11 @@ Checks:
 
 ### `Cache is not working`
 
-Wire identifier: `dependency` is `cache`. The probe writes the key `health_check` with the value `ok` to Valkey, reads it back and compares.
+Wire identifier: `dependency` is `cache`. The probe writes the key `health_check` with the value `ok` to Valkey, reads it back and compares. When Valkey does not answer, the probe asks its standby in the database and passes when that answers. So this failure means that neither answers, or that Valkey answers but does not keep what it is given.
 
 Likely causes:
 
-- Valkey is stopped, restarting or unreachable from the service (network, firewall, wrong host or port in `VALKEY_URL`);
+- Valkey is stopped, restarting or unreachable from the service, and the database does not answer either (network, firewall, wrong host or port in `VALKEY_URL`);
 - the credentials were rotated or the server refuses them;
 - the command takes longer than the Valkey command timeout or the probe deadline.
 
@@ -119,7 +119,7 @@ Checks:
 3. Check that the Valkey connection and command timeouts are below `HEALTH_PROBE_TIMEOUT`; configuration validation enforces this.
 4. After Valkey is back, the connection is opened again by itself; no restart is needed.
 
-Reads that go through the cache fall back to PostgreSQL, so this failure degrades latency and the rate limits that Valkey holds, but loses no data.
+An outage of Valkey alone does not show here: see [Valkey lost](#valkey-lost).
 
 ### Kafka is not part of readiness
 
@@ -196,7 +196,9 @@ The price of the longer budget shows when Valkey accepts no connection and does 
 
 400 milliseconds is chosen because 500 leaves nothing below the 5 seconds in the third and the fourth case. Only the last case passes the limit of the kubelet. A probe that used its whole deadline has failed, so the pod is not ready either way; what is lost is the answer that names the dependency. The exception is a database probe that succeeds after more than 2.7 seconds in the same moment: the kubelet then counts one failed check, of the three in a row that take a pod out of rotation. A caller that also waits for other callers to connect first can exceed the 5 seconds with any of the values.
 
-What the longer limit costs: while Valkey does not answer, a request waits up to 0.15 seconds longer for each command, and up to 0.3 seconds longer (2.3 instead of 2 seconds) for its `503` after a failed `PING`, a late connect and a command that times out. The callers that wait for the connection wait once more for the `PING`, 0.15 seconds longer, and not once per caller: the first of them drops the dead connection. All cases stay below `HTTP_REQUEST_TIMEOUT` (10 seconds).
+What the longer limit costs: while Valkey does not answer, a request waits up to 0.15 seconds longer for each command, and up to 0.3 seconds longer (2.3 instead of 2 seconds) for the database after a failed `PING`, a late connect and a command that times out. The callers that wait for the connection wait once more for the `PING`, 0.15 seconds longer, and not once per caller: the first of them drops the dead connection. All cases stay below `HTTP_REQUEST_TIMEOUT` (10 seconds).
+
+The sums are those of the first requests of an outage. A request gives up on Valkey after `VALKEY_CONNECT_TIMEOUT` and two commands (2.3 seconds in production), also when other callers connect before it, and then the database answers. After five such failures the breaker is open and only one request in 5 seconds waits for Valkey ([Valkey lost](#valkey-lost)).
 
 What it does not cover: a command that is under way when Valkey stops for longer than 400 milliseconds fails, and it is not sent again. A connection that was idle for more than 1 second has more room, because a failed `PING` is followed by a new connection within `VALKEY_CONNECT_TIMEOUT`, and the caller fails only when that fails too. `user_service_valkey_call_failures_total` tells the two apart ([metrics.md](metrics.md)).
 
@@ -214,11 +216,29 @@ The service decides whether `DATABASE_URL` goes through the pooler from `DATABAS
 
 The pool sends three timeouts as startup options of every connection: `statement_timeout` (`DATABASE_STATEMENT_TIMEOUT`, 5 seconds), `lock_timeout` (`DATABASE_LOCK_TIMEOUT`, 5 seconds: a statement that waits for a lock this long is cancelled, so a stuck lock never queues the requests behind it for a whole statement timeout each) and `idle_in_transaction_session_timeout` (`DATABASE_IDLE_IN_TRANSACTION_TIMEOUT`, 30 seconds: a session that holds a transaction open and sends nothing is ended, which frees its locks and its server connection; the longest transaction of the service, a relay batch, publishes in a fraction of it). PgBouncer refuses a startup parameter that it does not track, so the production CloudNativePG `Pooler` needs `pgbouncer.parameters.track_extra_parameters` to list `statement_timeout`, `lock_timeout` and `idle_in_transaction_session_timeout`, as the compose pooler does in `scripts/compose/pgbouncer/pgbouncer.ini`. This repository does not render the production `Pooler`. `DATABASE_IDLE_TIMEOUT` (5 minutes) closes a connection that nobody used and `DATABASE_MAX_LIFETIME` (30 minutes) replaces every connection once, so that a server connection that the pooler or a failover left behind does not stay in the pool.
 
-Every connection is named `user-service-<role>` in `pg_stat_activity` (`application_name`): `web`, `outbox-relay`, `mail-relay`, `consume`, `reaper`, `replay-outbox`, `register-oauth-client`, `seed-oauth-client` or `migrate`.
+Every connection is named `user-service-<role>` in `pg_stat_activity` (`application_name`): `web`, `web-fallback`, `outbox-relay`, `mail-relay`, `consume`, `reaper`, `replay-outbox`, `register-oauth-client`, `seed-oauth-client` or `migrate`.
 
 ### Valkey lost
 
-Valkey holds the sign-in lockout counters. A password sign-in or a passkey sign-in that cannot read or write them answers 503 with a `Retry-After` header of one second and opens no session, whatever the credentials: an account is never signed in without its failures being counted, and a wrong password is never counted as nothing. The rate limiter keeps its buckets in Valkey too, so while Valkey does not answer, every request that a limiter counts gets 503, registration and reads included. Only `GET /api/health` is served without a limit, and it checks the cache itself. When the store is back the counters start from what it holds: after a flush, 19 failures do not lock an account and the 20th does (`SIGNIN_LOCKOUT_MAX_ATTEMPTS`, default 20). The lock is per account and client network at that count; the account as a whole locks at `SIGNIN_LOCKOUT_ACCOUNT_MAX_ATTEMPTS` (default 100). The check of a second-factor code (the second step of a sign-in, the step-up checks and the disabling of the factor) keeps the count of wrong codes of the account in the same store (`TWO_FACTOR_LOCKOUT_MAX_ATTEMPTS`, default 10 inside `TWO_FACTOR_LOCKOUT_SECONDS`, default 900); when the store cannot answer, that check fails closed with a 500 problem before the code is looked at, and a code is never spent unchecked.
+The database stands in for Valkey ([ADR 0014](adr/0014-database-standby-for-valkey.md)), so a loss of Valkey alone costs latency and refuses no request. The rate limiters, both lockouts, the resend limits and the states of the social sign-in go to two small unlogged tables, `fallback_buckets` and `fallback_entries`. The read cache does not: a read goes to its source, as for a cache miss.
+
+**The breaker.** Each web process has one. Five failed calls in a row open it. While it is open no request waits for Valkey; every 5 seconds one request probes it, and an answer closes the breaker. A failed call below the threshold is also answered by the database. A call that Valkey counted but did not answer in time is counted again in the database, so a client can lose an attempt to it and never gains one. The process has one breaker also when `VALKEY_LOCKOUT_URL` names another server: a loss of either sends both to the database.
+
+| What | While Valkey is away | When it is back |
+| --- | --- | --- |
+| Rate limits | counted in the database with the same limits | the buckets of Valkey count again |
+| A lock of a sign-in or a second factor | set in the database; a lock that only Valkey has cannot be seen | a lock of either store holds until it expires, because each check reads both |
+| Failures towards a lock | counted in the database, from zero | the count of Valkey goes on |
+| A password reset | clears the database, and notes what Valkey still has to forget | the note is made good before the key is next believed |
+| Social sign-in | a flow that began before the outage fails and has to be started again | a flow of either store completes once |
+
+**What a guesser gains.** Each store keeps its own count and its own bucket, so an outage gives one more budget for the window that is running, at most twice the normal one, however often the breaker opens and closes in it. A lock that Valkey alone holds does not hold during an outage; the limits by address and by account do.
+
+**When the database does not answer either**, everything fails closed as before: a request that a limiter counts and a sign-in get 503 with `Retry-After`, the check of a second-factor code a 500 before the code is looked at, and `GET /api/health` fails. The lockouts and the social states ask the database also while Valkey answers, so a database that is down fails them too; a sign-in reads its account there anyway.
+
+**Readiness** stays 204 while the standby answers. The outage shows in the metrics (`user_service_valkey_breaker_open`, `user_service_store_fallback_total`), in one warning when the breaker opens and one line when it closes, and in the alerts [UserServiceValkeyBreakerOpen](runbooks/UserServiceValkeyBreakerOpen.md) and the ones after it. A new version that cannot reach Valkey is still stopped in its canary.
+
+**Limits of the standby.** It has a pool of its own of 4 connections per web pod, so it takes none from the other queries. It waits at most 1 second for a connection, 500 milliseconds for a statement and 250 milliseconds for a row; these are constants. A crash or a failover of PostgreSQL empties the unlogged tables, as a restart empties Valkey: the counters start from zero, and a password reset that was still due in Valkey is forgotten, so a lock that Valkey kept can hold until it expires. All requests of one bucket update one row, one after the other; see the ADR for the measurements. `service reap` deletes what has expired.
 
 ### Kafka lost
 
@@ -240,10 +260,10 @@ The service talks to PostgreSQL 19 through a PgBouncer pooler in transaction mod
 
 ### Connection budget
 
-Every role opens its own sqlx pool of at most `DATABASE_MAX_CONNECTIONS` client connections to the pooler, and a process opens exactly one pool. The web process builds it once at startup (`Adapters::connect`) and every repository, store and probe of the process is built over a clone of that pool; no handler can construct a pool, because the pool is a required argument of its wiring. A test fails when a source file other than the one pool builder of a role calls `connect_lazy`, and another drives the routes of the features with the pool exhausted to prove that none of them finds a connection elsewhere. A pod therefore holds at most `DATABASE_MAX_CONNECTIONS` client connections, not a multiple of it. The chart sets the value per role (`database.maxConnections` in `values.yaml`; `config.DATABASE_MAX_CONNECTIONS` is refused), and a role that needs a connection for the length of one statement does not need ten. The outbox relay and the reaper are serial and need two or three. The mail relay is not: it settles `MAIL_RELAY_CONCURRENCY` deliveries (default 8) at once, each taking a pooled connection for every statement it runs (the currency check, the lease renewal and the outcome; none is held across the SMTP exchange), and its claim loop takes a connection only between the deliveries. Its pool is therefore the concurrency plus one of margin plus one of headroom, 10. With a smaller pool the deliveries queue for a connection, the ones that wait longer than `DATABASE_ACQUIRE_TIMEOUT` (2 s) fail as a store failure, and their mails wait for the next round and for the 30 s retry delay: the load-test stack ran into this with a pool of 3 and received 77 of 110 confirmation mails in a minute. The relay protects itself: it runs at most `DATABASE_MAX_CONNECTIONS` minus one deliveries at once (one connection is a safety margin; the claim runs serially in the loop and needs none of its own) and logs a warning (`MAIL_RELAY_CONCURRENCY is above what DATABASE_MAX_CONNECTIONS serves`) when that is fewer than the configured number, and `service mail-relay` exits with status 2 when `MAIL_RELAY_CONCURRENCY` is set above that limit.
+Every role opens its own sqlx pool of at most `DATABASE_MAX_CONNECTIONS` client connections to the pooler, and a process opens exactly one pool. The web process has a second, small one for the [standby of Valkey](#valkey-lost): at most 4 connections, opened only while the standby is used, so that an outage of Valkey takes no connection from the features. The web process builds its main pool once at startup (`Adapters::connect`) and every repository, store and probe of the process is built over a clone of that pool; no handler can construct a pool, because the pool is a required argument of its wiring. A test fails when a source file other than the one pool builder of a role calls `connect_lazy`, and another drives the routes of the features with the pool exhausted to prove that none of them finds a connection elsewhere. A pod therefore holds at most `DATABASE_MAX_CONNECTIONS` client connections (a web pod 4 more), not a multiple of it. The chart sets the value per role (`database.maxConnections` in `values.yaml`; `config.DATABASE_MAX_CONNECTIONS` is refused), and a role that needs a connection for the length of one statement does not need ten. The outbox relay and the reaper are serial and need two or three. The mail relay is not: it settles `MAIL_RELAY_CONCURRENCY` deliveries (default 8) at once, each taking a pooled connection for every statement it runs (the currency check, the lease renewal and the outcome; none is held across the SMTP exchange), and its claim loop takes a connection only between the deliveries. Its pool is therefore the concurrency plus one of margin plus one of headroom, 10. With a smaller pool the deliveries queue for a connection, the ones that wait longer than `DATABASE_ACQUIRE_TIMEOUT` (2 s) fail as a store failure, and their mails wait for the next round and for the 30 s retry delay: the load-test stack ran into this with a pool of 3 and received 77 of 110 confirmation mails in a minute. The relay protects itself: it runs at most `DATABASE_MAX_CONNECTIONS` minus one deliveries at once (one connection is a safety margin; the claim runs serially in the loop and needs none of its own) and logs a warning (`MAIL_RELAY_CONCURRENCY is above what DATABASE_MAX_CONNECTIONS serves`) when that is fewer than the configured number, and `service mail-relay` exits with status 2 when `MAIL_RELAY_CONCURRENCY` is set above that limit.
 
 ```text
-client connections = web x (HPA maxReplicas + maxSurge) + (outboxRelay + mailRelay) x outbox replicas
+client connections = (web + 4) x (HPA maxReplicas + maxSurge) + (outboxRelay + mailRelay) x outbox replicas
                    + events x events replicas + reap + migrate
 server connections = pooler instances x (default_pool_size + reserve_pool_size)      per database and user
 requirement        : client connections       <  max_client_conn x pooler instances
@@ -252,16 +272,16 @@ requirement        : client connections       <  max_client_conn x pooler instan
 
 | Role | Per pod | Pods (prod) | Connections |
 | --- | --- | --- | --- |
-| web | 8 | up to 6 (HPA), 7 during a rollout (`maxSurge` 1) | 48 steady, 56 at the peak |
+| web | 8, and 4 for the standby of Valkey | up to 6 (HPA), 7 during a rollout (`maxSurge` 1) | 72 steady, 84 at the peak |
 | outbox relay | 3 | 1 (2 on surge) | 3, 6 |
 | mail relay | 10 | 1 (2 on surge) | 10, 20 |
 | events consumer | 4 | 2 (3 on surge) | 8, 12 |
 | reaper | 2 | 1 (a CronJob that forbids overlap) | 2 |
 | migrate | 1 | 1, before the rollout, **direct to the primary** | 1 (not through the pooler) |
 
-Through the pooler: 48 + 3 + 10 + 8 + 2 = 71 in steady state at the HPA maximum, and 56 + 6 + 20 + 12 + 2 = 96 while a rollout surges every workload. Required Pooler parameters give room for both:
+Through the pooler: 72 + 3 + 10 + 8 + 2 = 95 in steady state at the HPA maximum, and 84 + 6 + 20 + 12 + 2 = 124 while a rollout surges every workload. Required Pooler parameters give room for both:
 
-- `max_client_conn` 400 per pooler instance (three instances: 1200 slots, 96 used). The default of CloudNativePG is 100 per instance and a default pool of ten per role (`DATABASE_MAX_CONNECTIONS` default 10) would reach about 150 clients.
+- `max_client_conn` 400 per pooler instance (three instances: 1200 slots, 124 used). The default of CloudNativePG is 100 per instance and a default pool of ten per role (`DATABASE_MAX_CONNECTIONS` default 10) would reach about 150 clients.
 - `default_pool_size` 20 and `reserve_pool_size` 5 (with `reserve_pool_timeout` 3): the service uses one database user, so one pool per instance, 25 server connections at most, 3 x 25 = 75 for three instances.
 - Postgres: 75 + 3 (`superuser_reserved_connections`) + about 10 (CNPG, exporter, replication) = 88, below the default `max_connections` of 100. Set `max_connections` to 150 so that a restarted pooler instance, which briefly keeps its old server connections, does not hit the limit. Add `max_db_connections` 60 per instance when PgBouncer, not Postgres, should be the one that refuses.
 - A pool smaller than the number of concurrent requests is not an outage: a request waits for a connection for `DATABASE_ACQUIRE_TIMEOUT` (2 s). Raise a pool only after reading `user_service_db_pool_*` (see `docs/metrics.md`) and `SHOW POOLS`.
@@ -396,6 +416,7 @@ Nothing in PostgreSQL deletes a row by itself. The `reap` subcommand does it: th
 | `mail_deliveries` | status `sent`, `skipped` or `failed` and `settled_at` plus 30 days | fixed (`SETTLED_RETENTION`); a `pending` mail is never reaped |
 | `outbox_messages` | `published_at` plus the retention | `OUTBOX_PUBLISHED_RETENTION_DAYS`, default 14, range 1 to 365; an unpublished row is never reaped |
 | `processed_messages` | `expires_at` has passed | `PROCESSED_MESSAGE_TTL_SECONDS`, default 604800 (7 days), range 1 to 31536000, read by `consume`, which stamps the row |
+| `fallback_buckets`, `fallback_entries` | `expires_at` has passed | none after expiry; written only while the database stands in for Valkey |
 | `oauth2_access_tokens`, `oauth2_refresh_tokens`, `oauth2_authorization_codes` | `expiry` has passed | none after expiry |
 | `users` (unconfirmed) | unconfirmed for `UNCONFIRMED_ACCOUNT_TTL` | default 2592000 (30 days), range 86400 to 31536000; removed through the account removal, at most 10,000 accounts per run |
 
@@ -418,6 +439,8 @@ Migration `20271221000100_tune_churn_table_storage` sets them (a transaction, `S
 | `outbox_messages` | default | 0.02 | 5000 | `autovacuum_vacuum_insert_scale_factor` 0.02 |
 | `processed_messages` | default | 0.02 | 5000 | |
 | `oauth2_access_tokens`, `oauth2_refresh_tokens`, `oauth2_authorization_codes` | default | 0.02 | 5000 | |
+
+Migration `20271230000000_create_fallback_stores` gives `fallback_buckets` and `fallback_entries` a `fillfactor` of 50 and a fixed threshold of 5000: few rows that are updated all the time.
 
 A `fillfactor` of 85 leaves room on a page for the new version of an updated row, so an update that touches no indexed column is a HOT update (no new index entries, and the dead version is pruned in the page). Measured on PostgreSQL 19.0: mail claim and renew 0% to 87% HOT, refresh-token rotation 0% to 78%. It applies to pages filled after the change; existing pages keep their layout until the table is rewritten. These are table storage parameters, not session state, so they are safe behind the pooler. The cluster-wide defaults in [Server parameters](#server-parameters-cloudnativepg-postgresqlparameters) stay as the floor for every other table.
 
@@ -603,7 +626,7 @@ The Helm chart (`deploy/chart/`) runs the web workload as an Argo Rollout (`roll
 | --- | --- | --- |
 | `canary-smoke`, provider `job` | a Job with `tests/deployed-smoke/read-only.js` (k6, GET requests only) against the canary Service | a check fails, or the Job exceeds `analysis.smoke.deadlineSeconds` |
 | `canary-smoke`, provider `prometheus` | three queries over the canary pods: they are scraped, hold or are opening a connection to the database, and Valkey answers them. It calls no endpoint | a query gives another answer, or none |
-| `canary-health` | Prometheus queries over the canary pods only (`<rollout>-<pod-template-hash>-*`): `up`, the share of 5xx answers, and the use of the database pool | a pod is down, 1 % or more of the answers are 5xx, or the pool is 90 % full. The failure counters of the workers are alerts, not part of this check. Without requests to the canary there is no share, which passes |
+| `canary-health` | Prometheus queries over the canary pods only (`<rollout>-<pod-template-hash>-*`): `up`, the share of 5xx answers, the use of the database pool, and the breaker of Valkey | a pod is down, 1 % or more of the answers are 5xx, the pool is 90 % full, or a pod does not reach Valkey. The failure counters of the workers are alerts, not part of this check. Without requests to the canary there is no share, which passes |
 
 `analysis.prometheus.address` is required. Production runs both analyses; the test environment runs `canary-smoke` in a short canary. Both use the provider `prometheus`, because the platform refuses a Job of the Rollouts controller ([platform.md](platform.md)).
 

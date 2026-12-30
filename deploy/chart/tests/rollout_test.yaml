@@ -330,6 +330,15 @@ tests:
           path: spec.metrics[2].successCondition
           value: result[0] < 0.9
       - equal:
+          path: spec.metrics[3].name
+          value: valkey-breaker
+      - matchRegex:
+          path: spec.metrics[3].provider.prometheus.query
+          pattern: ^max\(user_service_valkey_breaker_open\{pod=~.*\}\) or vector\(1\)$
+      - equal:
+          path: spec.metrics[3].successCondition
+          value: result[0] == 0
+      - equal:
           path: spec.metrics[0].failureLimit
           value: 0
       - equal:

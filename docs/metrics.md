@@ -37,7 +37,9 @@ pods and take the `max` over them, because every web pod samples the same tables
 | `user_service_client_address_fallbacks_total` | none | client-address middleware | requests whose client address fell back to the peer address |
 | `user_service_account_lockouts_total` | none | sign-in | accounts locked by the failure that reached the limit (a request refused while the lock stands is not counted again) |
 | `user_service_rate_limit_rejections_total` | `limiter` | rate-limit middleware | requests answered `429`, by limiter of the catalogue |
-| `user_service_rate_limit_store_failures_total` | none | rate-limit middleware | requests for which the bucket store (Valkey) did not answer: `503`, except for `/api/health`, which is served without limit |
+| `user_service_rate_limit_store_failures_total` | none | breaker of Valkey, rate-limit middleware | calls to Valkey of every use that failed, also those that the database made good; and requests that were refused with `503` because neither store answered |
+| `user_service_valkey_breaker_opened_total` | none | breaker of Valkey | how often the breaker opened |
+| `user_service_store_fallback_total` | `use` (`rate_limit`, `lockout`, `second_factor`, `social_state`, `resend`), `outcome` (`served`, `failed`) | standby of Valkey | uses that the database served in place of Valkey, and uses of the database that failed; the lockouts and the social states ask it also while Valkey answers |
 | `user_service_valkey_call_failures_total` | `stage` (`ping`, `connect`, `command`), `reason` (`timeout`, `error`) | Valkey client | calls to Valkey that failed, of every user of the client (rate limiter, caches, lockout, health probe) |
 | `user_service_consumer_messages_consumed_total` | `topic` | `consume` | messages applied, already applied or without a handler; the `.retry` suffix is dropped from the topic |
 | `user_service_consumer_messages_failed_total` | `topic` | `consume` | messages sent to the retry or dead-letter topic |
@@ -62,6 +64,7 @@ fails: `sum by (pod, stage, reason) (increase(user_service_valkey_call_failures_
 | --- | --- | --- |
 | `user_service_http_request_duration_seconds` | `endpoint`, `operation`, `status` | 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, `+Inf` |
 | `user_service_valkey_call_duration_seconds` | `stage` | the same |
+| `user_service_store_fallback_duration_seconds` | none | the same |
 
 The series are `_bucket{le=...}`, `_sum` and `_count`. The duration of a request runs from the arrival of the
 request in the metrics layer to the response, so it includes the layers inside it (panic guard, time
@@ -78,6 +81,7 @@ failed (`stage` `ping` and `command`).
 | Name | Process | Meaning |
 | --- | --- | --- |
 | `user_service_http_open_connections` | web | open connections of the API listener; at `HTTP_MAX_CONNECTIONS` no new one is accepted |
+| `user_service_valkey_breaker_open` | web | 1 while the breaker is open and the database stands in for Valkey, a failed probe included; 0 otherwise |
 | `user_service_outbox_pending` | web | outbox messages not yet published |
 | `user_service_outbox_oldest_age_seconds` | web | age of the oldest unpublished outbox message, 0 when none waits |
 | `user_service_mail_delivery_backlog` | web | mail deliveries with status `pending` |
