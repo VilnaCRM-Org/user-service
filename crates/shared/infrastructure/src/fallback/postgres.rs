@@ -17,6 +17,7 @@ use shared_domain::port::rate_limit::{BucketSpec, Consumption, TokenBucketStore}
 use sqlx::{PgConnection, PgPool};
 use tokio::time::Instant;
 
+use super::standby::StandbyStore;
 use crate::persistence::PostgresSettings;
 
 /// The most connections of the pool of the store. All writes to one bucket wait for each other, so
@@ -96,6 +97,9 @@ const TAKE: &str =
     "DELETE FROM fallback_entries WHERE key = $1 AND expires_at > now() RETURNING value";
 
 const DELETE: &str = "DELETE FROM fallback_entries WHERE key = ANY($1) AND expires_at > now()";
+
+const DELETE_VALUE: &str =
+    "DELETE FROM fallback_entries WHERE key = $1 AND value = $2 AND expires_at > now()";
 
 /// The shortest time between two log lines about a database that fails: every counted request would
 /// write one otherwise, and the metrics count them already.
@@ -240,6 +244,15 @@ impl PgFallbackStore {
         let removed = sqlx::query(DELETE).bind(keys).execute(&self.pool).await?;
         Ok(removed.rows_affected())
     }
+
+    async fn remove_value(&self, key: &str, text: &str) -> Result<bool, sqlx::Error> {
+        let removed = sqlx::query(DELETE_VALUE)
+            .bind(hashed(key))
+            .bind(text)
+            .execute(&self.pool)
+            .await?;
+        Ok(removed.rows_affected() > 0)
+    }
 }
 
 async fn counted(
@@ -381,6 +394,13 @@ impl KeyValueStore for PgFallbackStore {
 
     async fn delete_many(&self, keys: &[String]) -> Result<u64, KeyValueError> {
         self.answer(self.remove(keys).await)
+    }
+}
+
+#[async_trait::async_trait]
+impl StandbyStore for PgFallbackStore {
+    async fn delete_value(&self, key: &str, value: &str) -> Result<bool, KeyValueError> {
+        self.answer(self.remove_value(key, value).await)
     }
 }
 

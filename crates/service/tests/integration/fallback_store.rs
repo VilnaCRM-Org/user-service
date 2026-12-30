@@ -7,7 +7,7 @@ use futures_util::future::join_all;
 use shared_application::rate_limit::InMemoryBuckets;
 use shared_domain::port::kv::{FailureLimits, KeyValueError, KeyValueStore as _};
 use shared_domain::port::rate_limit::{BucketSpec, Consumption, TokenBucketStore as _};
-use shared_infrastructure::fallback::{PgFallbackStore, standby_settings};
+use shared_infrastructure::fallback::{PgFallbackStore, StandbyStore as _, standby_settings};
 use shared_infrastructure::persistence::{MIGRATOR, connect_lazy};
 use sqlx::PgPool;
 
@@ -160,6 +160,18 @@ async fn what_has_expired_is_gone_before_the_reaper_deletes_it(pool: PgPool) {
     let window = store.increment_with_window("count", HOUR).await.unwrap();
     assert_eq!(window.count, 1);
     assert!(window.expires_in > Duration::from_mins(30));
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn a_value_is_removed_only_while_it_is_the_one_that_is_meant(pool: PgPool) {
+    let store = PgFallbackStore::new(pool);
+    store.set("lock", "newer", HOUR).await.unwrap();
+
+    assert!(!store.delete_value("lock", "older").await.unwrap());
+    assert_eq!(store.get("lock").await.unwrap().as_deref(), Some("newer"));
+
+    assert!(store.delete_value("lock", "newer").await.unwrap());
+    assert_eq!(store.get("lock").await.unwrap(), None);
 }
 
 #[sqlx::test(migrator = "MIGRATOR")]

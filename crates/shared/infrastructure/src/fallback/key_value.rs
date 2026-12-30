@@ -4,11 +4,12 @@ use std::future::Future;
 use std::sync::Arc;
 use std::time::Duration;
 
-use shared_domain::Metrics;
 use shared_domain::port::kv::{FailureLimits, KeyValueError, KeyValueStore, Window};
+use shared_domain::{Metrics, UuidGenerator as _};
 
 use super::guard::ValkeyGuard;
-use super::standby::{Recorder, StoreUse};
+use super::standby::{Recorder, StandbyStore, StoreUse};
+use crate::id::UuidV7Generator;
 
 /// The start of the standby key that says a key of Valkey still has to be removed.
 const REMOVE_LATER: &str = "remove_later:";
@@ -16,8 +17,11 @@ const REMOVE_LATER: &str = "remove_later:";
 /// The start of the standby key of the process that is removing a key of Valkey now.
 const REMOVING: &str = "removing:";
 
-/// How long that process keeps the removal to itself, beside the time of the call to Valkey: longer
-/// than the calls to the database take.
+/// The start of the standby key that says a lock was lifted a moment ago.
+const LIFTED: &str = "lifted:";
+
+/// How long the two notes above stay, beside the time of a call to Valkey: longer than the calls to
+/// the database take.
 const REMOVING_TTL: Duration = Duration::from_secs(30);
 
 /// The start of the standby key that says a value was consumed.
@@ -28,11 +32,13 @@ const CONSUMED: &str = "consumed:";
 /// Another process, or this one a moment ago, may have written to the other store, so:
 ///
 /// - **A lock holds until it expires, whichever store has it.** A read asks both stores, also while
-///   Valkey answers. Of two values the longer or greater one counts: a lock is `1` in both, and the
+///   Valkey answers. Of two values the longer or greater one counts: of a lock only its being there matters, and the
 ///   generation of an account only grows.
 /// - **A lock of Valkey is copied to the database** by the failure that meets or sets it. Valkey
 ///   counts nothing while its lock stands, so without the copy one lost read would let a guess
-///   through that neither store counts.
+///   through that neither store counts. A lock that is lifted leaves a short note before it leaves the
+///   database, so a copy that comes later finds the note and is withdrawn. Each copy has a value of
+///   its own, so what is withdrawn is never a newer lock.
 /// - **A failure is counted in one store.** Each store keeps its count when the other takes over, so
 ///   any number of switches inside one window gives a guesser at most one more budget, beside the guess
 ///   that Valkey answers with its lock, which no store counts, and those in flight with it.
@@ -52,7 +58,7 @@ const CONSUMED: &str = "consumed:";
 #[derive(Debug, Clone)]
 pub struct FallbackKeyValue {
     primary: Arc<dyn KeyValueStore>,
-    standby: Arc<dyn KeyValueStore>,
+    standby: Arc<dyn StandbyStore>,
     recorder: Recorder,
     purpose: StoreUse,
     longest_value: Duration,
@@ -75,7 +81,7 @@ impl FallbackKeyValue {
     /// `longest_value` is the longest time that a value lives; the notes about a value live as long.
     #[must_use]
     pub fn new(
-        (primary, standby): (Arc<dyn KeyValueStore>, Arc<dyn KeyValueStore>),
+        (primary, standby): (Arc<dyn KeyValueStore>, Arc<dyn StandbyStore>),
         guard: Arc<ValkeyGuard>,
         metrics: Arc<dyn Metrics>,
         purpose: StoreUse,
@@ -123,7 +129,7 @@ impl FallbackKeyValue {
         removal
     }
 
-    /// The claim outlasts the call to Valkey, whatever its timeouts are.
+    /// The claim and the note of a lifted lock outlast the calls to Valkey, whatever its timeouts are.
     fn removing_ttl(&self) -> Duration {
         REMOVING_TTL.saturating_add(self.recorder.guard.limit())
     }
@@ -213,8 +219,8 @@ impl FallbackKeyValue {
     }
 
     /// Gives the database the lock that Valkey has, for the time that is left of it, or for the whole
-    /// `ttl` when Valkey does not say. A password reset may lift the lock between the two calls, so
-    /// the copy is taken back when the lock is gone afterwards.
+    /// `ttl` when Valkey does not say. A password reset may lift the lock in the meantime, so this copy,
+    /// and no newer lock, is withdrawn when it did.
     async fn copy_lock(&self, lock: &str, ttl: Duration) -> Result<(), KeyValueError> {
         let left = self
             .recorder
@@ -224,24 +230,44 @@ impl FallbackKeyValue {
         let Some(left) = left.unwrap_or(Some(ttl)) else {
             return Ok(());
         };
-        let copy = self.standby.set_if_absent(lock, "1", left);
+        let own = UuidV7Generator.generate().to_string();
+        let copy = self.standby.set_if_absent(lock, &own, left);
         if self.beside(copy).await? && self.is_lifted(lock).await? {
-            self.beside(self.standby.delete(lock)).await?;
+            self.beside(self.standby.delete_value(lock, &own)).await?;
         }
         Ok(())
     }
 
-    /// Whether `lock` was removed: Valkey does not have it any more, or its removal is noted.
+    /// Whether `lock` was lifted a moment ago. Only a lock that Valkey has, and does not still have to
+    /// remove, is a new one.
     async fn is_lifted(&self, lock: &str) -> Result<bool, KeyValueError> {
+        let lifted = format!("{LIFTED}{lock}");
+        if self.beside(self.standby.get(&lifted)).await?.is_none() {
+            return Ok(false);
+        }
         let held = self.recorder.guard.call(self.primary.get(lock)).await;
-        if matches!(held, Ok(None)) {
+        if !matches!(held, Ok(Some(_))) {
             return Ok(true);
         }
         let note = format!("{REMOVE_LATER}{lock}");
         Ok(self.beside(self.standby.get(&note)).await?.is_some())
     }
 
-    async fn remove(&self, keys: &[String]) -> Result<u64, KeyValueError> {
+    /// Lifts `lock` in both stores. The note comes after the removal from Valkey, so that a lock that
+    /// Valkey has beside the note is a new one, and before the removal from the database, so that a
+    /// copy that this removal does not meet meets the note.
+    async fn lifted(&self, lock: &str) -> Result<bool, KeyValueError> {
+        let answered = self.removed_from_valkey(&[lock.to_owned()]).await?;
+        let note = format!("{LIFTED}{lock}");
+        self.beside(self.standby.set(&note, "1", self.removing_ttl()))
+            .await?;
+        let kept = self.standby(answered.is_some(), self.standby.delete(lock));
+        Ok(kept.await? || answered.unwrap_or_default() > 0)
+    }
+
+    /// Removes `keys` from Valkey, or notes that they are still to be removed. The answer is how many
+    /// Valkey removed, if it said so.
+    async fn removed_from_valkey(&self, keys: &[String]) -> Result<Option<u64>, KeyValueError> {
         let answer = self
             .recorder
             .guard
@@ -252,7 +278,12 @@ impl FallbackKeyValue {
                 self.note_removal(key).await?;
             }
         }
-        let removed = self.standby(answer.is_ok(), self.standby.delete_many(keys));
+        Ok(answer.ok())
+    }
+
+    async fn remove(&self, keys: &[String]) -> Result<u64, KeyValueError> {
+        let answer = self.removed_from_valkey(keys).await?;
+        let removed = self.standby(answer.is_some(), self.standby.delete_many(keys));
         let removed = removed.await?;
         Ok(answer.unwrap_or_default().max(removed))
     }
@@ -356,6 +387,10 @@ impl KeyValueStore for FallbackKeyValue {
 
     async fn delete(&self, key: &str) -> Result<bool, KeyValueError> {
         Ok(self.remove(&[key.to_owned()]).await? > 0)
+    }
+
+    async fn lift(&self, lock: &str) -> Result<bool, KeyValueError> {
+        self.lifted(lock).await
     }
 
     async fn delete_many(&self, keys: &[String]) -> Result<u64, KeyValueError> {

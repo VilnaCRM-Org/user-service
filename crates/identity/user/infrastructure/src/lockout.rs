@@ -120,7 +120,7 @@ impl KeyValueLockoutStore {
     /// counter and lock. The generation lives as long as the longest key it hides.
     async fn account_forgotten(&self, email: &str) -> Result<(), KeyValueError> {
         self.store.delete(&attempts_key(email)).await?;
-        self.store.delete(&lock_key(email)).await?;
+        self.store.lift(&lock_key(email)).await?;
         let next = self
             .generation(email)
             .await?

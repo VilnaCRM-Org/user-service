@@ -12,7 +12,7 @@ use test_support::clock::FakeClock;
 use test_support::kv::FakeKeyValueStore;
 
 use super::guard::ValkeyGuard;
-use super::standby::declare_metrics;
+use super::standby::{StandbyStore, declare_metrics};
 use crate::telemetry::PrometheusMetrics;
 
 pub(super) const CONNECT: Duration = Duration::from_millis(500);
@@ -168,6 +168,17 @@ impl KeyValueStore for Switch {
 
     async fn delete_many(&self, keys: &[String]) -> Result<u64, KeyValueError> {
         self.through(|| self.held.delete_many_now(keys)).await
+    }
+}
+
+#[async_trait::async_trait]
+impl StandbyStore for Switch {
+    async fn delete_value(&self, key: &str, value: &str) -> Result<bool, KeyValueError> {
+        self.through(|| {
+            let ours = self.held.get_now(key)?.as_deref() == Some(value);
+            Ok(ours && self.held.delete_now(key)?)
+        })
+        .await
     }
 }
 

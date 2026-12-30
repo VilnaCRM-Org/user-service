@@ -3,12 +3,19 @@
 use std::future::Future;
 use std::sync::Arc;
 
-use shared_domain::port::kv::KeyValueError;
+use shared_domain::port::kv::{KeyValueError, KeyValueStore};
 use shared_domain::{Counter, Histogram, Label, Metrics};
 use tokio::time::Instant;
 
 use super::guard::ValkeyGuard;
 use crate::telemetry::PrometheusMetrics;
+
+/// A store that can stand in for Valkey.
+#[async_trait::async_trait]
+pub trait StandbyStore: KeyValueStore {
+    /// Removes `key` if it still has `value`, in one step; answers whether it did.
+    async fn delete_value(&self, key: &str, value: &str) -> Result<bool, KeyValueError>;
+}
 
 /// What a store is used for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

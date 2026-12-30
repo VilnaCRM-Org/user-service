@@ -125,7 +125,7 @@ async fn a_removal_that_valkey_missed_is_made_good_when_it_is_back() {
 
     assert_eq!(pair.valkey.held.get_now("lock").unwrap(), None);
     assert!(fail(&store, 3).await, "a new lock is not removed again");
-    assert_eq!(store.get("lock").await.unwrap().as_deref(), Some("1"));
+    assert!(store.get("lock").await.unwrap().is_some());
 }
 
 #[tokio::test(start_paused = true)]
@@ -320,12 +320,12 @@ async fn a_lock_of_valkey_holds_when_a_read_of_it_is_lost() {
         assert!(fail(&store, 3).await);
 
         pair.valkey.fail_next(1);
-        assert_eq!(store.get("lock").await.unwrap().as_deref(), Some("1"));
+        assert!(store.get("lock").await.unwrap().is_some());
         pair.valkey.fail_next(1);
         assert_eq!(store.expires_in("lock").await.unwrap(), Some(TTL));
 
         pair.open().await;
-        assert_eq!(store.get("lock").await.unwrap().as_deref(), Some("1"));
+        assert!(store.get("lock").await.unwrap().is_some());
     }
 }
 
@@ -398,20 +398,73 @@ async fn a_lock_that_is_gone_before_it_is_copied_is_not_brought_back() {
     assert_eq!(pair.database.held.get_now("lock").unwrap(), None);
 }
 
+/// The value of the lock in the database.
+fn copied(pair: &Pair) -> Option<String> {
+    pair.database.held.get_now("lock").unwrap()
+}
+
 #[tokio::test(start_paused = true)]
-async fn a_lock_that_a_reset_lifts_while_it_is_copied_is_not_brought_back() {
+async fn a_copy_that_comes_after_a_reset_is_withdrawn_also_when_valkey_fails() {
     let pair = Pair::new();
     let store = store(&pair, StoreUse::Lockout);
-
-    // Valkey does not say how much time is left, and then no longer has the lock.
-    pair.valkey.fail_next(1);
-    store.copy_lock("lock", TTL).await.unwrap();
-    assert_eq!(pair.database.held.get_now("lock").unwrap(), None);
-
-    // Valkey still has the lock, but its removal is noted.
     pair.valkey.held.set_now("lock", "1", TTL).unwrap();
-    let note = format!("{REMOVE_LATER}lock");
-    pair.database.held.set_now(&note, "1", TTL).unwrap();
+    assert!(store.lift("lock").await.unwrap());
+
+    pair.valkey.turn(Mode::Down);
     store.copy_lock("lock", TTL).await.unwrap();
-    assert_eq!(pair.database.held.get_now("lock").unwrap(), None);
+
+    assert_eq!(copied(&pair), None);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_copy_of_a_lock_that_valkey_still_has_to_remove_is_withdrawn() {
+    let pair = Pair::new();
+    let store = store(&pair, StoreUse::Lockout);
+    pair.valkey.held.set_now("lock", "1", TTL).unwrap();
+    pair.valkey.fail_next(1);
+    assert!(!store.lift("lock").await.unwrap());
+
+    store.copy_lock("lock", TTL).await.unwrap();
+
+    assert_eq!(copied(&pair), None);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_new_lock_is_copied_although_one_was_lifted_a_moment_ago() {
+    let pair = Pair::new();
+    let store = store(&pair, StoreUse::Lockout);
+    store.lift("lock").await.unwrap();
+
+    assert!(fail(&store, 3).await);
+
+    assert!(copied(&pair).is_some());
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_newer_lock_survives_the_withdrawal_of_an_older_copy() {
+    let pair = Pair::new();
+    let store = store(&pair, StoreUse::Lockout);
+    store.lift("lock").await.unwrap();
+    pair.valkey.turn(Mode::Hang);
+    let limit = pair.guard.limit();
+
+    // The copy is written after one call that hangs and withdrawn after the next one.
+    let copy = store.copy_lock("lock", TTL);
+    let newer = async {
+        tokio::time::sleep(limit + limit / 2).await;
+        assert!(copied(&pair).is_some_and(|value| value != "1"));
+        pair.database.held.set_now("lock", "1", TTL).unwrap();
+    };
+    let (done, ()) = tokio::join!(copy, newer);
+    done.unwrap();
+
+    assert_eq!(copied(&pair).as_deref(), Some("1"));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_lock_is_not_lifted_without_the_database() {
+    let pair = Pair::new();
+    pair.database.turn(Mode::Down);
+
+    assert!(store(&pair, StoreUse::Lockout).lift("lock").await.is_err());
 }

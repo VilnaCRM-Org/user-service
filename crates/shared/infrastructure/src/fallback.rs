@@ -23,4 +23,4 @@ pub use cache::GuardedCache;
 pub use guard::{Refused, ValkeyGuard};
 pub use key_value::FallbackKeyValue;
 pub use postgres::{MAX_CONNECTIONS, PgFallbackStore, standby_settings};
-pub use standby::{StoreUse, declare_metrics};
+pub use standby::{StandbyStore, StoreUse, declare_metrics};
