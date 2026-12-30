@@ -50,7 +50,8 @@ pub struct PrometheusMetrics {
 }
 
 impl PrometheusMetrics {
-    /// An empty registry: every counter without labels reads 0, every gauge reads 0.
+    /// An empty registry: every counter and histogram without labels reads 0, every gauge
+    /// reads 0.
     #[must_use]
     pub fn new() -> Self {
         Self::default()
@@ -164,11 +165,16 @@ fn render_counter(counter: Counter, counts: Option<&BTreeMap<Series, u64>>) -> S
 
 fn render_histogram(histogram: Histogram, series: Option<&BTreeMap<Series, Observed>>) -> String {
     let head = header(histogram.name(), histogram.help(), "histogram");
-    let samples: String = series
-        .into_iter()
-        .flatten()
-        .map(|(values, observed)| render_observed(histogram, values, observed))
-        .collect();
+    let samples: String = match series {
+        None if histogram.labels().is_empty() => {
+            render_observed(histogram, &[], &Observed::default())
+        }
+        series => series
+            .into_iter()
+            .flatten()
+            .map(|(values, observed)| render_observed(histogram, values, observed))
+            .collect(),
+    };
     [head, samples].concat()
 }
 

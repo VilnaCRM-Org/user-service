@@ -314,8 +314,12 @@ fn the_exposed_metric_names_are_this_literal_catalogue() {
         ("user_service_password_reset_requests_total", "counter"),
         ("user_service_rate_limit_rejections_total", "counter"),
         ("user_service_rate_limit_store_failures_total", "counter"),
+        ("user_service_store_fallback_duration_seconds", "histogram"),
+        ("user_service_store_fallback_total", "counter"),
         ("user_service_users_registered_total", "counter"),
         ("user_service_users_updated_total", "counter"),
+        ("user_service_valkey_breaker_open", "gauge"),
+        ("user_service_valkey_breaker_opened_total", "counter"),
         ("user_service_valkey_call_duration_seconds", "histogram"),
         ("user_service_valkey_call_failures_total", "counter"),
     ];
@@ -324,4 +328,14 @@ fn the_exposed_metric_names_are_this_literal_catalogue() {
         .map(|(name, kind)| (name.to_owned(), kind.to_owned()))
         .collect();
     assert_eq!(exposed, expected);
+}
+
+#[test]
+fn a_histogram_without_labels_is_exported_at_zero_from_the_start() {
+    let text = PrometheusMetrics::new().render();
+
+    assert!(text.contains("\nuser_service_store_fallback_duration_seconds_count 0\n"));
+    assert!(
+        text.contains("\nuser_service_store_fallback_duration_seconds_bucket{le=\"+Inf\"} 0\n")
+    );
 }

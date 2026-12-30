@@ -8,6 +8,8 @@ mod cache;
 #[cfg(test)]
 mod clock;
 #[cfg(test)]
+mod fallback;
+#[cfg(test)]
 mod flags;
 #[cfg(test)]
 mod id;

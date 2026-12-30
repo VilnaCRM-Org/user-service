@@ -22,6 +22,11 @@ pub enum Label {
     Limiter,
     /// Step of a call to Valkey: `ping`, `connect` or `command`.
     Stage,
+    /// What a store is used for: `rate_limit`, `lockout`, `second_factor`, `social_state` or
+    /// `resend`.
+    Use,
+    /// Whether the standby answered: `served` or `failed`.
+    Outcome,
 }
 
 impl Label {
@@ -37,6 +42,8 @@ impl Label {
             Self::Topic => "topic",
             Self::Limiter => "limiter",
             Self::Stage => "stage",
+            Self::Use => "use",
+            Self::Outcome => "outcome",
         }
     }
 }
@@ -64,10 +71,15 @@ pub enum Counter {
     AccountLockouts,
     /// Requests refused by a rate limiter.
     RateLimitRejections,
-    /// Requests refused because the store of the rate limiters could not answer.
+    /// Uses of Valkey that it did not answer, also those that the database made good, and requests
+    /// refused because no store of the rate limiters could answer.
     RateLimitStoreFailures,
     /// Calls to Valkey that failed, also those that a new connection made good.
     ValkeyCallFailures,
+    /// Times the breaker of Valkey opened.
+    ValkeyBreakerOpened,
+    /// Uses that were put to the database in place of Valkey.
+    StoreFallback,
     /// Messages a consumer handled, by topic.
     ConsumerMessagesConsumed,
     /// Messages a consumer could not handle and sent to a retry or dead-letter topic, by topic.
@@ -78,7 +90,7 @@ pub enum Counter {
 
 impl Counter {
     /// Every counter, in the order of the exposition.
-    pub const ALL: [Self; 15] = [
+    pub const ALL: [Self; 17] = [
         Self::EndpointInvocations,
         Self::EndpointOperations,
         Self::UsersRegistered,
@@ -91,6 +103,8 @@ impl Counter {
         Self::RateLimitRejections,
         Self::RateLimitStoreFailures,
         Self::ValkeyCallFailures,
+        Self::ValkeyBreakerOpened,
+        Self::StoreFallback,
         Self::ConsumerMessagesConsumed,
         Self::ConsumerMessagesFailed,
         Self::ConsumerMessagesDropped,
@@ -112,6 +126,8 @@ impl Counter {
             Self::RateLimitRejections => "user_service_rate_limit_rejections_total",
             Self::RateLimitStoreFailures => "user_service_rate_limit_store_failures_total",
             Self::ValkeyCallFailures => "user_service_valkey_call_failures_total",
+            Self::ValkeyBreakerOpened => "user_service_valkey_breaker_opened_total",
+            Self::StoreFallback => "user_service_store_fallback_total",
             Self::ConsumerMessagesConsumed => "user_service_consumer_messages_consumed_total",
             Self::ConsumerMessagesFailed => "user_service_consumer_messages_failed_total",
             Self::ConsumerMessagesDropped => "user_service_consumer_messages_dropped_total",
@@ -135,9 +151,13 @@ impl Counter {
             Self::AccountLockouts => "Accounts locked by too many failed sign-ins.",
             Self::RateLimitRejections => "Requests refused by a rate limiter.",
             Self::RateLimitStoreFailures => {
-                "Requests refused because the store of the rate limiters could not answer."
+                "Uses of Valkey that it did not answer, and requests refused because no store answered."
             }
             Self::ValkeyCallFailures => "Calls to Valkey that failed, by step and reason.",
+            Self::ValkeyBreakerOpened => "Times the breaker of Valkey opened.",
+            Self::StoreFallback => {
+                "Uses that were put to the database in place of Valkey, by use and outcome."
+            }
             Self::ConsumerMessagesConsumed => "Messages a consumer handled.",
             Self::ConsumerMessagesFailed => {
                 "Messages a consumer could not handle and sent to a retry or dead-letter topic."
@@ -158,6 +178,7 @@ impl Counter {
             Self::OutboxPublishFailures => &[Label::Reason],
             Self::RateLimitRejections => &[Label::Limiter],
             Self::ValkeyCallFailures => &[Label::Stage, Label::Reason],
+            Self::StoreFallback => &[Label::Use, Label::Outcome],
             Self::ConsumerMessagesConsumed
             | Self::ConsumerMessagesFailed
             | Self::ConsumerMessagesDropped => &[Label::Topic],
@@ -166,7 +187,8 @@ impl Counter {
             | Self::PasswordResetRequests
             | Self::ClientAddressFallbacks
             | Self::AccountLockouts
-            | Self::RateLimitStoreFailures => &[],
+            | Self::RateLimitStoreFailures
+            | Self::ValkeyBreakerOpened => &[],
         }
     }
 }
@@ -202,11 +224,13 @@ pub enum Gauge {
     ConsumerBacklogLastSuccessTimestampSeconds,
     /// Open connections of the API listener.
     HttpOpenConnections,
+    /// 1 while the breaker of Valkey is open, a probe under way included, and 0 otherwise.
+    ValkeyBreakerOpen,
 }
 
 impl Gauge {
     /// Every gauge, in the order of the exposition.
-    pub const ALL: [Self; 14] = [
+    pub const ALL: [Self; 15] = [
         Self::OutboxPending,
         Self::OutboxOldestAgeSeconds,
         Self::MailDeliveryBacklog,
@@ -221,6 +245,7 @@ impl Gauge {
         Self::DeadLetterMessages,
         Self::ConsumerBacklogLastSuccessTimestampSeconds,
         Self::HttpOpenConnections,
+        Self::ValkeyBreakerOpen,
     ];
 
     /// The metric name in the exposition format.
@@ -249,6 +274,7 @@ impl Gauge {
                 "user_service_consumer_backlog_last_success_timestamp_seconds"
             }
             Self::HttpOpenConnections => "user_service_http_open_connections",
+            Self::ValkeyBreakerOpen => "user_service_valkey_breaker_open",
         }
     }
 
@@ -284,6 +310,9 @@ impl Gauge {
                 "Unix time in seconds of the last sample that read both consumer backlogs."
             }
             Self::HttpOpenConnections => "Open connections of the API listener.",
+            Self::ValkeyBreakerOpen => {
+                "1 while the breaker of Valkey is open and the database answers, 0 otherwise."
+            }
         }
     }
 }
@@ -295,11 +324,17 @@ pub enum Histogram {
     HttpRequestDuration,
     /// Seconds a call to Valkey took that was answered in time.
     ValkeyCallDuration,
+    /// Seconds the database took to answer in place of Valkey.
+    StoreFallbackDuration,
 }
 
 impl Histogram {
     /// Every histogram, in the order of the exposition.
-    pub const ALL: [Self; 2] = [Self::HttpRequestDuration, Self::ValkeyCallDuration];
+    pub const ALL: [Self; 3] = [
+        Self::HttpRequestDuration,
+        Self::ValkeyCallDuration,
+        Self::StoreFallbackDuration,
+    ];
 
     /// Upper bounds of the buckets in seconds, ascending; the `+Inf` bucket is implied.
     pub const BUCKETS: [f64; 11] = [
@@ -312,6 +347,7 @@ impl Histogram {
         match self {
             Self::HttpRequestDuration => "user_service_http_request_duration_seconds",
             Self::ValkeyCallDuration => "user_service_valkey_call_duration_seconds",
+            Self::StoreFallbackDuration => "user_service_store_fallback_duration_seconds",
         }
     }
 
@@ -323,6 +359,9 @@ impl Histogram {
                 "Seconds from the arrival of an API request to its response."
             }
             Self::ValkeyCallDuration => "Seconds a call to Valkey took that was answered in time.",
+            Self::StoreFallbackDuration => {
+                "Seconds the database took to answer, or to fail, in place of Valkey."
+            }
         }
     }
 
@@ -332,6 +371,7 @@ impl Histogram {
         match self {
             Self::HttpRequestDuration => &[Label::Endpoint, Label::Operation, Label::Status],
             Self::ValkeyCallDuration => &[Label::Stage],
+            Self::StoreFallbackDuration => &[],
         }
     }
 }

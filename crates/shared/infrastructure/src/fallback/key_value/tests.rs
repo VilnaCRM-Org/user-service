@@ -1,0 +1,237 @@
+use std::sync::Arc;
+use std::time::Duration;
+
+use shared_domain::breaker::OPEN_DURATION;
+use shared_domain::port::kv::{FailureLimits, KeyValueStore as _};
+
+use super::super::doubles::{Mode, Pair, Switch};
+use super::super::standby::StoreUse;
+use super::FallbackKeyValue;
+
+const TTL: Duration = Duration::from_mins(15);
+const LIMITS: FailureLimits = FailureLimits {
+    window: TTL,
+    max_attempts: 3,
+    lock_ttl: TTL,
+};
+
+fn store(pair: &Pair, purpose: StoreUse) -> FallbackKeyValue {
+    FallbackKeyValue::new(
+        (
+            Arc::<Switch>::clone(&pair.valkey),
+            Arc::<Switch>::clone(&pair.database),
+        ),
+        Arc::clone(&pair.guard),
+        pair.metrics(),
+        purpose,
+        Duration::from_hours(1),
+    )
+}
+
+async fn fail(store: &FallbackKeyValue, times: usize) -> bool {
+    let mut locked = false;
+    for _ in 0..times {
+        locked = store.count_failure("count", "lock", LIMITS).await.unwrap();
+    }
+    locked
+}
+
+/// Brings Valkey back and lets the next call be the probe.
+async fn back(pair: &Pair) {
+    pair.valkey.turn(Mode::Up);
+    tokio::time::advance(OPEN_DURATION).await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_failures_are_counted_in_valkey_while_it_answers() {
+    let pair = Pair::new();
+
+    assert!(!fail(&store(&pair, StoreUse::Lockout), 2).await);
+
+    assert_eq!(
+        pair.valkey.held.get_now("count").unwrap().as_deref(),
+        Some("2")
+    );
+    assert_eq!(pair.database.held.get_now("count").unwrap(), None);
+}
+
+#[tokio::test(start_paused = true)]
+async fn without_valkey_the_database_locks_at_the_limit() {
+    let pair = Pair::new();
+    let store = store(&pair, StoreUse::Lockout);
+    pair.valkey.turn(Mode::Down);
+
+    assert!(!fail(&store, 2).await);
+    assert_eq!(store.get("lock").await.unwrap(), None);
+    assert!(fail(&store, 1).await);
+
+    assert_eq!(store.get("lock").await.unwrap().as_deref(), Some("1"));
+    assert_eq!(store.expires_in("lock").await.unwrap(), Some(TTL));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_lock_of_the_database_holds_when_valkey_is_back() {
+    let pair = Pair::new();
+    let store = store(&pair, StoreUse::Lockout);
+    pair.valkey.turn(Mode::Down);
+    fail(&store, 3).await;
+    back(&pair).await;
+
+    assert_eq!(store.get("lock").await.unwrap().as_deref(), Some("1"));
+    assert_eq!(store.expires_in("lock").await.unwrap(), Some(TTL));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_failure_whose_answer_was_lost_is_counted_again() {
+    let pair = Pair::new();
+    pair.valkey.turn(Mode::Mute);
+
+    fail(&store(&pair, StoreUse::SecondFactor), 1).await;
+
+    for held in [&pair.valkey.held, &pair.database.held] {
+        assert_eq!(held.get_now("count").unwrap().as_deref(), Some("1"));
+    }
+    assert_eq!(
+        pair.sample(r#"user_service_store_fallback_total{use="second_factor",outcome="served"}"#),
+        "1"
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_removal_clears_both_stores() {
+    let pair = Pair::new();
+    let store = store(&pair, StoreUse::Lockout);
+    for held in [&pair.valkey.held, &pair.database.held] {
+        held.set_now("lock", "1", TTL).unwrap();
+    }
+
+    assert!(store.delete("lock").await.unwrap());
+
+    assert_eq!(store.get("lock").await.unwrap(), None);
+    assert_eq!(store.delete_many(&["lock".to_owned()]).await.unwrap(), 0);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_removal_that_valkey_missed_is_made_good_when_it_is_back() {
+    let pair = Pair::new();
+    let store = store(&pair, StoreUse::Lockout);
+    fail(&store, 3).await;
+    pair.valkey.turn(Mode::Down);
+    store.delete("lock").await.unwrap();
+    back(&pair).await;
+
+    assert_eq!(store.get("lock").await.unwrap(), None);
+
+    assert_eq!(pair.valkey.held.get_now("lock").unwrap(), None);
+    assert!(fail(&store, 3).await, "a new lock is not removed again");
+    assert_eq!(store.get("lock").await.unwrap().as_deref(), Some("1"));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_count_that_valkey_could_not_forget_does_not_add_to_the_next_one() {
+    let pair = Pair::new();
+    let store = store(&pair, StoreUse::Lockout);
+    fail(&store, 2).await;
+    pair.valkey.turn(Mode::Down);
+    store.delete("count").await.unwrap();
+    back(&pair).await;
+
+    assert!(!fail(&store, 2).await);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_removal_stays_due_while_valkey_fails() {
+    let pair = Pair::new();
+    let store = store(&pair, StoreUse::Lockout);
+    fail(&store, 2).await;
+    pair.valkey.turn(Mode::Down);
+    store.delete("count").await.unwrap();
+    fail(&store, 1).await;
+    back(&pair).await;
+
+    assert!(!fail(&store, 2).await);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_generation_is_written_to_both_stores_and_the_greater_one_counts() {
+    let pair = Pair::new();
+    let store = store(&pair, StoreUse::Lockout);
+    store.set("generation", "9", TTL).await.unwrap();
+    pair.valkey.turn(Mode::Down);
+    assert_eq!(store.get("generation").await.unwrap().as_deref(), Some("9"));
+
+    store.set("generation", "10", TTL).await.unwrap();
+    back(&pair).await;
+
+    assert_eq!(
+        store.get("generation").await.unwrap().as_deref(),
+        Some("10")
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_state_is_consumed_once_wherever_it_was_written() {
+    let pair = Pair::new();
+    let store = store(&pair, StoreUse::SocialState);
+    store.set("before", "a", TTL).await.unwrap();
+    assert_eq!(pair.database.calls(), 0);
+    pair.valkey.turn(Mode::Mute);
+    store.set("lost", "b", TTL).await.unwrap();
+    pair.valkey.turn(Mode::Down);
+    store.set("during", "c", TTL).await.unwrap();
+
+    assert_eq!(
+        store.get_and_delete("lost").await.unwrap().as_deref(),
+        Some("b")
+    );
+    back(&pair).await;
+
+    assert_eq!(
+        store.get_and_delete("lost").await.unwrap(),
+        None,
+        "Valkey still had it"
+    );
+    for (key, value) in [("before", "a"), ("during", "c")] {
+        assert_eq!(
+            store.get_and_delete(key).await.unwrap().as_deref(),
+            Some(value)
+        );
+        assert_eq!(store.get_and_delete(key).await.unwrap(), None);
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_marker_and_a_window_move_to_the_database_too() {
+    let pair = Pair::new();
+    let store = store(&pair, StoreUse::SecondFactor);
+    assert!(store.set_if_absent("notice", "1", TTL).await.unwrap());
+    assert_eq!(
+        store.increment_with_window("n", TTL).await.unwrap().count,
+        1
+    );
+    pair.valkey.turn(Mode::Down);
+
+    assert!(store.set_if_absent("notice", "1", TTL).await.unwrap());
+    assert!(!store.set_if_absent("notice", "1", TTL).await.unwrap());
+    assert_eq!(
+        store.increment_with_window("n", TTL).await.unwrap().count,
+        1
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn without_the_database_a_lock_is_never_taken_for_absent() {
+    let pair = Pair::new();
+    let store = store(&pair, StoreUse::Lockout);
+    pair.database.turn(Mode::Down);
+
+    assert!(store.get("lock").await.is_err());
+    assert!(store.count_failure("count", "lock", LIMITS).await.is_err());
+    assert!(store.delete("count").await.is_err());
+    assert!(store.get_and_delete("state").await.is_err());
+
+    assert_eq!(
+        pair.sample(r#"user_service_store_fallback_total{use="lockout",outcome="failed"}"#),
+        "4"
+    );
+}

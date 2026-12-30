@@ -1,0 +1,268 @@
+//! The lockouts and the social states with a standby.
+
+use std::future::Future;
+use std::sync::Arc;
+use std::time::Duration;
+
+use shared_domain::Metrics;
+use shared_domain::port::kv::{FailureLimits, KeyValueError, KeyValueStore, Window};
+
+use super::guard::ValkeyGuard;
+use super::standby::{Recorder, StoreUse};
+
+/// The start of the standby key that says a key of Valkey still has to be removed.
+const REMOVE_LATER: &str = "remove_later:";
+
+/// The start of the standby key that says a value was consumed.
+const CONSUMED: &str = "consumed:";
+
+/// Keeps the values in Valkey, and in the database when Valkey does not answer.
+///
+/// Another process, or this one a moment ago, may have written to the other store, so:
+///
+/// - **A lock holds until it expires, whichever store has it.** A read asks both stores, also while
+///   Valkey answers. Of two values the longer or greater one counts: a lock is `1` in both, and the
+///   generation of an account only grows.
+/// - **A failure is counted in one store.** Each store keeps its count when the other takes over, so
+///   any number of switches inside one window gives a guesser at most one more budget.
+/// - **A removal reaches both stores.** One that Valkey missed is noted in the database and made
+///   good before the key is next believed, so a password reset during an outage also lifts a lock that
+///   Valkey still holds.
+/// - **A generation is written to both stores**, so that no switch brings back what it hides.
+/// - **A state is consumed once.** A write that timed out can have left the value in both stores; the
+///   first consumer leaves a mark in the database and only the one that sets it gets the value.
+///
+/// A key that is removed is written again by a count only, never by a plain write: a removal that is
+/// still due would take the new value with it.
+///
+/// The database is asked for each of these also while Valkey answers, and a failure of it fails the
+/// use: a sign-in reads its account there anyway.
+#[derive(Debug, Clone)]
+pub struct FallbackKeyValue {
+    primary: Arc<dyn KeyValueStore>,
+    standby: Arc<dyn KeyValueStore>,
+    recorder: Recorder,
+    purpose: StoreUse,
+    longest_value: Duration,
+}
+
+impl FallbackKeyValue {
+    /// The values of `primary` behind `guard`, with `standby` in its place, used for `purpose`.
+    ///
+    /// `longest_value` is the longest time that a value lives; the notes about a value live as long.
+    #[must_use]
+    pub fn new(
+        (primary, standby): (Arc<dyn KeyValueStore>, Arc<dyn KeyValueStore>),
+        guard: Arc<ValkeyGuard>,
+        metrics: Arc<dyn Metrics>,
+        purpose: StoreUse,
+        longest_value: Duration,
+    ) -> Self {
+        Self {
+            primary,
+            standby,
+            recorder: Recorder { guard, metrics },
+            purpose,
+            longest_value,
+        }
+    }
+
+    /// Asks the standby: in place of Valkey when that gave no answer, beside it otherwise.
+    async fn standby<T>(
+        &self,
+        valkey_answered: bool,
+        call: impl Future<Output = Result<T, KeyValueError>> + Send,
+    ) -> Result<T, KeyValueError> {
+        if valkey_answered {
+            self.recorder.beside(self.purpose, call).await
+        } else {
+            self.recorder.instead(self.purpose, call).await
+        }
+    }
+
+    /// Removes `key` from Valkey when a removal is still due; answers whether one was. The note is
+    /// taken first, so that of several processes one removes, and is put back when Valkey fails.
+    async fn catch_up(&self, key: &str) -> Result<bool, KeyValueError> {
+        let note = format!("{REMOVE_LATER}{key}");
+        let taken = self.standby.get_and_delete(&note);
+        if self.standby(true, taken).await?.is_none() {
+            return Ok(false);
+        }
+        if self
+            .recorder
+            .guard
+            .call(self.primary.delete(key))
+            .await
+            .is_err()
+        {
+            self.note_removal(key).await?;
+        }
+        Ok(true)
+    }
+
+    async fn note_removal(&self, key: &str) -> Result<(), KeyValueError> {
+        let note = format!("{REMOVE_LATER}{key}");
+        let noted = self.standby.set(&note, "1", self.longest_value);
+        self.standby(true, noted).await
+    }
+
+    /// The greater of what the two stores hold for `key`.
+    async fn greater<T: Ord + Send>(
+        &self,
+        key: &str,
+        primary: impl Future<Output = Result<Option<T>, KeyValueError>> + Send,
+        standby: impl Future<Output = Result<Option<T>, KeyValueError>> + Send,
+    ) -> Result<Option<T>, KeyValueError> {
+        let answer = self.recorder.guard.call(primary).await;
+        let kept = self.standby(answer.is_ok(), standby).await?;
+        match answer.unwrap_or_default() {
+            Some(value) if !self.catch_up(key).await? => Ok(kept.max(Some(value))),
+            _ => Ok(kept),
+        }
+    }
+
+    async fn consumed(&self, key: &str) -> Result<Option<String>, KeyValueError> {
+        let primary = self.primary.get_and_delete(key);
+        let answer = self.recorder.guard.call(primary).await;
+        let standby = self.standby.get_and_delete(key);
+        let kept = self.standby(answer.is_ok(), standby).await?;
+        let Some(value) = answer.unwrap_or_default().or(kept) else {
+            return Ok(None);
+        };
+        let mark = format!("{CONSUMED}{key}");
+        let marked = self.standby.set_if_absent(&mark, "1", self.longest_value);
+        let first = self.standby(true, marked).await?;
+        Ok(first.then_some(value))
+    }
+
+    async fn write(&self, key: &str, value: &str, ttl: Duration) -> Result<(), KeyValueError> {
+        let primary = self.primary.set(key, value, ttl);
+        let answered = self.recorder.guard.call(primary).await.is_ok();
+        if answered && self.purpose == StoreUse::SocialState {
+            return Ok(());
+        }
+        self.standby(answered, self.standby.set(key, value, ttl))
+            .await
+    }
+
+    async fn failure(
+        &self,
+        counter: &str,
+        lock: &str,
+        limits: FailureLimits,
+    ) -> Result<bool, KeyValueError> {
+        self.catch_up(counter).await?;
+        self.catch_up(lock).await?;
+        let primary = self.primary.count_failure(counter, lock, limits);
+        match self.recorder.guard.call(primary).await {
+            Ok(locked) => Ok(locked),
+            Err(_refused) => {
+                let standby = self.standby.count_failure(counter, lock, limits);
+                self.recorder.instead(self.purpose, standby).await
+            }
+        }
+    }
+
+    async fn remove(&self, keys: &[String]) -> Result<u64, KeyValueError> {
+        let answer = self
+            .recorder
+            .guard
+            .call(self.primary.delete_many(keys))
+            .await;
+        let removed = self.standby(answer.is_ok(), self.standby.delete_many(keys));
+        let removed = removed.await?;
+        if answer.is_err() {
+            for key in keys {
+                self.note_removal(key).await?;
+            }
+        }
+        Ok(answer.unwrap_or_default().max(removed))
+    }
+}
+
+/// A value that orders as the number it writes: the longer text is the greater one.
+#[derive(Debug, PartialEq, Eq, PartialOrd, Ord)]
+struct Ranked(usize, String);
+
+fn ranked(value: Option<String>) -> Option<Ranked> {
+    value.map(|text| Ranked(text.len(), text))
+}
+
+#[async_trait::async_trait]
+impl KeyValueStore for FallbackKeyValue {
+    async fn increment_with_window(
+        &self,
+        key: &str,
+        window: Duration,
+    ) -> Result<Window, KeyValueError> {
+        self.catch_up(key).await?;
+        let primary = self.primary.increment_with_window(key, window);
+        match self.recorder.guard.call(primary).await {
+            Ok(counted) => Ok(counted),
+            Err(_refused) => {
+                let standby = self.standby.increment_with_window(key, window);
+                self.recorder.instead(self.purpose, standby).await
+            }
+        }
+    }
+
+    async fn set_if_absent(
+        &self,
+        key: &str,
+        value: &str,
+        ttl: Duration,
+    ) -> Result<bool, KeyValueError> {
+        let primary = self.primary.set_if_absent(key, value, ttl);
+        match self.recorder.guard.call(primary).await {
+            Ok(stored) => Ok(stored),
+            Err(_refused) => {
+                let standby = self.standby.set_if_absent(key, value, ttl);
+                self.recorder.instead(self.purpose, standby).await
+            }
+        }
+    }
+
+    async fn get(&self, key: &str) -> Result<Option<String>, KeyValueError> {
+        let primary = async { self.primary.get(key).await.map(ranked) };
+        let standby = async { self.standby.get(key).await.map(ranked) };
+        let value = self.greater(key, primary, standby).await?;
+        Ok(value.map(|Ranked(_length, text)| text))
+    }
+
+    async fn expires_in(&self, key: &str) -> Result<Option<Duration>, KeyValueError> {
+        self.greater(
+            key,
+            self.primary.expires_in(key),
+            self.standby.expires_in(key),
+        )
+        .await
+    }
+
+    async fn set(&self, key: &str, value: &str, ttl: Duration) -> Result<(), KeyValueError> {
+        self.write(key, value, ttl).await
+    }
+
+    async fn get_and_delete(&self, key: &str) -> Result<Option<String>, KeyValueError> {
+        self.consumed(key).await
+    }
+
+    async fn count_failure(
+        &self,
+        counter: &str,
+        lock: &str,
+        limits: FailureLimits,
+    ) -> Result<bool, KeyValueError> {
+        self.failure(counter, lock, limits).await
+    }
+
+    async fn delete(&self, key: &str) -> Result<bool, KeyValueError> {
+        Ok(self.remove(&[key.to_owned()]).await? > 0)
+    }
+
+    async fn delete_many(&self, keys: &[String]) -> Result<u64, KeyValueError> {
+        self.remove(keys).await
+    }
+}
+
+#[cfg(test)]
+mod tests;

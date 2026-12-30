@@ -6,13 +6,12 @@
 
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::time::Duration;
 
 use axum::Router;
 use health_check_application::HealthCheckState;
 use health_check_application::HealthService;
 use health_check_domain::HealthProbe;
-use health_check_infrastructure::{KeyMaterialProbe, PostgresProbe, ValkeyProbe};
+use health_check_infrastructure::{KeyMaterialProbe, PostgresProbe};
 use oauth_application::authorize_endpoint::consent::AuthorizationConsent;
 use shared_application::graphql::MutationLimit;
 use shared_application::rate_limit::{MissingLimit, PendingSessions};
@@ -31,9 +30,7 @@ use shared_infrastructure::id::UuidV7Generator;
 use shared_infrastructure::mail::{MailOutbox, PayloadCipher};
 use shared_infrastructure::persistence::connect_lazy;
 use shared_infrastructure::telemetry::{PrometheusMetrics, TracingAuditLog};
-use shared_infrastructure::valkey::{
-    InvalidValkeyUrl, ValkeySettings, ValkeyStore, declare_metrics,
-};
+use shared_infrastructure::valkey::InvalidValkeyUrl;
 use sqlx::PgPool;
 
 use user_application::command::confirm_password_reset::{
@@ -93,10 +90,12 @@ use crate::http::router::assemble;
 use crate::oauth_deletion::OAuthCredentialsCleanup;
 use sign_in::{SignInPorts, StoredPendingSessions};
 use social::SocialPorts;
+use stores::Stores;
 use two_factor::TwoFactorPorts;
 
 mod access_tokens;
 pub mod avatars;
+mod cache_probe;
 pub mod complete_two_factor;
 mod oauth;
 mod passkey;
@@ -107,6 +106,7 @@ pub mod sign_in;
 mod sign_out;
 pub mod social;
 mod social_identity;
+mod stores;
 pub mod two_factor;
 
 pub use avatars::AvatarPorts;
@@ -136,9 +136,10 @@ pub struct Adapters {
     pub rate_limits: Option<Arc<dyn TokenBucketStore>>,
     /// The users, read from the database and written with the cached keys forgotten.
     pub users: Arc<dyn UserRepository>,
-    /// The one connection pool of the process. Every repository, store and probe that reads the
-    /// database is built over a clone of it, so the process opens at most
-    /// `DATABASE_MAX_CONNECTIONS` connections; nothing else in the web process builds a pool.
+    /// The connection pool of the process. Every repository, store and probe that reads the
+    /// database is built over a clone of it, so the features open at most
+    /// `DATABASE_MAX_CONNECTIONS` connections. The only other pool of the web process is the small
+    /// one of the standby of Valkey (`bootstrap/stores.rs`), which must not take from this one.
     pub pool: PgPool,
     /// Stores a registration: the account, its confirmation token, its event and its mail.
     pub registrations: Arc<dyn RegistrationStore>,
@@ -208,9 +209,6 @@ pub enum BootstrapError {
     Passkey(#[from] user_infrastructure::webauthn::ConfigurationError),
 }
 
-/// The `Retry-After` hint of an unavailable Valkey.
-const VALKEY_RETRY_AFTER: Duration = Duration::from_secs(1);
-
 /// The hasher of every password of the service, with the Argon2id parameters of the environment.
 #[must_use]
 pub fn password_hasher(config: &Config) -> Arc<dyn PasswordHasher> {
@@ -231,38 +229,8 @@ pub fn argon2_hasher(config: &Config) -> Argon2PasswordHasher {
     }
 }
 
-/// The Valkey client of `url` with the timeouts of the configuration, which records its calls in
-/// `metrics`.
-fn valkey_store(
-    config: &Config,
-    url: String,
-    metrics: &Arc<PrometheusMetrics>,
-) -> Result<ValkeyStore, BootstrapError> {
-    let ca_pem = config
-        .valkey
-        .ca_pem()
-        .map_err(|(variable, reason)| BootstrapError::ValkeyAuthority { variable, reason })?;
-    Ok(ValkeyStore::new(ValkeySettings {
-        url,
-        connect_timeout: config.valkey.connect_timeout,
-        command_timeout: config.valkey.command_timeout,
-        retry_after: VALKEY_RETRY_AFTER,
-        ca_pem,
-    })?
-    .with_metrics(Arc::<PrometheusMetrics>::clone(metrics)))
-}
-
-/// The Valkey client of the lockout counters.
-fn lockout_store(
-    config: &Config,
-    metrics: &Arc<PrometheusMetrics>,
-) -> Result<Arc<dyn KeyValueStore>, BootstrapError> {
-    let url = config.valkey.lockout_url().to_owned();
-    Ok(Arc::new(valkey_store(config, url, metrics)?))
-}
-
 impl Adapters {
-    /// The production wiring: the one lazy connection pool of the process, Valkey clients that
+    /// The production wiring: the lazy connection pools of the process, Valkey clients that
     /// connect on their first use, the key files and the in-process event bus.
     ///
     /// Nothing here touches the network; the first connection is made by the first request or
@@ -276,19 +244,14 @@ impl Adapters {
     pub fn connect(config: &Config) -> Result<Self, BootstrapError> {
         let pool = connect_lazy(&config.database)?;
         let metrics = Arc::new(PrometheusMetrics::new());
-        declare_metrics(&metrics);
-        let valkey = Arc::new(valkey_store(config, config.valkey.url.clone(), &metrics)?);
-        let users = CachedUserRepository::new(
-            Arc::new(PgUserRepository::new(pool.clone())),
-            Arc::<ValkeyStore>::clone(&valkey),
-        );
+        let valkey = Stores::connect(config, &metrics)?;
+        let users =
+            CachedUserRepository::new(Arc::new(PgUserRepository::new(pool.clone())), valkey.cache);
         let account_remover = PgAccountRemover::new(pool.clone(), users.clone());
-        let kv = Arc::<ValkeyStore>::clone(&valkey);
-        let lockout_store = lockout_store(config, &metrics)?;
-        let sign_in = SignInPorts::new(pool.clone(), Arc::clone(&lockout_store), config);
-        let two_factor = TwoFactorPorts::new(pool.clone(), users.clone(), lockout_store, config)?;
-        let social = SocialPorts::new(pool.clone(), Arc::<ValkeyStore>::clone(&valkey), config)?;
-        let buckets: Arc<dyn TokenBucketStore> = valkey;
+        let sign_in = SignInPorts::new(pool.clone(), valkey.lockout, config);
+        let two_factor =
+            TwoFactorPorts::new(pool.clone(), users.clone(), valkey.second_factor, config)?;
+        let social = SocialPorts::new(pool.clone(), valkey.social, config)?;
         // The web process contacts no broker; settings that cannot describe one still stop it.
         config
             .kafka
@@ -300,7 +263,7 @@ impl Adapters {
             access_tokens::access_tokens(config, &clock, &uuid_generator);
         let (registrations, confirmations) = stores(config, &pool, &users, &clock);
         Ok(Self {
-            probes: probes(config, &pool, kv),
+            probes: probes(config, &pool, valkey.probe),
             event_bus: event_bus(),
             clock,
             uuid_generator,
@@ -308,7 +271,7 @@ impl Adapters {
             audit: Arc::new(TracingAuditLog::new(config.app.secret.expose())),
             access_tokens,
             verifier,
-            rate_limits: Some(buckets),
+            rate_limits: Some(valkey.buckets),
             users: Arc::new(users.clone()),
             pool,
             registrations,
@@ -379,11 +342,11 @@ impl Adapters {
 fn probes(
     config: &Config,
     pool: &PgPool,
-    cache: Arc<dyn KeyValueStore>,
+    cache: Arc<dyn HealthProbe>,
 ) -> Vec<Arc<dyn HealthProbe>> {
     vec![
         Arc::new(PostgresProbe::new(pool.clone())),
-        Arc::new(ValkeyProbe::new(cache)),
+        cache,
         Arc::new(KeyMaterialProbe::new(key_files(config))),
     ]
 }
