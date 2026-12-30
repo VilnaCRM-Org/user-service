@@ -14,6 +14,7 @@ use super::text::percent_decode;
 pub use document::Invocation;
 
 pub use document::invocations as parse_invocations;
+pub(crate) use document::is_unreadable;
 
 const PATH: &str = "/api/graphql";
 const SIGN_IN: &str = "signInUser";

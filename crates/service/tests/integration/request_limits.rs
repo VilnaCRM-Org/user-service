@@ -70,6 +70,36 @@ async fn the_mutation_limit_is_configurable(pool: PgPool) {
     );
 }
 
+#[sqlx::test(migrator = "shared_infrastructure::persistence::MIGRATOR")]
+async fn the_running_schema_refuses_large_documents_and_repeated_mutations(pool: PgPool) {
+    let scratch = Scratch::new();
+    let server = server(&scratch, &pool, &[]).await;
+    let code = |query: String, variables: Value| {
+        let body = json!({ "query": query, "variables": variables }).to_string();
+        graphql(&server, &body)["errors"][0]["extensions"]["code"].clone()
+    };
+    let change = "createHealthCheck(input: {}) { clientMutationId }";
+    let copies = format!(
+        "query($v: Int) {{ __typename @skip(if: [{}]) }}",
+        "$v ".repeat(500)
+    );
+
+    assert_eq!(
+        code(format!("mutation {{ {change} {change} }}"), json!({})),
+        "REPEATED_MUTATION"
+    );
+    assert_eq!(
+        code(format!("{{ {} }}", "a ".repeat(10_001)), json!({})),
+        "DOCUMENT_TOO_LARGE"
+    );
+    assert_eq!(
+        code(copies, json!({ "v": vec![0; 1_000] })),
+        "DOCUMENT_TOO_LARGE"
+    );
+    let lists = format!("{{ a(x: {}{}) }}", "[".repeat(20_000), "]".repeat(20_000));
+    assert_eq!(code(lists, json!({})), "DOCUMENT_TOO_LARGE");
+}
+
 /// Whether the service answered anything on `stream` within `wait`.
 fn answered(stream: &mut TcpStream, wait: Duration) -> bool {
     stream.set_read_timeout(Some(wait)).unwrap();

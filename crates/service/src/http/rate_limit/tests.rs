@@ -556,3 +556,19 @@ async fn a_client_that_used_up_its_signup_mails_is_told_so_by_a_code() {
     let problem: Value = serde_json::from_str(&refused.2).unwrap();
     assert_eq!(problem["code"], "SIGNUP_CLIENT_LIMIT_REACHED");
 }
+
+#[tokio::test]
+async fn the_url_of_a_json_request_hides_no_mutation_from_the_limiters() {
+    let app = app(Arc::new(InMemoryBuckets::new()), 1, 1024);
+    let path = "/api/graphql?operationName=Other&query=%7B__typename%7D";
+    let sign_up = r#"{"query":"mutation { createUser(input: {}) { user { id } } }"}"#;
+    let resend =
+        r#"{"query":"mutation { resendEmailToUser(input: {id: \"u-1\"}) { user { id } } }"}"#;
+
+    let first = send(&app, request(Method::POST, path, sign_up)).await;
+    let refused = send(&app, request(Method::POST, path, resend)).await;
+
+    assert_eq!(first.0, StatusCode::OK);
+    let problem: Value = serde_json::from_str(&refused.2).unwrap();
+    assert_eq!(problem["code"], "SIGNUP_CLIENT_LIMIT_REACHED");
+}

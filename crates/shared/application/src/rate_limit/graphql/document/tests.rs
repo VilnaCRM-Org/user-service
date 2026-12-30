@@ -192,6 +192,9 @@ fn braces_in_comments_and_strings_do_not_count_as_nesting() {
 #[case("\"open {{ \n {", 1)]
 #[case("\"open {{ \r{", 1)]
 #[case("\"\"\"open {{ {", 0)]
+#[case("[\"\"\"b\"] { {", 2)]
+#[case("\"\"\"b\" \"\"\"c\" {", 0)]
+#[case("\"\"\"b\" \"\" \"\\\"\"\"c\" {", 1)]
 #[case("\"trail\\", 0)]
 #[case("\"trail\\\n{", 1)]
 #[case("{ # {{\r{ }", 2)]
@@ -215,4 +218,22 @@ fn a_document_over_the_guard_counts_the_throttled_mutations_it_names() {
         fields(&invocations(&document, None, &none())),
         vec!["createUser", "createUser", "deleteUser"]
     );
+}
+
+#[test]
+fn a_document_that_the_schema_refuses_for_its_size_is_counted_without_its_inputs() {
+    let fields: Vec<String> = (0..200)
+        .map(|index| format!("m{index}: createUser(input: $v) {{ x }}"))
+        .collect();
+    let query = format!("mutation($v: In) {{ {} }}", fields.join(" "));
+    let small = variables(json!({"v": {"email": "a@b.co"}}));
+    let large = variables(json!({"v": {"email": "a@b.co", "more": vec![1; 1_000]}}));
+
+    let read = invocations(&query, None, &small);
+    let counted = invocations(&query, None, &large);
+
+    assert_eq!(read.len(), 200);
+    assert_eq!(read[0].text("email"), Some("a@b.co"));
+    assert_eq!(counted.len(), 200);
+    assert_eq!(counted[0].input, Value::Null);
 }

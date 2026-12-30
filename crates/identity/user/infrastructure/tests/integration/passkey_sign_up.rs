@@ -299,6 +299,7 @@ async fn a_sign_up_over_the_daily_limit_writes_nothing(pool: PgPool) {
         .unwrap();
     let mut second = sign_up(2, "bob@example.com", "cred-2");
     second.registration.token.token_hash = "cd".repeat(32);
+    second.refresh_token.token_hash = "cd".repeat(32);
 
     let error = store.complete(&second).await.unwrap_err();
 

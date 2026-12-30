@@ -4,7 +4,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use async_graphql::{EmptySubscription, Object, Request, Schema, Value};
 use rstest::rstest;
 
-use super::{MutationLimit, REPEATED_MUTATION, TOO_MANY_MUTATIONS, TOO_MANY_SELECTIONS};
+use super::{DOCUMENT_TOO_LARGE, MutationLimit, REPEATED_MUTATION, TOO_MANY_MUTATIONS};
 
 struct Query;
 
@@ -146,7 +146,10 @@ async fn a_mutation_with_too_many_selections_runs_nothing_and_says_so() {
     let response = schema(&runs).execute(Request::new(query)).await;
 
     let error = response.errors.first().unwrap();
-    assert_eq!(error.message, "The request holds too many selections.");
+    assert_eq!(
+        error.message,
+        "The request is too large, nested too deeply or has a name that is too long."
+    );
     assert_eq!(runs.load(Ordering::SeqCst), 0);
 }
 
@@ -181,7 +184,7 @@ async fn fragments_that_multiply_are_refused_before_they_are_followed(
     let error = response.errors.first().unwrap();
     assert_eq!(
         error.extensions.as_ref().unwrap().get("code"),
-        Some(&Value::from(TOO_MANY_SELECTIONS))
+        Some(&Value::from(DOCUMENT_TOO_LARGE))
     );
 }
 
@@ -206,5 +209,28 @@ async fn a_spread_of_an_unknown_fragment_is_left_to_the_validation() {
 
     let error = response.errors.first().unwrap();
     assert!(error.message.contains("Missing"), "{}", error.message);
+    assert_eq!(runs.load(Ordering::SeqCst), 0);
+}
+
+#[rstest]
+#[case::braces(format!("{}1{}", "{a: ".repeat(65), "}".repeat(65)))]
+#[case::brackets(format!("{}1{}", "[".repeat(65), "]".repeat(65)))]
+#[case::name("a".repeat(129))]
+#[case::open_block("\"\"\"b\"".to_owned())]
+#[tokio::test]
+async fn a_document_that_the_rate_limiters_cannot_read_runs_nothing(#[case] value: String) {
+    let runs = Arc::new(AtomicUsize::new(0));
+    let query =
+        format!("mutation A {{ change }} mutation B($v: Int) {{ change(x: [$v, {value}]) }}");
+
+    let response = schema(&runs)
+        .execute(Request::new(query).operation_name("A"))
+        .await;
+
+    let error = response.errors.first().unwrap();
+    assert_eq!(
+        error.extensions.as_ref().unwrap().get("code"),
+        Some(&Value::from(DOCUMENT_TOO_LARGE))
+    );
     assert_eq!(runs.load(Ordering::SeqCst), 0);
 }
