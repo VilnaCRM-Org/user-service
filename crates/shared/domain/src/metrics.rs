@@ -205,6 +205,10 @@ pub enum Gauge {
     MailDeliveryBacklog,
     /// Failed mail deliveries nobody has acknowledged.
     MailDeliveriesFailedUnacknowledged,
+    /// Sign-up mails ordered since midnight UTC.
+    SignupMailsToday,
+    /// Sign-up mails that a day may order; 0 is no limit.
+    SignupMailDailyLimit,
     /// Most connections the database pool opens.
     DbPoolMaxConnections,
     /// Connections the database pool holds open, idle or not.
@@ -231,11 +235,13 @@ pub enum Gauge {
 
 impl Gauge {
     /// Every gauge, in the order of the exposition.
-    pub const ALL: [Self; 15] = [
+    pub const ALL: [Self; 17] = [
         Self::OutboxPending,
         Self::OutboxOldestAgeSeconds,
         Self::MailDeliveryBacklog,
         Self::MailDeliveriesFailedUnacknowledged,
+        Self::SignupMailsToday,
+        Self::SignupMailDailyLimit,
         Self::DbPoolMaxConnections,
         Self::DbPoolOpenConnections,
         Self::DbPoolIdleConnections,
@@ -259,6 +265,8 @@ impl Gauge {
             Self::MailDeliveriesFailedUnacknowledged => {
                 "user_service_mail_deliveries_failed_unacknowledged"
             }
+            Self::SignupMailsToday => "user_service_signup_mails_today",
+            Self::SignupMailDailyLimit => "user_service_signup_mail_daily_limit",
             Self::DbPoolMaxConnections => "user_service_db_pool_max_connections",
             Self::DbPoolOpenConnections => "user_service_db_pool_open_connections",
             Self::DbPoolIdleConnections => "user_service_db_pool_idle_connections",
@@ -291,6 +299,8 @@ impl Gauge {
             Self::MailDeliveriesFailedUnacknowledged => {
                 "Failed mail deliveries nobody has acknowledged."
             }
+            Self::SignupMailsToday => "Sign-up mails ordered since midnight UTC.",
+            Self::SignupMailDailyLimit => "Sign-up mails that a day may order; 0 is no limit.",
             Self::DbPoolMaxConnections => "Most connections the database pool opens.",
             Self::DbPoolOpenConnections => "Connections the database pool holds open.",
             Self::DbPoolIdleConnections => "Open database connections that nobody uses.",

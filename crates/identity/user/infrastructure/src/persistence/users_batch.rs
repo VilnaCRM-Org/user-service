@@ -11,10 +11,10 @@ use shared_infrastructure::persistence::UnitOfWork;
 use shared_infrastructure::persistence::outbox;
 use sqlx::{PgConnection, PgPool};
 use time::OffsetDateTime;
-use user_domain::confirmation::Registration;
+use user_domain::confirmation::{MailedWriteError, Registration};
 use user_domain::user::{AvatarKey, SavedUser, UserRepositoryError};
 
-use super::confirmation_tokens::{PgRegistrationStore, unavailable};
+use super::confirmation_tokens::{PgRegistrationStore, insert_consent, unavailable};
 use super::users::NORMALIZED_EMAIL_INDEX;
 
 /// The accounts of the batch: the upsert of one account (`users.rs`) read from arrays. It returns
@@ -59,12 +59,12 @@ const INSERT_TOKENS: &str = "INSERT INTO confirmation_tokens (token_hash, user_i
 ///
 /// # Errors
 ///
-/// [`UserRepositoryError::DuplicateEmail`] when an address is owned by another account,
-/// [`UserRepositoryError::Unavailable`] when the database fails; nothing is stored then.
+/// [`MailedWriteError::Store`] when an address is owned by another account or the database fails,
+/// [`MailedWriteError::Limit`] when the day has too few sign-up mails left; nothing is stored then.
 pub(super) async fn store_all(
     store: &PgRegistrationStore,
     registrations: &[Registration],
-) -> Result<(), UserRepositoryError> {
+) -> Result<(), MailedWriteError> {
     if registrations.is_empty() {
         return Ok(());
     }
@@ -75,10 +75,11 @@ pub(super) async fn store_all(
             // The transaction is rolled back when `work` is dropped.
             drop(work);
             let entries: Vec<_> = registrations.iter().map(Entry::of).collect();
-            return Err(duplicate(store.pool(), &entries).await);
+            return Err(duplicate(store.pool(), &entries).await.into());
         }
-        Err(error) => return Err(unavailable(error)),
+        Err(error) => return Err(unavailable(error).into()),
     };
+    store.take_quota(work.connection(), registrations).await?;
     work.commit().await.map_err(unavailable)?;
     for (registration, saved) in registrations.iter().zip(&saved) {
         store.forget(&registration.user, saved).await;
@@ -108,6 +109,14 @@ async fn write_all(
     registrations: &[Registration],
 ) -> Result<Vec<SavedUser>, BatchError> {
     let saved = upsert_users(connection, registrations).await?;
+    for registration in registrations {
+        insert_consent(
+            connection,
+            &registration.user,
+            registration.consent.as_ref(),
+        )
+        .await?;
+    }
     insert_tokens(connection, registrations).await?;
     let events: Vec<_> = registrations
         .iter()

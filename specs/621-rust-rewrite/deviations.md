@@ -209,6 +209,9 @@ The GraphQL arms and the REST routes of the same operation count the same limite
 | --- | --- | --- | --- |
 | Client authentication at the token endpoint (H-3) | The body won over the `Basic` header for each credential. | Credentials both as `Basic` and as `client_secret` in the body are `400 invalid_request`, as is a body `client_id` that differs from the `Basic` one. | RFC 6749 §2.3 allows one method per request. |
 | Mutations per GraphQL document (H-10) | Bounded by the query complexity only. | At most `GRAPHQL_MAX_ROOT_MUTATIONS` (10) root mutation fields, aliases and fragment spreads counted; else `TOO_MANY_MUTATIONS` and nothing runs. | One request must not stand for any number of changes. |
+| A root mutation that shares its response name with another root field (`__typename` included) | Merged into one field, or refused by the validation. | The error `REPEATED_MUTATION` (`extensions.status` 400), and nothing runs. | The GraphQL library runs both fields, while the rate limiters count one call for each response name. |
+| Large GraphQL document | Bounded by the query complexity and depth only. | At most 5,000 parts and 100,000 argument values, fragments and variables written out, 8 arguments on a field or directive, 64 levels and 128 characters in a name, and every block string closed; else the error `DOCUMENT_TOO_LARGE` (`extensions.status` 400), and nothing runs. | A document is measured before the library reads it. |
+| URL parameters of a GraphQL `POST` with a JSON body | Fill in the members that the body leaves out. | Ignored, by the handler and by the rate limiters. | Both must read the same operation. |
 | Open connections (H-11) | Bounded by the workers of the PHP server. | The API listener holds at most `HTTP_MAX_CONNECTIONS` (768) connections; further clients wait in the accept backlog. Start-up and liveness probes read `/healthz` on the management port. | Connections cost memory, and a restart would not free a flooded pod. |
 | Password checks of one client (H-15) | Bounded by the workers of the PHP server. | At most `PASSWORD_HASH_MAX_PER_CLIENT` (10) requests of one client address at once, else `503` with `Retry-After`. A registration, a batch or a reset confirmation that the hasher refuses as busy is `503`, not `500`. | One address must not fill the queue of the hashes, and a refused hash is a temporary state. |
 
@@ -217,3 +220,15 @@ The GraphQL arms and the REST routes of the same operation count the same limite
 | Area | PHP and plan (FR-16) | Rust | Why |
 | --- | --- | --- | --- |
 | `GET /api/health` and the message broker | The queue service is part of readiness: a broker that is down answers 500 (`features/health_check.feature`, "Checking the health when the queue service is unavailable"). | 204 while the database, the cache and the key files are fine, whatever Kafka does. The outbox relay beats its heartbeat only once the brokers have answered it, so a release with wrong Kafka settings still fails (`docs/adr/0006-health-and-liveness.md`). | Requests only write to the outbox, so an outage of Kafka delays events and must not take the API out of rotation. |
+
+## Consent at sign-up and daily limits of the sign-up mails (issue 573, 2026-12-29)
+
+| Area | PHP | Rust | Why |
+| --- | --- | --- | --- |
+| Consent of a sign-up | Not recorded; only the form of the website checked its box. | `createUser` takes the optional `acceptedPrivacyVersion` (REST and GraphQL). A version of `PRIVACY_POLICY_VERSIONS` is stored with the time of the service, another one is `422` `PRIVACY_VERSION_UNKNOWN`. A client that sends nothing works as before. | The operator has to show which text a person accepted and when. |
+| Sign-up mails of all clients | No daily limit. | `SIGNUP_MAIL_DAILY_LIMIT` (200) a day in UTC, else `429` `SIGNUP_DAILY_LIMIT_REACHED`. | The mail plan sends 300 mails a day for everything; password resets need some of them. |
+| Sign-up mails to one address | A wait between resends only; a deletion of the account ends it. | `SIGNUP_MAIL_RECIPIENT_DAILY_LIMIT` (5) a day in UTC, else `429` `SIGNUP_RECIPIENT_LIMIT_REACHED`. | Nobody can fill the mailbox of somebody else. |
+| Mails of a requested address change | No daily limit. | Three count for the limit for all clients, the notice of the completed change in advance; the mail to the new address counts for one address, too. | One account could use up the mails of the day in ten minutes. |
+| Sign-up mails of one client | Limits per minute only, which allow thousands a day. | `SIGNUP_MAIL_IP_RATE_LIMIT_*` (20 a day; an address change counts too), else `429` `SIGNUP_CLIENT_LIMIT_REACHED`. | One address could use up the mails of the day in about an hour. |
+| Address changes of one account | A limit per minute only. | `EMAIL_CHANGE_USER_RATE_LIMIT_*` (3 a day), else `429` `EMAIL_CHANGE_LIMIT_REACHED`. | One account could use up the mails of the day in ten minutes. |
+| Problem documents | No `code` member. | The `429` documents of these limits carry `code`. | The website has to tell them from the limits per minute. |

@@ -19,9 +19,10 @@ use user_domain::session::{ClientContext, RefreshToken, Session};
 use user_domain::user::{EventContext, Initials, User, UserRepository as _};
 use user_infrastructure::cache::CachedUserRepository;
 use user_infrastructure::persistence::{
-    PgPasskeyChallenges, PgPasskeySignUpStore, PgUserRepository,
+    PgPasskeyChallenges, PgPasskeySignUpStore, PgUserRepository, SignupMailQuota,
 };
 
+use crate::registrations::quota;
 use crate::support::{at, id, valkey_settings};
 
 const HASH: &str = "ab";
@@ -44,6 +45,7 @@ fn sign_up(number: u128, email: &str, credential_id: &str) -> PasskeySignUp {
     PasskeySignUp {
         registration: Registration {
             user,
+            consent: None,
             token: ConfirmationToken::issue(token_hash(), user_id, email.to_owned(), at(0)),
             outbox: vec![OutboxMessage {
                 id: event_id,
@@ -117,6 +119,10 @@ fn sign_up(number: u128, email: &str, credential_id: &str) -> PasskeySignUp {
 }
 
 fn store(pool: &PgPool) -> PgPasskeySignUpStore {
+    limited_store(pool, quota(0, 0))
+}
+
+fn limited_store(pool: &PgPool, quota: SignupMailQuota) -> PgPasskeySignUpStore {
     let valkey =
         Arc::new(shared_infrastructure::valkey::ValkeyStore::new(valkey_settings()).unwrap());
     let cache = CachedUserRepository::new(Arc::new(PgUserRepository::new(pool.clone())), valkey);
@@ -124,7 +130,13 @@ fn store(pool: &PgPool) -> PgPasskeySignUpStore {
         Arc::new(PayloadCipher::new("integration-key")),
         "example.com",
     );
-    PgPasskeySignUpStore::new(pool.clone(), cache, mail, Arc::new(FakeClock::at(at(0))))
+    PgPasskeySignUpStore::new(
+        pool.clone(),
+        cache,
+        mail,
+        Arc::new(FakeClock::at(at(0))),
+        quota,
+    )
 }
 
 async fn challenge(pool: &PgPool, id: &str) {
@@ -252,6 +264,22 @@ async fn a_failure_after_the_account_is_written_rolls_the_account_back(pool: PgP
 }
 
 #[sqlx::test(migrator = "MIGRATOR")]
+async fn a_count_of_the_mails_that_fails_is_unavailable(pool: PgPool) {
+    challenge(&pool, "challenge-1").await;
+    sqlx::query("DROP TABLE signup_mail_days")
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    let error = limited_store(&pool, quota(1, 0))
+        .complete(&sign_up(1, "ann@example.com", "cred-1"))
+        .await
+        .unwrap_err();
+
+    assert_eq!(error, PasskeySignUpStoreError::Unavailable);
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
 async fn a_pool_that_cannot_connect_is_unavailable(pool: PgPool) {
     let store = store(&pool);
     pool.close().await;
@@ -274,4 +302,30 @@ async fn an_account_that_the_database_refuses_is_unavailable_and_stores_nothing(
         .unwrap_err();
 
     assert_eq!(error, PasskeySignUpStoreError::Unavailable);
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn a_sign_up_over_the_daily_limit_writes_nothing(pool: PgPool) {
+    challenge(&pool, "challenge-1").await;
+    challenge(&pool, "challenge-2").await;
+    let store = limited_store(&pool, quota(1, 0));
+    store
+        .complete(&sign_up(1, "ann@example.com", "cred-1"))
+        .await
+        .unwrap();
+    let mut second = sign_up(2, "bob@example.com", "cred-2");
+    second.registration.token.token_hash = "cd".repeat(32);
+    second.refresh_token.token_hash = "cd".repeat(32);
+
+    let error = store.complete(&second).await.unwrap_err();
+
+    assert!(
+        matches!(error, PasskeySignUpStoreError::MailLimit(_)),
+        "{error:?}"
+    );
+    let users: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM users")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(users, 1);
 }

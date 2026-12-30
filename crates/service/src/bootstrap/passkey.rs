@@ -21,7 +21,7 @@ use user_infrastructure::webauthn::{
     ConfigurationError, PasskeyConfiguration, PasskeySettings, WebauthnPasskeys,
 };
 
-use super::{Adapters, BootstrapError, mail_outbox};
+use super::{Adapters, BootstrapError, mail_outbox, signup_mail_quota};
 use crate::config::{AppEnv, Config};
 
 /// The relying party of the configuration, validated.
@@ -82,6 +82,7 @@ pub(super) fn sign_up_state(
                 adapters.user_cache.clone(),
                 mail_outbox(config),
                 Arc::clone(&adapters.clock),
+                signup_mail_quota(config),
             )),
             hasher: Arc::clone(&sessions.passwords),
             tokens: Arc::new(RandomTokenGenerator::new()),

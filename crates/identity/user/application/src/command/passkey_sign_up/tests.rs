@@ -2,6 +2,7 @@ use std::time::Duration;
 
 use shared_domain::{AuditKind, AuditSubject, Counter, Uuid};
 use test_support::users::record;
+use user_domain::confirmation::{MailLimitScope, SignupMailLimitReached};
 use user_domain::credential::HashingFailed;
 use user_domain::passkey::{
     ChallengeContext, PasskeyError, PasskeyPurpose, PasskeySignUpStoreError,
@@ -539,6 +540,14 @@ fn the_request_and_the_errors_describe_themselves_without_secrets() {
         PasskeySignUpError::CredentialTaken.to_string(),
         "Passkey credential is already registered."
     );
+    let reached = SignupMailLimitReached {
+        scope: MailLimitScope::Everyone,
+        retry_after: Duration::from_mins(1),
+    };
+    assert!(matches!(
+        PasskeySignUpError::from(PasskeySignUpStoreError::MailLimit(reached)),
+        PasskeySignUpError::MailLimit(kept) if kept == reached
+    ));
     assert_eq!(
         PasskeySignUpError::InvalidChallenge.to_string(),
         "Invalid or expired passkey challenge."

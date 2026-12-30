@@ -13,12 +13,18 @@ use shared_domain::Clock;
 use shared_infrastructure::mail::MailOutbox;
 use shared_infrastructure::persistence::{UnitOfWork, outbox};
 use sqlx::{PgConnection, PgPool};
+use user_domain::email_change::EmailChangeWrite;
 use user_domain::profile::{ProfileChange, ProfileError, ProfileEvents, ProfileStore};
 use user_domain::session::{RevocationReason, RevokedCount};
 
 use super::credentials_revocation::CredentialsRevocation;
+use super::signup_mail_quota::{QuotaError, SignupMailQuota};
 use super::{email_change_requests, password_reset_tokens, sessions};
 use crate::cache::CachedUserRepository;
+
+/// The mails of one address change to the present address: that it was requested, and that it was
+/// completed.
+const NOTICES_PER_CHANGE: i32 = 2;
 
 /// Locks the row of the account first in the transaction and reads the address and the password it
 /// holds now.
@@ -38,24 +44,27 @@ pub struct PgProfileStore {
     cache: CachedUserRepository,
     mail: MailOutbox,
     clock: Arc<dyn Clock>,
+    quota: SignupMailQuota,
     credentials: CredentialsRevocation,
 }
 
 impl PgProfileStore {
     /// The store over `pool`; `cache` forgets the keys of the account once a change is committed,
-    /// `mail` queues the mails of an e-mail change and `clock` stamps them.
+    /// `mail` queues the mails of an e-mail change, `clock` stamps them and `quota` limits them.
     #[must_use]
     pub fn new(
         pool: PgPool,
         cache: CachedUserRepository,
         mail: MailOutbox,
         clock: Arc<dyn Clock>,
+        quota: SignupMailQuota,
     ) -> Self {
         Self {
             pool,
             cache,
             mail,
             clock,
+            quota,
             credentials: CredentialsRevocation::none(),
         }
     }
@@ -73,27 +82,77 @@ impl PgProfileStore {
         events: ProfileEvents<'_>,
     ) -> Result<(), ProfileError> {
         let mut work = UnitOfWork::begin(&self.pool).await.map_err(unavailable)?;
-        let previous_email = Self::store_account(work.connection(), change).await?;
+        let previous_email = self.write_on(work.connection(), change, events).await?;
+        work.commit().await.map_err(unavailable)?;
+        self.cache
+            .forget(change.user, Some(previous_email.as_str()))
+            .await;
+        Ok(())
+    }
+
+    /// Writes everything of the update on `connection` and answers the address that the row held.
+    async fn write_on(
+        &self,
+        connection: &mut PgConnection,
+        change: &ProfileChange<'_>,
+        events: ProfileEvents<'_>,
+    ) -> Result<String, ProfileError> {
+        let previous_email = Self::store_account(connection, change).await?;
         let revoked = self
-            .revoke_others(work.connection(), change, &previous_email)
+            .revoke_others(connection, change, &previous_email)
             .await?;
+        self.write_email_change(connection, change).await?;
+        outbox::append(connection, &events(revoked)?)
+            .await
+            .map_err(unavailable)?;
+        self.take_quota(connection, &change.email_change).await?;
+        Ok(previous_email)
+    }
+
+    /// Stores or withdraws the pending e-mail change and queues its mails.
+    async fn write_email_change(
+        &self,
+        connection: &mut PgConnection,
+        change: &ProfileChange<'_>,
+    ) -> Result<(), ProfileError> {
         email_change_requests::write_on(
-            work.connection(),
+            connection,
             change.user,
             &change.email_change,
             &self.mail,
             self.clock.now(),
         )
         .await
-        .map_err(|error| unavailable_cause(error.as_ref()))?;
-        outbox::append(work.connection(), &events(revoked)?)
+        .map_err(|error| unavailable_cause(error.as_ref()))
+    }
+
+    /// Takes the mails of an address change from the limits of the day, as the last statement of the
+    /// transaction. The mail to the new address, which the caller chose, counts for its recipient
+    /// too. The notices to the present address count for the day alone, and the one of the completed
+    /// change is taken here in advance, so that it is never refused.
+    async fn take_quota(
+        &self,
+        connection: &mut PgConnection,
+        change: &EmailChangeWrite<'_>,
+    ) -> Result<(), ProfileError> {
+        let EmailChangeWrite::Replace(issue) = change else {
+            return Ok(());
+        };
+        self.quota
+            .take_with_notices(
+                connection,
+                issue
+                    .mails
+                    .iter()
+                    .filter(|mail| mail.recipient == issue.request.new_email),
+                NOTICES_PER_CHANGE,
+                self.clock.now(),
+            )
             .await
-            .map_err(unavailable)?;
-        work.commit().await.map_err(unavailable)?;
-        self.cache
-            .forget(change.user, Some(previous_email.as_str()))
-            .await;
-        Ok(())
+            .map_err(|error| match error {
+                QuotaError::Reached(reached) => reached.into(),
+                QuotaError::Database(error) => unavailable(error),
+            })
     }
 
     /// Locks the row of the account, reads its address as it is now and writes the columns that a

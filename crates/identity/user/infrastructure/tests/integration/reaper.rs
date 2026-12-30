@@ -87,6 +87,9 @@ fn insert_sql(table: &str) -> &'static str {
             "INSERT INTO fallback_entries (key, value, expires_at) \
              VALUES (sha256(convert_to($1, 'UTF8')), '1', $2)"
         }
+        "signup_mail_recipients" => {
+            "INSERT INTO signup_mail_recipients (digest, ordered, expires_at) VALUES ($1::bytea, 1, $2)"
+        }
         other => panic!("no fixture for {other}"),
     }
 }
@@ -152,6 +155,7 @@ expired_rows_go_and_live_rows_stay! {
     expired_processed_messages_go: "processed_messages",
     expired_buckets_of_the_standby_go: "fallback_buckets",
     expired_entries_of_the_standby_go: "fallback_entries",
+    recipient_counts_of_past_days_go: "signup_mail_recipients",
 }
 
 #[sqlx::test(migrator = "MIGRATOR")]

@@ -313,6 +313,7 @@ pub(crate) fn base_config() -> Config {
     config.auth.oauth_public_key_file = key_file(&jwt_public_key_file());
     // The development default is an empty key, with which no secret can be encrypted.
     config.auth.two_factor_encryption_key = Secret::new(TWO_FACTOR_KEY);
+    config.app.privacy_policy_versions = vec!["2026-12-01".to_owned()];
     // The test environment of the PHP service (`.env.test`) lets the local front ends call the API.
     config.app.cors_allow_origin = CORS_ALLOW_ORIGIN.to_owned();
     // The test environment of PHP allows a thousand password-reset requests per address and hour, and

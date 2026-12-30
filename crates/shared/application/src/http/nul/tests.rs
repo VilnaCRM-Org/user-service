@@ -101,6 +101,7 @@ fn the_value_walk_agrees_with_the_body_walk() {
 #[case("{ a(x: \"unterminated\n\\u0000 }", false)]
 #[case("{ a(x: \"\\", false)]
 #[case("{ a(x: \"\"\"open", false)]
+#[case("{ a(x: [\"\"\"\\u0000\"]) }", true)]
 #[case("", false)]
 fn a_graphql_string_with_a_nul_escape_is_found(#[case] source: &str, #[case] expected: bool) {
     let found = super::graphql_violations(source);

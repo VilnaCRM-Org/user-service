@@ -30,6 +30,8 @@ use user_infrastructure::persistence::{
     PgMailRecords, PgNotificationQueue, PgRegistrationStore, PgUserRepository,
 };
 
+use crate::support::no_mail_limit;
+
 const WINDOW: ProcessedWindow = ProcessedWindow {
     lease: Duration::from_mins(5),
     retention: Duration::from_hours(24),
@@ -64,6 +66,7 @@ fn registration(number: u128, email: &str) -> Registration {
     );
     Registration {
         user,
+        consent: None,
         token: ConfirmationToken::issue(hash.clone(), user_id, email.to_owned(), start()),
         outbox: vec![OutboxMessage {
             id: event_id,
@@ -190,7 +193,7 @@ async fn register(pool: &PgPool, number: u128, email: &str) {
         Arc::new(PayloadCipher::new("integration-key")),
         "example.com",
     );
-    PgRegistrationStore::new(pool.clone(), cache, mail, clock)
+    PgRegistrationStore::new(pool.clone(), cache, mail, clock, no_mail_limit())
         .register(&registration(number, email))
         .await
         .unwrap();

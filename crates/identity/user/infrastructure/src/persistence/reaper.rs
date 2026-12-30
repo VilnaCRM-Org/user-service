@@ -73,7 +73,7 @@ macro_rules! batch {
 
 /// The tables that the reaper clears, in the order it clears them.
 #[must_use]
-pub const fn rules(retention: Retention) -> [Rule; 13] {
+pub const fn rules(retention: Retention) -> [Rule; 14] {
     [
         batch!("auth_refresh_tokens", "expires_at < $1"),
         batch!("auth_sessions", "expires_at < $1"),
@@ -96,6 +96,7 @@ pub const fn rules(retention: Retention) -> [Rule; 13] {
         batch!("processed_messages", "expires_at < $1"),
         batch!("fallback_buckets", "expires_at < $1"),
         batch!("fallback_entries", "expires_at < $1"),
+        batch!("signup_mail_recipients", "expires_at < $1"),
     ]
 }
 

@@ -116,6 +116,9 @@ pub fn graphql_violations(source: &str) -> Vec<Violation> {
 
 /// Whether a string literal of the GraphQL document `rest` decodes to a text with U+0000.
 fn graphql_string_has_nul(mut rest: &[u8]) -> bool {
+    // Without closing quotes three quotes are an empty string and the start of another one, as they
+    // are for the parser. No later block string has them then, so none is looked for.
+    let mut blocks_close = true;
     while let Some((first, tail)) = rest.split_first() {
         let skipped = match first {
             b'#' => {
@@ -125,9 +128,12 @@ fn graphql_string_has_nul(mut rest: &[u8]) -> bool {
                     .unwrap_or(tail.len());
                 Some(tail.get(end..).unwrap_or_default())
             }
-            b'"' => tail
-                .strip_prefix(b"\"\"")
-                .map_or_else(|| skip_string(tail), |block| Some(skip_block_string(block))),
+            b'"' => {
+                let block = tail.strip_prefix(b"\"\"").filter(|_content| blocks_close);
+                let after = block.and_then(skip_block_string);
+                blocks_close &= block.is_none() || after.is_some();
+                after.map_or_else(|| skip_string(tail), Some)
+            }
             _ => Some(tail),
         };
         match skipped {
@@ -139,17 +145,17 @@ fn graphql_string_has_nul(mut rest: &[u8]) -> bool {
 }
 
 /// What follows the block string whose content starts `rest`; the only escape of a block string
-/// is `\"""`, which is no NUL.
-fn skip_block_string(mut rest: &[u8]) -> &[u8] {
+/// is `\"""`, which is no NUL. `None` when it has no closing quotes.
+fn skip_block_string(mut rest: &[u8]) -> Option<&[u8]> {
     loop {
         if let Some(after) = rest.strip_prefix(b"\\\"\"\"") {
             rest = after;
         } else if let Some(after) = rest.strip_prefix(b"\"\"\"") {
-            return after;
+            return Some(after);
         } else if let Some((_byte, after)) = rest.split_first() {
             rest = after;
         } else {
-            return rest;
+            return None;
         }
     }
 }

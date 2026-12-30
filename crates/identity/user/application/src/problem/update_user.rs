@@ -13,6 +13,7 @@ use crate::command::sign_in::HASHER_BUSY_RETRY_AFTER;
 use crate::command::two_factor::TwoFactorError;
 use crate::command::update_user::UpdateUserError;
 use crate::problem::sign_in::{ACCOUNT_LOCKED, TEMPORARILY_UNAVAILABLE, retry_after_seconds};
+use crate::problem::signup_mail_limit;
 use crate::step_up::StepUpError;
 
 /// The challenge of a 401: the access token is a bearer token.
@@ -95,7 +96,8 @@ const fn step_up_wait(error: &StepUpError) -> Option<Duration> {
 /// The rejection of a failed update.
 ///
 /// 404, 403, 401, 400 for a wrong current password, 423 while wrong current passwords lock the
-/// account, 503 while the lockout cannot be checked, or the 500 problem, whose cause is logged once.
+/// account, 503 while the lockout cannot be checked, 429 when the mails of an address change are over a
+/// daily limit, or the 500 problem, whose cause is logged once.
 #[must_use]
 pub fn of_update(error: BusError<UpdateUserError>) -> UpdateRejection {
     let mut wait = None;
@@ -124,6 +126,7 @@ pub fn of_update(error: BusError<UpdateUserError>) -> UpdateRejection {
             wait = Some(HASHER_BUSY_RETRY_AFTER);
             hasher_busy()
         }
+        BusError::Handler(UpdateUserError::MailLimit(reached)) => signup_mail_limit(reached),
         failure @ (BusError::NotRegistered { .. }
         | BusError::Handler(
             UpdateUserError::Hashing(_) | UpdateUserError::Users(_) | UpdateUserError::Store(_),

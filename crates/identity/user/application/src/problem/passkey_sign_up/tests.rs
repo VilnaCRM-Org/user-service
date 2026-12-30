@@ -1,6 +1,9 @@
-use axum::http::header::WWW_AUTHENTICATE;
+use std::time::Duration;
+
+use axum::http::header::{RETRY_AFTER, WWW_AUTHENTICATE};
 use axum::response::IntoResponse as _;
 use rstest::rstest;
+use user_domain::confirmation::{MailLimitScope, SignupMailLimitReached};
 use user_domain::credential::HashingFailed;
 use user_domain::passkey::{PasskeyError, PasskeyStoreError};
 use user_domain::user::UserRepositoryError;
@@ -65,4 +68,24 @@ fn a_failing_dependency_is_the_500_problem_without_detail(#[case] error: Passkey
 
     assert_eq!(rejection.problem().status, 500);
     assert_eq!(rejection.problem().detail, None);
+}
+
+#[rstest]
+#[case(MailLimitScope::Everyone, "SIGNUP_DAILY_LIMIT_REACHED")]
+#[case(MailLimitScope::Recipient, "SIGNUP_RECIPIENT_LIMIT_REACHED")]
+fn a_used_up_mail_limit_is_a_429_with_its_code_and_retry_after(
+    #[case] scope: MailLimitScope,
+    #[case] code: &str,
+) {
+    let error = || {
+        PasskeySignUpError::MailLimit(SignupMailLimitReached {
+            scope,
+            retry_after: Duration::from_secs(90),
+        })
+    };
+
+    assert_eq!(of_passkey_sign_up(error()).problem().code(), Some(code));
+    let response = of_passkey_sign_up(error()).into_response();
+    assert_eq!(response.status(), 429);
+    assert_eq!(response.headers()[RETRY_AFTER], "90");
 }

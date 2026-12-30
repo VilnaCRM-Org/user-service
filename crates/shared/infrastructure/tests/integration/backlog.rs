@@ -56,6 +56,7 @@ async fn empty_tables_have_no_backlog_and_no_age(pool: PgPool) {
     assert_eq!(backlog.outbox_oldest_age, Duration::ZERO);
     assert_eq!(backlog.mail_pending, 0);
     assert_eq!(backlog.mail_failed, 0);
+    assert_eq!(backlog.signup_mails_today, 0);
 }
 
 #[sqlx::test(migrator = "MIGRATOR")]
@@ -82,6 +83,23 @@ async fn mail_deliveries_count_by_pending_and_failed_and_sent_ones_not_at_all(po
 
     assert_eq!(backlog.mail_pending, 2);
     assert_eq!(backlog.mail_failed, 1);
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn the_signup_mails_are_those_of_the_day_of_the_clock(pool: PgPool) {
+    sqlx::query(
+        "INSERT INTO signup_mail_days (day, ordered) VALUES \
+         ((to_timestamp($1) AT TIME ZONE 'UTC')::date, 7), \
+         ((to_timestamp($1) AT TIME ZONE 'UTC')::date - 1, 90)",
+    )
+    .bind(f64::from(u32::try_from(NOW).unwrap()))
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    let backlog = probe(&pool).backlog().await.unwrap();
+
+    assert_eq!(backlog.signup_mails_today, 7);
 }
 
 #[sqlx::test(migrator = "MIGRATOR")]

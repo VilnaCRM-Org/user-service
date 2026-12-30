@@ -1,6 +1,9 @@
 use shared_domain::{Classified as _, ErrorClass};
 
+use std::time::Duration;
+
 use super::{EventsFailed, ProfileError};
+use crate::confirmation::{MailLimitScope, SignupMailLimitReached};
 
 #[test]
 fn a_failed_event_is_an_internal_error_and_a_failed_store_a_transient_one() {
@@ -9,6 +12,14 @@ fn a_failed_event_is_an_internal_error_and_a_failed_store_a_transient_one() {
         ErrorClass::Internal
     );
     assert_eq!(ProfileError::Unavailable.class(), ErrorClass::Transient);
+    assert_eq!(
+        ProfileError::from(SignupMailLimitReached {
+            scope: MailLimitScope::Everyone,
+            retry_after: Duration::from_mins(1),
+        })
+        .class(),
+        ErrorClass::Transient
+    );
     assert_eq!(
         ProfileError::CredentialsChanged.class(),
         ErrorClass::Conflict

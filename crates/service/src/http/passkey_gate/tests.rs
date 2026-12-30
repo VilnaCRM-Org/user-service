@@ -1,6 +1,6 @@
 use axum::Router;
 use axum::body::Body;
-use axum::http::{Method, Request, StatusCode, header};
+use axum::http::{HeaderValue, Method, Request, StatusCode, header};
 use axum::middleware::from_fn_with_state;
 use axum::routing::{any, post};
 use http_body_util::BodyExt as _;
@@ -249,4 +249,17 @@ async fn a_graphql_body_above_the_limit_is_refused_as_too_large() {
     .await;
 
     assert_eq!(status, StatusCode::PAYLOAD_TOO_LARGE);
+}
+
+#[tokio::test]
+async fn neither_the_url_nor_the_type_of_a_json_request_hides_a_passkey_mutation() {
+    let mut request =
+        graphql("mutation { passkeySignInOptionsUser(input: {}) { clientMutationId } }");
+    *request.uri_mut() = "/api/graphql?operationName=Other".parse().unwrap();
+    let json = HeaderValue::from_static("application/json+x");
+    request.headers_mut().insert(header::CONTENT_TYPE, json);
+
+    let (status, _body, _type) = send(TRAFFIC_OFF, request).await;
+
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
 }

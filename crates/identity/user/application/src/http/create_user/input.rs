@@ -39,6 +39,8 @@ pub struct RawRegistration {
     pub initials: String,
     /// The password, as written.
     pub password: String,
+    /// The version of the privacy text that the visitor accepted, when the client asked for it.
+    pub accepted_privacy_version: Option<String>,
 }
 
 /// The input that satisfies every rule.

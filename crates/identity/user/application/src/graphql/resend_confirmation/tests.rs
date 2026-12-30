@@ -1,5 +1,5 @@
 use std::sync::Arc;
-use std::time::SystemTime;
+use std::time::{Duration, SystemTime};
 
 use async_graphql::{EmptySubscription, Request, Schema, Variables};
 use serde_json::json;
@@ -7,7 +7,7 @@ use shared_application::http::problem::Problem;
 use shared_domain::{Arg, CommandBus, QueryBus};
 use test_support::bus::{FakeCommandBus, FakeQueryBus};
 use user_domain::access_token::Principal;
-use user_domain::confirmation::ResendTooSoon;
+use user_domain::confirmation::{MailLimitScope, ResendTooSoon, SignupMailLimitReached};
 
 use crate::command::resend_confirmation::{ResendConfirmation, ResendConfirmationError};
 use crate::error::UserReadError;
@@ -140,4 +140,20 @@ async fn a_resend_that_came_too_early_carries_the_moment_in_retry_at() {
 async fn a_read_that_fails_after_the_resend_reports_its_status() {
     let response = run(Ok(()), Err(UserReadError::NotFound), &iri()).await;
     assert_eq!(extension(&response, "status"), 404);
+}
+
+#[tokio::test]
+async fn a_used_up_mail_limit_carries_its_code() {
+    let response = run(
+        Err(ResendConfirmationError::MailLimit(SignupMailLimitReached {
+            scope: MailLimitScope::Everyone,
+            retry_after: Duration::from_mins(1),
+        })),
+        Ok(view()),
+        &iri(),
+    )
+    .await;
+
+    assert_eq!(extension(&response, "code"), "SIGNUP_DAILY_LIMIT_REACHED");
+    assert_eq!(extension(&response, "status"), 429);
 }

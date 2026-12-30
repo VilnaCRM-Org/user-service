@@ -18,7 +18,8 @@ use utoipa_axum::routes;
 
 use crate::command::resend_confirmation::{ResendConfirmation, ResendConfirmationError};
 use crate::http::caller::Caller;
-use crate::problem::access_denied;
+use crate::http::two_factor::RetryAfterSeconds;
+use crate::problem::{access_denied, signup_mail_limit};
 
 /// The detail of the 400 problem of a body that is not JSON.
 const INVALID_JSON: &str = "Invalid JSON body.";
@@ -92,7 +93,8 @@ pub fn user_not_found() -> Problem {
     .with_code(ResendConfirmationError::USER_NOT_FOUND_CODE)
 }
 
-/// The problem of a failed resend: 404, 403, 429 with the moment in the text, or the 500
+/// The problem of a failed resend: 404, 403, 429 with the moment in the text, 429 when
+/// the sign-up mails of the day are used up, or the 500
 /// problem, whose cause is logged once.
 #[must_use]
 pub fn of_resend(error: BusError<ResendConfirmationError>) -> Problem {
@@ -100,6 +102,9 @@ pub fn of_resend(error: BusError<ResendConfirmationError>) -> Problem {
         BusError::Handler(ResendConfirmationError::UserNotFound) => user_not_found(),
         BusError::Handler(ResendConfirmationError::Forbidden) => access_denied(),
         BusError::Handler(ResendConfirmationError::TooSoon(refusal)) => too_soon(&refusal),
+        BusError::Handler(ResendConfirmationError::MailLimit(reached)) => {
+            signup_mail_limit(reached)
+        }
         failure @ (BusError::NotRegistered { .. }
         | BusError::Handler(ResendConfirmationError::Store(_))) => Problem::internal(&failure),
     }
@@ -146,7 +151,7 @@ pub async fn resend(
         (status = 400, description = "Bad request", body = Problem, content_type = "application/problem+json"),
         (status = 401, description = "Unauthorized", body = Problem, content_type = "application/problem+json"),
         (status = 404, description = "User not found", body = Problem, content_type = "application/problem+json"),
-        (status = 429, description = "Too many requests", body = Problem, content_type = "application/problem+json"),
+        (status = 429, description = "Too many requests: a short limit of the client (no `code`), or a daily limit of the confirmation mails, which `code` names", body = Problem, content_type = "application/problem+json", headers(("Retry-After" = inline(RetryAfterSeconds), description = "The seconds to wait before a retry"))),
         (status = 403, description = "Access denied", body = Problem, content_type = "application/problem+json"),
         (status = 500, description = "Internal server error", body = Problem, content_type = "application/problem+json"),
     ),

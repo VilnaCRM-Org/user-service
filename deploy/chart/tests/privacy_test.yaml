@@ -1,0 +1,24 @@
+suite: privacy version of a sign-up
+templates:
+  - configmap.yaml.txt
+release:
+  name: rel
+  namespace: users
+# The form of the website sends this version, and the service refuses a version that is not in the list. A change here
+# goes together with the website.
+tests:
+  - it: accepts the version of the website in test
+    values:
+      - ../values-test.yaml
+    asserts:
+      - equal:
+          path: data.PRIVACY_POLICY_VERSIONS
+          value: '2026-12-30'
+
+  - it: accepts the version of the website in prod
+    values:
+      - ../values-prod.yaml
+    asserts:
+      - equal:
+          path: data.PRIVACY_POLICY_VERSIONS
+          value: '2026-12-30'

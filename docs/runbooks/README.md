@@ -34,6 +34,8 @@ The alerts need kube-state-metrics. `UserServiceWebNotReady`, `UserServicePodRes
 | [UserServiceStoreFallbackFailed](UserServiceStoreFallbackFailed.md)                         | critical | neither Valkey nor the database answered a use of the standby                           |
 | [UserServiceValkeySlow](UserServiceValkeySlow.md)                                           | warning  | Valkey answers its commands slowly                                                      |
 | [UserServiceStoreFallbackSlow](UserServiceStoreFallbackSlow.md)                             | warning  | the database answers slowly in place of Valkey                                          |
+| [UserServiceSignupMailsNearLimit](UserServiceSignupMailsNearLimit.md)                       | warning  | 80 % of the sign-up mails of the day are ordered                                        |
+| [UserServiceSignupMailsUsedUp](UserServiceSignupMailsUsedUp.md)                             | critical | the sign-up mails of the day are used up, nobody can sign up until midnight UTC         |
 
 ## Signals without an alert
 

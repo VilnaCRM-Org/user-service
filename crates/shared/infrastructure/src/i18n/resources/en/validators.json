@@ -17,5 +17,6 @@
   "batch.email.missing": "Each batch entry must contain a valid email address",
   "field.missing": "This field is missing.",
   "field.unexpected": "This field was not expected.",
-  "text.nul": "This value must not contain the null character."
+  "text.nul": "This value must not contain the null character.",
+  "privacy.version.unknown": "The version of the privacy text is not known. Reload the page and try again."
 }

@@ -2,7 +2,7 @@ use http_body_util::BodyExt as _;
 use std::fmt;
 
 use axum::http::StatusCode;
-use axum::http::header::CONTENT_TYPE;
+use axum::http::header::{CONTENT_TYPE, RETRY_AFTER};
 use axum::response::IntoResponse as _;
 use rstest::rstest;
 use serde_json::{Value, json};
@@ -490,5 +490,38 @@ fn a_violation_without_a_code_serializes_a_null_code() {
     assert_eq!(
         value,
         json!({"propertyPath": "users", "message": "batch.empty", "code": null})
+    );
+}
+
+#[test]
+fn only_a_public_code_is_part_of_the_document() {
+    let private = Problem::new(StatusCode::CONFLICT).with_code("PRIVATE");
+    let public = Problem::new(StatusCode::TOO_MANY_REQUESTS).with_public_code("PUBLIC");
+
+    assert_eq!(private.code(), Some("PRIVATE"));
+    assert_eq!(private.public_code(), None);
+    let private = serde_json::to_value(&private).unwrap();
+    assert!(private.get("code").is_none());
+    assert_eq!(public.code(), Some("PUBLIC"));
+    assert_eq!(serde_json::to_value(&public).unwrap()["code"], "PUBLIC");
+}
+
+#[test]
+fn a_wait_is_the_retry_after_header_in_whole_seconds_rounded_up() {
+    let waited = |wait| {
+        Problem::new(StatusCode::TOO_MANY_REQUESTS)
+            .with_retry_after(wait)
+            .into_response()
+            .headers()[RETRY_AFTER]
+            .clone()
+    };
+
+    assert_eq!(waited(std::time::Duration::ZERO), "1");
+    assert_eq!(waited(std::time::Duration::from_millis(1_500)), "2");
+    assert!(
+        !Problem::new(StatusCode::TOO_MANY_REQUESTS)
+            .into_response()
+            .headers()
+            .contains_key(RETRY_AFTER)
     );
 }

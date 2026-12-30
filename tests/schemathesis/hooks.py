@@ -24,7 +24,9 @@ next step. A refused code (the step moved on while the request was in flight) is
 
 Two more hooks keep schema-valid requests acceptable without any test code in the service: a token request
 without client credentials gets the seeded OAuth client, and the e-mail address of a registration (REST single
-and batch) gets a unique prefix, because the example address can be registered once. Values that are not
+and batch) gets a unique prefix, because the example address can be registered once. A version of the privacy text that
+fits the schema becomes the one that the stack accepts: which versions exist is configuration, so the schema cannot tell,
+and the unit and end-to-end tests cover the refusal of an unknown one. Values that are not
 valid-looking addresses are left alone, so the negative cases still test the validation.
 """
 
@@ -46,6 +48,9 @@ CALLBACK = "/api/auth/social/{provider}/callback"
 COOKIE = "__Host-oauth_flow_binding"
 TOKEN = "/api/oauth/token"
 REGISTRATIONS = ("/api/users", "/api/users/batch")
+# `PRIVACY_POLICY_VERSIONS` of docker-compose.load_test.override.yml, and the `maxLength` of the field.
+PRIVACY_VERSION = "v2026-12"
+PRIVACY_VERSION_MAX_LENGTH = 64
 # The client that `seed-oauth-client` of docker-compose.load_test.override.yml stores (see tests/Load/config.json.dist).
 CLIENT_ID = "ID123"
 CLIENT_SECRET = "Secret1"
@@ -99,7 +104,7 @@ def before_call(context, case, **kwargs):
     if path == TOKEN:
         fill_client(case)
     elif path in REGISTRATIONS:
-        case.body = unique_emails(case.body)
+        case.body = known_privacy_version(unique_emails(case.body))
     elif path == CALLBACK:
         start_flow(case)
     authenticate(case, path)
@@ -146,6 +151,14 @@ def unique_emails(value):
             for key, item in value.items()
         }
     return value
+
+
+def known_privacy_version(body):
+    """Every version that fits the schema becomes the accepted one; null, other types and longer texts stay."""
+    version = body.get("acceptedPrivacyVersion") if isinstance(body, dict) else None
+    if isinstance(version, str) and len(version) <= PRIVACY_VERSION_MAX_LENGTH:
+        return {**body, "acceptedPrivacyVersion": PRIVACY_VERSION}
+    return body
 
 
 def start_flow(case):

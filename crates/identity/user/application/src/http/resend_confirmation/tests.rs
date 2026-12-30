@@ -3,14 +3,16 @@ use std::time::{Duration, SystemTime};
 
 use axum::Router;
 use axum::body::Body;
+use axum::http::header::RETRY_AFTER;
 use axum::http::{Method, Request, StatusCode};
+use axum::response::IntoResponse as _;
 use http_body_util::BodyExt as _;
 use serde_json::Value;
 use shared_domain::{BusError, CommandBus};
 use test_support::bus::FakeCommandBus;
 use tower::ServiceExt as _;
 use user_domain::access_token::{Principal, ROLE_USER};
-use user_domain::confirmation::ResendTooSoon;
+use user_domain::confirmation::{MailLimitScope, ResendTooSoon, SignupMailLimitReached};
 use user_domain::user::UserRepositoryError;
 
 use super::{atom, check_body, of_resend, router};
@@ -121,4 +123,24 @@ fn the_too_soon_problem_carries_the_moment_and_the_code() {
         of_resend(BusError::NotRegistered { message: "x" }).status,
         500
     );
+}
+
+#[tokio::test]
+async fn a_used_up_mail_limit_is_a_429_with_its_code_and_retry_after() {
+    for (scope, code) in [
+        (MailLimitScope::Everyone, "SIGNUP_DAILY_LIMIT_REACHED"),
+        (MailLimitScope::Recipient, "SIGNUP_RECIPIENT_LIMIT_REACHED"),
+    ] {
+        let refusal = ResendConfirmationError::MailLimit(SignupMailLimitReached {
+            scope,
+            retry_after: Duration::from_secs(90),
+        });
+
+        let (status, body) = post(app(Err(refusal.clone())), true, "").await;
+        let response = of_resend(BusError::Handler(refusal)).into_response();
+
+        assert_eq!(status, StatusCode::TOO_MANY_REQUESTS);
+        assert_eq!(body["code"], code);
+        assert_eq!(response.headers()[RETRY_AFTER], "90");
+    }
 }

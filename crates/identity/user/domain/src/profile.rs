@@ -5,11 +5,12 @@
 //! sessions when the password changed, the request of an e-mail change with the mails that carry
 //! its tokens, and the envelopes of the events are stored together or not at all.
 
-use std::time::SystemTime;
+use std::time::{Duration, SystemTime};
 
 use shared_domain::port::outbox::OutboxMessage;
 use shared_domain::{Classified, ErrorClass};
 
+use crate::confirmation::SignupMailLimitReached;
 use crate::email_change::EmailChangeWrite;
 use crate::session::RevokedCount;
 use crate::user::User;
@@ -29,6 +30,9 @@ pub enum ProfileError {
     /// so nothing was stored.
     #[error("the credentials of the account changed during the update")]
     CredentialsChanged,
+    /// The confirmation mails of the day are used up, so the address change was not stored.
+    #[error(transparent)]
+    MailLimit(#[from] SignupMailLimitReached),
     /// The store failed, so nothing was stored.
     #[error("the profile store is unavailable")]
     Unavailable,
@@ -39,9 +43,35 @@ impl Classified for ProfileError {
         match self {
             Self::Events(_) => ErrorClass::Internal,
             Self::CredentialsChanged => ErrorClass::Conflict,
-            Self::Unavailable => ErrorClass::Transient,
+            Self::MailLimit(_) | Self::Unavailable => ErrorClass::Transient,
         }
     }
+}
+
+/// Why an account may not ask for the change of its address now.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+pub enum EmailChangeRefusal {
+    /// The account or the client asked too often.
+    #[error(transparent)]
+    Reached(#[from] SignupMailLimitReached),
+    /// The counts cannot be reached, so the change is not let through.
+    #[error("the limits of the address changes are unavailable")]
+    Unavailable {
+        /// How long the client should wait before it tries again.
+        retry_after: Duration,
+    },
+}
+
+/// Counts the requested address changes: each one orders mails that the owner of an account could
+/// otherwise repeat until the mails of the day are used up.
+#[async_trait::async_trait]
+pub trait EmailChangeLimiter: std::fmt::Debug + Send + Sync {
+    /// Takes one change of the account `user_id`, asked for from `client_address`.
+    ///
+    /// # Errors
+    ///
+    /// [`EmailChangeRefusal`] when a limit is used up or cannot be read.
+    async fn admit(&self, user_id: &str, client_address: &str) -> Result<(), EmailChangeRefusal>;
 }
 
 /// The sessions that a password change signs out: every session of the user but the current one.
@@ -81,7 +111,8 @@ pub trait ProfileStore: std::fmt::Debug + Send + Sync {
     /// # Errors
     ///
     /// [`ProfileError::Events`] when `events` fails, [`ProfileError::CredentialsChanged`] when the
-    /// account no longer has the password or the address of `checked` and
+    /// account no longer has the password or the address of `checked`,
+    /// [`ProfileError::MailLimit`] when the mails of an address change are over a daily limit and
     /// [`ProfileError::Unavailable`] when the store fails; nothing is stored then.
     async fn store(
         &self,

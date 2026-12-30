@@ -33,6 +33,8 @@ use user_infrastructure::persistence::{
     PgUserRepository,
 };
 
+use crate::support::no_mail_limit;
+
 use crate::oauth_deletion::{ANN, BOB, issue, now, revoked};
 
 const ANN_ID: &str = "00000000-0000-4000-8000-000000000001";
@@ -144,6 +146,7 @@ async fn a_password_change_revokes_the_oauth_credentials_of_the_user_only(pool: 
         cache(&pool, &clock),
         mail_outbox(),
         Arc::clone(&clock),
+        no_mail_limit(),
     )
     .with_credentials_revocation(account_revocation());
     let mut owner = ann();
@@ -177,6 +180,7 @@ async fn a_profile_update_that_keeps_the_password_keeps_the_oauth_credentials(po
         cache(&pool, &clock),
         mail_outbox(),
         Arc::clone(&clock),
+        no_mail_limit(),
     )
     .with_credentials_revocation(account_revocation());
 

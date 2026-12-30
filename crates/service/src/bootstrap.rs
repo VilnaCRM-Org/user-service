@@ -78,7 +78,7 @@ use user_infrastructure::persistence::confirmations::PgConfirmationStore;
 use user_infrastructure::persistence::users::PgUserRepository;
 use user_infrastructure::persistence::{
     EmailChangeRequestsCleanup, PasskeyCredentialsCleanup, PasswordResetTokensCleanup,
-    PgAccountRemover, SocialIdentityCleanup,
+    PgAccountRemover, SignupMailLimits, SignupMailQuota, SocialIdentityCleanup,
 };
 use user_infrastructure::social::InvalidProviderSettings;
 
@@ -97,6 +97,7 @@ mod access_tokens;
 pub mod avatars;
 mod cache_probe;
 pub mod complete_two_factor;
+mod email_change_limiter;
 mod oauth;
 mod passkey;
 mod password_reset;
@@ -364,6 +365,17 @@ fn mail_outbox(config: &Config) -> MailOutbox {
     )
 }
 
+/// The daily limit of the sign-up mails, which every store that orders one shares.
+fn signup_mail_quota(config: &Config) -> SignupMailQuota {
+    SignupMailQuota::new(
+        SignupMailLimits {
+            everyone: config.limits.signup_mail_daily_limit,
+            recipient: config.limits.signup_mail_recipient_daily_limit,
+        },
+        config.mail.payload_encryption_key.expose(),
+    )
+}
+
 /// The mounted key files that readiness requires to be readable: the keys of the access tokens and
 /// of the OAuth authorization server.
 fn key_files(config: &Config) -> Vec<PathBuf> {
@@ -467,6 +479,7 @@ fn create_user_handler(
     let settings = CreateUserSettings {
         frontend_base_url: config.app.frontend_base_url.clone(),
         events_topic: config.kafka.events_topic.clone(),
+        privacy_versions: config.app.privacy_policy_versions.clone(),
     };
     CreateUserHandler::new(ports, settings)
 }
@@ -617,12 +630,14 @@ fn stores(
         users.clone(),
         mail_outbox(config),
         Arc::clone(clock),
+        signup_mail_quota(config),
     );
     let confirmations = PgConfirmationStore::new(
         pool.clone(),
         users.clone(),
         mail_outbox(config),
         Arc::clone(clock),
+        signup_mail_quota(config),
     );
     (Arc::new(registrations), Arc::new(confirmations))
 }

@@ -97,27 +97,36 @@ impl Sampler {
                 .set(Gauge::DbPoolInUseConnections, f64::from(usage.in_use()));
         }
         if let Some(probe) = &self.backlog {
-            match probe.backlog().await {
-                Ok(backlog) => {
-                    let count = gauge_of;
-                    self.metrics
-                        .set(Gauge::OutboxPending, count(backlog.outbox_pending));
-                    self.metrics.set(
-                        Gauge::OutboxOldestAgeSeconds,
-                        backlog.outbox_oldest_age.as_secs_f64(),
-                    );
-                    self.metrics
-                        .set(Gauge::MailDeliveryBacklog, count(backlog.mail_pending));
-                    self.metrics.set(
-                        Gauge::MailDeliveriesFailedUnacknowledged,
-                        count(backlog.mail_failed),
-                    );
-                }
-                Err(error) => log_unreadable(error),
-            }
+            self.sample_backlog(probe.as_ref()).await;
         }
         if let Some((probe, clock)) = &self.consumer {
             self.sample_consumer(probe.as_ref(), clock.as_ref()).await;
+        }
+    }
+
+    /// Sets the gauges of the outbox and of the mails; they keep their last values when the database
+    /// cannot answer.
+    async fn sample_backlog(&self, probe: &dyn BacklogProbe) {
+        match probe.backlog().await {
+            Ok(backlog) => {
+                let read = [
+                    (Gauge::OutboxPending, backlog.outbox_pending),
+                    (Gauge::MailDeliveryBacklog, backlog.mail_pending),
+                    (
+                        Gauge::MailDeliveriesFailedUnacknowledged,
+                        backlog.mail_failed,
+                    ),
+                    (Gauge::SignupMailsToday, backlog.signup_mails_today),
+                ];
+                for (gauge, count) in read {
+                    self.metrics.set(gauge, gauge_of(count));
+                }
+                self.metrics.set(
+                    Gauge::OutboxOldestAgeSeconds,
+                    backlog.outbox_oldest_age.as_secs_f64(),
+                );
+            }
+            Err(error) => log_unreadable(error),
         }
     }
 
