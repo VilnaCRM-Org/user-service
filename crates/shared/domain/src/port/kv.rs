@@ -88,6 +88,12 @@ pub trait KeyValueStore: std::fmt::Debug + Send + Sync {
     /// Removes `key`; answers whether a live value was removed.
     async fn delete(&self, key: &str) -> Result<bool, KeyValueError>;
 
+    /// Lifts `lock`, which [`Self::count_failure`] set; answers whether it stood. A store that keeps
+    /// a copy of a lock elsewhere also withdraws a copy that is still on its way.
+    async fn lift(&self, lock: &str) -> Result<bool, KeyValueError> {
+        self.delete(lock).await
+    }
+
     /// Removes every key of `keys` in one round trip; answers how many live values were removed.
     async fn delete_many(&self, keys: &[String]) -> Result<u64, KeyValueError>;
 }

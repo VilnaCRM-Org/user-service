@@ -11,7 +11,7 @@ The alerts need kube-state-metrics. `UserServiceWebNotReady`, `UserServicePodRes
 | [UserServiceRegistrationErrorBudgetBurnFast](UserServiceRegistrationErrorBudgetBurnFast.md) | critical | 99.5 % availability SLO of registration, fast burn                                      |
 | [UserServiceRegistrationErrorBudgetBurnSlow](UserServiceRegistrationErrorBudgetBurnSlow.md) | warning  | the same, slow burn                                                                     |
 | [UserServiceTargetDown](UserServiceTargetDown.md)                                           | critical | a web pod does not answer its metrics scrape                                            |
-| [UserServiceWebNotReady](UserServiceWebNotReady.md)                                         | critical | most web pods fail readiness: database pool, pooler, Valkey (rate limiter) or a rollout |
+| [UserServiceWebNotReady](UserServiceWebNotReady.md)                                         | critical | most web pods fail readiness: database pool, pooler, key files or a rollout             |
 | [UserServiceConnectionsNearCap](UserServiceConnectionsNearCap.md)                           | warning  | a web pod is near the connection limit of its API listener                              |
 | [UserServiceWorkerUnavailable](UserServiceWorkerUnavailable.md)                             | critical | a worker Deployment has no available pod                                                |
 | [UserServicePodRestarting](UserServicePodRestarting.md)                                     | warning  | a container restarts more than twice in 30 minutes                                      |
@@ -29,12 +29,17 @@ The alerts need kube-state-metrics. `UserServiceWebNotReady`, `UserServicePodRes
 | [UserServiceDeadLetters](UserServiceDeadLetters.md)                                         | warning  | dead letters of the events topic wait for a redrive                                     |
 | [UserServiceDeadLettersDropped](UserServiceDeadLettersDropped.md)                           | critical | the consumer committed past a record that no dead-letter topic would take               |
 | [UserServiceConsumerBacklogStale](UserServiceConsumerBacklogStale.md)                       | warning  | the event consumer has not read its backlog from the broker                             |
+| [UserServiceValkeyBreakerOpen](UserServiceValkeyBreakerOpen.md)                             | warning  | the database has stood in for Valkey for 2 minutes                                      |
+| [UserServiceValkeyBreakerOpenLong](UserServiceValkeyBreakerOpenLong.md)                     | critical | the database has stood in for Valkey for 15 minutes                                     |
+| [UserServiceStoreFallbackFailed](UserServiceStoreFallbackFailed.md)                         | critical | neither Valkey nor the database answered a use of the standby                           |
+| [UserServiceValkeySlow](UserServiceValkeySlow.md)                                           | warning  | Valkey answers its commands slowly                                                      |
+| [UserServiceStoreFallbackSlow](UserServiceStoreFallbackSlow.md)                             | warning  | the database answers slowly in place of Valkey                                          |
 | [UserServiceSignupMailsNearLimit](UserServiceSignupMailsNearLimit.md)                       | warning  | 80 % of the sign-up mails of the day are ordered                                        |
 | [UserServiceSignupMailsUsedUp](UserServiceSignupMailsUsedUp.md)                             | critical | the sign-up mails of the day are used up, nobody can sign up until midnight UTC         |
 
 ## Signals without an alert
 
-The service exports the metric catalogue of `crates/shared/domain/src/metrics.rs` and nothing else, and these signals are exported but have no alert of their own yet: the latency of the other endpoints (the p95 budgets are proven by the k6 scenarios), database pool saturation (`user_service_db_pool_*`) and failures of the rate-limiter store (`user_service_rate_limit_store_failures_total`; the step and the reason are in `user_service_valkey_call_failures_total`). Pool saturation and a down Valkey show up as `UserServiceWebNotReady` (the readiness probe checks both), and consumer failures as `UserServiceEventSubscriberFailures`. An alert comes with its test and its runbook.
+The service exports the metric catalogue of `crates/shared/domain/src/metrics.rs` and nothing else, and these signals are exported but have no alert of their own yet: the latency of the other endpoints (the p95 budgets are proven by the k6 scenarios), database pool saturation (`user_service_db_pool_*`) and single failures of Valkey (`user_service_rate_limit_store_failures_total`; the step and the reason are in `user_service_valkey_call_failures_total`). Pool saturation shows up as `UserServiceWebNotReady`, and consumer failures as `UserServiceEventSubscriberFailures`. An alert comes with its test and its runbook.
 
 ## Routing and dashboard
 

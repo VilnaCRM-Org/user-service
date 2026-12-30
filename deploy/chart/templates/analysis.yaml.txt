@@ -124,6 +124,18 @@ spec:
           address: {{ $p.address | quote }}
           query: >-
             max(user_service_db_pool_in_use_connections{ {{- $pods -}} } / user_service_db_pool_max_connections{ {{- $pods -}} }) or vector(0)
+    # Every canary pod reaches Valkey. Without it the database answers and the pods stay ready (ADR 0014), so neither the
+    # readiness nor the answers of the canary show a new version that cannot reach Valkey. No answer counts as open.
+    - name: valkey-breaker
+      interval: {{ $p.interval }}
+      count: {{ $p.count }}
+      failureLimit: 0
+      successCondition: result[0] == 0
+      provider:
+        prometheus:
+          address: {{ $p.address | quote }}
+          query: >-
+            max(user_service_valkey_breaker_open{ {{- $pods -}} }) or vector(1)
     {{- range $p.extraMetrics }}
     - name: {{ .name }}
       interval: {{ $p.interval }}

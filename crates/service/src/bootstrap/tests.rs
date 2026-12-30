@@ -29,8 +29,8 @@ use user_infrastructure::crypto::Argon2PasswordHasher;
 use user_infrastructure::jwt::{UnavailableIssuer, UnavailableVerifier};
 
 use super::{
-    Adapters, BootstrapError, avatar_urls, create_user_batch_handler, create_user_handler,
-    delete_user_handler, event_bus, key_files, lockout_store, rate_limit_state, register_commands,
+    Adapters, BootstrapError, Stores, avatar_urls, create_user_batch_handler, create_user_handler,
+    delete_user_handler, event_bus, key_files, rate_limit_state, register_commands,
     register_queries, router,
 };
 use crate::bootstrap::AvatarPorts;
@@ -463,8 +463,8 @@ async fn both_valkey_clients_count_their_failures_in_the_registry_of_the_process
     assert!(cache.check().await.is_err());
 
     assert!(connected.metrics.render().contains(&failures(1)));
-    let store = lockout_store(&config, &connected.metrics).unwrap();
-    assert!(store.get("k").await.is_err());
+    let stores = Stores::connect(&config, &connected.metrics).unwrap();
+    assert!(stores.lockout.get("k").await.is_err());
     assert!(connected.metrics.render().contains(&failures(2)));
 }
 
@@ -582,13 +582,15 @@ async fn the_passkey_gate_opens_only_in_production_with_traffic_and_monitoring_b
 /// pools it builds, relative to the `crates` directory.
 ///
 /// The web process builds its pool in [`Adapters::connect`] and hands clones of it to every
-/// adapter; each worker command builds the one pool of its process. A file that is not listed
+/// adapter. It has a second, small one in `bootstrap/stores.rs`: the standby of Valkey, which must
+/// neither take a connection from the features nor wait as long as they may; each worker command builds the one pool of its process. A file that is not listed
 /// here must not call `connect_lazy`, `connect_lazy_as`, `connect_lazy_with` or `PgPool::connect`,
 /// and must not name `PgPoolOptions`, so that a handler can never open a pool of its own and
 /// multiply `DATABASE_MAX_CONNECTIONS` behind the pooler. `shared/infrastructure/src/persistence/pool.rs`
 /// is the one builder that every caller goes through and is not counted.
-const POOL_BUILDERS: [(&str, usize); 10] = [
+const POOL_BUILDERS: [(&str, usize); 11] = [
     ("service/src/bootstrap.rs", 1),
+    ("service/src/bootstrap/stores.rs", 1),
     ("service/src/command/consume.rs", 1),
     ("service/src/command/mail_relay.rs", 1),
     ("service/src/command/migrate.rs", 1),
@@ -649,7 +651,7 @@ fn pools_built_by(line: &str) -> usize {
 }
 
 #[test]
-fn each_process_role_builds_exactly_one_pool() {
+fn only_the_listed_files_build_a_pool() {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
     let root = root.canonicalize().unwrap();
     let mut sources = Vec::new();

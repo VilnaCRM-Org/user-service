@@ -172,7 +172,7 @@ lifecycle:
   # Empty: preStop + grace + margin (30 seconds with the defaults). A value must exceed preStop + grace.
   terminationGracePeriodSeconds: ''
 
-# /healthz is liveness and touches no dependency, /api/health is readiness (it checks the database and Valkey). The
+# /healthz is liveness and touches no dependency, /api/health is readiness (it checks the database, and Valkey or its standby). The
 # startup probe gives a pod two seconds times failureThreshold to start.
 # Liveness and startup ask the management port, so that an API listener at HTTP_MAX_CONNECTIONS does not get the pod
 # restarted; readiness asks the API port, so such a pod gets no new traffic.
@@ -266,16 +266,17 @@ autoscaling:
 
 # Further environment entries (for example a valueFrom of another Secret), volumes and mounts of the web container.
 # The connection budget (docs/operations.md, "PostgreSQL"). Every role opens its own sqlx pool of at most DATABASE_MAX_CONNECTIONS
-# client connections to the PgBouncer pooler, and the chart sets the value per role (it is refused in `config`):
-#   clients = web x (HPA maxReplicas + maxSurge) + outboxRelay x outbox replicas + mailRelay x outbox replicas
+# client connections to the PgBouncer pooler, and the chart sets the value per role (it is refused in `config`). A web pod
+# has 4 more for the standby of Valkey, opened on demand:
+#   clients = (web + 4) x (HPA maxReplicas + maxSurge) + outboxRelay x outbox replicas + mailRelay x outbox replicas
 #             + events x events replicas + reap
 # The migrate Job is not a client of the pooler: it runs before the rollout over DATABASE_MIGRATION_URL, straight to the
 # primary (-rw), with one server connection.
 # The sum must stay below the Pooler's max_client_conn (with room for a canary), and the servers behind it
 # (pooler instances x (default_pool_size + reserve_pool_size)) below the cluster's max_connections minus
 # superuser_reserved_connections and the connections of CloudNativePG and monitoring. With the numbers of values-prod.yaml
-# (web 8 x 3 = 24, outbox 3 + mail 10 = 13, events 4 x 2 = 8, reap 2) that is 47 clients in steady state; during a
-# surge (web 8 x (3 + 1) = 32, outbox 2 x 3 + mail 2 x 10 = 26, events 4 x 3 = 12, reap 2) it is 72.
+# (web 12 x 3 = 36, outbox 3 + mail 10 = 13, events 4 x 2 = 8, reap 2) that is 59 clients in steady state; during a
+# surge (web 12 x (3 + 1) = 48, outbox 2 x 3 + mail 2 x 10 = 26, events 4 x 3 = 12, reap 2) it is 88.
 # The outbox relay and reaper loops are serial, so 2 to 3 connections do not limit them; web needs one per concurrent query.
 # The mail relay settles MAIL_RELAY_CONCURRENCY (default 8) deliveries at once and every one takes a pooled connection for each
 # statement (the claim runs serially in the loop and needs none of its own): its pool is that number plus one of margin, plus

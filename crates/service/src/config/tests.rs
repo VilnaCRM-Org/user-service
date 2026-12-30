@@ -794,14 +794,14 @@ fn timeouts(acquire: &str, command: &str, probe: &str, request: &str) -> ServeAr
 }
 
 #[test]
-fn the_probe_timeout_may_equal_the_acquire_and_command_timeouts() {
-    assert!(Config::from_args(timeouts("3s", "3s", "3s", "4s")).is_ok());
+fn the_probe_timeout_may_equal_the_acquire_timeout() {
+    assert!(Config::from_args(timeouts("3s", "1s", "3s", "4s")).is_ok());
 }
 
 #[test]
 fn the_probe_timeout_below_the_acquire_timeout_is_reported() {
     assert_eq!(
-        problems(timeouts("4s", "2s", "3s", "10s")),
+        problems(timeouts("4s", "1s", "3s", "10s")),
         [(
             "HEALTH_PROBE_TIMEOUT",
             "must not be shorter than DATABASE_ACQUIRE_TIMEOUT".to_owned()
@@ -810,48 +810,32 @@ fn the_probe_timeout_below_the_acquire_timeout_is_reported() {
 }
 
 #[test]
-fn the_probe_timeout_below_the_valkey_command_timeout_is_reported() {
-    assert_eq!(
-        problems(timeouts("2s", "4s", "3s", "10s")),
-        [(
-            "HEALTH_PROBE_TIMEOUT",
-            "must not be shorter than VALKEY_COMMAND_TIMEOUT".to_owned()
-        )]
-    );
-}
+fn the_probe_timeout_leaves_time_for_the_standby_after_a_connection_and_two_commands() {
+    let with = |connect: &str, command: &str| {
+        let mut args = timeouts("2s", command, "3s", "10s");
+        args.valkey.connect_timeout = some(connect);
+        args
+    };
+    let reported = [(
+        "HEALTH_PROBE_TIMEOUT",
+        "must be longer than VALKEY_CONNECT_TIMEOUT and two VALKEY_COMMAND_TIMEOUT".to_owned(),
+    )];
 
-fn with_valkey_connect_timeout(connect: &str) -> ServeArgs {
-    let mut args = timeouts("2s", "2s", "3s", "10s");
-    args.valkey.connect_timeout = some(connect);
-    args
-}
-
-#[test]
-fn the_probe_timeout_may_equal_the_valkey_connect_timeout() {
-    assert!(Config::from_args(with_valkey_connect_timeout("3s")).is_ok());
-}
-
-#[test]
-fn the_probe_timeout_below_the_valkey_connect_timeout_is_reported() {
-    assert_eq!(
-        problems(with_valkey_connect_timeout("3001ms")),
-        [(
-            "HEALTH_PROBE_TIMEOUT",
-            "must not be shorter than VALKEY_CONNECT_TIMEOUT".to_owned()
-        )]
-    );
+    assert_eq!(problems(with("1s", "1s")), reported);
+    assert_eq!(problems(with("500ms", "1250ms")), reported);
+    assert!(Config::from_args(with("999ms", "1s")).is_ok());
 }
 
 #[test]
 fn the_request_timeout_must_exceed_the_probe_timeout() {
     assert_eq!(
-        problems(timeouts("2s", "2s", "3s", "3s")),
+        problems(timeouts("2s", "1s", "3s", "3s")),
         [(
             "HTTP_REQUEST_TIMEOUT",
             "must be longer than HEALTH_PROBE_TIMEOUT".to_owned()
         )]
     );
-    assert!(Config::from_args(timeouts("2s", "2s", "3s", "3001ms")).is_ok());
+    assert!(Config::from_args(timeouts("2s", "1s", "3s", "3001ms")).is_ok());
 }
 
 fn with_lease(lease: &str, delivery: &str) -> ServeArgs {

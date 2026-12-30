@@ -10,7 +10,7 @@ workspace "Service architecture" "C4 model of the service: system context, conta
                 tags "Database"
             }
             pooler = container "PgBouncer" "Pools connections to PostgreSQL in transaction mode; the service never relies on session state." "PgBouncer"
-            valkey = container "Valkey" "Cache, sign-in lockout counters and in-process rate-limit fallbacks; rebuildable from PostgreSQL." "Valkey 9.2" {
+            valkey = container "Valkey" "Cache, sign-in lockout counters and in-process rate-limit fallbacks; rebuildable from PostgreSQL, which stands in for it." "Valkey 9.2" {
                 tags "Database"
             }
             kafka = container "Kafka" "Carries user.events.v1, its retry and dead-letter topics and the notifications topic." "Apache Kafka" {

@@ -82,8 +82,8 @@ spec:
             description: "The management port of {{ `{{ $labels.pod }}` }} has not answered for 5 minutes."
             runbook_url: {{ $base }}/UserServiceTargetDown.md
         - alert: UserServiceWebNotReady
-          # The readiness probe (/api/health) checks the database and Valkey, so a pod that is not ready points at the
-          # pool, the pooler, Valkey (the rate limiter and lockout store) or a rollout.
+          # The readiness probe (/api/health) checks the database and the key files, so a pod that is not ready points at
+          # the pool, the pooler or a rollout. The database stands in for Valkey, whose loss has alerts of its own below.
           expr: >-
             sum(kube_pod_status_ready{namespace="{{ $ns }}", condition="false"} * on (namespace, pod) group_left () {{ $webPods }})
             / count(kube_pod_status_ready{namespace="{{ $ns }}", condition="true"} * on (namespace, pod) group_left () {{ $webPods }}) > 0.5
@@ -92,7 +92,7 @@ spec:
             severity: critical
           annotations:
             summary: "More than half of the web pods are not ready"
-            description: "The readiness probe fails on most web pods: the database, its pool, Valkey (rate limiter and lockout store) or a rollout."
+            description: "The readiness probe fails on most web pods: the database, its pool, the key files or a rollout."
             runbook_url: {{ $base }}/UserServiceWebNotReady.md
         - alert: UserServiceWorkerUnavailable
           expr: >-
@@ -136,6 +136,63 @@ spec:
             summary: "{{ `{{ $labels.pod }}` }} is near its connection limit"
             description: "The API listener of the pod has held more connections than the alert threshold for 5 minutes."
             runbook_url: {{ $base }}/UserServiceConnectionsNearCap.md
+    - name: user-service.valkey
+      rules:
+        - alert: UserServiceValkeyBreakerOpen
+          # One failed call below the threshold opens nothing; a probe that fails keeps the gauge at 1.
+          expr: >-
+            sum(user_service_valkey_breaker_open{ {{ $sel }} }) > 0
+          for: 2m
+          labels:
+            severity: warning
+          annotations:
+            summary: "Valkey does not answer and the database stands in for it"
+            description: "On {{ `{{ $value }}` }} web pods the rate limits, the lockouts and the social sign-in have used the database for 2 minutes."
+            runbook_url: {{ $base }}/UserServiceValkeyBreakerOpen.md
+        - alert: UserServiceValkeyBreakerOpenLong
+          expr: >-
+            sum(user_service_valkey_breaker_open{ {{ $sel }} }) > 0
+          for: 15m
+          labels:
+            severity: critical
+          annotations:
+            summary: "Valkey has not answered for 15 minutes"
+            description: "On {{ `{{ $value }}` }} web pods the database still stands in for Valkey. Nothing is left that stands in for the database."
+            runbook_url: {{ $base }}/UserServiceValkeyBreakerOpenLong.md
+        - alert: UserServiceStoreFallbackFailed
+          expr: >-
+            sum by (use) (increase(user_service_store_fallback_total{ {{ $sel }}, outcome="failed" }[5m])) > 0
+          for: 0m
+          labels:
+            severity: critical
+          annotations:
+            summary: "The database did not answer in place of Valkey, or beside it, for {{ `{{ $labels.use }}` }}"
+            description: "A use of the standby of Valkey failed in the last 5 minutes, and the request was refused."
+            runbook_url: {{ $base }}/UserServiceStoreFallbackFailed.md
+        - alert: UserServiceValkeySlow
+          # Only a command that was answered is observed, and with less than 20 in the window one slow command alone would be
+          # the 95th percentile.
+          expr: >-
+            histogram_quantile(0.95, sum by (le) (rate(user_service_valkey_call_duration_seconds_bucket{ {{ $sel }}, stage="command" }[5m]))) > 0.1
+            and sum(increase(user_service_valkey_call_duration_seconds_count{ {{ $sel }}, stage="command" }[5m])) >= 20
+          for: 10m
+          labels:
+            severity: warning
+          annotations:
+            summary: "Valkey answers slowly"
+            description: "The 95th percentile of the Valkey commands was above 100 milliseconds for 10 minutes."
+            runbook_url: {{ $base }}/UserServiceValkeySlow.md
+        - alert: UserServiceStoreFallbackSlow
+          expr: >-
+            histogram_quantile(0.95, sum by (le) (rate(user_service_store_fallback_duration_seconds_bucket{ {{ $sel }} }[5m]))) > 0.1
+            and sum(increase(user_service_store_fallback_duration_seconds_count{ {{ $sel }} }[5m])) >= 20
+          for: 5m
+          labels:
+            severity: warning
+          annotations:
+            summary: "The standby of Valkey answers slowly"
+            description: "The 95th percentile of the uses that the database served in place of Valkey was above 100 milliseconds for 5 minutes."
+            runbook_url: {{ $base }}/UserServiceStoreFallbackSlow.md
     - name: user-service.background
       rules:
         - alert: UserServiceOutboxBacklog

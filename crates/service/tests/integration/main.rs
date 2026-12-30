@@ -17,6 +17,8 @@ mod event_subscribers;
 #[cfg(test)]
 mod export;
 #[cfg(test)]
+mod fallback_store;
+#[cfg(test)]
 mod gateway_open_routes;
 #[cfg(test)]
 mod healthcheck;
@@ -79,6 +81,8 @@ mod unconfirmed_accounts;
 #[cfg(test)]
 mod user_read;
 
+#[cfg(test)]
+mod valkey_fallback;
 #[cfg(test)]
 mod valkey_loss;
 #[cfg(test)]

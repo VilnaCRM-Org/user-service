@@ -7,6 +7,7 @@
 pub mod bus;
 pub mod cache;
 pub mod clock;
+pub mod fallback;
 pub mod flags;
 pub mod heartbeat;
 pub mod i18n;

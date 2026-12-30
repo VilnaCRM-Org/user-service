@@ -868,3 +868,44 @@ async fn a_table_that_is_being_rebuilt_is_reported_as_in_progress(pool: PgPool) 
         stderr(&output)
     );
 }
+
+/// A migration that did not finish is dirty, whether this release knows it or a newer one brought it:
+/// `migrate` fails and repairs nothing by itself.
+#[sqlx::test(migrations = false)]
+async fn a_dirty_migration_is_refused_and_left_as_it_is(pool: PgPool) {
+    MIGRATOR.run(&pool).await.unwrap();
+    let url = direct_database_url(&pool).await;
+    let newest = MIGRATOR.iter().map(|known| known.version).max().unwrap();
+    let unknown = newest.checked_add(1).unwrap();
+    sqlx::query(
+        "INSERT INTO _sqlx_migrations (version, description, success, checksum, execution_time) \
+         VALUES ($1, 'newer', TRUE, '\\x00', 0)",
+    )
+    .bind(unknown)
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    for dirty in [newest, unknown] {
+        sqlx::query("UPDATE _sqlx_migrations SET success = version <> $1")
+            .bind(dirty)
+            .execute(&pool)
+            .await
+            .unwrap();
+        let before = history(&pool).await;
+
+        let output = migrate(&url);
+
+        assert_eq!(output.status.code(), Some(1), "{}", stderr(&output));
+        assert!(stderr(&output).contains(&dirty.to_string()));
+        assert_eq!(history(&pool).await, before);
+    }
+}
+
+/// Every applied migration with whether it finished.
+async fn history(pool: &PgPool) -> Vec<(i64, bool)> {
+    sqlx::query_as("SELECT version, success FROM _sqlx_migrations ORDER BY version")
+        .fetch_all(pool)
+        .await
+        .unwrap()
+}

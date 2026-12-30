@@ -79,6 +79,14 @@ fn insert_sql(table: &str) -> &'static str {
             "INSERT INTO processed_messages (event_id, event_type, status, lease_expires_at, expires_at) \
              VALUES (gen_random_uuid(), $1, 'done', $2, $2)"
         }
+        "fallback_buckets" => {
+            "INSERT INTO fallback_buckets (key, tokens, counted_at, accepted, expires_at) \
+             VALUES (sha256(convert_to($1, 'UTF8')), 1, 0, TRUE, $2)"
+        }
+        "fallback_entries" => {
+            "INSERT INTO fallback_entries (key, value, expires_at) \
+             VALUES (sha256(convert_to($1, 'UTF8')), '1', $2)"
+        }
         "signup_mail_recipients" => {
             "INSERT INTO signup_mail_recipients (digest, ordered, expires_at) VALUES ($1::bytea, 1, $2)"
         }
@@ -145,6 +153,8 @@ expired_rows_go_and_live_rows_stay! {
     settled_mail_past_retention_goes: "mail_deliveries",
     published_outbox_rows_past_retention_go: "outbox_messages",
     expired_processed_messages_go: "processed_messages",
+    expired_buckets_of_the_standby_go: "fallback_buckets",
+    expired_entries_of_the_standby_go: "fallback_entries",
     recipient_counts_of_past_days_go: "signup_mail_recipients",
 }
 

@@ -69,6 +69,12 @@ fn labels_are_the_declared_ones() {
         [Label::Stage, Label::Reason]
     );
     assert_eq!(Histogram::ValkeyCallDuration.labels(), [Label::Stage]);
+    assert_eq!(Counter::ValkeyBreakerOpened.labels(), []);
+    assert_eq!(
+        Counter::StoreFallback.labels(),
+        [Label::Use, Label::Outcome]
+    );
+    assert_eq!(Histogram::StoreFallbackTime.labels(), []);
     assert_eq!(Counter::ConsumerMessagesConsumed.labels(), [Label::Topic]);
     assert_eq!(Counter::ConsumerMessagesFailed.labels(), [Label::Topic]);
     assert_eq!(
@@ -93,6 +99,8 @@ fn label_names_are_lower_case_words() {
         Label::Topic,
         Label::Limiter,
         Label::Stage,
+        Label::Use,
+        Label::Outcome,
     ]
     .iter()
     .map(|label| label.name())
@@ -108,7 +116,9 @@ fn label_names_are_lower_case_words() {
             "reason",
             "topic",
             "limiter",
-            "stage"
+            "stage",
+            "use",
+            "outcome"
         ]
     );
 }
