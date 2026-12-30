@@ -366,10 +366,10 @@ tests:
           successCondition: result[0] < 1
     asserts:
       - equal:
-          path: spec.metrics[3].name
+          path: spec.metrics[4].name
           value: gateway-5xx
       - equal:
-          path: spec.metrics[3].successCondition
+          path: spec.metrics[4].successCondition
           value: result[0] < 1
 
   - it: refuses the health analysis without a Prometheus address
