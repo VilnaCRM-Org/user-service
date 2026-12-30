@@ -71,8 +71,9 @@ pub enum Counter {
     AccountLockouts,
     /// Requests refused by a rate limiter.
     RateLimitRejections,
-    /// Uses of Valkey that it did not answer, also those that the database made good, and requests
-    /// refused because no store of the rate limiters could answer.
+    /// Uses of Valkey that decide a request and that it did not answer, also those that the database
+    /// made good, and requests refused because no store of the rate limiters could answer. The read
+    /// cache and the call of the health check itself do not count here.
     RateLimitStoreFailures,
     /// Calls to Valkey that failed, also those that a new connection made good.
     ValkeyCallFailures,
@@ -151,7 +152,7 @@ impl Counter {
             Self::AccountLockouts => "Accounts locked by too many failed sign-ins.",
             Self::RateLimitRejections => "Requests refused by a rate limiter.",
             Self::RateLimitStoreFailures => {
-                "Uses of Valkey that it did not answer, and requests refused because no store answered."
+                "Uses of Valkey that decide a request and got no answer, and requests refused because no store answered."
             }
             Self::ValkeyCallFailures => "Calls to Valkey that failed, by step and reason.",
             Self::ValkeyBreakerOpened => "Times the breaker of Valkey opened.",

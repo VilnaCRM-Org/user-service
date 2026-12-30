@@ -65,7 +65,7 @@ impl GuardedCache {
         if self.is_stale() {
             return Ok(None);
         }
-        settled(self.guard.call(call).await, None)
+        settled(self.guard.call_aside(call).await, None)
     }
 
     async fn remove<T>(
@@ -73,7 +73,7 @@ impl GuardedCache {
         call: impl Future<Output = Result<T, KeyValueError>> + Send,
         nothing: T,
     ) -> Result<T, KeyValueError> {
-        let removed = self.guard.call(call).await;
+        let removed = self.guard.call_aside(call).await;
         if removed.is_err() {
             self.missed_removal();
         }
@@ -109,7 +109,7 @@ impl KeyValueStore for GuardedCache {
     ) -> Result<Window, KeyValueError> {
         no_counter(
             self.guard
-                .call(self.store.increment_with_window(key, window))
+                .call_aside(self.store.increment_with_window(key, window))
                 .await,
         )
     }
@@ -122,7 +122,7 @@ impl KeyValueStore for GuardedCache {
     ) -> Result<bool, KeyValueError> {
         settled(
             self.guard
-                .call(self.store.set_if_absent(key, value, ttl))
+                .call_aside(self.store.set_if_absent(key, value, ttl))
                 .await,
             false,
         )
@@ -137,7 +137,10 @@ impl KeyValueStore for GuardedCache {
     }
 
     async fn set(&self, key: &str, value: &str, ttl: Duration) -> Result<(), KeyValueError> {
-        settled(self.guard.call(self.store.set(key, value, ttl)).await, ())
+        settled(
+            self.guard.call_aside(self.store.set(key, value, ttl)).await,
+            (),
+        )
     }
 
     async fn get_and_delete(&self, key: &str) -> Result<Option<String>, KeyValueError> {
@@ -152,7 +155,7 @@ impl KeyValueStore for GuardedCache {
     ) -> Result<bool, KeyValueError> {
         no_counter(
             self.guard
-                .call(self.store.count_failure(counter, lock, limits))
+                .call_aside(self.store.count_failure(counter, lock, limits))
                 .await,
         )
     }

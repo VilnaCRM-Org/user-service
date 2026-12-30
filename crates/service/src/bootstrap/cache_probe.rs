@@ -37,7 +37,7 @@ impl CacheProbe {
     }
 
     async fn probe(&self) -> Result<(), BoxError> {
-        if let Ok(checked) = self.guard.call(self.checked()).await {
+        if let Ok(checked) = self.guard.call_aside(self.checked()).await {
             return checked;
         }
         self.standby.get(KEY).await?;

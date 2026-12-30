@@ -45,6 +45,7 @@ fn fresh_password() -> String {
     format!("{first}{end}").to_uppercase()
 }
 
+const STORE_FAILURES: &str = "user_service_rate_limit_store_failures_total";
 const TOTP_SECRET: &str = "JBSWY3DPEHPK3PXP";
 /// The failures that lock an account, and its second factor, in these tests.
 const LIMIT: u32 = 3;
@@ -374,4 +375,44 @@ async fn a_lost_lockout_server_opens_a_breaker_that_the_main_one_does_not_close(
         service.sample(limited) < 0.5,
         "the main server still counts the requests"
     );
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn the_locks_that_valkey_set_hold_when_it_is_lost(pool: PgPool) {
+    let service = Running::start(pool, |_| {}).await;
+    let email = service.seed(false).await;
+    let with_factor = service.seed(true).await;
+    let signed_in = service.sign_in(&with_factor, &PASSWORD).await;
+    let pending = signed_in.json()["pending_session_id"].clone();
+    let code = json!({ "pendingSessionId": pending, "twoFactorCode": "000000" });
+    for _ in 0..LIMIT {
+        service.sign_in(&email, &WRONG_PASSWORD).await;
+        service.call("POST", "/api/signin/2fa", code.clone()).await;
+    }
+    assert!(service.sample(STORE_FAILURES) < 0.5);
+
+    service.proxy.turn(Way::Stopped);
+
+    assert_eq!(service.sign_in(&email, &PASSWORD).await.status, 423);
+    let refused = service.call("POST", "/api/signin/2fa", code).await;
+    assert_eq!(refused.status, 423, "{}", refused.body);
+}
+
+/// `canary-valkey-failures` stops a release when the counter is not 0, `canary-health` when the gauge
+/// is not 0. The readiness checks of a pod are enough for both: each one asks the rate limiter, which
+/// counts, and Valkey itself, which does not.
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn a_version_that_cannot_reach_valkey_shows_in_both_canary_checks(pool: PgPool) {
+    let service = Running::start(pool, |_| {}).await;
+    assert_eq!(service.health().await, 204);
+    assert!(service.sample(STORE_FAILURES) < 0.5);
+    service.proxy.turn(Way::Stopped);
+
+    assert_eq!(service.health().await, 204);
+    let counted = service.sample(STORE_FAILURES);
+    assert!((0.5..1.5).contains(&counted), "{counted}");
+    for _ in 0..2 {
+        assert_eq!(service.health().await, 204);
+    }
+    assert!(service.is_open());
 }

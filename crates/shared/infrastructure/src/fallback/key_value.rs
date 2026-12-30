@@ -29,6 +29,9 @@ const CONSUMED: &str = "consumed:";
 /// - **A lock holds until it expires, whichever store has it.** A read asks both stores, also while
 ///   Valkey answers. Of two values the longer or greater one counts: a lock is `1` in both, and the
 ///   generation of an account only grows.
+/// - **A lock of Valkey is copied to the database** by the failure that meets or sets it. Valkey
+///   counts nothing while its lock stands, so without the copy one lost read would let a guess
+///   through that neither store counts.
 /// - **A failure is counted in one store.** Each store keeps its count when the other takes over, so
 ///   any number of switches inside one window gives a guesser at most one more budget.
 /// - **A removal reaches both stores.** One that Valkey missed is noted in the database and made
@@ -139,21 +142,22 @@ impl FallbackKeyValue {
     }
 
     /// Counts in Valkey, or in the standby when Valkey does not answer or one of `keys` is still to be
-    /// removed there.
+    /// removed there. The second value says whether Valkey did.
     async fn count<T>(
         &self,
         keys: &[&str],
         primary: impl Future<Output = Result<T, KeyValueError>> + Send,
         standby: impl Future<Output = Result<T, KeyValueError>> + Send,
-    ) -> Result<T, KeyValueError> {
+    ) -> Result<(T, bool), KeyValueError> {
         let mut due = false;
         for key in keys {
             due |= self.catch_up(key).await? == Removal::Due;
         }
         if !due && let Ok(counted) = self.recorder.guard.call(primary).await {
-            return Ok(counted);
+            return Ok((counted, true));
         }
-        self.recorder.instead(self.purpose, standby).await
+        let counted = self.recorder.instead(self.purpose, standby).await?;
+        Ok((counted, false))
     }
 
     async fn note_removal(&self, key: &str) -> Result<(), KeyValueError> {
@@ -201,6 +205,21 @@ impl FallbackKeyValue {
             .await
     }
 
+    /// Gives the database the lock that Valkey has, for the time that is left of it, or for the whole
+    /// `ttl` when Valkey does not say.
+    async fn copy_lock(&self, lock: &str, ttl: Duration) -> Result<(), KeyValueError> {
+        let left = self
+            .recorder
+            .guard
+            .call(self.primary.expires_in(lock))
+            .await;
+        if let Some(left) = left.unwrap_or(Some(ttl)) {
+            self.beside(self.standby.set_if_absent(lock, "1", left))
+                .await?;
+        }
+        Ok(())
+    }
+
     async fn remove(&self, keys: &[String]) -> Result<u64, KeyValueError> {
         let answer = self
             .recorder
@@ -235,12 +254,14 @@ impl KeyValueStore for FallbackKeyValue {
         key: &str,
         window: Duration,
     ) -> Result<Window, KeyValueError> {
-        self.count(
-            &[key],
-            self.primary.increment_with_window(key, window),
-            self.standby.increment_with_window(key, window),
-        )
-        .await
+        let (counted, _by_valkey) = self
+            .count(
+                &[key],
+                self.primary.increment_with_window(key, window),
+                self.standby.increment_with_window(key, window),
+            )
+            .await?;
+        Ok(counted)
     }
 
     async fn set_if_absent(
@@ -299,12 +320,17 @@ impl KeyValueStore for FallbackKeyValue {
         lock: &str,
         limits: FailureLimits,
     ) -> Result<bool, KeyValueError> {
-        self.count(
-            &[counter, lock],
-            self.primary.count_failure(counter, lock, limits),
-            self.standby.count_failure(counter, lock, limits),
-        )
-        .await
+        let (locked, by_valkey) = self
+            .count(
+                &[counter, lock],
+                self.primary.count_failure(counter, lock, limits),
+                self.standby.count_failure(counter, lock, limits),
+            )
+            .await?;
+        if locked && by_valkey {
+            self.copy_lock(lock, limits.lock_ttl).await?;
+        }
+        Ok(locked)
     }
 
     async fn delete(&self, key: &str) -> Result<bool, KeyValueError> {

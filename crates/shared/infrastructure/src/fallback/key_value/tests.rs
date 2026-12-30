@@ -311,3 +311,63 @@ async fn a_request_that_is_dropped_while_it_removes_leaves_the_note() {
     let note = format!("{REMOVE_LATER}count");
     assert!(pair.database.held.get_now(&note).unwrap().is_some());
 }
+
+#[tokio::test(start_paused = true)]
+async fn a_lock_of_valkey_holds_when_a_read_of_it_is_lost() {
+    for purpose in [StoreUse::Lockout, StoreUse::SecondFactor] {
+        let pair = Pair::new();
+        let store = store(&pair, purpose);
+        assert!(fail(&store, 3).await);
+
+        pair.valkey.fail_next(1);
+        assert_eq!(store.get("lock").await.unwrap().as_deref(), Some("1"));
+        pair.valkey.fail_next(1);
+        assert_eq!(store.expires_in("lock").await.unwrap(), Some(TTL));
+
+        pair.open().await;
+        assert_eq!(store.get("lock").await.unwrap().as_deref(), Some("1"));
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_lock_that_already_stands_is_copied_for_the_time_that_is_left() {
+    let pair = Pair::new();
+    let store = store(&pair, StoreUse::Lockout);
+    let left = Duration::from_mins(2);
+    pair.valkey.held.set_now("lock", "1", left).unwrap();
+
+    assert!(fail(&store, 1).await);
+
+    let copied = pair.database.held.expires_in_now("lock").unwrap();
+    assert_eq!(copied, Some(left));
+    store.delete("lock").await.unwrap();
+    assert_eq!(store.get("lock").await.unwrap(), None);
+    pair.open().await;
+    assert_eq!(store.get("lock").await.unwrap(), None);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_lock_whose_time_valkey_does_not_say_is_copied_for_all_of_it() {
+    let pair = Pair::new();
+    let store = store(&pair, StoreUse::Lockout);
+    pair.valkey
+        .held
+        .set_now("lock", "1", Duration::from_mins(2))
+        .unwrap();
+    pair.valkey.fail_after(1);
+
+    assert!(fail(&store, 1).await);
+
+    let copied = pair.database.held.expires_in_now("lock").unwrap();
+    assert_eq!(copied, Some(TTL));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_lock_that_cannot_be_copied_fails_the_use() {
+    let pair = Pair::new();
+    let store = store(&pair, StoreUse::Lockout);
+    pair.valkey.held.set_now("lock", "1", TTL).unwrap();
+    pair.database.fail_after(2);
+
+    assert!(store.count_failure("count", "lock", LIMITS).await.is_err());
+}

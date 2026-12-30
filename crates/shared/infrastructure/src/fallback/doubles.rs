@@ -31,7 +31,7 @@ pub(super) enum Mode {
     Hang,
 }
 
-const LOST: KeyValueError = KeyValueError::Unavailable {
+pub(super) const LOST: KeyValueError = KeyValueError::Unavailable {
     retry_after: Duration::from_secs(1),
 };
 
@@ -40,7 +40,8 @@ const LOST: KeyValueError = KeyValueError::Unavailable {
 pub(super) struct Switch {
     pub(super) held: FakeKeyValueStore,
     state: Mutex<(Mode, u32)>,
-    failing: Mutex<u32>,
+    /// How many calls still work, and how many fail after them.
+    failing: Mutex<(u32, u32)>,
 }
 
 impl Switch {
@@ -49,7 +50,7 @@ impl Switch {
         Arc::new(Self {
             held: FakeKeyValueStore::new(clock),
             state: Mutex::new((Mode::Up, 0)),
-            failing: Mutex::new(0),
+            failing: Mutex::new((0, 0)),
         })
     }
 
@@ -60,14 +61,23 @@ impl Switch {
     /// Works again after `times` calls that fail.
     pub(super) fn fail_next(&self, times: u32) {
         self.turn(Mode::Up);
-        *self.failing.lock().unwrap() = times;
+        *self.failing.lock().unwrap() = (0, times);
+    }
+
+    /// Fails one call after `works` calls that work.
+    pub(super) fn fail_after(&self, works: u32) {
+        *self.failing.lock().unwrap() = (works, 1);
     }
 
     fn fails_now(&self) -> bool {
         let mut failing = self.failing.lock().unwrap();
-        let fails = *failing > 0;
-        *failing = failing.saturating_sub(1);
-        fails
+        let (works, fails) = *failing;
+        *failing = if works > 0 {
+            (works.saturating_sub(1), fails)
+        } else {
+            (0, fails.saturating_sub(1))
+        };
+        works == 0 && fails > 0
     }
 
     pub(super) fn calls(&self) -> u32 {

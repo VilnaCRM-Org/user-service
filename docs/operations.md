@@ -119,7 +119,7 @@ Likely causes:
 
 Checks:
 
-1. Read the `cause` of the `health probe failed` line with `dependency` equal to `cache`. The line `valkey call failed` before it tells why: `stage` (`connect`, `command` or `ping`), `reason` (`timeout` or `error`), `error_kind` (absent when the limit of the service passed first) and `elapsed_ms`. The same line explains `user_service_rate_limit_store_failures_total`, and without the log `user_service_valkey_call_failures_total` counts the same failures by `stage` and `reason`.
+1. Read the `cause` of the `health probe failed` line with `dependency` equal to `cache`. The line `valkey call failed` before it tells why: `stage` (`connect`, `command` or `ping`), `reason` (`timeout` or `error`), `error_kind` (absent when the limit of the service passed first) and `elapsed_ms`. The same line explains `user_service_rate_limit_store_failures_total`, which counts neither the call of the health check itself nor the read cache, and without the log `user_service_valkey_call_failures_total` counts the same failures by `stage` and `reason`.
 2. From the service's network connect with `valkey-cli` using the host and port of `VALKEY_URL` and run `SET` and `GET` on a key that begins with `us:`, the only prefix that the login of the service may use. Never paste the URL into a ticket: it can contain the password.
 3. Check that the Valkey connection and command timeouts are below `HEALTH_PROBE_TIMEOUT`; configuration validation enforces this.
 4. After Valkey is back, the connection is opened again by itself; no restart is needed.
@@ -232,12 +232,12 @@ The database stands in for Valkey ([ADR 0014](adr/0014-database-standby-for-valk
 | What | While Valkey is away | When it is back |
 | --- | --- | --- |
 | Rate limits | counted in the database with the same limits | the buckets of Valkey count again |
-| A lock of a sign-in or a second factor | set in the database; a lock that only Valkey has cannot be seen | a lock of either store holds until it expires, because each check reads both |
+| A lock of a sign-in or a second factor | set in the database; a lock that Valkey set holds, because the failure that sets or meets it copies it to the database | a lock of either store holds until it expires, because each check reads both |
 | Failures towards a lock | counted in the database, from zero | the count of Valkey goes on |
 | A password reset | clears the database, and notes what Valkey still has to forget | the note is made good before the key is next believed; until Valkey has confirmed it, failures are counted in the database |
 | Social sign-in | a flow that began before the outage fails and has to be started again | a flow of either store completes once |
 
-**What a guesser gains.** Each store keeps its own count and its own bucket, so an outage gives one more budget for the window that is running, at most twice the normal one, however often the breaker opens and closes in it. A lock that Valkey alone holds does not hold during an outage; the limits by address and by account do.
+**What a guesser gains.** Each store keeps its own count and its own bucket, so an outage gives one more budget for the window that is running, at most twice the normal one, however often the breaker opens and closes in it. Valkey counts nothing while its lock stands, so every failure that it answers with a lock copies the lock to the database for the time that is left, and fails when the copy does. Only a lock that Valkey set without its answer arriving, or before the release with the standby, has no copy: it does not hold while Valkey is away, and the first failure that Valkey answers copies it.
 
 **When the database does not answer either**, everything fails closed as before: a request that a limiter counts and a sign-in get 503 with `Retry-After`, the check of a second-factor code a 500 before the code is looked at, and `GET /api/health` fails. The lockouts and the social states ask the database also while Valkey answers, so a database that is down fails them too; a sign-in reads its account there anyway.
 

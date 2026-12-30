@@ -3,11 +3,11 @@ use std::io::Write;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
-use shared_domain::breaker::{OPEN_DURATION, Permit};
+use shared_domain::breaker::OPEN_DURATION;
 use shared_domain::port::kv::KeyValueError;
 use tokio::time::{Instant, timeout};
 
-use super::super::doubles::{COMMAND, CONNECT, Pair};
+use super::super::doubles::{COMMAND, CONNECT, LOST, Pair};
 use super::Refused;
 
 const OPEN: &str = "user_service_valkey_breaker_open";
@@ -125,7 +125,7 @@ async fn two_servers_have_a_breaker_each_and_one_gauge() {
     assert_eq!(pair.sample(OPEN), "1");
 
     for _ in 0..5 {
-        other.failed(Permit::Call, COMMAND);
+        other.call(ready(Err::<u8, _>(LOST))).await.unwrap_err();
     }
     tokio::time::advance(OPEN_DURATION).await;
     pair.guard.call(working()).await.unwrap();
@@ -179,4 +179,17 @@ async fn an_outage_is_one_line_when_it_begins_and_one_when_it_ends() {
     for part in ["INFO", "breaker closed", "seconds_open=5", "served=1"] {
         assert!(closed.contains(part), "{closed}");
     }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_call_that_decides_no_request_opens_the_breaker_and_is_not_counted_as_a_failed_use() {
+    let pair = Pair::new();
+
+    for _ in 0..5 {
+        let lost = ready(Err::<u8, _>(LOST));
+        pair.guard.call_aside(lost).await.unwrap_err();
+    }
+
+    assert_eq!(pair.sample(OPEN), "1");
+    assert_eq!(pair.sample(FAILURES), "0");
 }
