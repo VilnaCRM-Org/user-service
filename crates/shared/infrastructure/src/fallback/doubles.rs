@@ -74,22 +74,12 @@ impl Switch {
         self.state.lock().unwrap().1
     }
 
-    async fn through<T: Send>(
-        &self,
-        work: impl FnOnce() -> Result<T, KeyValueError> + Send,
-    ) -> Result<T, KeyValueError> {
+    /// Counts a call and answers how the store behaves for it; a store that hangs never does.
+    async fn reached(&self) -> Mode {
         let mode = {
             let mut state = self.state.lock().unwrap();
             state.1 = state.1.saturating_add(1);
             state.0
-        };
-        if self.fails_now() {
-            return Err(LOST);
-        }
-        let answer = match mode {
-            Mode::Up => work(),
-            Mode::Down | Mode::Hang => Err(LOST),
-            Mode::Mute => work().and(Err(LOST)),
         };
         let hangs = mode == Mode::Hang;
         poll_fn(|_context| {
@@ -100,7 +90,18 @@ impl Switch {
             }
         })
         .await;
-        answer
+        if self.fails_now() { Mode::Down } else { mode }
+    }
+
+    async fn through<T: Send>(
+        &self,
+        work: impl FnOnce() -> Result<T, KeyValueError> + Send,
+    ) -> Result<T, KeyValueError> {
+        match self.reached().await {
+            Mode::Up => work(),
+            Mode::Down | Mode::Hang => Err(LOST),
+            Mode::Mute => work().and(Err(LOST)),
+        }
     }
 }
 
