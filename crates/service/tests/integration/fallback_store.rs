@@ -14,7 +14,6 @@ use sqlx::PgPool;
 use crate::in_process::base_config;
 
 const HOUR: Duration = Duration::from_hours(1);
-const SHORT: Duration = Duration::from_millis(40);
 
 const fn limits(max_attempts: u64) -> FailureLimits {
     FailureLimits {
@@ -129,12 +128,12 @@ async fn one_of_the_requests_at_the_same_time_takes_a_state_or_a_marker(pool: Pg
 
 #[sqlx::test(migrator = "MIGRATOR")]
 async fn what_has_expired_is_gone_before_the_reaper_deletes_it(pool: PgPool) {
-    let store = PgFallbackStore::new(pool);
-    store.set("value", "old", SHORT).await.unwrap();
-    assert!(store.expires_in("value").await.unwrap().unwrap() <= SHORT);
+    let store = PgFallbackStore::new(pool.clone());
+    store.set("value", "old", HOUR).await.unwrap();
+    assert!(store.expires_in("value").await.unwrap().unwrap() <= HOUR);
     assert_eq!(
         store
-            .increment_with_window("count", SHORT)
+            .increment_with_window("count", HOUR)
             .await
             .unwrap()
             .count,
@@ -142,13 +141,16 @@ async fn what_has_expired_is_gone_before_the_reaper_deletes_it(pool: PgPool) {
     );
     assert_eq!(
         store
-            .increment_with_window("count", SHORT)
+            .increment_with_window("count", HOUR)
             .await
             .unwrap()
             .count,
         2
     );
-    tokio::time::sleep(SHORT.saturating_mul(2)).await;
+    sqlx::query("UPDATE fallback_entries SET expires_at = now() - INTERVAL '1 millisecond'")
+        .execute(&pool)
+        .await
+        .unwrap();
 
     assert_eq!(store.get("value").await.unwrap(), None);
     assert_eq!(store.expires_in("value").await.unwrap(), None);
@@ -157,7 +159,7 @@ async fn what_has_expired_is_gone_before_the_reaper_deletes_it(pool: PgPool) {
     assert!(store.set_if_absent("value", "new", HOUR).await.unwrap());
     let window = store.increment_with_window("count", HOUR).await.unwrap();
     assert_eq!(window.count, 1);
-    assert!(window.expires_in > SHORT);
+    assert!(window.expires_in > HOUR / 2);
 }
 
 #[sqlx::test(migrator = "MIGRATOR")]
