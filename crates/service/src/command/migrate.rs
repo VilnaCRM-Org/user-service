@@ -20,6 +20,7 @@ use crate::config::{ConfigErrors, MigrateSettings};
 
 mod indexes;
 mod lock;
+mod versions;
 
 /// Pause between two attempts to reach the database.
 const ATTEMPT_INTERVAL: Duration = Duration::from_secs(1);
@@ -30,7 +31,9 @@ const INVALID_INDEX: u8 = 3;
 /// Applies the pending migrations or, with the action `revert`, reverts the most recent one.
 ///
 /// Applying prints `applied <n> migration(s)` and then fails when an index of the schema was left
-/// invalid; reverting prints `reverted <version>` or `nothing to revert`.
+/// invalid. Applied migrations that are newer than this release are left as they are and named on
+/// `stderr`; reverting refuses while there is one. Reverting prints `reverted <version>` or
+/// `nothing to revert`.
 ///
 /// Returns 0 on success, 1 when the database stays unreachable or a migration fails, 3 when an
 /// index is invalid (the error is printed as `error: <message>`) and 2 for an invalid
@@ -97,7 +100,10 @@ fn execute(
     match action {
         None => {
             let applied = runtime.block_on(apply(&pool, &MIGRATOR))?;
-            writeln!(stdout, "applied {applied} migration(s)")?;
+            if let Some(notice) = versions::notice(&applied.newer) {
+                writeln!(stderr, "{notice}")?;
+            }
+            writeln!(stdout, "applied {} migration(s)", applied.count)?;
             check_indexes(&runtime, &pool, stderr)?;
         }
         Some(MigrateAction::Revert) => {
@@ -207,12 +213,23 @@ fn attempt(
     Err(error.into())
 }
 
-/// Applies every pending migration of `migrator` and returns how many were applied.
+/// What [`apply`] did and found.
+#[derive(Debug)]
+pub struct Applied {
+    /// How many migrations were applied.
+    pub count: usize,
+    /// The applied versions that are newer than every migration of the migrator: a newer release
+    /// applied them before a rollback. They stay as they are.
+    pub newer: Vec<i64>,
+}
+
+/// Applies every pending migration of `migrator`.
 ///
 /// # Errors
 ///
-/// Returns the error of the database or of a migration.
-pub async fn apply(pool: &PgPool, migrator: &Migrator) -> Result<usize, Box<dyn Error>> {
+/// Returns the error of the database or of a migration, and an error for an applied version that
+/// `migrator` does not know, unless it is newer than its newest one.
+pub async fn apply(pool: &PgPool, migrator: &Migrator) -> Result<Applied, Box<dyn Error>> {
     let mut connection = migrator_connection(pool).await?;
     connection
         .ensure_migrations_table(&migrator.table_name)
@@ -220,19 +237,24 @@ pub async fn apply(pool: &PgPool, migrator: &Migrator) -> Result<usize, Box<dyn 
     let applied = connection
         .list_applied_migrations(&migrator.table_name)
         .await?;
+    let newer = versions::newer(&applied, migrator)?;
+    let migrator = &versions::accepting_unknown(migrator);
     for migration in migrator.iter().filter(|migration| {
         !migration.migration_type.is_down_migration()
             && applied.iter().all(|done| done.version != migration.version)
     }) {
         run_up_to(&mut connection, migrator, migration).await?;
     }
-    // Checks every applied migration against the sources.
+    // Compares the checksum of every known migration with the applied one.
     migrator.run(&mut *connection).await?;
     let after = connection
         .list_applied_migrations(&migrator.table_name)
         .await?
         .len();
-    Ok(after.saturating_sub(applied.len()))
+    Ok(Applied {
+        count: after.saturating_sub(applied.len()),
+        newer,
+    })
 }
 
 /// The one connection that migrates, holding the lock of the migrator. It is closed when it is
@@ -267,7 +289,8 @@ async fn run_up_to(
 ///
 /// # Errors
 ///
-/// Returns the error of the database or of the down migration.
+/// Returns the error of the database or of the down migration, and an error, before anything is
+/// reverted, when a version is applied that `migrator` does not know.
 pub async fn revert(pool: &PgPool, migrator: &Migrator) -> Result<Option<i64>, Box<dyn Error>> {
     let mut connection = migrator_connection(pool).await?;
     connection

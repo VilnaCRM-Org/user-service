@@ -57,13 +57,16 @@ Rules:
 2. Every migration belongs to one bounded context and touches only that context's tables.
 3. Write the `.down.sql` file so that it undoes the `.up.sql` file, and run `make migrate-rollback` followed by `make migrate` once before you commit the pair.
 4. Commit `.sqlx/` together with the migration when a query changed, or the offline build fails.
+5. A new migration sorts after every migration on `main`. `make create-migration` names it after today, and the embedded versions run ahead of the calendar, so rename both files when the new version is not the highest. A lower version is applied too, but after a rollback the older release takes it for a gap and its `migrate` step fails.
 
 Rollback of a deployment:
 
-1. Stop or scale down the new version when it cannot run against the older schema.
-2. Run `migrate revert` once per migration of the failed release, newest first. Each call reverts exactly one migration.
-3. Deploy the previous image.
-4. Check the readiness endpoint `GET /api/health` (see the next section).
+1. Deploy the previous image. The schema is expand-only, so the previous release runs on the newer one, and the migrations of the failed release stay applied.
+2. Check the readiness endpoint `GET /api/health` (see the next section).
+
+The `migrate` step of the previous image finds applied migrations that it does not know. When they are newer than its own newest migration, it leaves them as they are, writes `the database is ahead of this release, newer migrations stay applied:` with their versions to stderr and succeeds. It still fails for an unknown version below its newest one, for a changed checksum of a migration it knows and for an invalid index. A fix that starts from the previous release therefore keeps the migration files of the failed release: with a newer migration of its own and without them, its `migrate` step fails. An image built before this rule refuses every version it does not know, so a rollback to one fails in the `migrate` step when a newer release has added a migration.
+
+Take a migration back only when the schema itself is the problem: stop the new version and run `migrate revert` with the image of the failed release, once per migration, newest first, before the previous image is deployed. Each call reverts exactly one migration. An image that does not know one of the applied migrations refuses to revert and changes nothing.
 
 A `.down.sql` file that drops a column or table destroys data. Take a backup before a rollback in production and decide whether to restore it.
 
@@ -618,7 +621,7 @@ When an authorization code is redeemed a second time, the token endpoint answers
 
 ## Canary release and post-deploy gate
 
-The Helm chart (`deploy/chart/`) runs the web workload as an Argo Rollout (`rollout.enabled`, on by default; `values-local.yaml` turns it off and renders the plain Deployment, because a local cluster has no Argo Rollouts). The pod, the Service, the HPA and the PDB are the same for both kinds: the HPA scales the Rollout, and the PDB and the Services select the pods by the same labels. A canary Service (`<release>-user-service-web-canary`) selects the pods of the new ReplicaSet only. The canary never drops capacity (`maxUnavailable: 0`), and the schema is expand-only, so a rollback needs no migration.
+The Helm chart (`deploy/chart/`) runs the web workload as an Argo Rollout (`rollout.enabled`, on by default; `values-local.yaml` turns it off and renders the plain Deployment, because a local cluster has no Argo Rollouts). The pod, the Service, the HPA and the PDB are the same for both kinds: the HPA scales the Rollout, and the PDB and the Services select the pods by the same labels. A canary Service (`<release>-user-service-web-canary`) selects the pods of the new ReplicaSet only. The canary never drops capacity (`maxUnavailable: 0`), and the schema is expand-only, so a rollback reverts no migration: the `migrate` Job of the older release accepts the newer ones (see [Migrations and rollback](#migrations-and-rollback)).
 
 `rollout.canary.steps` are `setWeight`, `pause` and `analysis: <name>` steps and must end at `setWeight: 100`. Two AnalysisTemplates exist, and a failed analysis aborts the Rollout, which returns to the stable version:
 
