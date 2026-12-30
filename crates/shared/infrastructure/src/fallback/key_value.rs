@@ -34,7 +34,8 @@ const CONSUMED: &str = "consumed:";
 ///   counts nothing while its lock stands, so without the copy one lost read would let a guess
 ///   through that neither store counts.
 /// - **A failure is counted in one store.** Each store keeps its count when the other takes over, so
-///   any number of switches inside one window gives a guesser at most one more budget.
+///   any number of switches inside one window gives a guesser at most one more budget, beside the guess
+///   that Valkey answers with its lock, which no store counts, and those in flight with it.
 /// - **A removal reaches both stores.** One that Valkey missed is noted in the database and made
 ///   good before the key is next believed, so a password reset during an outage also lifts a lock that
 ///   Valkey still holds. While the removal is due, a failure is counted in the database: what Valkey
@@ -212,18 +213,32 @@ impl FallbackKeyValue {
     }
 
     /// Gives the database the lock that Valkey has, for the time that is left of it, or for the whole
-    /// `ttl` when Valkey does not say.
+    /// `ttl` when Valkey does not say. A password reset may lift the lock between the two calls, so
+    /// the copy is taken back when the lock is gone afterwards.
     async fn copy_lock(&self, lock: &str, ttl: Duration) -> Result<(), KeyValueError> {
         let left = self
             .recorder
             .guard
             .call(self.primary.expires_in(lock))
             .await;
-        if let Some(left) = left.unwrap_or(Some(ttl)) {
-            self.beside(self.standby.set_if_absent(lock, "1", left))
-                .await?;
+        let Some(left) = left.unwrap_or(Some(ttl)) else {
+            return Ok(());
+        };
+        let copy = self.standby.set_if_absent(lock, "1", left);
+        if self.beside(copy).await? && self.is_lifted(lock).await? {
+            self.beside(self.standby.delete(lock)).await?;
         }
         Ok(())
+    }
+
+    /// Whether `lock` was removed: Valkey does not have it any more, or its removal is noted.
+    async fn is_lifted(&self, lock: &str) -> Result<bool, KeyValueError> {
+        let held = self.recorder.guard.call(self.primary.get(lock)).await;
+        if matches!(held, Ok(None)) {
+            return Ok(true);
+        }
+        let note = format!("{REMOVE_LATER}{lock}");
+        Ok(self.beside(self.standby.get(&note)).await?.is_some())
     }
 
     async fn remove(&self, keys: &[String]) -> Result<u64, KeyValueError> {
@@ -232,13 +247,13 @@ impl FallbackKeyValue {
             .guard
             .call(self.primary.delete_many(keys))
             .await;
-        let removed = self.standby(answer.is_ok(), self.standby.delete_many(keys));
-        let removed = removed.await?;
         if answer.is_err() {
             for key in keys {
                 self.note_removal(key).await?;
             }
         }
+        let removed = self.standby(answer.is_ok(), self.standby.delete_many(keys));
+        let removed = removed.await?;
         Ok(answer.unwrap_or_default().max(removed))
     }
 }

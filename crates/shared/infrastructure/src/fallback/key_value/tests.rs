@@ -397,3 +397,21 @@ async fn a_lock_that_is_gone_before_it_is_copied_is_not_brought_back() {
 
     assert_eq!(pair.database.held.get_now("lock").unwrap(), None);
 }
+
+#[tokio::test(start_paused = true)]
+async fn a_lock_that_a_reset_lifts_while_it_is_copied_is_not_brought_back() {
+    let pair = Pair::new();
+    let store = store(&pair, StoreUse::Lockout);
+
+    // Valkey does not say how much time is left, and then no longer has the lock.
+    pair.valkey.fail_next(1);
+    store.copy_lock("lock", TTL).await.unwrap();
+    assert_eq!(pair.database.held.get_now("lock").unwrap(), None);
+
+    // Valkey still has the lock, but its removal is noted.
+    pair.valkey.held.set_now("lock", "1", TTL).unwrap();
+    let note = format!("{REMOVE_LATER}lock");
+    pair.database.held.set_now(&note, "1", TTL).unwrap();
+    store.copy_lock("lock", TTL).await.unwrap();
+    assert_eq!(pair.database.held.get_now("lock").unwrap(), None);
+}
