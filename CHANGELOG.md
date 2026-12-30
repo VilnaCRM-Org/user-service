@@ -2,6 +2,15 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## v2.21.0 (2026-12-30)
+
+### Features
+
+- **#573:** record the consent at sign-up and limit the confirmation mails (#664) (12045d9)
+
+
+- - -
+
 ## v2.20.1 (2026-12-30)
 
 ### Bug Fixes
