@@ -239,6 +239,7 @@ fn a_request_without_a_query_has_no_mutations() {
     request.content_type = "text/plain";
 
     assert_eq!(mutations(&request), vec![]);
+    request.body = "--x";
     request.content_type = "multipart/form-data";
     assert_eq!(mutations(&request), vec![]);
 }

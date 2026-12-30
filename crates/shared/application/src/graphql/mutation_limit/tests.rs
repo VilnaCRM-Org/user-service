@@ -1,7 +1,7 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use async_graphql::{EmptySubscription, Object, Request, Schema, Value};
+use async_graphql::{EmptySubscription, Name, Object, Request, Schema, Value};
 use rstest::rstest;
 
 use super::{DOCUMENT_TOO_LARGE, MutationLimit, REPEATED_MUTATION, TOO_MANY_MUTATIONS};
@@ -233,4 +233,24 @@ async fn a_document_that_the_rate_limiters_cannot_read_runs_nothing(#[case] valu
         Some(&Value::from(DOCUMENT_TOO_LARGE))
     );
     assert_eq!(runs.load(Ordering::SeqCst), 0);
+}
+
+#[tokio::test]
+async fn a_large_variable_in_many_places_runs_nothing() {
+    let runs = Arc::new(AtomicUsize::new(0));
+    let list = Value::List(vec![Value::from(1); 1_000]);
+    let query = format!(
+        "query($v: Int) {{ __typename @skip(if: [{}]) }}",
+        "$v ".repeat(200)
+    );
+    let mut request = Request::new(query);
+    request.variables.insert(Name::new("v"), list);
+
+    let response = schema(&runs).execute(request).await;
+
+    let error = response.errors.first().unwrap();
+    assert_eq!(
+        error.extensions.as_ref().unwrap().get("code"),
+        Some(&Value::from(DOCUMENT_TOO_LARGE))
+    );
 }

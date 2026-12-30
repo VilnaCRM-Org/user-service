@@ -264,6 +264,22 @@ async fn a_failure_after_the_account_is_written_rolls_the_account_back(pool: PgP
 }
 
 #[sqlx::test(migrator = "MIGRATOR")]
+async fn a_count_of_the_mails_that_fails_is_unavailable(pool: PgPool) {
+    challenge(&pool, "challenge-1").await;
+    sqlx::query("DROP TABLE signup_mail_days")
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    let error = limited_store(&pool, quota(1, 0))
+        .complete(&sign_up(1, "ann@example.com", "cred-1"))
+        .await
+        .unwrap_err();
+
+    assert_eq!(error, PasskeySignUpStoreError::Unavailable);
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
 async fn a_pool_that_cannot_connect_is_unavailable(pool: PgPool) {
     let store = store(&pool);
     pool.close().await;

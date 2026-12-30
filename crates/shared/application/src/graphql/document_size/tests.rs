@@ -71,7 +71,10 @@ fn a_large_default_and_a_large_text_count_like_a_large_value() {
     let default = repeated(&format!("query($v: In = [{list}]) {{ "), "a(x: $v) ", "}");
     let text = repeated("query($v: In) { ", "a(x: $v) ", "}");
 
+    let name = repeated("query($v: In = [A TRUE_VALUE]) { ", "a(x: $v) ", "}");
+
     assert!(too_large(&default, json!({})));
+    assert!(!too_large(&name, json!({})));
     assert!(too_large(&text, json!({"v": "x".repeat(20_000)})));
     assert!(too_large(&text, json!({"v": {"k".repeat(20_000): 1}})));
 }

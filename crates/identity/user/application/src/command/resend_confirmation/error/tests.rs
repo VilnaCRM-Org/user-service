@@ -1,6 +1,8 @@
-use std::time::SystemTime;
+use std::time::{Duration, SystemTime};
 
-use user_domain::confirmation::ResendTooSoon;
+use user_domain::confirmation::{
+    MailLimitScope, MailedWriteError, ResendTooSoon, SignupMailLimitReached,
+};
 use user_domain::user::UserRepositoryError;
 
 use super::ResendConfirmationError;
@@ -9,6 +11,23 @@ use super::ResendConfirmationError;
 fn a_store_error_becomes_the_store_variant() {
     assert_eq!(
         ResendConfirmationError::from(UserRepositoryError::Unavailable),
+        ResendConfirmationError::Store(UserRepositoryError::Unavailable)
+    );
+}
+
+#[test]
+fn a_write_that_orders_a_mail_keeps_its_reason() {
+    let reached = SignupMailLimitReached {
+        scope: MailLimitScope::Everyone,
+        retry_after: Duration::from_mins(1),
+    };
+
+    assert_eq!(
+        ResendConfirmationError::from(MailedWriteError::Limit(reached)),
+        ResendConfirmationError::MailLimit(reached)
+    );
+    assert_eq!(
+        ResendConfirmationError::from(MailedWriteError::Store(UserRepositoryError::Unavailable)),
         ResendConfirmationError::Store(UserRepositoryError::Unavailable)
     );
 }
