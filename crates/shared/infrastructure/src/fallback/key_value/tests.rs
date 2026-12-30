@@ -382,3 +382,18 @@ async fn the_claim_of_a_removal_outlasts_the_longest_call_to_valkey() {
         REMOVING_TTL + CONNECT + COMMAND + COMMAND
     );
 }
+
+#[tokio::test(start_paused = true)]
+async fn a_lock_that_is_gone_before_it_is_copied_is_not_brought_back() {
+    let pair = Pair::new();
+    let store = store(&pair, StoreUse::Lockout);
+    let limits = FailureLimits {
+        max_attempts: 1,
+        lock_ttl: Duration::ZERO,
+        ..LIMITS
+    };
+
+    assert!(store.count_failure("count", "lock", limits).await.unwrap());
+
+    assert_eq!(pair.database.held.get_now("lock").unwrap(), None);
+}
