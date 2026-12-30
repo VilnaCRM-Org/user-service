@@ -1,7 +1,8 @@
 //! A key-value store and buckets that can be lost and come back, and a recorder over them.
 
-use std::future::{pending, ready};
+use std::future::poll_fn;
 use std::sync::{Arc, Mutex};
+use std::task::Poll;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use shared_domain::port::kv::{FailureLimits, KeyValueError, KeyValueStore, Window};
@@ -86,12 +87,20 @@ impl Switch {
             return Err(LOST);
         }
         let answer = match mode {
-            Mode::Hang => pending().await,
             Mode::Up => work(),
-            Mode::Down => Err(LOST),
+            Mode::Down | Mode::Hang => Err(LOST),
             Mode::Mute => work().and(Err(LOST)),
         };
-        ready(answer).await
+        let hangs = mode == Mode::Hang;
+        poll_fn(|_context| {
+            if hangs {
+                Poll::Pending
+            } else {
+                Poll::Ready(())
+            }
+        })
+        .await;
+        answer
     }
 }
 

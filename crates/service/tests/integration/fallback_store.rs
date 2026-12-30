@@ -159,7 +159,7 @@ async fn what_has_expired_is_gone_before_the_reaper_deletes_it(pool: PgPool) {
     assert!(store.set_if_absent("value", "new", HOUR).await.unwrap());
     let window = store.increment_with_window("count", HOUR).await.unwrap();
     assert_eq!(window.count, 1);
-    assert!(window.expires_in > HOUR / 2);
+    assert!(window.expires_in > Duration::from_mins(30));
 }
 
 #[sqlx::test(migrator = "MIGRATOR")]
