@@ -78,7 +78,7 @@ impl RateLimiter {
     /// after it keep their tokens, the ones before it keep theirs taken. The store takes the
     /// buckets in ordered scripts of at most 16 keys; each script is atomic on its own, the
     /// sequence is not, and a request of up to 16 buckets is one round trip.
-    async fn consume_all(&self, targets: &[Target]) -> Verdict {
+    pub async fn consume_all(&self, targets: &[Target]) -> Verdict {
         let mut buckets = Vec::with_capacity(targets.len());
         let mut misconfigured_at = None;
         for target in targets {

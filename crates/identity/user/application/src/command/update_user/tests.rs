@@ -10,9 +10,13 @@ use test_support::clock::FakeClock;
 use test_support::id::SequenceUuidGenerator;
 use test_support::users::{InMemoryUsers, record};
 use user_domain::access_token::{Principal, ROLE_USER};
+use user_domain::confirmation::{MailLimitScope, SignupMailLimitReached};
 use user_domain::credential::{HashingFailed, PasswordHasher, TokenGenerator, TokenHash};
 use user_domain::email_change::{EmailChangeIssue, EmailChangeWrite};
-use user_domain::profile::{ProfileChange, ProfileError, ProfileEvents, ProfileStore};
+use user_domain::profile::{
+    EmailChangeLimiter, EmailChangeRefusal, ProfileChange, ProfileError, ProfileEvents,
+    ProfileStore,
+};
 use user_domain::session::RevokedCount;
 use user_domain::user::{Initials, UserRecord};
 
@@ -153,7 +157,26 @@ impl TokenHash for Tokens {
     }
 }
 
+/// Answers every address change with `refusal`, and keeps who asked.
+#[derive(Debug, Default)]
+struct FakeLimiter {
+    refusal: Option<EmailChangeRefusal>,
+    asked: Mutex<Vec<(String, String)>>,
+}
+
+#[async_trait]
+impl EmailChangeLimiter for FakeLimiter {
+    async fn admit(&self, user_id: &str, client_address: &str) -> Result<(), EmailChangeRefusal> {
+        self.asked
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push((user_id.to_owned(), client_address.to_owned()));
+        self.refusal.map_or(Ok(()), Err)
+    }
+}
+
 struct Rig {
+    limiter: Arc<FakeLimiter>,
     handler: UpdateUserHandler,
     store: Arc<FakeStore>,
     audit: Arc<RecordedAudit>,
@@ -167,6 +190,7 @@ struct Setup {
     hasher: Arc<dyn PasswordHasher>,
     step_up: crate::step_up::StepUp,
     lockout: CountingLockout,
+    limiter: FakeLimiter,
     now: SystemTime,
 }
 
@@ -186,6 +210,7 @@ fn setup() -> Setup {
         hasher: Arc::new(PlainHasher { failing: false }),
         step_up: recent(),
         lockout: CountingLockout::new(3),
+        limiter: FakeLimiter::default(),
         now: SystemTime::UNIX_EPOCH
             .checked_add(Duration::from_secs(1_000))
             .unwrap(),
@@ -197,11 +222,13 @@ impl Setup {
         let store = Arc::new(self.store);
         let audit = Arc::new(RecordedAudit::default());
         let lockout = Arc::new(self.lockout);
+        let limiter = Arc::new(self.limiter);
         let metrics = Arc::new(CountedMetrics::default());
         let handler = UpdateUserHandler::new(UpdateUserPorts {
             users: Arc::new(self.users),
             hasher: self.hasher,
             step_up: self.step_up,
+            email_changes: Arc::<FakeLimiter>::clone(&limiter),
             store: Arc::<FakeStore>::clone(&store),
             clock: Arc::new(FakeClock::at(self.now)),
             ids: Arc::new(SequenceUuidGenerator::starting_at(1)),
@@ -214,6 +241,7 @@ impl Setup {
             frontend_base_url: "https://app.example.com".to_owned(),
         });
         Rig {
+            limiter,
             handler,
             store,
             audit,
@@ -1057,4 +1085,135 @@ fn a_change_of_the_account_that_overtook_the_update_asks_for_a_new_sign_in() {
         super::not_stored(ProfileError::CredentialsChanged),
         UpdateUserError::StepUp(StepUpError::ReauthenticationRequired)
     ));
+}
+
+#[test]
+fn an_address_change_over_a_mail_limit_keeps_the_refusal() {
+    let reached = SignupMailLimitReached {
+        scope: MailLimitScope::Recipient,
+        retry_after: Duration::from_mins(1),
+    };
+
+    let error = super::not_stored(ProfileError::MailLimit(reached));
+
+    assert!(matches!(error, UpdateUserError::MailLimit(kept) if kept == reached));
+    assert_eq!(error.refusal(), None);
+}
+
+/// An address change of the owner, with the password that it owes.
+fn address_change() -> UpdateUser {
+    UpdateUser {
+        email: "new@example.com".to_owned(),
+        old_password: Some("Passw0rd1".to_owned()),
+        ..command()
+    }
+}
+
+#[tokio::test]
+async fn an_address_change_is_counted_for_the_account_and_the_client() {
+    let rig = setup().rig();
+
+    rig.handler.handle(command()).await.unwrap();
+    assert!(rig.limiter.asked.lock().unwrap().is_empty());
+
+    rig.handler.handle(address_change()).await.unwrap();
+    assert_eq!(
+        *rig.limiter.asked.lock().unwrap(),
+        [(OWNER.to_owned(), CLIENT.to_owned())]
+    );
+}
+
+#[tokio::test]
+async fn an_address_change_without_the_right_password_uses_nothing_up() {
+    let rig = setup().rig();
+
+    rig.handler
+        .handle(UpdateUser {
+            old_password: Some("wrong".to_owned()),
+            ..address_change()
+        })
+        .await
+        .unwrap_err();
+
+    assert!(rig.limiter.asked.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn an_address_change_over_the_limit_stores_nothing() {
+    let reached = SignupMailLimitReached {
+        scope: MailLimitScope::Account,
+        retry_after: Duration::from_hours(8),
+    };
+    let mut setup = setup();
+    setup.limiter.refusal = Some(reached.into());
+    let rig = setup.rig();
+
+    let error = rig.handler.handle(address_change()).await.unwrap_err();
+
+    assert!(matches!(error, UpdateUserError::MailLimit(kept) if kept == reached));
+    assert!(rig.store.is_empty());
+}
+
+#[tokio::test]
+async fn an_address_change_that_cannot_be_counted_is_not_let_through() {
+    let retry_after = Duration::from_secs(7);
+    let mut setup = setup();
+    setup.limiter.refusal = Some(EmailChangeRefusal::Unavailable { retry_after });
+    let rig = setup.rig();
+
+    let error = rig.handler.handle(address_change()).await.unwrap_err();
+
+    assert!(
+        matches!(error, UpdateUserError::Unavailable { retry_after: kept } if kept == retry_after)
+    );
+    assert!(rig.store.is_empty());
+}
+
+/// An owner whose second factor is on.
+fn two_factor_setup() -> Setup {
+    Setup {
+        users: InMemoryUsers::new().with(UserRecord {
+            two_factor_enabled: true,
+            two_factor_secret: Some(ENCRYPTED.to_owned()),
+            ..owner_record()
+        }),
+        ..setup()
+    }
+}
+
+#[tokio::test]
+async fn an_address_change_without_the_second_factor_uses_nothing_up() {
+    let rig = two_factor_setup().rig();
+
+    let error = rig.handler.handle(address_change()).await.unwrap_err();
+
+    assert!(matches!(
+        error,
+        UpdateUserError::StepUp(StepUpError::CodeRequired)
+    ));
+    assert!(rig.limiter.asked.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn an_address_change_over_the_limit_does_not_look_at_the_code() {
+    let mut setup = two_factor_setup();
+    setup.limiter.refusal = Some(
+        SignupMailLimitReached {
+            scope: MailLimitScope::Client,
+            retry_after: Duration::from_hours(1),
+        }
+        .into(),
+    );
+    let rig = setup.rig();
+
+    let error = rig
+        .handler
+        .handle(UpdateUser {
+            two_factor_code: Some("no-code-at-all".to_owned()),
+            ..address_change()
+        })
+        .await
+        .unwrap_err();
+
+    assert!(matches!(error, UpdateUserError::MailLimit(_)));
 }

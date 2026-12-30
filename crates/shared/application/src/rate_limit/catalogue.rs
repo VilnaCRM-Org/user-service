@@ -1,4 +1,5 @@
-//! The 29 limiters of the PHP service: their names and the prefixes of their variables.
+//! The 29 limiters of the PHP service and the daily limiters of the sign-up mails of a client and of
+//! the address changes of an account: their names and the prefixes of their variables.
 //!
 //! `<prefix>_RATE_LIMIT_MAX_REQUESTS` is the capacity and the refill per interval, and
 //! `<prefix>_RATE_LIMIT_INTERVAL` the interval. `refresh_token` has no variables of its own: like
@@ -34,8 +35,15 @@ const fn limiter(name: &'static str, variable_prefix: &'static str) -> LimiterDe
     }
 }
 
-/// Every limiter, in the order of `config/packages/rate_limiter.yaml` of the PHP service.
-pub const LIMITERS: [LimiterDef; 29] = [
+/// The limiter of the requests of one client that order a sign-up mail, which PHP did not have.
+pub const SIGNUP_MAIL_IP: &str = "signup_mail_ip";
+
+/// The limiter of the address changes that one account asks for, which PHP did not have.
+pub const EMAIL_CHANGE_USER: &str = "email_change_user";
+
+/// Every limiter, in the order of `config/packages/rate_limiter.yaml` of the PHP service, then the
+/// ones that this service added.
+pub const LIMITERS: [LimiterDef; 31] = [
     limiter("global_api_anonymous", "GLOBAL_API_ANONYMOUS"),
     limiter("global_api_authenticated", "GLOBAL_API_AUTHENTICATED"),
     limiter("registration", "REGISTRATION"),
@@ -65,6 +73,8 @@ pub const LIMITERS: [LimiterDef; 29] = [
     limiter("oauth_social_callback", "OAUTH_SOCIAL_CALLBACK"),
     limiter("social_link_start", "SOCIAL_LINK_START"),
     limiter("social_unlink", "SOCIAL_UNLINK"),
+    limiter(SIGNUP_MAIL_IP, "SIGNUP_MAIL_IP"),
+    limiter(EMAIL_CHANGE_USER, "EMAIL_CHANGE_USER"),
 ];
 
 /// The limiter of that name.

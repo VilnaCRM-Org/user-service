@@ -10,6 +10,7 @@ fn raw(email: &str, initials: &str, password: &str) -> RawRegistration {
         email: email.to_owned(),
         initials: initials.to_owned(),
         password: password.to_owned(),
+        accepted_privacy_version: None,
     }
 }
 

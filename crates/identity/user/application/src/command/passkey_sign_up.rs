@@ -305,6 +305,7 @@ impl PasskeySignUpHandler {
             mails: vec![mail::confirmation_intent(event_id, email, url, digest)],
             outbox,
             user,
+            consent: None,
         })
     }
 

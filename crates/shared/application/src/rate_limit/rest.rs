@@ -3,6 +3,7 @@
 //! Paths are matched on the decoded path with hand-written matchers; each matcher says in its
 //! doc which PHP pattern it is.
 
+use super::catalogue::SIGNUP_MAIL_IP;
 use super::request::{
     Callers, PendingSessions, RequestFacts, client_id, pending_session_id, top_level_email,
 };
@@ -11,6 +12,7 @@ use super::target::Target;
 const SIGNIN: &str = "/api/signin";
 const PASSKEY_SIGNIN_OPTIONS: &str = "/api/passkeys/signin/options";
 const PASSKEY_SIGNIN_COMPLETE: &str = "/api/passkeys/signin/complete";
+const PASSKEY_SIGNUP_COMPLETE: &str = "/api/passkeys/signup/complete";
 const SIGNIN_TWO_FACTOR: &str = "/api/signin/2fa";
 const USERS: &str = "/api/users";
 const SOCIAL_PREFIX: &str = "/api/auth/social/";
@@ -120,6 +122,11 @@ pub async fn endpoint_targets(
     found.extend(sign_in(facts, &path, &method));
     found.extend(sign_in_two_factor(facts, sessions, &path, &method).await);
     found.extend(two_factor_setup(facts, callers, &path, &method));
+    // Last of the endpoint limiters: a request that one of their shorter windows refuses takes nothing
+    // from the day of the client.
+    found.extend(
+        orders_signup_mail(&path, &method).then(|| Target::ip(SIGNUP_MAIL_IP, facts.client_ip)),
+    );
     found
 }
 
@@ -144,6 +151,16 @@ fn singles(facts: &RequestFacts<'_>, path: &str, method: &str) -> Vec<Target> {
 fn registration(path: &str, method: &str) -> Option<&'static str> {
     (method == "POST" && (is_users_collection(path) || is_passkey_registration(path)))
         .then_some("registration")
+}
+
+/// Whether the request asks for a confirmation mail without a proof of who asks: the sign-up with a
+/// password, the last step of the sign-up with a passkey, and the resend. A batch needs a service
+/// token, so only the daily limit of all clients counts it.
+fn orders_signup_mail(path: &str, method: &str) -> bool {
+    method == "POST"
+        && (is_users_collection(path)
+            || path == PASSKEY_SIGNUP_COMPLETE
+            || resend_target(path).is_some())
 }
 
 fn social(path: &str, method: &str) -> Option<&'static str> {

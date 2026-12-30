@@ -28,7 +28,7 @@ pub trait PoolProbe: std::fmt::Debug + Send + Sync {
     fn usage(&self) -> PoolUsage;
 }
 
-/// What waits in the outbox and in the mail deliveries.
+/// What waits in the outbox and in the mail deliveries, and the sign-up mails of the day.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Backlog {
     /// Outbox messages not yet published.
@@ -39,6 +39,8 @@ pub struct Backlog {
     pub mail_pending: u64,
     /// Failed mail deliveries.
     pub mail_failed: u64,
+    /// Sign-up mails ordered since midnight UTC.
+    pub signup_mails_today: u64,
 }
 
 /// The backlog could not be read.

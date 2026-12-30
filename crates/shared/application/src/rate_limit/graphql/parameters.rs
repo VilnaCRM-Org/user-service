@@ -1,5 +1,6 @@
 //! The GraphQL operation of a request: the query, its variables and the operation name, taken
-//! from the URL, a JSON body, a GraphQL body or a form body as the PHP service reads them.
+//! from the body alone when it is JSON, as the handler does. The other bodies, which the handler
+//! refuses, are read as the PHP service reads them.
 
 use std::collections::BTreeMap;
 
@@ -20,18 +21,20 @@ pub(super) struct Parameters {
     pub operation_name: Option<String>,
 }
 
-/// The parameters of the request, or `None` when it has a body that cannot carry any (a JSON
-/// document that is not an object or a list, or a `multipart/form-data` body).
+/// The parameters of the request, or `None` when it has a body that cannot carry any (a form without
+/// an operation, or a `multipart/form-data` body that is not JSON).
 #[must_use]
 pub(super) fn resolve(facts: &RequestFacts<'_>) -> Option<Parameters> {
     let from_url = from_url(facts.query);
     if facts.method() != "POST" {
         return Some(from_url);
     }
-    let media_type = media_type(facts.content_type);
-    if is_json(&media_type) {
-        return Some(apply(from_url, &json_object(facts.body)?));
+    // The handler decides by the content type whether it reads the body, and it never reads the URL
+    // then. A JSON body is therefore counted whatever type it claims, and alone.
+    if let Some(body) = json_object(facts.body) {
+        return Some(apply(Parameters::default(), &body));
     }
+    let media_type = media_type(facts.content_type);
     match media_type.as_str() {
         "application/graphql" => Some(Parameters {
             query: Some(facts.body.to_owned()),
@@ -53,17 +56,6 @@ fn media_type(content_type: &str) -> String {
         .unwrap_or_default()
         .trim()
         .to_ascii_lowercase()
-}
-
-/// Whether the handler reads the body as JSON: the rule of axum's `Json` extractor, type
-/// `application` and subtype `json` or a `+json` suffix (`application/vnd.api+json`), plus the
-/// legacy `application/x-json`.
-fn is_json(media_type: &str) -> bool {
-    media_type
-        .strip_prefix("application/")
-        .is_some_and(|subtype| {
-            subtype == "json" || subtype == "x-json" || subtype.ends_with("+json")
-        })
 }
 
 fn from_url(query: &str) -> Parameters {

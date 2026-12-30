@@ -91,8 +91,6 @@ fn user(limiter: &'static str, id: &str) -> (&'static str, String) {
 }
 
 #[rstest]
-#[case("POST", "/api/users", "registration")]
-#[case("POST", "/api/users.json", "registration")]
 #[case("POST", "/api/passkeys/signup/options", "registration")]
 #[case("POST", "/api/passkeys/register/complete", "registration")]
 #[case("POST", "/api/token", "refresh_token")]
@@ -106,7 +104,6 @@ fn user(limiter: &'static str, id: &str) -> (&'static str, String) {
 #[case("GET", "/api/auth/social/github", "oauth_social_initiate")]
 #[case("HEAD", "/api/auth/social/github", "oauth_social_initiate")]
 #[case("GET", "/api/auth/social/github/callback", "oauth_social_callback")]
-#[case("post", "/api/users", "registration")]
 #[tokio::test]
 async fn an_endpoint_has_its_limiter_keyed_by_the_client_address(
     #[case] method: &'static str,
@@ -116,6 +113,22 @@ async fn an_endpoint_has_its_limiter_keyed_by_the_client_address(
     assert_eq!(
         named(&call(method, path), &NoPendingSessions).await,
         vec![ip(limiter)]
+    );
+}
+
+#[rstest]
+#[case("POST", "/api/users")]
+#[case("POST", "/api/users.json")]
+#[case("post", "/api/users")]
+#[case("POST", "/api/passkeys/signup/complete")]
+#[tokio::test]
+async fn a_sign_up_is_also_counted_per_day_and_address(
+    #[case] method: &'static str,
+    #[case] path: &'static str,
+) {
+    assert_eq!(
+        named(&call(method, path), &NoPendingSessions).await,
+        vec![ip("registration"), ip("signup_mail_ip")]
     );
 }
 
@@ -213,7 +226,8 @@ async fn a_resend_is_limited_per_address_and_per_target_user() {
         .await,
         vec![
             ip("resend_confirmation"),
-            user("resend_confirmation_target", "u-7")
+            user("resend_confirmation_target", "u-7"),
+            ip("signup_mail_ip")
         ]
     );
     assert_eq!(

@@ -316,6 +316,7 @@ fn defines_exactly_the_problem_and_the_user_schemas() {
             "User.UserPatchDto.jsonMergePatch",
             "User.UserPutDto",
             "User.UserRegisterBatchDto",
+            "User.UserRegisterBatchEntryDto",
             "User.UserRegisterDto",
             "UserOutput",
             "ValidationProblem",
@@ -873,4 +874,25 @@ fn an_optional_empty_body_is_the_schema_alone_without_a_null_branch(#[case] path
         assert!(schema["$ref"].is_string(), "{path} {media_type}");
         assert!(schema.get("oneOf").is_none(), "{path} {media_type}");
     }
+}
+
+#[test]
+fn an_entry_of_a_batch_documents_only_the_members_that_a_batch_accepts() {
+    let json = json_document();
+    let schemas = &json["components"]["schemas"];
+
+    assert_eq!(
+        schemas["User.UserRegisterBatchDto"]["properties"]["users"]["items"]["$ref"],
+        "#/components/schemas/User.UserRegisterBatchEntryDto"
+    );
+    let members: Vec<_> = schemas["User.UserRegisterBatchEntryDto"]["properties"]
+        .as_object()
+        .unwrap()
+        .keys()
+        .collect();
+    assert_eq!(members, ["email", "initials", "password"]);
+    assert_eq!(
+        schemas["User.UserRegisterBatchEntryDto"]["additionalProperties"],
+        false
+    );
 }

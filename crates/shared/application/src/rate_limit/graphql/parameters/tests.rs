@@ -61,45 +61,43 @@ fn a_graphql_body_is_the_query_and_the_url_keeps_the_rest() {
     assert_eq!(found, parameters(Some("mutation { a }"), Some("Op")));
 }
 
-#[test]
-fn a_json_body_overrides_the_url_member_by_member() {
+/// The handler reads a JSON body and never the URL, so a URL member must not change what is counted.
+#[rstest]
+#[case::left_out(r#"{"query":"fromjson"}"#, Some("fromjson"))]
+#[case::null(
+    r#"{"query":"fromjson","operationName":null,"variables":null}"#,
+    Some("fromjson")
+)]
+#[case::no_text(r#"{"query":5,"operationName":7}"#, None)]
+#[case::null_query(r#"{"query":null}"#, None)]
+#[case::list("[1]", None)]
+fn a_json_body_is_read_without_the_url(#[case] body: &str, #[case] query: Option<&str>) {
     let found = resolve(&facts(
         "POST",
         "application/json",
-        "query=fromurl&operationName=Url",
-        r#"{"query":"fromjson","variables":{"a":"b"}}"#,
+        "query=fromurl&operationName=Url&variables=%7B%22x%22%3A%22y%22%7D",
+        body,
     ))
     .unwrap();
 
-    assert_eq!(found.query.as_deref(), Some("fromjson"));
-    assert_eq!(found.operation_name.as_deref(), Some("Url"));
+    assert_eq!(found, parameters(query, None));
+}
+
+#[test]
+fn a_json_body_carries_every_member() {
+    let found = resolve(&facts(
+        "POST",
+        "application/json",
+        "operationName=Url",
+        r#"{"query":"fromjson","operationName":"Op","variables":{"a":"b"}}"#,
+    ))
+    .unwrap();
+
+    assert_eq!(found.operation_name.as_deref(), Some("Op"));
     assert_eq!(
         found.variables.get("a"),
         Some(&Value::String("b".to_owned()))
     );
-}
-
-#[test]
-fn a_member_that_is_not_text_is_no_text_and_a_null_member_leaves_the_url() {
-    let found = resolve(&facts(
-        "POST",
-        "application/json",
-        "query=fromurl",
-        r#"{"query":5,"operationName":null}"#,
-    ))
-    .unwrap();
-
-    assert_eq!(found.query, None);
-    assert_eq!(found.operation_name, None);
-
-    let kept = resolve(&facts(
-        "POST",
-        "application/json",
-        "query=fromurl",
-        r#"{"query":null}"#,
-    ))
-    .unwrap();
-    assert_eq!(kept.query.as_deref(), Some("fromurl"));
 }
 
 #[test]
@@ -129,9 +127,6 @@ fn variables_may_be_a_json_text_and_anything_else_is_none() {
 }
 
 #[rstest]
-#[case("application/json", "not json")]
-#[case("application/json", "5")]
-#[case("application/json", "")]
 #[case("application/x-www-form-urlencoded", "other=1")]
 #[case("application/x-www-form-urlencoded", "operations=not+json")]
 #[case("multipart/form-data; boundary=x", "--x")]
@@ -159,42 +154,24 @@ fn a_form_body_carries_the_operation_in_its_operations_field() {
 }
 
 #[test]
-fn a_json_list_leaves_the_url_parameters() {
-    let found = resolve(&facts("POST", "application/json", "query=fromurl", "[1]")).unwrap();
-
-    assert_eq!(found.query.as_deref(), Some("fromurl"));
-}
-
-#[test]
 fn another_content_type_reads_the_url() {
     let found = resolve(&facts("POST", "text/plain", "query=fromurl", "mutation{b}")).unwrap();
 
     assert_eq!(found.query.as_deref(), Some("fromurl"));
 }
 
+/// The handler takes some types for JSON that do not look like it (`application/json+x`), so the
+/// type does not matter.
 #[rstest]
+#[case("application/json")]
 #[case("application/vnd.api+json")]
-#[case("Application/LD+JSON; charset=utf-8")]
-#[case("application/x-json")]
-#[case(" APPLICATION/JSON ")]
-fn every_json_media_type_of_the_handler_is_read_as_json(#[case] content_type: &str) {
-    let found = resolve(&facts(
-        "POST",
-        content_type,
-        "",
-        r#"{"query":"mutation { a }"}"#,
-    ))
-    .unwrap();
-
-    assert_eq!(found.query.as_deref(), Some("mutation { a }"));
-}
-
-#[rstest]
-#[case("text/json")]
-#[case("application/jsonx")]
 #[case("application/json+x")]
-#[case("application/xml")]
-fn a_media_type_that_is_not_json_reads_the_url(#[case] content_type: &str) {
+#[case("Application/LD+JSON; charset=utf-8")]
+#[case("text/plain")]
+#[case("application/graphql")]
+#[case("multipart/form-data; boundary=x")]
+#[case("")]
+fn a_json_body_is_read_whatever_its_type(#[case] content_type: &str) {
     let found = resolve(&facts(
         "POST",
         content_type,
@@ -203,5 +180,5 @@ fn a_media_type_that_is_not_json_reads_the_url(#[case] content_type: &str) {
     ))
     .unwrap();
 
-    assert_eq!(found.query.as_deref(), Some("fromurl"));
+    assert_eq!(found.query.as_deref(), Some("mutation { a }"));
 }

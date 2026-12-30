@@ -210,9 +210,9 @@ const fn not_stored(error: ProfileError) -> SetPasswordError {
         ProfileError::CredentialsChanged => {
             SetPasswordError::StepUp(StepUpError::ReauthenticationRequired)
         }
-        other @ (ProfileError::Events(_) | ProfileError::Unavailable) => {
-            SetPasswordError::Store(other)
-        }
+        other @ (ProfileError::Events(_)
+        | ProfileError::MailLimit(_)
+        | ProfileError::Unavailable) => SetPasswordError::Store(other),
     }
 }
 

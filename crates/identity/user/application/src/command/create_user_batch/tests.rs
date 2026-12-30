@@ -6,7 +6,7 @@ use shared_domain::{Command as _, CommandHandler as _, Counter, Label, Metrics, 
 use test_support::clock::FakeClock;
 use test_support::id::SequenceUuidGenerator;
 use test_support::users::{InMemoryUsers, record};
-use user_domain::confirmation::{Registration, RegistrationStore};
+use user_domain::confirmation::{MailedWriteError, Registration, RegistrationStore};
 use user_domain::credential::{HashingFailed, PasswordHasher, TokenGenerator, TokenHash};
 use user_domain::user::{Initials, Password, UserRepositoryError};
 
@@ -28,16 +28,13 @@ struct Store {
 
 #[async_trait]
 impl RegistrationStore for Store {
-    async fn register(&self, _registration: &Registration) -> Result<(), UserRepositoryError> {
+    async fn register(&self, _registration: &Registration) -> Result<(), MailedWriteError> {
         Ok(())
     }
 
-    async fn register_all(
-        &self,
-        registrations: &[Registration],
-    ) -> Result<(), UserRepositoryError> {
+    async fn register_all(&self, registrations: &[Registration]) -> Result<(), MailedWriteError> {
         if let Some(error) = &self.answer {
-            return Err(error.clone());
+            return Err(error.clone().into());
         }
         self.batches
             .lock()
@@ -151,6 +148,7 @@ fn fixture(users: InMemoryUsers, store: Store, hashes: bool) -> Fixture {
         CreateUserSettings {
             frontend_base_url: "https://app.example.com".to_owned(),
             events_topic: "user.events.v1".to_owned(),
+            privacy_versions: Vec::new(),
         },
     );
     Fixture {

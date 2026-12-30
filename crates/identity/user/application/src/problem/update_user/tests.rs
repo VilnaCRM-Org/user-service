@@ -3,6 +3,7 @@ use axum::http::header::WWW_AUTHENTICATE;
 use axum::response::IntoResponse as _;
 use shared_application::http::Problem;
 use shared_domain::BusError;
+use user_domain::confirmation::{MailLimitScope, SignupMailLimitReached};
 use user_domain::profile::ProfileError;
 use user_domain::user::UserRepositoryError;
 
@@ -191,4 +192,18 @@ fn an_unreachable_lockout_store_is_a_503_with_retry_after() {
         Some("The service is temporarily unavailable. Please try again later.")
     );
     assert_eq!(response.headers()["retry-after"], "5");
+}
+
+#[test]
+fn a_used_up_mail_limit_is_a_429_with_its_code_and_retry_after() {
+    let response = of_update(BusError::Handler(UpdateUserError::MailLimit(
+        SignupMailLimitReached {
+            scope: MailLimitScope::Recipient,
+            retry_after: std::time::Duration::from_secs(90),
+        },
+    )))
+    .into_response();
+
+    assert_eq!(response.status(), StatusCode::TOO_MANY_REQUESTS);
+    assert_eq!(response.headers()["retry-after"], "90");
 }

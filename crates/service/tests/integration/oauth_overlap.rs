@@ -41,6 +41,8 @@ use user_infrastructure::persistence::{
     PgSessionSignOut, PgUserRepository,
 };
 
+use crate::support::no_mail_limit;
+
 /// Holds the first access token that the grant issues until the test lets it go, so that the
 /// presented credential is spent and the new pair is not stored yet.
 #[derive(Debug)]
@@ -193,8 +195,14 @@ async fn sign_out_all(pool: &PgPool, owner: &User) {
 }
 
 pub(crate) fn profile_store(pool: &PgPool) -> PgProfileStore {
-    PgProfileStore::new(pool.clone(), cache(pool), mail_outbox(), clock())
-        .with_credentials_revocation(account_revocation())
+    PgProfileStore::new(
+        pool.clone(),
+        cache(pool),
+        mail_outbox(),
+        clock(),
+        no_mail_limit(),
+    )
+    .with_credentials_revocation(account_revocation())
 }
 
 async fn change_password(pool: &PgPool, owner: &User) {

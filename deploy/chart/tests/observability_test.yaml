@@ -197,6 +197,22 @@ tests:
           path: spec.groups[3].rules[9].expr
           value: sum(increase(user_service_consumer_messages_dropped_total{ namespace="users" }[1h])) > 0 or sum(user_service_consumer_messages_dropped_total{ namespace="users" } and on (namespace, pod) (time() - kube_pod_start_time{namespace="users"} < 3600)) > 0 or sum(user_service_consumer_messages_dropped_total{ namespace="users" } and on (namespace, pod) (increase(kube_pod_container_status_restarts_total{namespace="users"}[1h]) > 0)) > 0
 
+  - it: alerts before and when the sign-up mails of a day are used up, and never without a limit
+    template: prometheusrule.yaml.txt
+    asserts:
+      - equal:
+          path: spec.groups[3].rules[10].expr
+          value: max(user_service_signup_mails_today{ namespace="users" }) >= 0.8 * (max(user_service_signup_mail_daily_limit{ namespace="users" }) > 0)
+      - equal:
+          path: spec.groups[3].rules[10].labels.severity
+          value: warning
+      - equal:
+          path: spec.groups[3].rules[11].expr
+          value: max(user_service_signup_mails_today{ namespace="users" }) >= (max(user_service_signup_mail_daily_limit{ namespace="users" }) > 0)
+      - equal:
+          path: spec.groups[3].rules[11].labels.severity
+          value: critical
+
   - it: copies the labels of the release and of the role onto the series of the workers
     template: servicemonitor.yaml.txt
     documentSelector:

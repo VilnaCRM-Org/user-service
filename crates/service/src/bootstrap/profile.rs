@@ -19,7 +19,7 @@ use user_domain::user::UserRepository;
 use user_infrastructure::crypto::{RandomTokenGenerator, Sha256TokenHash};
 
 use super::two_factor::code_services;
-use super::{Adapters, BootstrapError};
+use super::{Adapters, BootstrapError, email_change_limiter};
 use crate::config::Config;
 
 /// The step-up checks of the sensitive changes: the session of the caller and the second-factor
@@ -49,9 +49,22 @@ fn set_password_handler(adapters: &Adapters, config: &Config) -> SetPasswordHand
 
 /// The handler of the update, over the adapters: the step-up of an address change checks the
 /// session of the caller and the second-factor code with the services of the two-factor handlers.
-#[must_use]
-fn update_user_handler(adapters: &Adapters, config: &Config) -> UpdateUserHandler {
-    UpdateUserHandler::new(UpdateUserPorts {
+///
+/// # Errors
+///
+/// [`BootstrapError::RateLimit`] when a limiter of the address changes has no limit.
+fn update_user_handler(
+    adapters: &Adapters,
+    config: &Config,
+) -> Result<UpdateUserHandler, BootstrapError> {
+    let email_changes = email_change_limiter::limiter(
+        adapters.rate_limits.as_ref(),
+        &config.rate_limits,
+        &adapters.clock,
+        Arc::<PrometheusMetrics>::clone(&adapters.metrics),
+    )?;
+    Ok(UpdateUserHandler::new(UpdateUserPorts {
+        email_changes,
         users: Arc::clone(&adapters.users),
         hasher: Arc::clone(&adapters.hasher),
         step_up: step_up(adapters),
@@ -65,7 +78,7 @@ fn update_user_handler(adapters: &Adapters, config: &Config) -> UpdateUserHandle
         tokens: Arc::new(RandomTokenGenerator::new()),
         token_hash: Arc::new(Sha256TokenHash::new()),
         frontend_base_url: config.app.frontend_base_url.clone(),
-    })
+    }))
 }
 
 /// The settlement of the tokens of an e-mail change, which the confirmation and the cancellation
@@ -86,14 +99,15 @@ fn settler(adapters: &Adapters, config: &Config) -> EmailChangeSettler {
 ///
 /// # Errors
 ///
-/// [`BootstrapError::DuplicateHandler`] when the command has two handlers.
+/// [`BootstrapError::DuplicateHandler`] when the command has two handlers, and
+/// [`BootstrapError::RateLimit`] when a limiter of the address changes has no limit.
 pub(super) fn register_commands(
     bus: InMemoryCommandBus,
     adapters: &Adapters,
     config: &Config,
 ) -> Result<InMemoryCommandBus, BootstrapError> {
     Ok(bus
-        .register::<UpdateUser, _>(update_user_handler(adapters, config))?
+        .register::<UpdateUser, _>(update_user_handler(adapters, config)?)?
         .register::<SetPassword, _>(set_password_handler(adapters, config))?
         .register::<ConfirmEmailChange, _>(ConfirmEmailChangeHandler::new(settler(
             adapters, config,

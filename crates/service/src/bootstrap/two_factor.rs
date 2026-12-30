@@ -35,7 +35,7 @@ use user_infrastructure::persistence::{
 };
 use user_infrastructure::totp::{RandomRecoveryCodeGenerator, RandomTotpGenerator, TotpRsVerifier};
 
-use super::{Adapters, BootstrapError, mail_outbox};
+use super::{Adapters, BootstrapError, mail_outbox, signup_mail_quota};
 use crate::config::{AppEnv, Config};
 use crate::oauth_revocation::account_revocation;
 
@@ -156,6 +156,7 @@ impl TwoFactorPorts {
                     users.clone(),
                     mail_outbox(config),
                     Arc::new(SystemClock),
+                    signup_mail_quota(config),
                 )
                 .with_credentials_revocation(account_revocation()),
             ),

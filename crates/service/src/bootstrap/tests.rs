@@ -432,13 +432,15 @@ async fn the_lockout_counters_move_to_the_store_of_a_test() {
 
 #[tokio::test]
 async fn the_sampler_reads_the_gauges_of_the_pool_of_the_adapters() {
-    let connected = Adapters::connect(&config("test")).unwrap();
+    let config = config("test");
+    let connected = Adapters::connect(&config).unwrap();
 
-    sampler(&connected).sample().await;
+    sampler(&connected, &config).sample().await;
 
     let sampled = connected.metrics.render();
     assert!(sampled.contains("\nuser_service_db_pool_max_connections 10\n"));
     assert!(sampled.contains("\nuser_service_db_pool_open_connections 0\n"));
+    assert!(sampled.contains("\nuser_service_signup_mail_daily_limit 200\n"));
 }
 
 #[tokio::test]

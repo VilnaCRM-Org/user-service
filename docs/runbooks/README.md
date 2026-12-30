@@ -29,6 +29,8 @@ The alerts need kube-state-metrics. `UserServiceWebNotReady`, `UserServicePodRes
 | [UserServiceDeadLetters](UserServiceDeadLetters.md)                                         | warning  | dead letters of the events topic wait for a redrive                                     |
 | [UserServiceDeadLettersDropped](UserServiceDeadLettersDropped.md)                           | critical | the consumer committed past a record that no dead-letter topic would take               |
 | [UserServiceConsumerBacklogStale](UserServiceConsumerBacklogStale.md)                       | warning  | the event consumer has not read its backlog from the broker                             |
+| [UserServiceSignupMailsNearLimit](UserServiceSignupMailsNearLimit.md)                       | warning  | 80 % of the sign-up mails of the day are ordered                                        |
+| [UserServiceSignupMailsUsedUp](UserServiceSignupMailsUsedUp.md)                             | critical | the sign-up mails of the day are used up, nobody can sign up until midnight UTC         |
 
 ## Signals without an alert
 
