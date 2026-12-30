@@ -2,6 +2,15 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## v2.22.0 (2026-12-30)
+
+### Features
+
+- **#573:** serve from the database when Valkey is away (#668) (8ca86e4)
+
+
+- - -
+
 ## v2.21.0 (2026-12-30)
 
 ### Features
