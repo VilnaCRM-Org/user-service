@@ -107,7 +107,7 @@ impl FallbackKeyValue {
     }
 
     /// The greater of what the two stores hold for `key`.
-    async fn greater<T: Ord + Send>(
+    async fn greater<T: Ord + Send + Sync>(
         &self,
         key: &str,
         primary: impl Future<Output = Result<Option<T>, KeyValueError>> + Send,
@@ -184,8 +184,10 @@ impl FallbackKeyValue {
 #[derive(Debug, PartialEq, Eq, PartialOrd, Ord)]
 struct Ranked(usize, String);
 
-fn ranked(value: Option<String>) -> Option<Ranked> {
-    value.map(|text| Ranked(text.len(), text))
+impl From<String> for Ranked {
+    fn from(text: String) -> Self {
+        Self(text.len(), text)
+    }
 }
 
 #[async_trait::async_trait]
@@ -223,8 +225,18 @@ impl KeyValueStore for FallbackKeyValue {
     }
 
     async fn get(&self, key: &str) -> Result<Option<String>, KeyValueError> {
-        let primary = async { self.primary.get(key).await.map(ranked) };
-        let standby = async { self.standby.get(key).await.map(ranked) };
+        let primary = async {
+            self.primary
+                .get(key)
+                .await
+                .map(|held| held.map(Ranked::from))
+        };
+        let standby = async {
+            self.standby
+                .get(key)
+                .await
+                .map(|held| held.map(Ranked::from))
+        };
         let value = self.greater(key, primary, standby).await?;
         Ok(value.map(|Ranked(_length, text)| text))
     }

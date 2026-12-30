@@ -127,17 +127,18 @@ impl Running {
         config.auth.two_factor_lockout_max_attempts = LIMIT;
         adjust(&mut config);
         let mut adapters = Adapters::connect(&config).expect("production wiring");
-        adapters.avatars =
-            AvatarPorts::unconnected(&config, Arc::new(FakeObjectStore::new()));
+        adapters.avatars = AvatarPorts::unconnected(&config, Arc::new(FakeObjectStore::new()));
         let metrics = Arc::clone(&adapters.metrics);
         let app = router(adapters, &config).expect("assembled router");
         // Buckets live in the shared Valkey, so every test is a client of its own.
-        let id = UuidV7Generator.generate().as_u128().to_be_bytes();
+        let id = UuidV7Generator.generate().to_string();
+        let random = u32::from_str_radix(id.get(id.len() - 6..).unwrap(), 16).unwrap();
+        let [_, second, third, fourth] = random.to_be_bytes();
         Self {
             app,
             metrics,
             proxy,
-            peer: IpAddr::V4(Ipv4Addr::new(100, id[13], id[14], id[15])),
+            peer: IpAddr::V4(Ipv4Addr::new(100, second, third, fourth)),
             pool,
         }
     }
@@ -307,11 +308,14 @@ async fn without_valkey_the_second_factor_is_checked_and_locks_at_its_limit(pool
         answers.push(service.call("POST", "/api/signin/2fa", body).await.status);
     }
 
-    assert!(answers.iter().all(|status| (400..500).contains(status)), "{answers:?}");
     assert!(
-        service.sample(
-            "user_service_store_fallback_total{use=\"second_factor\",outcome=\"served\"}"
-        ) >= f64::from(LIMIT)
+        answers.iter().all(|status| (400..500).contains(status)),
+        "{answers:?}"
+    );
+    assert!(
+        service
+            .sample("user_service_store_fallback_total{use=\"second_factor\",outcome=\"served\"}")
+            >= f64::from(LIMIT)
     );
 }
 

@@ -68,10 +68,10 @@ impl ValkeyGuard {
     /// # Errors
     ///
     /// [`Refused`] when Valkey gave no answer.
-    pub async fn call<T>(
-        &self,
-        call: impl Future<Output = Result<T, KeyValueError>> + Send,
-    ) -> Result<T, Refused> {
+    pub async fn call<T, F>(&self, call: F) -> Result<T, Refused>
+    where
+        F: Future<Output = Result<T, KeyValueError>> + Send,
+    {
         let asked = Instant::now();
         let permit = self.state().breaker.permit(self.age());
         if permit == Permit::Skip {
@@ -87,7 +87,8 @@ impl ValkeyGuard {
 
     /// Notes that the database served a use in place of Valkey.
     pub(super) fn served(&self) {
-        if let Some(outage) = &mut self.state().outage {
+        let mut state = self.state();
+        if let Some(outage) = &mut state.outage {
             outage.served = outage.served.saturating_add(1);
         }
     }

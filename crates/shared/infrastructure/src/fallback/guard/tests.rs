@@ -1,4 +1,4 @@
-use std::future::pending;
+use std::future::{Ready, pending, ready};
 use std::time::Duration;
 
 use shared_domain::breaker::OPEN_DURATION;
@@ -12,8 +12,8 @@ const OPEN: &str = "user_service_valkey_breaker_open";
 const OPENED: &str = "user_service_valkey_breaker_opened_total";
 const FAILURES: &str = "user_service_rate_limit_store_failures_total";
 
-async fn working() -> Result<u8, KeyValueError> {
-    Ok(7)
+fn working() -> Ready<Result<u8, KeyValueError>> {
+    ready(Ok(7))
 }
 
 #[tokio::test(start_paused = true)]

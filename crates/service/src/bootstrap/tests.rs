@@ -29,7 +29,7 @@ use user_infrastructure::crypto::Argon2PasswordHasher;
 use user_infrastructure::jwt::{UnavailableIssuer, UnavailableVerifier};
 
 use super::{
-    Adapters, BootstrapError, avatar_urls, create_user_batch_handler, create_user_handler,
+    Adapters, BootstrapError, Stores, avatar_urls, create_user_batch_handler, create_user_handler,
     delete_user_handler, event_bus, key_files, rate_limit_state, register_commands,
     register_queries, router,
 };

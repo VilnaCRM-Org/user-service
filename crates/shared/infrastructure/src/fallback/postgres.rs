@@ -149,11 +149,7 @@ impl PgFallbackStore {
         }
         let locks = count >= limits.max_attempts;
         if locks {
-            stored(&mut transaction, lock, "1", limits.lock_ttl).await?;
-            sqlx::query(DELETE)
-                .bind([hashed(counter)])
-                .execute(&mut *transaction)
-                .await?;
+            locked(&mut transaction, counter, lock, limits.lock_ttl).await?;
         }
         transaction.commit().await?;
         Ok(locks)
@@ -243,6 +239,21 @@ async fn stored(
         .map(drop)
 }
 
+/// Sets the lock and forgets the count that led to it.
+async fn locked(
+    connection: &mut PgConnection,
+    counter: &str,
+    lock: &str,
+    ttl: Duration,
+) -> Result<(), sqlx::Error> {
+    stored(connection, lock, "1", ttl).await?;
+    sqlx::query(DELETE)
+        .bind([hashed(counter)])
+        .execute(connection)
+        .await
+        .map(drop)
+}
+
 async fn value(connection: &mut PgConnection, key: &str) -> Result<Option<String>, sqlx::Error> {
     sqlx::query_scalar(GET)
         .bind(hashed(key))
@@ -273,14 +284,12 @@ fn from_millis(milliseconds: i64) -> Duration {
     Duration::from_millis(u64::try_from(milliseconds).unwrap_or_default())
 }
 
-/// Closes the use: the reason goes to the log, without a key.
-fn answered<T>(answer: Result<T, sqlx::Error>) -> Result<T, KeyValueError> {
-    answer.map_err(|error| {
-        log_failure(&error);
-        KeyValueError::Unavailable {
-            retry_after: RETRY_AFTER,
-        }
-    })
+/// The answer of a use that the database did not serve: the reason goes to the log, without a key.
+fn unavailable(error: &sqlx::Error) -> KeyValueError {
+    log_failure(error);
+    KeyValueError::Unavailable {
+        retry_after: RETRY_AFTER,
+    }
 }
 
 fn log_failure(error: &sqlx::Error) {
@@ -295,7 +304,9 @@ impl TokenBucketStore for PgFallbackStore {
         spec: BucketSpec,
         now: SystemTime,
     ) -> Result<Consumption, KeyValueError> {
-        answered(self.token(key, spec, now).await)
+        self.token(key, spec, now)
+            .await
+            .map_err(|error| unavailable(&error))
     }
 }
 
@@ -306,7 +317,9 @@ impl KeyValueStore for PgFallbackStore {
         key: &str,
         window: Duration,
     ) -> Result<Window, KeyValueError> {
-        answered(self.window(key, window).await)
+        self.window(key, window)
+            .await
+            .map_err(|error| unavailable(&error))
     }
 
     async fn set_if_absent(
@@ -315,23 +328,27 @@ impl KeyValueStore for PgFallbackStore {
         value: &str,
         ttl: Duration,
     ) -> Result<bool, KeyValueError> {
-        answered(self.write_if_absent(key, value, ttl).await)
+        self.write_if_absent(key, value, ttl)
+            .await
+            .map_err(|error| unavailable(&error))
     }
 
     async fn get(&self, key: &str) -> Result<Option<String>, KeyValueError> {
-        answered(self.read(key).await)
+        self.read(key).await.map_err(|error| unavailable(&error))
     }
 
     async fn expires_in(&self, key: &str) -> Result<Option<Duration>, KeyValueError> {
-        answered(self.left(key).await)
+        self.left(key).await.map_err(|error| unavailable(&error))
     }
 
     async fn set(&self, key: &str, value: &str, ttl: Duration) -> Result<(), KeyValueError> {
-        answered(self.write(key, value, ttl).await)
+        self.write(key, value, ttl)
+            .await
+            .map_err(|error| unavailable(&error))
     }
 
     async fn get_and_delete(&self, key: &str) -> Result<Option<String>, KeyValueError> {
-        answered(self.take(key).await)
+        self.take(key).await.map_err(|error| unavailable(&error))
     }
 
     async fn count_failure(
@@ -340,15 +357,21 @@ impl KeyValueStore for PgFallbackStore {
         lock: &str,
         limits: FailureLimits,
     ) -> Result<bool, KeyValueError> {
-        answered(self.failure(counter, lock, limits).await)
+        self.failure(counter, lock, limits)
+            .await
+            .map_err(|error| unavailable(&error))
     }
 
     async fn delete(&self, key: &str) -> Result<bool, KeyValueError> {
-        Ok(answered(self.remove(&[key.to_owned()]).await)? > 0)
+        Ok(self
+            .remove(&[key.to_owned()])
+            .await
+            .map_err(|error| unavailable(&error))?
+            > 0)
     }
 
     async fn delete_many(&self, keys: &[String]) -> Result<u64, KeyValueError> {
-        answered(self.remove(keys).await)
+        self.remove(keys).await.map_err(|error| unavailable(&error))
     }
 }
 

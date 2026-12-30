@@ -11,7 +11,7 @@ use shared_infrastructure::fallback::{PgFallbackStore, standby_settings};
 use shared_infrastructure::persistence::{MIGRATOR, connect_lazy};
 use sqlx::PgPool;
 
-use crate::support::{DEAD_DATABASE_URL, postgres_settings};
+use crate::in_process::base_config;
 
 const HOUR: Duration = Duration::from_hours(1);
 const SHORT: Duration = Duration::from_millis(40);
@@ -118,7 +118,13 @@ async fn one_of_the_requests_at_the_same_time_takes_a_state_or_a_marker(pool: Pg
         1,
         "a state is consumed once"
     );
-    assert_eq!(marked.into_iter().filter(|new| *new.as_ref().unwrap()).count(), 1);
+    assert_eq!(
+        marked
+            .into_iter()
+            .filter(|new| *new.as_ref().unwrap())
+            .count(),
+        1
+    );
 }
 
 #[sqlx::test(migrator = "MIGRATOR")]
@@ -200,9 +206,9 @@ async fn no_key_rests_in_the_clear_and_no_write_waits_for_a_standby_server(pool:
 
 #[tokio::test]
 async fn a_database_that_does_not_answer_is_unavailable_within_a_second() {
-    let mut settings = postgres_settings();
-    DEAD_DATABASE_URL.clone_into(&mut settings.url);
-    let store = PgFallbackStore::new(connect_lazy(&standby_settings(&settings)).unwrap());
+    let config = base_config("postgres://app:unused@127.0.0.1:1/app");
+    let settings = standby_settings(&config.database);
+    let store = PgFallbackStore::new(connect_lazy(&settings).unwrap());
 
     let answer = tokio::time::timeout(Duration::from_secs(3), store.get("key"))
         .await

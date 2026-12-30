@@ -74,7 +74,7 @@ fn labels_are_the_declared_ones() {
         Counter::StoreFallback.labels(),
         [Label::Use, Label::Outcome]
     );
-    assert_eq!(Histogram::StoreFallbackDuration.labels(), []);
+    assert_eq!(Histogram::StoreFallbackTime.labels(), []);
     assert_eq!(Counter::ConsumerMessagesConsumed.labels(), [Label::Topic]);
     assert_eq!(Counter::ConsumerMessagesFailed.labels(), [Label::Topic]);
     assert_eq!(

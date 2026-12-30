@@ -1,5 +1,6 @@
 //! A key-value store and buckets that can be lost and come back, and a recorder over them.
 
+use std::future::ready;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -64,11 +65,12 @@ impl Switch {
             state.1 = state.1.saturating_add(1);
             state.0
         };
-        match mode {
+        let answer = match mode {
             Mode::Up => work(),
             Mode::Down => Err(LOST),
             Mode::Mute => work().and(Err(LOST)),
-        }
+        };
+        ready(answer).await
     }
 }
 

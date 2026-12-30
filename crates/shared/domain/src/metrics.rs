@@ -325,7 +325,7 @@ pub enum Histogram {
     /// Seconds a call to Valkey took that was answered in time.
     ValkeyCallDuration,
     /// Seconds the database took to answer in place of Valkey.
-    StoreFallbackDuration,
+    StoreFallbackTime,
 }
 
 impl Histogram {
@@ -333,7 +333,7 @@ impl Histogram {
     pub const ALL: [Self; 3] = [
         Self::HttpRequestDuration,
         Self::ValkeyCallDuration,
-        Self::StoreFallbackDuration,
+        Self::StoreFallbackTime,
     ];
 
     /// Upper bounds of the buckets in seconds, ascending; the `+Inf` bucket is implied.
@@ -347,7 +347,7 @@ impl Histogram {
         match self {
             Self::HttpRequestDuration => "user_service_http_request_duration_seconds",
             Self::ValkeyCallDuration => "user_service_valkey_call_duration_seconds",
-            Self::StoreFallbackDuration => "user_service_store_fallback_duration_seconds",
+            Self::StoreFallbackTime => "user_service_store_fallback_duration_seconds",
         }
     }
 
@@ -359,7 +359,7 @@ impl Histogram {
                 "Seconds from the arrival of an API request to its response."
             }
             Self::ValkeyCallDuration => "Seconds a call to Valkey took that was answered in time.",
-            Self::StoreFallbackDuration => {
+            Self::StoreFallbackTime => {
                 "Seconds the database took to answer, or to fail, in place of Valkey."
             }
         }
@@ -371,7 +371,7 @@ impl Histogram {
         match self {
             Self::HttpRequestDuration => &[Label::Endpoint, Label::Operation, Label::Status],
             Self::ValkeyCallDuration => &[Label::Stage],
-            Self::StoreFallbackDuration => &[],
+            Self::StoreFallbackTime => &[],
         }
     }
 }

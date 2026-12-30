@@ -80,7 +80,7 @@ impl Recorder {
         let started = Instant::now();
         let answer = self.beside(purpose, call).await;
         self.metrics.observe(
-            Histogram::StoreFallbackDuration,
+            Histogram::StoreFallbackTime,
             &[],
             started.elapsed().as_secs_f64(),
         );
