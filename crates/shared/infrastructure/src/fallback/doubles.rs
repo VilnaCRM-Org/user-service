@@ -77,11 +77,12 @@ impl Switch {
         *self.newer.lock().unwrap() = Some(value);
     }
 
-    fn overtake(&self, key: &str) -> Result<(), KeyValueError> {
+    fn overtake(&self, key: &str) {
         let newer = self.newer.lock().unwrap().take();
-        newer.map_or(Ok(()), |value| {
-            self.held.set_now(key, value, Duration::from_mins(15))
-        })
+        if let Some(newer) = newer {
+            let ttl = Duration::from_mins(15);
+            self.held.set_now(key, newer, ttl).unwrap();
+        }
     }
 
     fn fails_now(&self) -> bool {
@@ -179,7 +180,7 @@ impl KeyValueStore for Switch {
 
     async fn delete(&self, key: &str) -> Result<bool, KeyValueError> {
         self.through(|| {
-            self.overtake(key)?;
+            self.overtake(key);
             self.held.delete_now(key)
         })
         .await
@@ -194,7 +195,7 @@ impl KeyValueStore for Switch {
 impl StandbyStore for Switch {
     async fn delete_value(&self, key: &str, value: &str) -> Result<bool, KeyValueError> {
         self.through(|| {
-            self.overtake(key)?;
+            self.overtake(key);
             let ours = self.held.get_now(key)?.as_deref() == Some(value);
             Ok(ours && self.held.delete_now(key)?)
         })

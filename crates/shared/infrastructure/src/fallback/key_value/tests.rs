@@ -347,6 +347,19 @@ async fn a_lock_that_already_stands_is_copied_for_the_time_that_is_left() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn the_copy_of_a_lock_stays_when_another_failure_meets_the_lock() {
+    let pair = Pair::new();
+    let store = store(&pair, StoreUse::Lockout);
+    assert!(fail(&store, 3).await);
+    let first = copied(&pair);
+
+    assert!(fail(&store, 1).await);
+
+    assert!(first.is_some());
+    assert_eq!(copied(&pair), first);
+}
+
+#[tokio::test(start_paused = true)]
 async fn a_lock_whose_time_valkey_does_not_say_is_copied_for_all_of_it() {
     let pair = Pair::new();
     let store = store(&pair, StoreUse::Lockout);
