@@ -242,9 +242,16 @@ The database stands in for Valkey ([ADR 0014](adr/0014-database-standby-for-valk
 
 **When the database does not answer either**, everything fails closed as before: a request that a limiter counts and a sign-in get 503 with `Retry-After`, the check of a second-factor code a 500 before the code is looked at, and `GET /api/health` fails. The lockouts and the social states ask the database also while Valkey answers, so a database that is down fails them too; a sign-in reads its account there anyway.
 
-**Readiness** stays 204 while the standby answers. The probe uses the pool of the standby, so a flood that keeps its 4 connections busy for a second during an outage of Valkey fails the probe. When the database fails, the log has one error line in 10 seconds with the reason; `user_service_store_fallback_total{outcome="failed"}` counts every one. The outage shows in the metrics (`user_service_valkey_breaker_open`, `user_service_store_fallback_total`), in one warning when the breaker opens and one line when it closes, and in the alerts [UserServiceValkeyBreakerOpen](runbooks/UserServiceValkeyBreakerOpen.md) and the ones after it. A new version that cannot reach Valkey is still stopped in its canary.
+**Readiness** stays 204 while the standby answers. The probe uses the pool of the standby, so a flood that keeps its 4 connections busy for a second during an outage of Valkey fails the probe. When the database fails, the log has one error line in 10 seconds with the reason; `user_service_store_fallback_total{outcome="failed"}` counts every one. The outage shows in the metrics (`user_service_valkey_breaker_open`, `user_service_store_fallback_total`), in one warning when the breaker opens and one line when it closes, and in the alerts [UserServiceValkeyBreakerOpen](runbooks/UserServiceValkeyBreakerOpen.md) and the ones after it. A new version that cannot reach Valkey is still stopped in its canary. The server of a separate `VALKEY_LOCKOUT_URL` is called only by a sign-in or a second-factor check, so a canary that serves none of them passes while that server is away.
 
 **Limits of the standby.** It has a pool of its own of 4 connections per web pod, so it takes none from the other queries. It waits at most 1 second for a connection, 500 milliseconds for a statement and 250 milliseconds for a row; these are constants. A crash or a failover of PostgreSQL empties the unlogged tables, as a restart empties Valkey: the counters start from zero, and a password reset that was still due in Valkey is forgotten, so a lock that Valkey kept can hold until it expires. All requests of one bucket update one row, one after the other; see the ADR for the measurements. `service reap` deletes what has expired.
+
+**Asking Valkey by hand.** `valkey-cli` does not read a Sentinel URL (`rediss+sentinel://`, prod): ask a Sentinel for the primary, then the primary. Both take the ACL user of `VALKEY_URL` and the authority of the ConfigMap `valkey-ca`; run it where the network policies let you reach Valkey.
+
+```sh
+valkey-cli -h valkey-sentinel.valkey.svc.cluster.local -p 26379 --tls --cacert ca.crt --user "$VALKEY_USER" --askpass sentinel get-master-addr-by-name valkey
+valkey-cli -h "$PRIMARY_HOST" -p "$PRIMARY_PORT" --tls --cacert ca.crt --user "$VALKEY_USER" --askpass ping   # the two lines of the answer above
+```
 
 ### Kafka lost
 
@@ -599,7 +606,7 @@ The limits do not know that two spellings reach one mailbox (`ann+1@…`, dots i
 
 Each environment counts on its own. An environment that shares a mail plan with another one needs a smaller limit. During the rollout of the first version with the limits, the instances of the old version send mails that nobody counts. A rollback to an older version refuses a REST sign-up that sends `acceptedPrivacyVersion` (an unknown member is a `400`), so let the clients stop sending it first.
 
-While Valkey does not answer, a sign-up, a resend and an address change get `503` with a `Retry-After`, as every limited request does ([Valkey lost](#valkey-lost)). They are refused and not let through, because a client could otherwise use up the day while the cache is away. The limits for all clients and for one recipient do not need Valkey and never open. The alerts [UserServiceSignupMailsNearLimit](runbooks/UserServiceSignupMailsNearLimit.md) (80 percent) and [UserServiceSignupMailsUsedUp](runbooks/UserServiceSignupMailsUsedUp.md) watch the limit for all clients.
+While Valkey does not answer, the database counts the limits for one client and for one account, as it does for every rate limit ([Valkey lost](#valkey-lost)). Only when the database does not answer either, a sign-up, a resend and an address change get `503` with a `Retry-After`: they are refused and not let through, because a client could otherwise use up the day. The limits for all clients and for one recipient do not need Valkey and never open. The alerts [UserServiceSignupMailsNearLimit](runbooks/UserServiceSignupMailsNearLimit.md) (80 percent) and [UserServiceSignupMailsUsedUp](runbooks/UserServiceSignupMailsUsedUp.md) watch the limit for all clients.
 
 ## Transport security, Kafka ACLs and the gateway network
 

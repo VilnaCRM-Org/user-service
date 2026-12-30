@@ -28,13 +28,14 @@ kubectl -n $NS exec "${WEB_POD:?}" -- /app/service healthcheck
 kubectl -n $NS port-forward "${WEB_POD:?}" 8080:8080 &
 # --max-time must exceed HEALTH_PROBE_TIMEOUT (default 3s): raise it with that setting
 for i in $(seq 10); do curl -s --max-time 5 localhost:8080/api/health && break; sleep 1; false; done ||
-  { echo 'no answer from /api/health after 10 tries' >&2; false; }   # the answer names the failing dependency and its cause
+  { echo 'no answer from /api/health after 10 tries' >&2; false; }   # the answer names the failing dependency
+kubectl -n $NS logs "${WEB_POD:?}" --tail=500 | grep 'health probe failed'   # the cause of the failure
 kubectl -n $NS get clusters.postgresql.cnpg.io                   # the CloudNativePG cluster
 kubectl -n $NS get pods -l cnpg.io/cluster                        # its instances
 kubectl -n $NS get pods -l cnpg.io/poolerName                     # the pooler
 psql "$DATABASE_URL" -c "select state, wait_event_type, count(*) from pg_stat_activity group by 1,2 order by 3 desc"
 psql "$PGBOUNCER_ADMIN_URL" -c "show config"   # the console (database pgbouncer, an admin user): pool_mode, max_client_conn
-valkey-cli -u "$VALKEY_URL" ping
+valkey-cli -u "$VALKEY_URL" ping   # a Sentinel URL (prod): see "Asking Valkey by hand" in ../operations.md#valkey-lost
 valkey-cli -u "$VALKEY_URL" info clients | grep -E 'connected_clients|blocked_clients'   # needs an admin login; NOPERM is no fault
 kubectl argo rollouts status ${FULL:?}-web -n $NS   # where rollout.enabled is false: kubectl -n $NS rollout status deploy/${FULL:?}-web
 ```
@@ -45,5 +46,5 @@ kubectl argo rollouts status ${FULL:?}-web -n $NS   # where rollout.enabled is f
 - Database down: fix the CloudNativePG cluster (`kubectl cnpg status <cluster>`); the pool reconnects by itself, no restart is needed.
 - Pool exhausted (`pg_stat_activity` full of `active` or `idle in transaction` sessions, probe cause `timed out`): find the slow statement, cancel it with `select pg_cancel_backend(pid)`, and scale the pooler or lower the web replica count before raising `DATABASE_MAX_CONNECTIONS`.
 - Valkey down: it is never the only cause, because the database stands in for it. Follow [UserServiceValkeyBreakerOpen](UserServiceValkeyBreakerOpen.md) and fix the database first.
-- The cause of `cache` says that Valkey returned a different value or none: Valkey is the fault and not the database. Check that every pod writes to the primary and that Valkey is not evicting keys (`valkey-cli info memory`, `info replication`).
+- The cause of `cache` in the log says that Valkey returned a different value or none: Valkey is the fault and not the database. Check that every pod writes to the primary and that Valkey is not evicting keys (`valkey-cli info memory`, `info replication`).
 - Stuck rollout: `kubectl argo rollouts abort ${FULL:?}-web -n $NS`, or `kubectl argo rollouts undo ${FULL:?}-web -n $NS` after a promotion (where `rollout.enabled` is false: `kubectl -n $NS rollout undo deploy/${FULL:?}-web`).

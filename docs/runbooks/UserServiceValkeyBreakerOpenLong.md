@@ -21,11 +21,12 @@ WEB_POD=$(kubectl -n $NS get pods -l app.kubernetes.io/instance=$REL,app.kuberne
 ```
 
 ```sh
+kubectl -n $NS logs -l app.kubernetes.io/instance=$REL,app.kubernetes.io/component=web --prefix --tail=-1 --since=1h | grep 'valkey breaker'   # set WEB_POD to a pod whose last line says opened
 kubectl -n $NS port-forward "${WEB_POD:?}" 9090:9090 &
 curl -sS --retry 10 --retry-delay 1 --retry-connrefused --max-time 5 localhost:9090/metrics | grep -E 'valkey|store_fallback'
 kubectl -n $NS logs "${WEB_POD:?}" --tail=500 | grep -iE 'valkey'
 kubectl get pods -A -l app.kubernetes.io/name=valkey   # the add-on of the platform
-valkey-cli -u "$VALKEY_URL" ping
+valkey-cli -u "$VALKEY_URL" ping   # a Sentinel URL (prod): see "Asking Valkey by hand" in ../operations.md#valkey-lost
 psql "$DATABASE_URL" -c "select state, wait_event_type, count(*) from pg_stat_activity where application_name = 'user-service-web-fallback' group by 1, 2"
 psql "$DATABASE_URL" -c "select relname, n_live_tup, n_dead_tup, n_tup_hot_upd, last_autovacuum from pg_stat_user_tables where relname like 'fallback_%'"
 ```

@@ -25,7 +25,7 @@ kubectl -n $NS port-forward "${WEB_POD:?}" 9090:9090 &
 curl -sS --retry 10 --retry-delay 1 --retry-connrefused --max-time 5 localhost:9090/metrics | grep -E 'valkey|store_fallback'
 kubectl -n $NS logs "${WEB_POD:?}" --tail=500 | grep -iE 'valkey'
 kubectl get pods -A -l app.kubernetes.io/name=valkey   # the add-on of the platform
-valkey-cli -u "$VALKEY_URL" ping
+valkey-cli -u "$VALKEY_URL" ping   # a Sentinel URL (prod): see "Asking Valkey by hand" in ../operations.md#valkey-lost
 valkey-cli -u "$VALKEY_URL" info commandstats   # needs an admin login; NOPERM is no fault
 ```
 
