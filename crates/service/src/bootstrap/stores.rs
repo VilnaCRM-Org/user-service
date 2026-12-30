@@ -46,8 +46,8 @@ pub(super) struct Stores {
 impl Stores {
     /// The stores of `config`, which open no connection yet.
     ///
-    /// The breaker is one for the process, also when `VALKEY_LOCKOUT_URL` names another server than
-    /// `VALKEY_URL`: five failures in a row of either send both to the database.
+    /// The process has one breaker, and a second one when `VALKEY_LOCKOUT_URL` names another server
+    /// than `VALKEY_URL`.
     pub(super) fn connect(
         config: &Config,
         registry: &Arc<PrometheusMetrics>,
@@ -63,27 +63,26 @@ impl Stores {
         )?);
         let pool = connect_lazy_as(&standby_settings(&config.database), STANDBY_ROLE)?;
         let standby = Arc::new(PgFallbackStore::new(pool));
-        let guard = Arc::new(ValkeyGuard::new(
-            config.valkey.connect_timeout,
-            config.valkey.command_timeout,
-            Arc::clone(&metrics),
-        ));
-        let with_standby = |store: &Arc<ValkeyStore>, purpose| -> Arc<dyn KeyValueStore> {
+        let (guard, lockout_guard) = guards(config, &metrics);
+        let with_standby = |store: &Arc<ValkeyStore>,
+                            guard: &Arc<ValkeyGuard>,
+                            purpose|
+         -> Arc<dyn KeyValueStore> {
             Arc::new(FallbackKeyValue::new(
                 (
                     Arc::<ValkeyStore>::clone(store),
                     Arc::<PgFallbackStore>::clone(&standby),
                 ),
-                Arc::clone(&guard),
+                Arc::clone(guard),
                 Arc::clone(&metrics),
                 purpose,
                 longest_value(config),
             ))
         };
         Ok(Self {
-            lockout: with_standby(&lockout, StoreUse::Lockout),
-            second_factor: with_standby(&lockout, StoreUse::SecondFactor),
-            social: with_standby(&valkey, StoreUse::SocialState),
+            lockout: with_standby(&lockout, &lockout_guard, StoreUse::Lockout),
+            second_factor: with_standby(&lockout, &lockout_guard, StoreUse::SecondFactor),
+            social: with_standby(&valkey, &guard, StoreUse::SocialState),
             buckets: Arc::new(FallbackBuckets::new(
                 Arc::<ValkeyStore>::clone(&valkey),
                 Arc::<PgFallbackStore>::clone(&standby),
@@ -102,6 +101,21 @@ impl Stores {
             )),
         })
     }
+}
+
+/// The breaker of the main server and the one of the lockout server, which are the same for one server.
+fn guards(config: &Config, metrics: &Arc<dyn Metrics>) -> (Arc<ValkeyGuard>, Arc<ValkeyGuard>) {
+    let main = Arc::new(ValkeyGuard::new(
+        config.valkey.connect_timeout,
+        config.valkey.command_timeout,
+        Arc::clone(metrics),
+    ));
+    let lockout = if config.valkey.lockout_url() == config.valkey.url {
+        Arc::clone(&main)
+    } else {
+        Arc::new(main.for_another_server())
+    };
+    (main, lockout)
 }
 
 /// The Valkey client of `url` with the timeouts of the configuration, which records its calls in

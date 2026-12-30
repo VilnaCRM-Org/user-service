@@ -1,4 +1,4 @@
-//! The circuit breaker of the process, with its metrics and its two log lines.
+//! The circuit breaker of one server, with its metrics and its two log lines.
 
 use std::future::Future;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -39,6 +39,26 @@ pub struct ValkeyGuard {
     limit: Duration,
     metrics: Arc<dyn Metrics>,
     state: Mutex<State>,
+    /// How many breakers of the process are open.
+    open: Arc<Mutex<u32>>,
+}
+
+/// One call to Valkey. A caller that goes away drops it: when it had already waited for the time of a
+/// command, that is a failure of Valkey like any other.
+struct Asked<'guard> {
+    guard: &'guard ValkeyGuard,
+    permit: Permit,
+    since: Instant,
+    ended: bool,
+}
+
+impl Drop for Asked<'_> {
+    fn drop(&mut self) {
+        let waited = self.since.elapsed();
+        if !self.ended && waited >= self.guard.command_timeout {
+            self.guard.failed(self.permit, waited);
+        }
+    }
 }
 
 impl ValkeyGuard {
@@ -60,6 +80,21 @@ impl ValkeyGuard {
             limit: connect_timeout.saturating_add(command_timeout.saturating_mul(2)),
             metrics,
             state: Mutex::new(State::default()),
+            open: Arc::default(),
+        }
+    }
+
+    /// A guard for another server of the same process: its breaker is its own, because the answers of
+    /// one server say nothing about the other. The gauge is 1 while either breaker is open.
+    #[must_use]
+    pub fn for_another_server(&self) -> Self {
+        Self {
+            started: self.started,
+            command_timeout: self.command_timeout,
+            limit: self.limit,
+            metrics: Arc::clone(&self.metrics),
+            state: Mutex::new(State::default()),
+            open: Arc::clone(&self.open),
         }
     }
 
@@ -72,16 +107,23 @@ impl ValkeyGuard {
     where
         F: Future<Output = Result<T, KeyValueError>> + Send,
     {
-        let asked = Instant::now();
         let permit = self.state().breaker.permit(self.age());
         if permit == Permit::Skip {
             return Err(Refused::Skipped);
         }
-        if let Ok(Ok(value)) = tokio::time::timeout(self.limit, call).await {
+        let mut asked = Asked {
+            guard: self,
+            permit,
+            since: Instant::now(),
+            ended: false,
+        };
+        let answer = tokio::time::timeout(self.limit, call).await;
+        asked.ended = true;
+        if let Ok(Ok(value)) = answer {
             self.answered(permit);
             return Ok(value);
         }
-        self.failed(permit, asked.elapsed());
+        self.failed(permit, asked.since.elapsed());
         Err(Refused::Failed)
     }
 
@@ -106,7 +148,7 @@ impl ValkeyGuard {
         if !state.breaker.record_success(permit) {
             return;
         }
-        self.metrics.set(Gauge::ValkeyBreakerOpen, 0.0);
+        self.show_open(|open| open.saturating_sub(1));
         let outage = state.outage.take();
         drop(state);
         if let Some(outage) = outage {
@@ -120,7 +162,7 @@ impl ValkeyGuard {
         if !state.breaker.record_failure(permit, self.age()) {
             return;
         }
-        self.metrics.set(Gauge::ValkeyBreakerOpen, 1.0);
+        self.show_open(|open| open.saturating_add(1));
         state.outage = Some(Outage {
             since: Instant::now(),
             served: 0,
@@ -128,6 +170,15 @@ impl ValkeyGuard {
         drop(state);
         self.metrics.increment(Counter::ValkeyBreakerOpened, &[]);
         log_opened(self.reason(elapsed));
+    }
+
+    /// Counts the open breakers of the process anew and sets the gauge, one breaker after the other.
+    fn show_open(&self, change: impl FnOnce(u32) -> u32) {
+        let mut open = self.open.lock().unwrap_or_else(PoisonError::into_inner);
+        *open = change(*open);
+        let shown = if *open > 0 { 1.0 } else { 0.0 };
+        self.metrics.set(Gauge::ValkeyBreakerOpen, shown);
+        drop(open);
     }
 
     /// Why a call that took `elapsed` failed, in the words of the client: a call that ran into one of

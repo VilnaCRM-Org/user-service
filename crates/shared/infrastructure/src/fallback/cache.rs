@@ -16,8 +16,9 @@ const RETRY_AFTER: Duration = Duration::from_secs(1);
 ///
 /// Users are written while Valkey is away, and the entries of the cache that should have been
 /// forgotten then are still there when it is back. After a removal that did not reach Valkey, every
-/// read is therefore a miss until the entries of that time have expired; the writes of the misses
-/// replace them.
+/// read of this process is therefore a miss until the entries of that time have expired; the writes
+/// of the misses replace them. Another process does not learn of it and can show the old entry for as
+/// long, as after any removal that failed.
 #[derive(Debug)]
 pub struct GuardedCache {
     store: Arc<dyn KeyValueStore>,

@@ -1,9 +1,11 @@
 use std::future::{Ready, pending, ready};
+use std::io::Write;
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
-use shared_domain::breaker::OPEN_DURATION;
+use shared_domain::breaker::{OPEN_DURATION, Permit};
 use shared_domain::port::kv::KeyValueError;
-use tokio::time::Instant;
+use tokio::time::{Instant, timeout};
 
 use super::super::doubles::{COMMAND, CONNECT, Pair};
 use super::Refused;
@@ -98,4 +100,83 @@ async fn a_use_that_is_served_while_the_breaker_is_closed_is_not_part_of_an_outa
     pair.guard.served();
 
     assert_eq!(pair.guard.state().outage.unwrap().served, 1);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_caller_that_goes_away_after_the_time_of_a_command_is_a_failure() {
+    let pair = Pair::new();
+
+    for (wait, failures) in [(COMMAND / 2, "0"), (COMMAND, "1")] {
+        timeout(wait, pair.guard.call(pending::<Result<u8, _>>()))
+            .await
+            .unwrap_err();
+        assert_eq!(pair.sample(FAILURES), failures);
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn two_servers_have_a_breaker_each_and_one_gauge() {
+    let pair = Pair::new();
+    let other = pair.guard.for_another_server();
+    pair.open().await;
+
+    assert_eq!(other.call(working()).await, Ok(7));
+    assert_eq!(pair.guard.call(working()).await, Err(Refused::Skipped));
+    assert_eq!(pair.sample(OPEN), "1");
+
+    for _ in 0..5 {
+        other.failed(Permit::Call, COMMAND);
+    }
+    tokio::time::advance(OPEN_DURATION).await;
+    pair.guard.call(working()).await.unwrap();
+    assert_eq!(pair.sample(OPEN), "1", "the other one is still open");
+    other.call(working()).await.unwrap();
+    assert_eq!(pair.sample(OPEN), "0");
+}
+
+/// Keeps what is logged.
+#[derive(Debug, Clone, Default)]
+struct Sink(Arc<Mutex<Vec<u8>>>);
+
+impl Write for Sink {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        self.0
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .extend_from_slice(bytes);
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_outage_is_one_line_when_it_begins_and_one_when_it_ends() {
+    let sink = Sink::default();
+    let writer = sink.clone();
+    let subscriber = tracing_subscriber::fmt()
+        .with_writer(move || writer.clone())
+        .with_ansi(false)
+        .finish();
+    let _logging = tracing::subscriber::set_default(subscriber);
+    let pair = Pair::new();
+
+    pair.open().await;
+    pair.guard.served();
+    tokio::time::advance(OPEN_DURATION).await;
+    pair.guard.call(working()).await.unwrap();
+
+    let text = String::from_utf8(sink.0.lock().unwrap().clone()).unwrap();
+    let lines: Vec<&str> = text.lines().collect();
+    let [opened, closed] = lines.as_slice() else {
+        panic!("{text}");
+    };
+    for part in ["WARN", "breaker opened", "reason=\"error\"", "failures=5"] {
+        assert!(opened.contains(part), "{opened}");
+    }
+    for part in ["INFO", "breaker closed", "seconds_open=5", "served=1"] {
+        assert!(closed.contains(part), "{closed}");
+    }
 }

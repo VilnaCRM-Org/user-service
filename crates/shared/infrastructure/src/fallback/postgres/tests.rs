@@ -1,6 +1,10 @@
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use super::{MAX_CONNECTIONS, from_millis, hashed, seconds, standby_settings};
+use sqlx::PgPool;
+
+use super::{
+    LOG_INTERVAL, MAX_CONNECTIONS, PgFallbackStore, from_millis, hashed, seconds, standby_settings,
+};
 use crate::persistence::{PostgresSettings, pool};
 
 #[test]
@@ -45,4 +49,15 @@ fn a_time_before_the_epoch_is_the_epoch() {
 #[test]
 fn a_time_that_has_passed_leaves_nothing() {
     assert_eq!(from_millis(-5), Duration::ZERO);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_database_that_fails_is_logged_once_in_an_interval() {
+    let pool = PgPool::connect_lazy("postgres://app:unused@127.0.0.1:1/app").unwrap();
+    let store = PgFallbackStore::new(pool);
+
+    assert!(store.may_log());
+    assert!(!store.may_log());
+    tokio::time::advance(LOG_INTERVAL).await;
+    assert!(store.may_log());
 }

@@ -6,7 +6,7 @@ Severity: warning. Alert defined in `deploy/chart/templates/prometheusrule.yaml.
 
 ## Meaning
 
-The 95th percentile of `user_service_store_fallback_duration_seconds` was above 100 milliseconds for 5 minutes. It is observed only for the uses that the database served in place of Valkey.
+The 95th percentile of `user_service_store_fallback_duration_seconds` was above 100 milliseconds for 5 minutes. It is observed for every use that was put to the database in place of Valkey, also one that failed.
 
 ## Impact
 

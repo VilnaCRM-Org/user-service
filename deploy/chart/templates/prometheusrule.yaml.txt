@@ -166,7 +166,7 @@ spec:
           labels:
             severity: critical
           annotations:
-            summary: "Neither Valkey nor the database answers for {{ `{{ $labels.use }}` }}"
+            summary: "The database did not answer in place of Valkey, or beside it, for {{ `{{ $labels.use }}` }}"
             description: "A use of the standby of Valkey failed in the last 5 minutes, and the request was refused."
             runbook_url: {{ $base }}/UserServiceStoreFallbackFailed.md
         - alert: UserServiceValkeySlow

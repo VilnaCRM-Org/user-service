@@ -59,6 +59,10 @@ struct Proxy {
 }
 
 impl Proxy {
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "the proxy of the test owns its sockets"
+    )]
     async fn start(target: String) -> Self {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap();
@@ -77,6 +81,10 @@ impl Proxy {
 }
 
 /// Serves one connection until the way changes, which ends it.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "the proxy of the test owns its sockets"
+)]
 async fn forward(mut client: TcpStream, target: String, mut state: watch::Receiver<Way>) {
     let way = *state.borrow_and_update();
     let served = async {
@@ -132,7 +140,8 @@ impl Running {
         let app = router(adapters, &config).expect("assembled router");
         // Buckets live in the shared Valkey, so every test is a client of its own.
         let id = UuidV7Generator.generate().to_string();
-        let random = u32::from_str_radix(id.get(id.len() - 6..).unwrap(), 16).unwrap();
+        let (_, digits) = id.split_at_checked(30).unwrap();
+        let random = u32::from_str_radix(digits, 16).unwrap();
         let [_, second, third, fourth] = random.to_be_bytes();
         Self {
             app,
@@ -312,6 +321,7 @@ async fn without_valkey_the_second_factor_is_checked_and_locks_at_its_limit(pool
         answers.iter().all(|status| (400..500).contains(status)),
         "{answers:?}"
     );
+    assert_eq!(answers.last(), Some(&423), "{answers:?}");
     assert!(
         service
             .sample("user_service_store_fallback_total{use=\"second_factor\",outcome=\"served\"}")
@@ -331,4 +341,24 @@ async fn health_fails_when_neither_store_answers(pool: PgPool) {
     assert_eq!(service.health().await, 500);
     let refused = service.sign_in("nobody@fallback.example", PASSWORD).await;
     assert_eq!(refused.status, 503, "{}", refused.body);
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn a_lost_lockout_server_opens_a_breaker_that_the_main_one_does_not_close(pool: PgPool) {
+    let service = Running::start(pool, |config| {
+        config.valkey.lockout_url = "redis://127.0.0.1:1/0".to_owned();
+    })
+    .await;
+    let email = service.seed(false).await;
+
+    for _ in 1..LIMIT {
+        assert_eq!(service.health().await, 204);
+        assert_eq!(service.sign_in(&email, WRONG_PASSWORD).await.status, 401);
+    }
+
+    for password in [WRONG_PASSWORD, PASSWORD] {
+        assert_eq!(service.sign_in(&email, password).await.status, 423);
+    }
+    assert_eq!(service.health().await, 204);
+    assert!(service.is_open());
 }

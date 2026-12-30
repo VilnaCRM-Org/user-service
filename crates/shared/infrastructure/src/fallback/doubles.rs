@@ -1,6 +1,6 @@
 //! A key-value store and buckets that can be lost and come back, and a recorder over them.
 
-use std::future::ready;
+use std::future::{pending, ready};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -26,6 +26,8 @@ pub(super) enum Mode {
     Down,
     /// It does what it is asked and the answer is lost.
     Mute,
+    /// It never answers.
+    Hang,
 }
 
 const LOST: KeyValueError = KeyValueError::Unavailable {
@@ -37,6 +39,7 @@ const LOST: KeyValueError = KeyValueError::Unavailable {
 pub(super) struct Switch {
     pub(super) held: FakeKeyValueStore,
     state: Mutex<(Mode, u32)>,
+    failing: Mutex<u32>,
 }
 
 impl Switch {
@@ -45,11 +48,25 @@ impl Switch {
         Arc::new(Self {
             held: FakeKeyValueStore::new(clock),
             state: Mutex::new((Mode::Up, 0)),
+            failing: Mutex::new(0),
         })
     }
 
     pub(super) fn turn(&self, mode: Mode) {
         self.state.lock().unwrap().0 = mode;
+    }
+
+    /// Works again after `times` calls that fail.
+    pub(super) fn fail_next(&self, times: u32) {
+        self.turn(Mode::Up);
+        *self.failing.lock().unwrap() = times;
+    }
+
+    fn fails_now(&self) -> bool {
+        let mut failing = self.failing.lock().unwrap();
+        let fails = *failing > 0;
+        *failing = failing.saturating_sub(1);
+        fails
     }
 
     pub(super) fn calls(&self) -> u32 {
@@ -65,7 +82,11 @@ impl Switch {
             state.1 = state.1.saturating_add(1);
             state.0
         };
+        if self.fails_now() {
+            return Err(LOST);
+        }
         let answer = match mode {
+            Mode::Hang => pending().await,
             Mode::Up => work(),
             Mode::Down => Err(LOST),
             Mode::Mute => work().and(Err(LOST)),

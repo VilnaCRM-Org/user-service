@@ -8,12 +8,14 @@
 //! store has a small pool of its own with short timeouts, see [`standby_settings`]: it can neither
 //! take a connection from the other queries of the process nor wait long.
 
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use sha2::{Digest as _, Sha256};
 use shared_domain::port::kv::{FailureLimits, KeyValueError, KeyValueStore, Window};
 use shared_domain::port::rate_limit::{BucketSpec, Consumption, TokenBucketStore};
 use sqlx::{PgConnection, PgPool};
+use tokio::time::Instant;
 
 use crate::persistence::PostgresSettings;
 
@@ -95,17 +97,44 @@ const TAKE: &str =
 
 const DELETE: &str = "DELETE FROM fallback_entries WHERE key = ANY($1) AND expires_at > now()";
 
+/// The shortest time between two log lines about a database that fails: every counted request would
+/// write one otherwise, and the metrics count them already.
+const LOG_INTERVAL: Duration = Duration::from_secs(10);
+
 /// The standby of Valkey over a pool of [`standby_settings`].
 #[derive(Debug, Clone)]
 pub struct PgFallbackStore {
     pool: PgPool,
+    logged: Arc<Mutex<Option<Instant>>>,
 }
 
 impl PgFallbackStore {
     /// The store over `pool`.
     #[must_use]
-    pub const fn new(pool: PgPool) -> Self {
-        Self { pool }
+    pub fn new(pool: PgPool) -> Self {
+        Self {
+            pool,
+            logged: Arc::default(),
+        }
+    }
+
+    /// The answer of a use that the database did not serve: the reason goes to the log, without a key.
+    fn unavailable(&self, error: &sqlx::Error) -> KeyValueError {
+        if self.may_log() {
+            log_failure(error);
+        }
+        KeyValueError::Unavailable {
+            retry_after: RETRY_AFTER,
+        }
+    }
+
+    fn may_log(&self) -> bool {
+        let mut logged = self.logged.lock().unwrap_or_else(PoisonError::into_inner);
+        let due = logged.is_none_or(|last| last.elapsed() >= LOG_INTERVAL);
+        if due {
+            *logged = Some(Instant::now());
+        }
+        due
     }
 
     async fn token(
@@ -284,14 +313,6 @@ fn from_millis(milliseconds: i64) -> Duration {
     Duration::from_millis(u64::try_from(milliseconds).unwrap_or_default())
 }
 
-/// The answer of a use that the database did not serve: the reason goes to the log, without a key.
-fn unavailable(error: &sqlx::Error) -> KeyValueError {
-    log_failure(error);
-    KeyValueError::Unavailable {
-        retry_after: RETRY_AFTER,
-    }
-}
-
 fn log_failure(error: &sqlx::Error) {
     tracing::error!(%error, "the standby of valkey failed");
 }
@@ -306,7 +327,7 @@ impl TokenBucketStore for PgFallbackStore {
     ) -> Result<Consumption, KeyValueError> {
         self.token(key, spec, now)
             .await
-            .map_err(|error| unavailable(&error))
+            .map_err(|error| self.unavailable(&error))
     }
 }
 
@@ -319,7 +340,7 @@ impl KeyValueStore for PgFallbackStore {
     ) -> Result<Window, KeyValueError> {
         self.window(key, window)
             .await
-            .map_err(|error| unavailable(&error))
+            .map_err(|error| self.unavailable(&error))
     }
 
     async fn set_if_absent(
@@ -330,25 +351,31 @@ impl KeyValueStore for PgFallbackStore {
     ) -> Result<bool, KeyValueError> {
         self.write_if_absent(key, value, ttl)
             .await
-            .map_err(|error| unavailable(&error))
+            .map_err(|error| self.unavailable(&error))
     }
 
     async fn get(&self, key: &str) -> Result<Option<String>, KeyValueError> {
-        self.read(key).await.map_err(|error| unavailable(&error))
+        self.read(key)
+            .await
+            .map_err(|error| self.unavailable(&error))
     }
 
     async fn expires_in(&self, key: &str) -> Result<Option<Duration>, KeyValueError> {
-        self.left(key).await.map_err(|error| unavailable(&error))
+        self.left(key)
+            .await
+            .map_err(|error| self.unavailable(&error))
     }
 
     async fn set(&self, key: &str, value: &str, ttl: Duration) -> Result<(), KeyValueError> {
         self.write(key, value, ttl)
             .await
-            .map_err(|error| unavailable(&error))
+            .map_err(|error| self.unavailable(&error))
     }
 
     async fn get_and_delete(&self, key: &str) -> Result<Option<String>, KeyValueError> {
-        self.take(key).await.map_err(|error| unavailable(&error))
+        self.take(key)
+            .await
+            .map_err(|error| self.unavailable(&error))
     }
 
     async fn count_failure(
@@ -359,19 +386,21 @@ impl KeyValueStore for PgFallbackStore {
     ) -> Result<bool, KeyValueError> {
         self.failure(counter, lock, limits)
             .await
-            .map_err(|error| unavailable(&error))
+            .map_err(|error| self.unavailable(&error))
     }
 
     async fn delete(&self, key: &str) -> Result<bool, KeyValueError> {
         Ok(self
             .remove(&[key.to_owned()])
             .await
-            .map_err(|error| unavailable(&error))?
+            .map_err(|error| self.unavailable(&error))?
             > 0)
     }
 
     async fn delete_many(&self, keys: &[String]) -> Result<u64, KeyValueError> {
-        self.remove(keys).await.map_err(|error| unavailable(&error))
+        self.remove(keys)
+            .await
+            .map_err(|error| self.unavailable(&error))
     }
 }
 

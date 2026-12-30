@@ -13,6 +13,12 @@ use super::standby::{Recorder, StoreUse};
 /// The start of the standby key that says a key of Valkey still has to be removed.
 const REMOVE_LATER: &str = "remove_later:";
 
+/// The start of the standby key of the process that is removing a key of Valkey now.
+const REMOVING: &str = "removing:";
+
+/// How long that process keeps the removal to itself: longer than the calls to both stores take.
+const REMOVING_TTL: Duration = Duration::from_secs(30);
+
 /// The start of the standby key that says a value was consumed.
 const CONSUMED: &str = "consumed:";
 
@@ -27,7 +33,8 @@ const CONSUMED: &str = "consumed:";
 ///   any number of switches inside one window gives a guesser at most one more budget.
 /// - **A removal reaches both stores.** One that Valkey missed is noted in the database and made
 ///   good before the key is next believed, so a password reset during an outage also lifts a lock that
-///   Valkey still holds.
+///   Valkey still holds. While the removal is due, a failure is counted in the database: what Valkey
+///   counted would be removed too.
 /// - **A generation is written to both stores**, so that no switch brings back what it hides.
 /// - **A state is consumed once.** A write that timed out can have left the value in both stores; the
 ///   first consumer leaves a mark in the database and only the one that sets it gets the value.
@@ -44,6 +51,17 @@ pub struct FallbackKeyValue {
     recorder: Recorder,
     purpose: StoreUse,
     longest_value: Duration,
+}
+
+/// How far the removal of a key from Valkey is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Removal {
+    /// None was due.
+    None,
+    /// It was made good now.
+    Done,
+    /// Valkey still holds what should be gone.
+    Due,
 }
 
 impl FallbackKeyValue {
@@ -80,24 +98,62 @@ impl FallbackKeyValue {
         }
     }
 
-    /// Removes `key` from Valkey when a removal is still due; answers whether one was. The note is
-    /// taken first, so that of several processes one removes, and is put back when Valkey fails.
-    async fn catch_up(&self, key: &str) -> Result<bool, KeyValueError> {
+    /// Removes `key` from Valkey when a removal is still due.
+    ///
+    /// The note stays until Valkey has answered, so a request that is dropped in between loses
+    /// nothing. One process removes at a time and looks at the note again before it does: a second
+    /// removal would take with it what was counted after the first.
+    async fn catch_up(&self, key: &str) -> Result<Removal, KeyValueError> {
         let note = format!("{REMOVE_LATER}{key}");
-        let taken = self.standby.get_and_delete(&note);
-        if self.standby(true, taken).await?.is_none() {
-            return Ok(false);
+        if self.beside(self.standby.get(&note)).await?.is_none() {
+            return Ok(Removal::None);
         }
-        if self
-            .recorder
-            .guard
-            .call(self.primary.delete(key))
-            .await
-            .is_err()
-        {
-            self.note_removal(key).await?;
+        let claim = format!("{REMOVING}{key}");
+        let claimed = self.standby.set_if_absent(&claim, "1", REMOVING_TTL);
+        if !self.beside(claimed).await? {
+            return Ok(Removal::Due);
         }
-        Ok(true)
+        let removal = self.remove_noted(key, &note).await;
+        self.beside(self.standby.delete(&claim)).await?;
+        removal
+    }
+
+    async fn remove_noted(&self, key: &str, note: &str) -> Result<Removal, KeyValueError> {
+        if self.beside(self.standby.get(note)).await?.is_none() {
+            return Ok(Removal::Done);
+        }
+        let deleted = self.recorder.guard.call(self.primary.delete(key)).await;
+        if deleted.is_err() {
+            return Ok(Removal::Due);
+        }
+        self.beside(self.standby.delete(note)).await?;
+        Ok(Removal::Done)
+    }
+
+    /// Asks the standby for its part of a use that Valkey has as well.
+    async fn beside<T>(
+        &self,
+        call: impl Future<Output = Result<T, KeyValueError>> + Send,
+    ) -> Result<T, KeyValueError> {
+        self.recorder.beside(self.purpose, call).await
+    }
+
+    /// Counts in Valkey, or in the standby when Valkey does not answer or one of `keys` is still to be
+    /// removed there.
+    async fn count<T>(
+        &self,
+        keys: &[&str],
+        primary: impl Future<Output = Result<T, KeyValueError>> + Send,
+        standby: impl Future<Output = Result<T, KeyValueError>> + Send,
+    ) -> Result<T, KeyValueError> {
+        let mut due = false;
+        for key in keys {
+            due |= self.catch_up(key).await? == Removal::Due;
+        }
+        if !due && let Ok(counted) = self.recorder.guard.call(primary).await {
+            return Ok(counted);
+        }
+        self.recorder.instead(self.purpose, standby).await
     }
 
     async fn note_removal(&self, key: &str) -> Result<(), KeyValueError> {
@@ -116,7 +172,7 @@ impl FallbackKeyValue {
         let answer = self.recorder.guard.call(primary).await;
         let kept = self.standby(answer.is_ok(), standby).await?;
         match answer.unwrap_or_default() {
-            Some(value) if !self.catch_up(key).await? => Ok(kept.max(Some(value))),
+            Some(value) if self.catch_up(key).await? == Removal::None => Ok(kept.max(Some(value))),
             _ => Ok(kept),
         }
     }
@@ -143,24 +199,6 @@ impl FallbackKeyValue {
         }
         self.standby(answered, self.standby.set(key, value, ttl))
             .await
-    }
-
-    async fn failure(
-        &self,
-        counter: &str,
-        lock: &str,
-        limits: FailureLimits,
-    ) -> Result<bool, KeyValueError> {
-        self.catch_up(counter).await?;
-        self.catch_up(lock).await?;
-        let primary = self.primary.count_failure(counter, lock, limits);
-        match self.recorder.guard.call(primary).await {
-            Ok(locked) => Ok(locked),
-            Err(_refused) => {
-                let standby = self.standby.count_failure(counter, lock, limits);
-                self.recorder.instead(self.purpose, standby).await
-            }
-        }
     }
 
     async fn remove(&self, keys: &[String]) -> Result<u64, KeyValueError> {
@@ -197,15 +235,12 @@ impl KeyValueStore for FallbackKeyValue {
         key: &str,
         window: Duration,
     ) -> Result<Window, KeyValueError> {
-        self.catch_up(key).await?;
-        let primary = self.primary.increment_with_window(key, window);
-        match self.recorder.guard.call(primary).await {
-            Ok(counted) => Ok(counted),
-            Err(_refused) => {
-                let standby = self.standby.increment_with_window(key, window);
-                self.recorder.instead(self.purpose, standby).await
-            }
-        }
+        self.count(
+            &[key],
+            self.primary.increment_with_window(key, window),
+            self.standby.increment_with_window(key, window),
+        )
+        .await
     }
 
     async fn set_if_absent(
@@ -264,7 +299,12 @@ impl KeyValueStore for FallbackKeyValue {
         lock: &str,
         limits: FailureLimits,
     ) -> Result<bool, KeyValueError> {
-        self.failure(counter, lock, limits).await
+        self.count(
+            &[counter, lock],
+            self.primary.count_failure(counter, lock, limits),
+            self.standby.count_failure(counter, lock, limits),
+        )
+        .await
     }
 
     async fn delete(&self, key: &str) -> Result<bool, KeyValueError> {

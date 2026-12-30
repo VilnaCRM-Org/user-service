@@ -3,10 +3,11 @@ use std::time::Duration;
 
 use shared_domain::breaker::OPEN_DURATION;
 use shared_domain::port::kv::{FailureLimits, KeyValueStore as _};
+use tokio::time::timeout;
 
-use super::super::doubles::{Mode, Pair, Switch};
+use super::super::doubles::{COMMAND, Mode, Pair, Switch};
 use super::super::standby::StoreUse;
-use super::FallbackKeyValue;
+use super::{FallbackKeyValue, REMOVE_LATER, REMOVING, REMOVING_TTL, Removal};
 
 const TTL: Duration = Duration::from_mins(15);
 const LIMITS: FailureLimits = FailureLimits {
@@ -234,4 +235,79 @@ async fn without_the_database_a_lock_is_never_taken_for_absent() {
         pair.sample(r#"user_service_store_fallback_total{use="lockout",outcome="failed"}"#),
         "4"
     );
+}
+
+/// A reset that Valkey missed, and a Valkey that is back but whose breaker is still closed.
+async fn missed_reset(pair: &Pair, store: &FallbackKeyValue) {
+    fail(store, 2).await;
+    pair.valkey.turn(Mode::Down);
+    store.delete("count").await.unwrap();
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_failure_is_counted_in_the_database_while_a_removal_is_due() {
+    let pair = Pair::new();
+    let store = store(&pair, StoreUse::Lockout);
+    missed_reset(&pair, &store).await;
+    pair.valkey.fail_next(1);
+
+    assert!(!fail(&store, 1).await);
+
+    assert_eq!(
+        pair.valkey.held.get_now("count").unwrap().as_deref(),
+        Some("2"),
+        "the next removal would take a new count with it"
+    );
+    assert_eq!(
+        pair.database.held.get_now("count").unwrap().as_deref(),
+        Some("1")
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn another_process_that_removes_is_waited_for_and_loses_no_failure() {
+    let pair = Pair::new();
+    let store = store(&pair, StoreUse::Lockout);
+    missed_reset(&pair, &store).await;
+    pair.valkey.turn(Mode::Up);
+    let claim = format!("{REMOVING}count");
+    pair.database
+        .held
+        .set_now(&claim, "1", REMOVING_TTL)
+        .unwrap();
+
+    fail(&store, 1).await;
+
+    assert_eq!(
+        pair.database.held.get_now("count").unwrap().as_deref(),
+        Some("1")
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_removal_that_another_process_has_just_finished_is_not_repeated() {
+    let pair = Pair::new();
+    let store = store(&pair, StoreUse::Lockout);
+    fail(&store, 1).await;
+
+    let removal = store.remove_noted("count", "no note").await.unwrap();
+
+    assert_eq!(removal, Removal::Done);
+    assert_eq!(
+        pair.valkey.held.get_now("count").unwrap().as_deref(),
+        Some("1")
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_request_that_is_dropped_while_it_removes_leaves_the_note() {
+    let pair = Pair::new();
+    let store = store(&pair, StoreUse::Lockout);
+    missed_reset(&pair, &store).await;
+    pair.valkey.turn(Mode::Hang);
+
+    timeout(COMMAND, store.catch_up("count")).await.unwrap_err();
+
+    let note = format!("{REMOVE_LATER}count");
+    assert!(pair.database.held.get_now(&note).unwrap().is_some());
 }

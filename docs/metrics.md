@@ -51,7 +51,7 @@ pods and take the `max` over them, because every web pod samples the same tables
 keeps working.
 
 `user_service_valkey_call_failures_total` counts calls and `user_service_rate_limit_store_failures_total`
-counts requests, so the two do not add up. One request can fail at `ping` and then at `connect`. A `ping`
+counts uses, so the two do not add up. One request can fail at `ping` and then at `connect`. A `ping`
 that failed before a new connection opened in time is counted here and fails no request. A caller that
 went away and a reply of an unexpected shape are not counted here. The six series exist at zero from the
 start of a web pod. The reason is not a label of the older counter, because that one would then have no
