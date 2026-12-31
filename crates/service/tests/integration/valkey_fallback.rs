@@ -28,12 +28,17 @@ use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::watch;
 use tokio::time::Instant;
 use tower::ServiceExt as _;
-use user_domain::credential::{PasswordHasher as _, SecretCipher as _};
+use user_domain::credential::{PasswordHasher as _, SecretCipher as _, TokenHash as _};
+use user_domain::lockout::{MAX_ATTEMPTS, client_network};
 use user_domain::user::normalize_email;
-use user_infrastructure::crypto::{AesGcmSecretCipher, Argon2PasswordHasher};
+use user_infrastructure::crypto::{AesGcmSecretCipher, Argon2PasswordHasher, Sha256TokenHash};
+use user_infrastructure::lockout::{
+    attempts_key, lock_key, network_attempts_key, network_lock_key,
+};
 
 use crate::in_process::{Reply, TWO_FACTOR_KEY, base_config};
 use crate::support::{database_url, from_environment};
+use crate::valkey_loss::{passkey_answer, passkey_for, retry_after, running, sessions_of};
 
 static PASSWORD: LazyLock<String> = LazyLock::new(fresh_password);
 static WRONG_PASSWORD: LazyLock<String> = LazyLock::new(fresh_password);
@@ -234,6 +239,72 @@ impl Running {
         .unwrap();
         email
     }
+
+    /// Signs in with a wrong password `times` times; none of them locks the account.
+    async fn fail(&self, email: &str, times: u32) {
+        for attempt in 1..=times {
+            let reply = self.sign_in(email, &WRONG_PASSWORD).await;
+            assert_eq!(reply.status, 401, "failure {attempt}: {}", reply.body);
+        }
+    }
+
+    /// Fails until the account is locked, at `limit` and not before.
+    async fn lock(&self, email: &str, limit: u32) {
+        self.fail(email, limit.saturating_sub(1)).await;
+        let reply = self.sign_in(email, &WRONG_PASSWORD).await;
+        assert_eq!(reply.status, 423, "{}", reply.body);
+    }
+
+    /// Sets the password of the account as the link of a reset mail does.
+    async fn reset_password(&self, email: &str, password: &str) {
+        let token = UuidV7Generator.generate().to_string();
+        sqlx::query(
+            "INSERT INTO password_reset_tokens (token_hash, user_id, expires_at, created_at, is_used) \
+             VALUES ($1, $2, now() + INTERVAL '1 hour', now(), false)",
+        )
+        .bind(Sha256TokenHash::new().digest(&token))
+        .bind(id_of(email))
+        .execute(&self.pool)
+        .await
+        .unwrap();
+        let body = json!({ "token": token, "newPassword": password });
+        let path = "/api/reset-password/confirm";
+        let reply = self.call("POST", path, body).await;
+        assert!(reply.status < 300, "{}", reply.body);
+    }
+
+    /// The keys of the lockout of an account that was never reset, for the network of the client: the
+    /// two counters and the two locks.
+    fn lockout_keys(&self, email: &str) -> ([String; 2], [String; 2]) {
+        let network = client_network(&self.peer.to_string());
+        (
+            [
+                attempts_key(email),
+                network_attempts_key(email, &network, ""),
+            ],
+            [lock_key(email), network_lock_key(email, &network, "")],
+        )
+    }
+}
+
+/// Lets a test sign in as often as it has to: the lockout alone refuses it.
+fn without_rate_limits(config: &mut Config) {
+    for limiter in &mut config.rate_limits.0 {
+        limiter.limit.max_requests = 1_000;
+    }
+}
+
+/// The identifier of a user of [`Running::seed`].
+fn id_of(email: &str) -> &str {
+    email.split_once('@').unwrap().0
+}
+
+/// The host and port of a secured Valkey of the compose stack.
+fn secured(name: &str) -> String {
+    from_environment(name)
+        .unwrap_or_else(|| panic!("{name} is not set; run the tests through `make`"))
+        .into_string()
+        .unwrap()
 }
 
 /// Signs up, signs in, locks at the limit and keeps the lock; every answer is that of a service
@@ -346,6 +417,103 @@ async fn health_fails_when_neither_store_answers(pool: PgPool) {
     assert_eq!(service.health().await, 500);
     let refused = service.sign_in("nobody@fallback.example", &PASSWORD).await;
     assert_eq!(refused.status, 503, "{}", refused.body);
+    assert_eq!(retry_after(&refused), "1");
+}
+
+/// The limiters keep their Valkey, and the accounts and sessions can be read and written, so the lockout
+/// alone stands between the right password, or a passkey, and a session.
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn a_lockout_that_neither_store_can_answer_refuses_every_sign_in(pool: PgPool) {
+    let service = Running::start(pool.clone(), |config| {
+        config.valkey.lockout_url = "redis://127.0.0.1:1/0".to_owned();
+    })
+    .await;
+    let email = service.seed(false).await;
+    let id = id_of(&email);
+    passkey_for(&pool, id, &email).await;
+    let mut held = pool.begin().await.unwrap();
+    sqlx::query("LOCK TABLE fallback_entries IN ACCESS EXCLUSIVE MODE")
+        .execute(&mut *held)
+        .await
+        .unwrap();
+
+    let passkey = "/api/passkeys/signin/complete";
+    for refused in [
+        service.sign_in(&email, &PASSWORD).await,
+        service.sign_in(&email, &WRONG_PASSWORD).await,
+        service.call("POST", passkey, passkey_answer(id)).await,
+    ] {
+        assert_eq!(refused.status, 503, "{}", refused.body);
+        assert_eq!(retry_after(&refused), "1");
+    }
+    assert_eq!(sessions_of(&pool, id).await, 0);
+    let failed = "user_service_store_fallback_total{use=\"lockout\",outcome=\"failed\"}";
+    assert!(
+        service.sample(failed) > 2.5,
+        "the lockout refused each of them"
+    );
+
+    held.rollback().await.unwrap();
+    assert_eq!(service.sign_in(&email, &PASSWORD).await.status, 200);
+}
+
+/// A Valkey that restarts has kept nothing. Its counters start from zero, whatever it and the database
+/// had counted, and its locks hold through their copies in the database.
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn a_valkey_that_comes_back_empty_counts_from_zero_and_unlocks_nobody(pool: PgPool) {
+    let service = Running::start(pool, |config| {
+        config.auth.lockout_max_attempts = MAX_ATTEMPTS;
+        without_rate_limits(config);
+    })
+    .await;
+    let email = service.seed(false).await;
+    let locked = service.seed(false).await;
+    service.fail(&email, MAX_ATTEMPTS - 1).await;
+    service.lock(&locked, MAX_ATTEMPTS).await;
+    service.proxy.turn(Way::Stopped);
+    service.fail(&email, MAX_ATTEMPTS - 1).await;
+
+    let (counters, _) = service.lockout_keys(&email);
+    let ([counter, _], [_, lock]) = service.lockout_keys(&locked);
+    assert_eq!(running().delete_many(&counters).await, Ok(2));
+    assert_eq!(running().delete_many(&[counter, lock]).await, Ok(2));
+    service.proxy.turn(Way::Open);
+    tokio::time::sleep(PAUSE).await;
+
+    service.lock(&email, MAX_ATTEMPTS).await;
+    assert!(!service.is_open());
+    for account in [&email, &locked] {
+        let refused = service.sign_in(account, &PASSWORD).await;
+        assert_eq!(refused.status, 423, "{}", refused.body);
+    }
+}
+
+/// Valkey cannot be told of the reset, so it comes back with both locks of the account.
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn a_password_reset_while_valkey_is_away_lifts_the_locks_that_it_holds(pool: PgPool) {
+    let service = Running::start(pool, |config| {
+        config.auth.lockout_account_max_attempts = LIMIT;
+        without_rate_limits(config);
+    })
+    .await;
+    let email = service.seed(false).await;
+    service.lock(&email, LIMIT).await;
+    service.proxy.turn(Way::Stopped);
+    assert_eq!(service.sign_in(&email, &PASSWORD).await.status, 423);
+
+    let new_password = fresh_password();
+    service.reset_password(&email, &new_password).await;
+    assert_eq!(service.sign_in(&email, &new_password).await.status, 200);
+
+    let (_, locks) = service.lockout_keys(&email);
+    for lock in &locks {
+        assert!(running().get(lock).await.unwrap().is_some());
+    }
+    service.proxy.turn(Way::Open);
+    tokio::time::sleep(PAUSE).await;
+    assert_eq!(service.sign_in(&email, &new_password).await.status, 200);
+    assert!(!service.is_open());
+    service.lock(&email, LIMIT).await;
 }
 
 #[sqlx::test(migrator = "MIGRATOR")]
@@ -411,4 +579,25 @@ async fn a_version_that_cannot_reach_valkey_shows_in_both_canary_checks(pool: Pg
         assert_eq!(service.health().await, 204);
     }
     assert!(service.is_open());
+}
+
+/// Valkey refuses a wrong password and, on its TLS port, a plain connection. For the service that is a
+/// Valkey that does not answer: the pods stay ready, and the canary stops the release.
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn a_version_that_valkey_refuses_shows_in_both_canary_checks(pool: PgPool) {
+    for url in [
+        format!(
+            "redis://user-service:wrong-password@{}/0",
+            secured("VALKEY_ACL_ADDR")
+        ),
+        format!("redis://{}/0", secured("VALKEY_TLS_ADDR")),
+    ] {
+        let service = Running::start(pool.clone(), |config| config.valkey.url = url).await;
+
+        for _ in 0..3 {
+            assert_eq!(service.health().await, 204);
+        }
+        assert!(service.sample(STORE_FAILURES) > 0.5);
+        assert!(service.is_open());
+    }
 }

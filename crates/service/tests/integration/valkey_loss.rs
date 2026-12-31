@@ -1,12 +1,13 @@
-//! Valkey is lost: password and passkey sign-in answer 503 with `Retry-After` and open no
-//! session, and once the store is back 19 failures do not lock an account and the 20th does.
+//! The store of the lockout is lost and nothing stands in for it: password and passkey sign-in
+//! answer 503 with `Retry-After` and open no session, and once the store is back 19 failures do not
+//! lock an account and the 20th does. `valkey_fallback.rs` has the service with its standby.
 //!
 //! The loss is a store whose address nothing listens on, so no compose container is stopped.
 
 use std::sync::Arc;
 use std::time::Duration;
 
-use serde_json::json;
+use serde_json::{Value, json};
 use shared_domain::UuidGenerator as _;
 use shared_domain::port::kv::KeyValueStore;
 use shared_infrastructure::id::UuidV7Generator;
@@ -46,7 +47,7 @@ fn lost() -> Arc<dyn KeyValueStore> {
 }
 
 /// The Valkey of the compose stack.
-fn running() -> Arc<dyn KeyValueStore> {
+pub(crate) fn running() -> Arc<dyn KeyValueStore> {
     let url = from_environment("VALKEY_URL")
         .expect("VALKEY_URL is not set; run the tests through `make`")
         .into_string()
@@ -74,7 +75,7 @@ async fn seed(pool: &PgPool, email: &str) -> String {
     id
 }
 
-async fn sessions_of(pool: &PgPool, user_id: &str) -> i64 {
+pub(crate) async fn sessions_of(pool: &PgPool, user_id: &str) -> i64 {
     sqlx::query_scalar("SELECT count(*) FROM auth_sessions WHERE user_id = $1")
         .bind(user_id)
         .fetch_one(pool)
@@ -82,7 +83,7 @@ async fn sessions_of(pool: &PgPool, user_id: &str) -> i64 {
         .unwrap()
 }
 
-async fn passkey_for(pool: &PgPool, user_id: &str, email: &str) {
+pub(crate) async fn passkey_for(pool: &PgPool, user_id: &str, email: &str) {
     sqlx::query(
         "INSERT INTO passkey_credentials (id, user_id, credential_id, public_key, user_handle, label, created_at) \
          VALUES ($1, $2, $3, '\\x00', '\\x00', 'test key', now())",
@@ -105,7 +106,20 @@ async fn passkey_for(pool: &PgPool, user_id: &str, email: &str) {
     .expect("the challenge is stored");
 }
 
-fn retry_after(reply: &crate::in_process::Reply) -> &str {
+/// The answer of the authenticator to the challenge of [`passkey_for`].
+pub(crate) fn passkey_answer(user_id: &str) -> Value {
+    json!({
+        "challengeId": format!("challenge-{user_id}"),
+        "credential": {
+            "id": CREDENTIAL_ID,
+            "rawId": CREDENTIAL_ID,
+            "type": "public-key",
+            "response": {},
+        },
+    })
+}
+
+pub(crate) fn retry_after(reply: &crate::in_process::Reply) -> &str {
     reply
         .headers
         .get("retry-after")
@@ -148,18 +162,7 @@ async fn passkey_sign_in_answers_503_with_retry_after_and_opens_no_session(pool:
     stack.replace_lockout(lost());
 
     let reply = stack
-        .post(
-            "/api/passkeys/signin/complete",
-            json!({
-                "challengeId": format!("challenge-{user_id}"),
-                "credential": {
-                    "id": CREDENTIAL_ID,
-                    "rawId": CREDENTIAL_ID,
-                    "type": "public-key",
-                    "response": {},
-                },
-            }),
-        )
+        .post("/api/passkeys/signin/complete", passkey_answer(&user_id))
         .await;
 
     assert_eq!(reply.status, 503, "{}", reply.body);
