@@ -1,11 +1,8 @@
-use std::time::Duration;
-
-use shared_domain::port::consumption::MessageSource as _;
 use shared_domain::port::messaging::{MessagePublisher as _, OutgoingRecord};
 
 use super::*;
 use crate::kafka::KrafkaPublisher;
-use crate::kafka::tests::{Broker, bounded_test, settings};
+use crate::kafka::tests::{Broker, read, settings};
 use crate::kafka::{Connector, KafkaSecurity};
 
 const DLQ: &str = "user.events.v1.dlq";
@@ -29,17 +26,7 @@ async fn the_source_reads_the_dead_letter_topic_with_its_headers() {
         Connector::with_builder(settings(KafkaSecurity::Plaintext), move || fake.kafka());
     let source = KrafkaSource::on(connector, source_config("user-service.redrive", DLQ));
 
-    let mut records = Vec::new();
-    for _ in 0..20 {
-        records.extend(
-            bounded_test(source.poll(Duration::from_secs(1)))
-                .await
-                .unwrap(),
-        );
-        if !records.is_empty() {
-            break;
-        }
-    }
+    let records = read(&source, 1).await;
 
     assert_eq!(records.len(), 1);
     assert_eq!(records[0].topic, DLQ);

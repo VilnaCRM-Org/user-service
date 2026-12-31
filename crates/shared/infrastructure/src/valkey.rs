@@ -78,6 +78,11 @@ pub fn declare_metrics(metrics: &PrometheusMetrics) {
 /// How long a connection may sit unused before it is checked with `PING` on its next use.
 const IDLE_PROBE: Duration = Duration::from_secs(1);
 
+/// Whether a connection that nothing used for `idle` is checked before it is used again.
+fn needs_a_probe(idle: Duration) -> bool {
+    idle > IDLE_PROBE
+}
+
 /// Whether a command may be sent again after a connection-level failure that does not show if the
 /// first send reached the server.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -210,7 +215,7 @@ impl ValkeyStore {
         report: &mut Report<'_>,
     ) -> Option<(u64, MultiplexedConnection)> {
         if let Some(connection) = slot.connection.clone() {
-            let idle = slot.last_used.is_some_and(|at| at.elapsed() > IDLE_PROBE);
+            let idle = slot.last_used.is_some_and(|at| needs_a_probe(at.elapsed()));
             let pinged = if idle {
                 self.ping(connection.clone()).await
             } else {

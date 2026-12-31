@@ -97,12 +97,23 @@ async fn the_guard_waits_for_the_migration_and_says_so_once(pool: PgPool) {
 
     assert!(waited.is_err());
     assert_eq!(found, Ok(KeyChanged("two-factor-encryption")));
-    let warnings = recorder
+    // The missing table is a warning once, and every further attempt is only a debug entry.
+    let lines: Vec<_> = recorder
         .lines()
-        .iter()
-        .filter(|line| line.level == tracing::Level::WARN)
-        .count();
-    assert_eq!(warnings, 1);
+        .into_iter()
+        .filter(|line| line.message == "the fingerprints of the keys could not be compared")
+        .collect();
+    assert!(lines.len() > 1, "{lines:?}");
+    assert_eq!(lines[0].level, tracing::Level::WARN);
+    for line in &lines {
+        assert!(line.field("error").unwrap().contains("key_fingerprints"));
+    }
+    assert!(
+        lines[1..]
+            .iter()
+            .all(|line| line.level == tracing::Level::DEBUG),
+        "{lines:?}"
+    );
 }
 
 #[sqlx::test(migrator = "MIGRATOR")]

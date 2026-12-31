@@ -686,6 +686,30 @@ async fn a_guarded_link_stores_only_for_the_password_that_was_read(pool: PgPool)
     assert_eq!(count(&pool, "social_identity_unlinks").await, 0);
 }
 
+/// The sign-in read no unlink, and one of the same provider account was recorded since: the address
+/// alone must not undo it.
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn a_link_by_the_address_alone_is_refused_once_that_account_was_unlinked(pool: PgPool) {
+    let owner = stored_owner(&pool).await;
+    let links = PgSocialIdentities::new(pool.clone());
+    let unlinks = PgSocialUnlinks::new(pool.clone());
+    let unlinked = identity(1, SocialProvider::Github, "gh-1", &owner);
+    let elsewhere = identity(2, SocialProvider::Github, "gh-1", "user-2");
+    unlinks.save(&tombstone(1, &unlinked, 1)).await.unwrap();
+    unlinks.save(&tombstone(2, &elsewhere, 1)).await.unwrap();
+    let guard = LinkGuard::Address("relink@example.com");
+
+    let refused = links.link_if_unchanged(&unlinked, None, guard).await;
+    let stored_after_the_refusal = count(&pool, "social_identities").await;
+    let another = identity(3, SocialProvider::Github, "gh-2", &owner);
+    let linked = links.link_if_unchanged(&another, None, guard).await;
+
+    assert_eq!(refused, Err(SocialIdentityError::Unlinked));
+    assert_eq!(stored_after_the_refusal, 0);
+    assert_eq!(linked, Ok(true));
+    assert_eq!(count(&pool, "social_identity_unlinks").await, 2);
+}
+
 #[sqlx::test(migrator = "MIGRATOR")]
 async fn a_guarded_relink_whose_tombstone_table_fails_stores_no_link(pool: PgPool) {
     let users = PgUserRepository::new(pool.clone());

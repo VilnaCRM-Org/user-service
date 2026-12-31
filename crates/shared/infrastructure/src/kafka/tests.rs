@@ -7,6 +7,7 @@ use krafka::KrafkaError;
 use krafka::error::ErrorCode;
 use krafka::testing::FakeBroker;
 use rstest::rstest;
+use shared_domain::port::consumption::{IncomingRecord, MessageSource as _};
 
 use super::*;
 
@@ -35,6 +36,26 @@ pub(crate) async fn bounded_test<F: Future>(future: F) -> F::Output {
     tokio::time::timeout(TEST_LIMIT, future)
         .await
         .expect("the call must end on its own")
+}
+
+/// The most polls of [`read`]; an empty one waits a second of the paused clock.
+const MOST_POLLS: usize = 20;
+
+/// Polls `source` until `count` records arrived, at most [`MOST_POLLS`] times: a source that hands
+/// out nothing ends the test and does not hang it.
+pub(crate) async fn read(source: &KrafkaSource, count: usize) -> Vec<IncomingRecord> {
+    let mut records = Vec::new();
+    for _ in 0..MOST_POLLS {
+        records.extend(
+            bounded_test(source.poll(Duration::from_secs(1)))
+                .await
+                .unwrap(),
+        );
+        if records.len() >= count {
+            break;
+        }
+    }
+    records
 }
 
 /// An in-memory broker of one node that holds the topics of the tests with one partition each.

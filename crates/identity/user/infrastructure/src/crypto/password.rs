@@ -235,6 +235,11 @@ fn hash_limiter() -> &'static Limiter {
     LIMITER.get_or_init(|| Limiter::new(hash_share()))
 }
 
+/// The longest a test of the hashers may take. A hash that waits for a permit that never comes back
+/// fails its test then and does not hang it.
+#[cfg(test)]
+pub(super) const TEST_LIMIT: std::time::Duration = std::time::Duration::from_secs(20);
+
 /// The permits of the CPUs, for the tests of the other hashers of the module.
 #[cfg(test)]
 pub(super) fn limiter_for_tests() -> &'static Semaphore {

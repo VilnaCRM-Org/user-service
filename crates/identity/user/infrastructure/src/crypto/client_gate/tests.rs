@@ -1,9 +1,10 @@
 use std::sync::{Arc, LazyLock, mpsc};
 
+use rstest::rstest;
 use user_domain::credential::{HashingFailed, PasswordHasher as _, RecoveryCodeHasher as _};
 
 use super::{ClientGate, ClientName, Place, RequestWork, admit, note_busy, scoped};
-use crate::crypto::password::{hash_limiter_for_tests, limiter_for_tests};
+use crate::crypto::password::{TEST_LIMIT, hash_limiter_for_tests, limiter_for_tests};
 use crate::crypto::{Argon2PasswordHasher, Argon2RecoveryCodeHasher};
 
 fn request(gate: &Arc<ClientGate>, client: &str) -> Arc<RequestWork> {
@@ -107,6 +108,8 @@ async fn a_busy_queue_marks_the_request() {
 }
 
 /// Every hash and every check of the two hashers asks the gate.
+#[rstest]
+#[timeout(TEST_LIMIT)]
 #[tokio::test]
 async fn every_hash_and_check_over_the_cap_is_refused() {
     let passwords = Argon2PasswordHasher::with_params(8, 1, 1);

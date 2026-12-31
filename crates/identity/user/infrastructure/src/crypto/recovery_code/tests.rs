@@ -1,13 +1,16 @@
+use rstest::rstest;
 use user_domain::credential::{RecoveryCodeHasher as _, TokenHash as _};
 
 use super::Argon2RecoveryCodeHasher;
 use crate::crypto::Sha256TokenHash;
-use crate::crypto::password::limiter_for_tests;
+use crate::crypto::password::{TEST_LIMIT, limiter_for_tests};
 
 /// `password_hash("abcd-1234", PASSWORD_ARGON2ID, [...])` of PHP 8.3 with the recovery-code
 /// parameters of the PHP service: 19,456 KiB, four passes, one thread.
 const PHP_HASH: &str = "$argon2id$v=19$m=19456,t=4,p=1$c2ZKY293dVA1ZnJTUjNjbg$bEi3/MHGiXtWTR7agLbjUnPsOswccAFoI0c9Lb2qoJw";
 
+#[rstest]
+#[timeout(TEST_LIMIT)]
 #[tokio::test]
 async fn hashes_with_the_php_parameters_and_matches_regardless_of_case() {
     let hasher = Argon2RecoveryCodeHasher::new();
@@ -21,6 +24,8 @@ async fn hashes_with_the_php_parameters_and_matches_regardless_of_case() {
     assert!(!hasher.matches("abcd-1235", &hash).await.unwrap());
 }
 
+#[rstest]
+#[timeout(TEST_LIMIT)]
 #[tokio::test]
 async fn matches_a_hash_of_the_php_service() {
     let hasher = Argon2RecoveryCodeHasher::default();
@@ -30,6 +35,8 @@ async fn matches_a_hash_of_the_php_service() {
     assert!(!hasher.matches("abcd-1235", PHP_HASH).await.unwrap());
 }
 
+#[rstest]
+#[timeout(TEST_LIMIT)]
 #[tokio::test]
 async fn a_bare_sha256_value_never_matches() {
     let hasher = Argon2RecoveryCodeHasher::with_params(8, 1, 1);
@@ -39,6 +46,8 @@ async fn a_bare_sha256_value_never_matches() {
     assert!(!hasher.matches(&sha256, &sha256).await.unwrap());
 }
 
+#[rstest]
+#[timeout(TEST_LIMIT)]
 #[tokio::test]
 async fn a_text_that_is_not_a_hash_never_matches() {
     let hasher = Argon2RecoveryCodeHasher::with_params(8, 1, 1);
@@ -52,6 +61,8 @@ async fn a_text_that_is_not_a_hash_never_matches() {
     );
 }
 
+#[rstest]
+#[timeout(TEST_LIMIT)]
 #[tokio::test]
 async fn reports_parameters_that_argon2_refuses() {
     let error = Argon2RecoveryCodeHasher::with_params(0, 0, 0)
@@ -116,6 +127,8 @@ async fn recovery_code_timing() {
     );
 }
 
+#[rstest]
+#[timeout(TEST_LIMIT)]
 #[tokio::test]
 async fn a_recovery_code_check_is_refused_at_once_when_every_cpu_is_busy_and_the_queue_is_full() {
     let hasher = Argon2RecoveryCodeHasher::with_params(8, 1, 1).with_max_waiters(0);

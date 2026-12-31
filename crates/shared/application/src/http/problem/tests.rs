@@ -518,6 +518,8 @@ fn a_wait_is_the_retry_after_header_in_whole_seconds_rounded_up() {
 
     assert_eq!(waited(std::time::Duration::ZERO), "1");
     assert_eq!(waited(std::time::Duration::from_millis(1_500)), "2");
+    assert_eq!(waited(std::time::Duration::from_secs(2)), "2");
+    assert_eq!(waited(std::time::Duration::from_nanos(2_000_000_001)), "3");
     assert!(
         !Problem::new(StatusCode::TOO_MANY_REQUESTS)
             .into_response()

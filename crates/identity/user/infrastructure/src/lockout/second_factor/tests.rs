@@ -20,6 +20,10 @@ struct Fixture {
 }
 
 fn fixture() -> Fixture {
+    fixture_of(SecondFactorPolicy::default())
+}
+
+fn fixture_of(policy: SecondFactorPolicy) -> Fixture {
     let clock = Arc::new(FakeClock::at(
         SystemTime::UNIX_EPOCH
             .checked_add(Duration::from_secs(1_000))
@@ -27,10 +31,7 @@ fn fixture() -> Fixture {
     ));
     let shared: Arc<dyn Clock> = Arc::<FakeClock>::clone(&clock);
     let kv = Arc::new(FakeKeyValueStore::new(shared));
-    let guard = KeyValueSecondFactorGuard::new(
-        Arc::<FakeKeyValueStore>::clone(&kv),
-        SecondFactorPolicy::default(),
-    );
+    let guard = KeyValueSecondFactorGuard::new(Arc::<FakeKeyValueStore>::clone(&kv), policy);
     Fixture { clock, kv, guard }
 }
 
@@ -58,9 +59,23 @@ fn the_keys_hold_the_sha256_of_the_account() {
     );
 }
 
-#[test]
-fn the_guard_reports_its_policy() {
-    assert_eq!(fixture().guard.policy(), SecondFactorPolicy::default());
+#[tokio::test]
+async fn the_guard_reports_the_policy_that_it_was_given_and_locks_by_it() {
+    let policy = SecondFactorPolicy {
+        max_failures: 2,
+        window: Duration::from_mins(3),
+    };
+    let fixture = fixture_of(policy);
+
+    assert_ne!(policy, SecondFactorPolicy::default());
+    assert_eq!(fixture.guard.policy(), policy);
+    assert_eq!(fail(&fixture.guard, 1).await, FailureOutcome::Counted);
+    assert_eq!(
+        fail(&fixture.guard, 1).await,
+        FailureOutcome::Locked { fresh: true }
+    );
+    fixture.clock.advance(Duration::from_mins(3));
+    assert!(!fixture.guard.is_locked(USER).await.unwrap());
 }
 
 #[tokio::test]

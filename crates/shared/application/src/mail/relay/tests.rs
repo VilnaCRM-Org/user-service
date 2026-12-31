@@ -269,6 +269,27 @@ fn rig_with(
     }
 }
 
+/// The longest a run of the relay may take. Its clock is paused, so a run takes a moment.
+///
+/// A relay that spins never gives its thread back, so a time-out of its own runtime could not end
+/// it: `#[timeout]` runs the test on a thread of its own and fails it from outside.
+const RUN_LIMIT: Duration = Duration::from_secs(10);
+
+/// Runs the relay for `time` on a clock that moves only while the relay waits, and answers what
+/// that clock says the run took.
+fn run_for(rig: &Rig, time: Duration) -> Duration {
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .start_paused(true)
+        .build()
+        .unwrap()
+        .block_on(async {
+            let started = tokio::time::Instant::now();
+            rig.relay.run(tokio::time::sleep(time)).await;
+            started.elapsed()
+        })
+}
+
 fn sent(rig: &Rig) -> usize {
     rig.transport
         .sent
@@ -471,7 +492,8 @@ async fn a_mail_that_cannot_be_rendered_fails_for_good() {
 }
 
 #[tokio::test]
-async fn nothing_due_is_an_idle_round_and_a_broken_store_is_one_too() {
+async fn nothing_due_is_an_idle_round_and_a_broken_store_is_a_logged_one() {
+    let (recorder, _guard) = LogRecorder::install();
     let idle = rig(Store::default(), Ok(true), true, Ok(()));
     let broken = rig(
         Store {
@@ -493,17 +515,29 @@ async fn nothing_due_is_an_idle_round_and_a_broken_store_is_one_too() {
     );
 
     assert_eq!(idle.relay.run_once().await, Outcome::Idle);
+    assert_eq!(recorder.lines(), []);
     assert_eq!(broken.relay.run_once().await, Outcome::Idle);
     assert_eq!(failing.relay.run_once().await, Outcome::Idle);
+
+    // One line for the claim that failed and one for the outcome that could not be recorded.
+    let lines = recorder.lines();
+    assert_eq!(lines.len(), 2);
+    for line in lines {
+        assert_eq!(line.level, tracing::Level::WARN);
+        assert_eq!(
+            line.message,
+            "the mail relay could not use the delivery store"
+        );
+        assert_eq!(line.field("error"), Some("the mail delivery store failed"));
+    }
 }
 
-#[tokio::test(start_paused = true)]
-async fn the_loop_works_until_told_to_stop_and_waits_only_when_idle() {
+#[rstest]
+#[timeout(RUN_LIMIT)]
+fn the_loop_works_until_told_to_stop_and_waits_only_when_idle() {
     let rig = rig(Store::with(claim(1, 0, true)), Ok(true), true, Ok(()));
 
-    rig.relay
-        .run(tokio::time::sleep(Duration::from_secs(12)))
-        .await;
+    run_for(&rig, Duration::from_secs(12));
 
     // One delivery, then idle rounds 5 s apart: at 0 s, 5 s and 10 s.
     assert_eq!(sent(&rig), 1);
@@ -543,17 +577,15 @@ fn peak(rig: &Rig) -> usize {
 #[case(4, 2, 2)]
 #[case(4, 1, 1)]
 #[case(4, 0, 1)]
-#[tokio::test(start_paused = true)]
-async fn deliveries_are_settled_together_up_to_the_concurrency(
+#[timeout(RUN_LIMIT)]
+fn deliveries_are_settled_together_up_to_the_concurrency(
     #[case] count: usize,
     #[case] concurrency: usize,
     #[case] expected_peak: usize,
 ) {
     let rig = slow_rig(count, concurrency, Duration::from_secs(1));
 
-    rig.relay
-        .run(tokio::time::sleep(Duration::from_secs(30)))
-        .await;
+    run_for(&rig, Duration::from_secs(30));
 
     assert_eq!(sent(&rig), count);
     assert_eq!(peak(&rig), expected_peak);
@@ -567,36 +599,24 @@ async fn deliveries_are_settled_together_up_to_the_concurrency(
     );
 }
 
-#[tokio::test(start_paused = true)]
-async fn a_relay_that_settles_together_takes_the_time_of_one_mail_per_batch() {
+#[rstest]
+#[timeout(RUN_LIMIT)]
+fn a_relay_that_settles_together_takes_the_time_of_one_mail_per_batch() {
     let rig = slow_rig(8, 8, Duration::from_secs(1));
-    let started = tokio::time::Instant::now();
-    let done = Arc::new(Mutex::new(None));
-    let marker = Arc::clone(&done);
 
-    rig.relay
-        .run(async move {
-            // Stop as soon as the eight mails are recorded: one second of sending, not eight.
-            tokio::time::sleep(Duration::from_millis(1_500)).await;
-            *marker.lock().unwrap_or_else(PoisonError::into_inner) = Some(started.elapsed());
-        })
-        .await;
+    // The relay stops as soon as the eight mails are recorded: one second of sending, not eight.
+    let elapsed = run_for(&rig, Duration::from_millis(1_500));
 
     assert_eq!(sent(&rig), 8);
-    assert!(
-        done.lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .is_some()
-    );
+    assert!(elapsed < Duration::from_secs(2), "{elapsed:?}");
 }
 
-#[tokio::test(start_paused = true)]
-async fn a_stop_waits_for_the_deliveries_in_flight_and_claims_no_more() {
+#[rstest]
+#[timeout(RUN_LIMIT)]
+fn a_stop_waits_for_the_deliveries_in_flight_and_claims_no_more() {
     let rig = slow_rig(3, 1, Duration::from_secs(10));
 
-    rig.relay
-        .run(tokio::time::sleep(Duration::from_secs(1)))
-        .await;
+    run_for(&rig, Duration::from_secs(1));
 
     // The first mail was under way at the stop: it is sent and recorded, the others stay due.
     assert_eq!(sent(&rig), 1);
@@ -606,8 +626,9 @@ async fn a_stop_waits_for_the_deliveries_in_flight_and_claims_no_more() {
     );
 }
 
-#[tokio::test(start_paused = true)]
-async fn a_failing_claim_waits_the_idle_time_and_asks_again() {
+#[rstest]
+#[timeout(RUN_LIMIT)]
+fn a_failing_claim_waits_the_idle_time_and_asks_again() {
     let store = Store {
         claims: Mutex::new(VecDeque::from([
             Err(MailStoreError),
@@ -617,15 +638,14 @@ async fn a_failing_claim_waits_the_idle_time_and_asks_again() {
     };
     let rig = rig(store, Ok(true), true, Ok(()));
 
-    rig.relay
-        .run(tokio::time::sleep(Duration::from_secs(6)))
-        .await;
+    run_for(&rig, Duration::from_secs(6));
 
     assert_eq!(sent(&rig), 1);
 }
 
-#[tokio::test(start_paused = true)]
-async fn a_delivery_in_flight_is_recorded_while_the_next_claim_is_running() {
+#[rstest]
+#[timeout(RUN_LIMIT)]
+fn a_delivery_in_flight_is_recorded_while_the_next_claim_is_running() {
     let store = Store {
         claim_delay: Duration::from_secs(5),
         ..due(2)
@@ -644,9 +664,7 @@ async fn a_delivery_in_flight_is_recorded_while_the_next_claim_is_running() {
         },
     );
 
-    rig.relay
-        .run(tokio::time::sleep(Duration::from_secs(12)))
-        .await;
+    run_for(&rig, Duration::from_secs(12));
 
     let order = rig
         .store
