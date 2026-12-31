@@ -30,6 +30,17 @@ fn kinds(rig: &Rig) -> Vec<(AuditKind, Option<&'static str>)> {
         .collect()
 }
 
+/// Every audit line of [`request`] names the address of its client.
+fn assert_names_the_client(rig: &Rig) {
+    for event in rig.audit.events() {
+        assert_eq!(
+            event.client_ip,
+            Some(IpAddr::V4(Ipv4Addr::new(203, 0, 113, 7))),
+            "{event:?}"
+        );
+    }
+}
+
 /// Stores eight recovery codes `AAAA-0000` …, of which the first `used` are used.
 fn with_codes(rig: &Rig, used: usize) {
     for index in 0..8 {
@@ -98,11 +109,8 @@ async fn a_totp_completion_writes_the_two_factor_and_the_sign_in_success() {
     for event in &events {
         assert_eq!(event.subject, AuditSubject::User(user_id()));
         assert_eq!(event.session_id, Some(session_id));
-        assert_eq!(
-            event.client_ip,
-            Some(IpAddr::V4(Ipv4Addr::new(203, 0, 113, 7)))
-        );
     }
+    assert_names_the_client(&rig);
 }
 
 #[tokio::test]
@@ -167,6 +175,7 @@ async fn a_recovery_code_is_spent_and_few_codes_left_warn() {
                 (AuditKind::SigninSuccess, None),
             ]
         );
+        assert_names_the_client(&rig);
         assert!(rig.sessions.step(PENDING_ID).is_none());
     }
 }
@@ -221,6 +230,7 @@ async fn a_wrong_code_keeps_the_step_for_a_retry_and_is_audited() {
         vec![(AuditKind::TwoFactorFailure, Some("invalid_code"))]
     );
     assert_eq!(rig.audit.events()[0].subject, AuditSubject::User(user_id()));
+    assert_names_the_client(&rig);
     assert!(complete(&rig, CODE).await.is_ok());
 }
 
@@ -594,6 +604,7 @@ async fn wrong_codes_across_pending_steps_lock_the_second_factor_of_the_account(
             Some("locked")
         ]
     );
+    assert_names_the_client(&rig);
 }
 
 #[tokio::test]
