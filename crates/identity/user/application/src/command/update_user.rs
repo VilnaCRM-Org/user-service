@@ -34,7 +34,7 @@ use shared_application::outbox::{EnvelopeError, user_event_message};
 use shared_domain::port::outbox::OutboxMessage;
 use shared_domain::{
     AggregateRoot as _, AuditEvent, AuditKind, AuditLog, AuditSubject, Clock, Command,
-    CommandHandler, Counter, DomainEvent, Metrics, Uuid, UuidGenerator,
+    CommandHandler, Counter, DomainEvent, Locale, Metrics, Uuid, UuidGenerator,
 };
 use user_domain::access_token::Principal;
 use user_domain::confirmation::SignupMailLimitReached;
@@ -65,6 +65,8 @@ pub struct UpdateUser {
     pub id: String,
     /// Who asks.
     pub caller: Principal,
+    /// The language of the request, which the mails of an address change and their links are in.
+    pub locale: Locale,
     /// The address to apply: the current one when the client sent none.
     pub email: String,
     /// The initials to apply; `None` keeps the current ones.
@@ -250,7 +252,7 @@ impl UpdateUserHandler {
             occurred_at: now,
         };
         let changes_email = user.is_email_change(&command.email);
-        let issue = changes_email.then(|| self.issue(&user, &command.email, context));
+        let issue = changes_email.then(|| self.issue(&user, &command, context));
         let revokes = command.changes_password();
         // Every update writes the pending address, so every update rests on the copy read above.
         let checked = User::restore(user.record().clone());
@@ -288,8 +290,10 @@ impl UpdateUserHandler {
         );
     }
 
-    /// The request of the change of `user` to `new_email` and the two mails that carry its tokens.
-    fn issue(&self, user: &User, new_email: &str, context: EventContext) -> EmailChangeIssue {
+    /// The request of the change of `user` to the address of `command` and the two mails that carry
+    /// its tokens, in the language of `command`.
+    fn issue(&self, user: &User, command: &UpdateUser, context: EventContext) -> EmailChangeIssue {
+        let new_email = command.email.as_str();
         let confirmation = self.ports.tokens.generate(TOKEN_BYTES);
         let cancellation = self.ports.tokens.generate(TOKEN_BYTES);
         let confirmation_hash = self.ports.token_hash.digest(&confirmation);
@@ -307,6 +311,7 @@ impl UpdateUserHandler {
                 cancellation: &cancellation,
                 cancellation_hash: &cancellation_hash,
             },
+            command.locale,
         );
         EmailChangeIssue {
             request: EmailChangeRequest::issue(

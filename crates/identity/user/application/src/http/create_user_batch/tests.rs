@@ -18,6 +18,7 @@ use crate::command::create_user_batch::CreateUserBatch;
 use crate::error::UserReadError;
 use crate::query::email_taken::EmailTaken;
 use crate::query::get_user::UserView;
+use crate::testing::{LANGUAGES, send_in};
 
 #[derive(Clone, FromRef)]
 struct State {
@@ -338,4 +339,26 @@ async fn a_batch_whose_outcome_stays_empty_answers_an_empty_list() {
 
     assert_eq!(status, StatusCode::CREATED);
     assert_eq!(answer, json!([]));
+}
+
+#[tokio::test]
+async fn every_account_of_a_batch_is_registered_in_the_language_of_the_request() {
+    for (tag, locale) in LANGUAGES {
+        let commands = Arc::new(FakeCommandBus::handling(move |command: CreateUserBatch| {
+            assert_eq!(command.users.len(), 2);
+            assert!(command.users.iter().all(|user| user.locale == locale));
+            command.outcome.put(vec![]);
+            Ok::<(), CreateUserError>(())
+        }));
+        let request = Request::post("/users/batch")
+            .header(header::CONTENT_TYPE, "application/json")
+            .extension(service())
+            .body(Body::from(body(&[entry("a@b.co"), entry("c@d.co")])))
+            .unwrap();
+
+        let status = send_in(app(queries(&[]), Arc::clone(&commands), 100), request, tag).await;
+
+        assert_eq!(status, StatusCode::CREATED);
+        assert_eq!(commands.dispatched(), ["CreateUserBatch"]);
+    }
 }

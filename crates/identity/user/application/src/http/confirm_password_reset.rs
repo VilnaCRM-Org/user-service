@@ -8,7 +8,8 @@ use axum::extract::{FromRef, State};
 use axum::http::StatusCode;
 use serde::Deserialize;
 use shared_application::http::{ApiJson, Problem};
-use shared_domain::CommandBus;
+use shared_application::i18n::RequestLocale;
+use shared_domain::{CommandBus, Locale};
 use utoipa::ToSchema;
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
@@ -46,6 +47,8 @@ pub struct ConfirmPasswordResetBody {
 
 /// Confirms a password reset over the command bus.
 ///
+/// The notice to the owner is in the language `locale`.
+///
 /// # Errors
 ///
 /// The 422 problem with every violation of the input, the 404 problem of an unknown token or a
@@ -55,10 +58,12 @@ pub async fn confirm(
     commands: &Arc<dyn CommandBus>,
     token: &str,
     new_password: &str,
+    locale: Locale,
 ) -> Result<(), Problem> {
     check(token, new_password).map_err(Problem::validation_failed)?;
     commands
         .dispatch(ConfirmPasswordReset {
+            locale,
             token: token.to_owned(),
             new_password: new_password.to_owned(),
         })
@@ -97,10 +102,11 @@ pub async fn confirm(
     ),
 )]
 pub async fn confirm_password_reset(
+    RequestLocale(locale): RequestLocale,
     State(commands): State<Arc<dyn CommandBus>>,
     ApiJson(body): ApiJson<ConfirmPasswordResetBody>,
 ) -> Result<StatusCode, Problem> {
-    confirm(&commands, &body.token, &body.new_password).await?;
+    confirm(&commands, &body.token, &body.new_password, locale).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 

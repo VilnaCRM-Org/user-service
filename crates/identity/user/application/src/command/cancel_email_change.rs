@@ -4,7 +4,7 @@
 //! The call is public: whoever holds the cancellation token that was mailed to the old address may
 //! withdraw the change. The confirmation token cannot cancel.
 
-use shared_domain::{Command, CommandHandler};
+use shared_domain::{Command, CommandHandler, Locale};
 use user_domain::email_change::RequestKind;
 
 use super::email_change::EmailChangeTokenError;
@@ -49,7 +49,7 @@ impl CancelEmailChangeHandler {
 impl CommandHandler<CancelEmailChange> for CancelEmailChangeHandler {
     async fn handle(&self, command: CancelEmailChange) -> Result<(), EmailChangeTokenError> {
         self.settler
-            .settle(RequestKind::Cancel, &command.token)
+            .settle(RequestKind::Cancel, &command.token, Locale::default())
             .await
     }
 }

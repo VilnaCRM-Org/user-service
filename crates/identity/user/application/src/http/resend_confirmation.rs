@@ -8,7 +8,8 @@ use axum::extract::{FromRef, State};
 use axum::http::StatusCode;
 use serde_json::Value;
 use shared_application::http::{ApiPath, Problem};
-use shared_domain::{Arg, BusError, CommandBus};
+use shared_application::i18n::RequestLocale;
+use shared_domain::{Arg, BusError, CommandBus, Locale};
 use time::OffsetDateTime;
 use user_domain::access_token::Principal;
 use user_domain::confirmation::ResendTooSoon;
@@ -110,7 +111,7 @@ pub fn of_resend(error: BusError<ResendConfirmationError>) -> Problem {
     }
 }
 
-/// Sends a new confirmation mail to the user `id` over the bus.
+/// Sends a new confirmation mail to the user `id` over the bus, in the language `locale`.
 ///
 /// # Errors
 ///
@@ -119,11 +120,13 @@ pub async fn resend(
     commands: &Arc<dyn CommandBus>,
     caller: Option<Principal>,
     id: &str,
+    locale: Locale,
 ) -> Result<(), Problem> {
     commands
         .dispatch(ResendConfirmation {
             id: id.to_owned(),
             caller,
+            locale,
         })
         .await
         .map_err(of_resend)
@@ -159,11 +162,12 @@ pub async fn resend(
 pub async fn resend_confirmation_http(
     State(commands): State<Arc<dyn CommandBus>>,
     Caller(principal): Caller,
+    RequestLocale(locale): RequestLocale,
     ApiPath(id): ApiPath<String>,
     body: Bytes,
 ) -> Result<StatusCode, Problem> {
     check_body(&body)?;
-    resend(&commands, Some(principal), &id).await?;
+    resend(&commands, Some(principal), &id, locale).await?;
     Ok(StatusCode::OK)
 }
 

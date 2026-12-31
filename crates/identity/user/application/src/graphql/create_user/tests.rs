@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use async_graphql::{EmptySubscription, Request, Schema, Variables};
 use serde_json::json;
-use shared_domain::{CommandBus, QueryBus, UuidGenerator};
+use shared_domain::{CommandBus, Locale, QueryBus, UuidGenerator};
 use test_support::id::SequenceUuidGenerator;
 
 use crate::command::create_user::CreateUserError;
@@ -185,4 +185,21 @@ fn a_used_up_day_has_its_own_code_and_an_unknown_version_is_a_validation_error()
         violations.into_json().unwrap()[0]["code"],
         "PRIVACY_VERSION_UNKNOWN"
     );
+}
+
+#[test]
+fn the_account_is_registered_in_the_language_of_the_request() {
+    for locale in Locale::ALL {
+        let buses = Buses::new(false);
+        let request = Request::new(MUTATION)
+            .variables(Variables::from_json(
+                json!({ "input": input("gql@mail.com", "name surname", "passWORD1") }),
+            ))
+            .data(locale);
+
+        let response = futures_block(schema(&buses).execute(request));
+
+        assert!(response.errors.is_empty(), "{:?}", response.errors);
+        assert_eq!(buses.dispatched.lock().unwrap()[0].locale, locale);
+    }
 }

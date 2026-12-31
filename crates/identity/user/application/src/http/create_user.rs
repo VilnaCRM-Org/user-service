@@ -9,7 +9,8 @@ use axum::http::{HeaderMap, StatusCode};
 use axum::response::Response;
 use serde::Deserialize;
 use shared_application::http::{ApiJson, Problem, ValidationProblem};
-use shared_domain::{CommandBus, QueryBus, UuidGenerator};
+use shared_application::i18n::RequestLocale;
+use shared_domain::{CommandBus, Locale, QueryBus, UuidGenerator};
 use utoipa::ToSchema;
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
@@ -63,7 +64,8 @@ pub struct UserRegisterDto {
     pub accepted_privacy_version: Option<String>,
 }
 
-/// Registers a user over the buses and returns the account as the client reads it.
+/// Registers a user over the buses and returns the account as the client reads it; the confirmation
+/// mail is in the language `locale`.
 ///
 /// # Errors
 ///
@@ -76,6 +78,7 @@ pub async fn register(
     commands: &Arc<dyn CommandBus>,
     ids: &Arc<dyn UuidGenerator>,
     raw: &RawRegistration,
+    locale: Locale,
 ) -> Result<UserView, Problem> {
     let taken = queries
         .ask(EmailTaken {
@@ -85,7 +88,8 @@ pub async fn register(
         .map_err(of_read)?;
     let valid = check(raw, taken).map_err(Problem::validation_failed)?;
     let command = CreateUser::new(ids.generate(), &valid.email, valid.initials, valid.password)
-        .with_accepted_privacy_version(raw.accepted_privacy_version.clone());
+        .with_accepted_privacy_version(raw.accepted_privacy_version.clone())
+        .with_locale(locale);
     let view = command.view();
     commands.dispatch(command).await.map_err(of_create)?;
     Ok(view)
@@ -123,7 +127,7 @@ pub async fn create_user(
     State(queries): State<Arc<dyn QueryBus>>,
     State(commands): State<Arc<dyn CommandBus>>,
     State(ids): State<Arc<dyn UuidGenerator>>,
-    headers: HeaderMap,
+    (locale, headers): (RequestLocale, HeaderMap),
     ApiJson(body): ApiJson<UserRegisterDto>,
 ) -> Result<Response, Problem> {
     let format = Format::negotiate(&headers)?;
@@ -133,7 +137,7 @@ pub async fn create_user(
         password: body.password,
         accepted_privacy_version: body.accepted_privacy_version,
     };
-    let view = register(&queries, &commands, &ids, &raw).await?;
+    let view = register(&queries, &commands, &ids, &raw, locale.0).await?;
     let mut response = format.item(&view);
     *response.status_mut() = StatusCode::CREATED;
     Ok(response)

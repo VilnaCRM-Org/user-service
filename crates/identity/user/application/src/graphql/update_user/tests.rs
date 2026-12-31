@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use async_graphql::{EmptySubscription, Request, Schema, Variables};
 use serde_json::json;
-use shared_domain::{CommandBus, QueryBus};
+use shared_domain::{CommandBus, Locale, QueryBus};
 use user_domain::access_token::Principal;
 
 use crate::command::update_user::UpdateUserError;
@@ -24,6 +24,15 @@ async fn run(
     input: serde_json::Value,
     caller: Option<Principal>,
 ) -> async_graphql::Response {
+    run_in(buses, input, caller, Locale::En).await
+}
+
+async fn run_in(
+    buses: &Arc<Buses>,
+    input: serde_json::Value,
+    caller: Option<Principal>,
+    locale: Locale,
+) -> async_graphql::Response {
     let queries: Arc<dyn QueryBus> = Arc::<Buses>::clone(buses);
     let commands: Arc<dyn CommandBus> = Arc::<Buses>::clone(buses);
     let schema = Schema::build(
@@ -43,7 +52,7 @@ async fn run(
         ip_address: "203.0.113.7".to_owned(),
         user_agent: String::new(),
     });
-    schema.execute(request).await
+    schema.execute(request.data(locale)).await
 }
 
 fn iri() -> String {
@@ -212,4 +221,17 @@ async fn the_command_carries_the_client_and_a_locked_account_is_reported_as_423(
         Some(&async_graphql::Value::from(423))
     );
     assert_eq!(buses.dispatched()[0].client_address, "203.0.113.7");
+}
+
+#[tokio::test]
+async fn the_update_is_in_the_language_of_the_request() {
+    for locale in Locale::ALL {
+        let buses = Arc::new(Buses::new());
+        let input = json!({"id": iri(), "initials": "New Name"});
+
+        let response = run_in(&buses, input, Some(signed_in(OWNER)), locale).await;
+
+        assert!(response.errors.is_empty(), "{:?}", response.errors);
+        assert_eq!(buses.dispatched()[0].locale, locale);
+    }
 }

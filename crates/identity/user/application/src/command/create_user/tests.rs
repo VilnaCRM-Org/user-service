@@ -2,7 +2,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, SystemTime};
 
 use async_trait::async_trait;
-use shared_domain::{Command as _, CommandHandler as _, Counter, Label, Metrics, Uuid};
+use shared_domain::{Command as _, CommandHandler as _, Counter, Label, Locale, Metrics, Uuid};
 use test_support::clock::FakeClock;
 use test_support::id::SequenceUuidGenerator;
 use test_support::users::{InMemoryUsers, record};
@@ -28,6 +28,7 @@ struct Kept {
     times_sent: u32,
     outbox: Vec<(String, String, String, String)>,
     mails: Vec<(String, String, String)>,
+    languages: Vec<Locale>,
     registrations: usize,
     consent: Option<PrivacyConsent>,
 }
@@ -104,6 +105,7 @@ impl RegistrationStore for Store {
                 )
             })
             .collect();
+        kept.languages = registration.mails.iter().map(|mail| mail.locale).collect();
         drop(kept);
         Ok(())
     }
@@ -276,7 +278,7 @@ async fn a_registration_stores_the_account_the_token_the_event_and_the_mail_toge
         kept.mails,
         vec![(
             "a@b.co".to_owned(),
-            format!("https://app.example.com/confirm-email?token={secret}"),
+            format!("https://app.example.com/confirm-email?token={secret}&lang=en"),
             "digest-of-64".to_owned()
         )]
     );
@@ -294,6 +296,31 @@ async fn a_registration_stores_the_account_the_token_the_event_and_the_mail_toge
         *fixture.metrics.0.lock().unwrap(),
         vec![Counter::UsersRegistered]
     );
+}
+
+#[tokio::test]
+async fn the_mail_and_its_link_are_in_the_language_of_the_command_and_in_english_without_one() {
+    for (command, locale, parameter) in [
+        (command("a@b.co"), Locale::En, "&lang=en"),
+        (
+            command("a@b.co").with_locale(Locale::En),
+            Locale::En,
+            "&lang=en",
+        ),
+        (
+            command("a@b.co").with_locale(Locale::Uk),
+            Locale::Uk,
+            "&lang=uk",
+        ),
+    ] {
+        let fixture = working();
+
+        fixture.handler.handle(command).await.unwrap();
+
+        let kept = fixture.store.kept();
+        assert_eq!(kept.languages, [locale]);
+        assert!(kept.mails[0].1.ends_with(parameter));
+    }
 }
 
 #[tokio::test]

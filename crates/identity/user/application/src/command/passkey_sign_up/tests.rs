@@ -1,6 +1,6 @@
 use std::time::Duration;
 
-use shared_domain::{AuditKind, AuditSubject, Counter, Uuid};
+use shared_domain::{AuditKind, AuditSubject, Counter, Locale, Uuid};
 use test_support::users::record;
 use user_domain::confirmation::{MailLimitScope, SignupMailLimitReached};
 use user_domain::credential::HashingFailed;
@@ -12,7 +12,10 @@ use super::doubles::{
     CHALLENGE_ID, CREDENTIAL_ID, FakeVerifier, MemoryChallenges, Parts, Rig, StartedWith, USER_ID,
     complete, context, start,
 };
-use super::{PasskeySignUpError, PasskeySignUpFailure, StartPasskeySignUp, display_name};
+use super::{
+    CompletePasskeySignUp, PasskeySignUpError, PasskeySignUpFailure, StartPasskeySignUp,
+    display_name,
+};
 use crate::command::sign_in::doubles::{FixedIssuer, PlainHasher};
 use test_support::users::InMemoryUsers;
 
@@ -161,6 +164,25 @@ async fn the_first_step_fails_when_a_dependency_does() {
 // ---- the second step
 
 #[tokio::test]
+async fn the_confirmation_mail_and_its_link_are_in_the_language_of_the_second_step() {
+    for (locale, parameter) in [(Locale::En, "&lang=en"), (Locale::Uk, "&lang=uk")] {
+        let rig = ready();
+
+        rig.handler
+            .complete(&CompletePasskeySignUp {
+                locale,
+                ..complete(false, "")
+            })
+            .await
+            .unwrap();
+
+        let kept = rig.store.kept();
+        assert_eq!(kept.languages, [locale]);
+        assert!(kept.mails[0].1.ends_with(parameter));
+    }
+}
+
+#[tokio::test]
 async fn the_second_step_stores_the_account_the_credential_and_the_session_together() {
     let rig = ready();
 
@@ -180,7 +202,7 @@ async fn the_second_step_stores_the_account_the_credential_and_the_session_toget
         kept.mails,
         vec![(
             "ann@example.com".to_owned(),
-            "https://app.example.com/confirm-email?token=token-32".to_owned(),
+            "https://app.example.com/confirm-email?token=token-32&lang=en".to_owned(),
             "digest:token-32".to_owned(),
         )]
     );

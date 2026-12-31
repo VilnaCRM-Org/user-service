@@ -3,6 +3,7 @@ use std::sync::Arc;
 use async_graphql::{EmptySubscription, Request, Response, Schema, Value, Variables};
 use serde_json::{Value as Json, json};
 use shared_application::http::ClientDetails;
+use shared_domain::Locale;
 use test_support::users::{InMemoryUsers, record};
 
 use super::{
@@ -28,6 +29,10 @@ fn schema(rig: &Rig) -> Schema<UsersQuery, PasskeySignUpMutation, EmptySubscript
 }
 
 async fn run(rig: &Rig, mutation: &str, input: &Json) -> Response {
+    run_in(rig, mutation, input, Locale::En).await
+}
+
+async fn run_in(rig: &Rig, mutation: &str, input: &Json, locale: Locale) -> Response {
     let query = format!(
         "mutation($input: {mutation}Input!) {{ {mutation}(input: $input) {{ {FIELDS} }} }}"
     );
@@ -39,7 +44,8 @@ async fn run(rig: &Rig, mutation: &str, input: &Json) -> Response {
         .execute(
             Request::new(query)
                 .variables(Variables::from_json(json!({ "input": input })))
-                .data(client),
+                .data(client)
+                .data(locale),
         )
         .await
 }
@@ -280,4 +286,22 @@ fn the_data_of_a_step_has_a_debug_form_without_its_secrets() {
     assert!(shown.contains("passkeySignUpOptionsUserPayloadData"));
     assert!(shown.contains("passkeySignUpCompleteUserPayloadData"));
     assert!(!shown.contains("refresh"));
+}
+
+#[tokio::test]
+async fn the_second_step_registers_the_account_in_the_language_of_the_request() {
+    for locale in Locale::ALL {
+        let rig = Parts::default().rig().with_challenge(context());
+
+        let response = run_in(
+            &rig,
+            "passkeySignUpCompleteUser",
+            &complete_input(&json!({})),
+            locale,
+        )
+        .await;
+
+        assert!(response.errors.is_empty(), "{:?}", response.errors);
+        assert_eq!(rig.store.kept().languages, [locale]);
+    }
 }

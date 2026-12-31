@@ -2,13 +2,14 @@ use std::sync::Arc;
 
 use async_graphql::{EmptySubscription, Request, Response, Schema};
 use serde_json::{Value, json};
-use shared_domain::CommandBus;
+use shared_domain::{CommandBus, Locale};
 use test_support::bus::FakeCommandBus;
 use user_domain::password_reset::{ConfirmationError, TokenRefusal};
 
 use super::{ConfirmPasswordResetMutation, ConfirmPasswordResetUserInput};
 use crate::command::confirm_password_reset::{ConfirmPasswordReset, ConfirmPasswordResetError};
 use crate::graphql::UsersQuery;
+use crate::testing::language_bus;
 
 type Outcome = fn() -> Result<(), ConfirmPasswordResetError>;
 
@@ -19,6 +20,10 @@ fn answering(outcome: Outcome) -> Arc<FakeCommandBus> {
 }
 
 async fn run(bus: Arc<FakeCommandBus>, query: &str) -> Response {
+    execute(bus, Request::new(query)).await
+}
+
+async fn execute(bus: Arc<FakeCommandBus>, request: Request) -> Response {
     let commands: Arc<dyn CommandBus> = bus;
     Schema::build(
         UsersQuery::default(),
@@ -27,7 +32,7 @@ async fn run(bus: Arc<FakeCommandBus>, query: &str) -> Response {
     )
     .data(commands)
     .finish()
-    .execute(Request::new(query))
+    .execute(request)
     .await
 }
 
@@ -139,4 +144,17 @@ fn the_debug_form_of_the_input_hides_the_token_and_the_password() {
 
     assert!(text.contains("\"m\""));
     assert!(!text.contains("secret"));
+}
+
+#[tokio::test]
+async fn the_notice_is_asked_for_in_the_language_of_the_request() {
+    for locale in Locale::ALL {
+        let (bus, languages) = language_bus(|command: &ConfirmPasswordReset| command.locale);
+        let request = Request::new(mutation("reset-token", "passWORD1")).data(locale);
+
+        let response = execute(bus, request).await;
+
+        assert!(response.errors.is_empty(), "{:?}", response.errors);
+        assert_eq!(languages.taken(), [locale]);
+    }
 }

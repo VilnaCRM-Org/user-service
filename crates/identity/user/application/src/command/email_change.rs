@@ -3,9 +3,9 @@
 //! An update that names another address issues two tokens (`EmailChangeRequestedEventSubscriber`):
 //! the confirmation token goes to the new address and the cancellation token to the old one, each
 //! in a mail of the `confirm` template; the confirmation tells the old address that the account
-//! moved (`EmailChangedEventSubscriber`). The mails are in English: the PHP mails were built by a
-//! worker that has no request, so they always used the default locale. The tokens travel in the
-//! sealed payload of the intent as the `tokenValue` of the text and inside the link; the token
+//! moved (`EmailChangedEventSubscriber`). Each mail is in the language of the request that causes it:
+//! the first two in that of the update, the last in that of the confirmation. The tokens travel in
+//! the sealed payload of the intent as the `tokenValue` of the text and inside the link; the token
 //! reference holds the digest only.
 
 #[cfg(test)]
@@ -19,6 +19,8 @@ use shared_domain::port::mail::{DeliveryKey, MailIntent, MailTemplate, TokenKind
 use shared_domain::{Locale, Uuid};
 use user_domain::email_change::{EmailChangeError, EventsFailed};
 use user_domain::user::{EmailChangeRequested, EmailChanged, UserRepositoryError};
+
+use super::mail_link::MailLink;
 
 /// The delivery key of the mail to the new address.
 pub const CONFIRM_SUBSCRIBER: &str = "email_change_requested";
@@ -54,15 +56,6 @@ pub struct Addresses<'a> {
     pub new: &'a str,
 }
 
-/// The page of the frontend that sends the token of the mail back: `path` on `frontend_base_url`.
-#[must_use]
-pub fn token_url(frontend_base_url: &str, path: &str, token: &str) -> String {
-    format!(
-        "{}{path}?token={token}",
-        frontend_base_url.trim_end_matches('/')
-    )
-}
-
 fn key(event_id: Uuid, event_type: &str, subscriber: &str, role: &str) -> DeliveryKey {
     DeliveryKey {
         event_id,
@@ -80,31 +73,38 @@ fn variables<const N: usize>(pairs: [(&str, String); N]) -> BTreeMap<String, Str
 }
 
 /// The two mails of a requested change: the confirmation to the new address and the notice with
-/// the cancellation link to the old one.
+/// the cancellation link to the old one, both in the language `locale`.
 #[must_use]
 pub fn request_intents(
     event_id: Uuid,
     frontend_base_url: &str,
     addresses: Addresses<'_>,
     tokens: &Tokens<'_>,
+    locale: Locale,
 ) -> Vec<MailIntent> {
+    let link = |path, token| MailLink::new(frontend_base_url, path, token, locale);
     vec![
-        confirmation_intent(event_id, frontend_base_url, addresses, tokens),
-        notice_intent(event_id, frontend_base_url, addresses, tokens),
+        confirmation_intent(
+            event_id,
+            link("/email-change/confirm", tokens.confirmation),
+            addresses,
+            tokens,
+        ),
+        notice_intent(
+            event_id,
+            link("/email-change/cancel", tokens.cancellation),
+            addresses,
+            tokens,
+        ),
     ]
 }
 
 fn confirmation_intent(
     event_id: Uuid,
-    frontend_base_url: &str,
+    link: MailLink,
     addresses: Addresses<'_>,
     tokens: &Tokens<'_>,
 ) -> MailIntent {
-    let confirm_url = token_url(
-        frontend_base_url,
-        "/email-change/confirm",
-        tokens.confirmation,
-    );
     MailIntent {
         key: key(
             event_id,
@@ -113,13 +113,13 @@ fn confirmation_intent(
             NEW_ADDRESS_ROLE,
         ),
         recipient: addresses.new.to_owned(),
-        locale: Locale::En,
+        locale: link.locale,
         template: MailTemplate::Notice,
         subject_key: "email_change.confirm.subject".to_owned(),
         text_key: "email_change.confirm.text".to_owned(),
         variables: variables([
             ("oldEmail", addresses.old.to_owned()),
-            ("confirmUrl", confirm_url),
+            ("confirmUrl", link.url),
             ("tokenValue", tokens.confirmation.to_owned()),
         ]),
         token: Some(TokenReference {
@@ -131,15 +131,10 @@ fn confirmation_intent(
 
 fn notice_intent(
     event_id: Uuid,
-    frontend_base_url: &str,
+    link: MailLink,
     addresses: Addresses<'_>,
     tokens: &Tokens<'_>,
 ) -> MailIntent {
-    let cancel_url = token_url(
-        frontend_base_url,
-        "/email-change/cancel",
-        tokens.cancellation,
-    );
     MailIntent {
         key: key(
             event_id,
@@ -148,13 +143,13 @@ fn notice_intent(
             OLD_ADDRESS_ROLE,
         ),
         recipient: addresses.old.to_owned(),
-        locale: Locale::En,
+        locale: link.locale,
         template: MailTemplate::Notice,
         subject_key: "email_change.requested.subject".to_owned(),
         text_key: "email_change.requested.text".to_owned(),
         variables: variables([
             ("newEmail", addresses.new.to_owned()),
-            ("cancelUrl", cancel_url),
+            ("cancelUrl", link.url),
             ("tokenValue", tokens.cancellation.to_owned()),
         ]),
         token: Some(TokenReference {
@@ -164,9 +159,9 @@ fn notice_intent(
     }
 }
 
-/// The notice to the old address that the account moved to the new one.
+/// The notice to the old address that the account moved to the new one, in the language `locale`.
 #[must_use]
-pub fn completed_intent(event_id: Uuid, addresses: Addresses<'_>) -> MailIntent {
+pub fn completed_intent(event_id: Uuid, addresses: Addresses<'_>, locale: Locale) -> MailIntent {
     MailIntent {
         key: key(
             event_id,
@@ -175,7 +170,7 @@ pub fn completed_intent(event_id: Uuid, addresses: Addresses<'_>) -> MailIntent 
             OLD_ADDRESS_ROLE,
         ),
         recipient: addresses.old.to_owned(),
-        locale: Locale::En,
+        locale,
         template: MailTemplate::Notice,
         subject_key: "email_change.completed.subject".to_owned(),
         text_key: "email_change.completed.text".to_owned(),

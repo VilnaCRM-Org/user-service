@@ -12,7 +12,8 @@ use axum::response::{IntoResponse as _, Response};
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
 use shared_application::http::{ApiJson, ClientDetails, Problem};
-use shared_domain::Clock;
+use shared_application::i18n::RequestLocale;
+use shared_domain::{Clock, Locale};
 use user_domain::session::ClientContext;
 use utoipa::ToSchema;
 use utoipa_axum::router::OpenApiRouter;
@@ -171,9 +172,9 @@ impl StartPasskeySignUp {
 }
 
 impl CompletePasskeySignUp {
-    /// The request of a body that passed its rules, from `client`.
+    /// The request of a body that passed its rules, from `client` in the language `locale`.
     #[must_use]
-    pub fn of_body(body: PasskeySignUpCompleteBody, client: ClientDetails) -> Self {
+    pub fn of_body(body: PasskeySignUpCompleteBody, client: ClientDetails, locale: Locale) -> Self {
         Self {
             challenge_id: body.challenge_id,
             credential: body.credential,
@@ -183,6 +184,7 @@ impl CompletePasskeySignUp {
                 ip_address: client.ip_address,
                 user_agent: client.user_agent,
             },
+            locale,
         }
     }
 }
@@ -278,12 +280,13 @@ pub async fn passkey_signup_options_http(
 pub async fn passkey_signup_complete_http(
     State(state): State<PasskeySignUpState>,
     client: ClientDetails,
+    RequestLocale(locale): RequestLocale,
     ApiJson(body): ApiJson<PasskeySignUpCompleteBody>,
 ) -> Result<Response, PasskeySignUpRejection> {
     check_complete(&body.challenge_id, &body.credential, &body.label).map_err(|violations| {
         PasskeySignUpRejection::from(Problem::validation_failed(violations))
     })?;
-    let request = CompletePasskeySignUp::of_body(body, client);
+    let request = CompletePasskeySignUp::of_body(body, client, locale);
     let tokens = state
         .handler
         .complete(&request)

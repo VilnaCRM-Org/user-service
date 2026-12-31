@@ -11,7 +11,8 @@ use axum::response::{IntoResponse as _, Response};
 use serde::Deserialize;
 use serde_json::Value;
 use shared_application::http::{ApiJson, Problem, ValidationProblem};
-use shared_domain::{CommandBus, QueryBus, UuidGenerator};
+use shared_application::i18n::RequestLocale;
+use shared_domain::{CommandBus, Locale, QueryBus, UuidGenerator};
 use user_domain::access_token::{ROLE_SERVICE, SCOPE_USERS_CREATE};
 use utoipa::ToSchema;
 use utoipa_axum::router::OpenApiRouter;
@@ -83,7 +84,8 @@ pub struct UserRegisterBatchEntryDto {
     pub password: String,
 }
 
-/// Validates the batch as the PHP validators did and registers it over the buses.
+/// Validates the batch as the PHP validators did and registers it over the buses; the confirmation
+/// mails are in the language `locale`.
 ///
 /// # Errors
 ///
@@ -91,7 +93,11 @@ pub struct UserRegisterBatchEntryDto {
 /// of every entry together; the 400 problem of an entry whose initials or password are not text;
 /// the 409 problem of an address that another registration took in between; the 500 problem when
 /// the registration cannot be stored.
-pub async fn register(state: &BatchState, users: &[Value]) -> Result<Vec<UserOutput>, Problem> {
+pub async fn register(
+    state: &BatchState,
+    users: &[Value],
+    locale: Locale,
+) -> Result<Vec<UserOutput>, Problem> {
     let BatchState {
         queries,
         commands,
@@ -118,6 +124,7 @@ pub async fn register(state: &BatchState, users: &[Value]) -> Result<Vec<UserOut
             .into_iter()
             .map(|entry| {
                 CreateUser::new(ids.generate(), &entry.email, entry.initials, entry.password)
+                    .with_locale(locale)
             })
             .collect(),
         outcome: outcome.clone(),
@@ -163,6 +170,7 @@ pub async fn register(state: &BatchState, users: &[Value]) -> Result<Vec<UserOut
 )]
 pub async fn create_batch_http(
     State(state): State<BatchState>,
+    RequestLocale(locale): RequestLocale,
     Caller(principal): Caller,
     ApiJson(body): ApiJson<UserRegisterBatchDto>,
 ) -> Result<Response, Problem> {
@@ -172,7 +180,7 @@ pub async fn create_batch_http(
     if !principal.has_scope(SCOPE_USERS_CREATE) {
         return Ok(insufficient_scope_users_create());
     }
-    let users = register(&state, &body.users).await?;
+    let users = register(&state, &body.users, locale).await?;
     let mut response = Json(users).into_response();
     *response.status_mut() = StatusCode::CREATED;
     Ok(response)

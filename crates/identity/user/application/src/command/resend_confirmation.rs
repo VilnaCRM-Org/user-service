@@ -5,14 +5,15 @@
 //! old mail stops working, and carries the count of sends and the wait of the old one: the resend
 //! is refused until the wait of the last send has passed, and the wait grows along
 //! `RESEND_BACKOFF_MINUTES`. The mail is written as an intent in the transaction that stores the
-//! token; the relay sends it only while its token is still the current one.
+//! token; the relay sends it only while its token is still the current one. It is in the language of
+//! the request that asks for it, which need not be the one of the sign-up.
 
 pub mod error;
 
 use std::sync::Arc;
 
 use shared_domain::port::mail::MailIntent;
-use shared_domain::{Clock, Command, CommandHandler, UuidGenerator};
+use shared_domain::{Clock, Command, CommandHandler, Locale, UuidGenerator};
 use user_domain::access_token::Principal;
 use user_domain::confirmation::{ConfirmationStore, ConfirmationToken, Replacement, TOKEN_BYTES};
 use user_domain::credential::{TokenGenerator, TokenHash};
@@ -20,7 +21,8 @@ use user_domain::user::{User, UserRepository, UserRepositoryError};
 
 pub use error::ResendConfirmationError;
 
-use super::create_user::mail::{confirmation_intent, confirmation_url};
+use super::create_user::mail::{confirmation_intent, confirmation_link};
+use super::mail_link::MailLink;
 use crate::query::get_user::access::owns;
 
 /// The event type of the mail of a resend, the PHP `ConfirmationEmailSentEvent`.
@@ -36,6 +38,8 @@ pub struct ResendConfirmation {
     pub id: String,
     /// Who asks; `None` is anonymous.
     pub caller: Option<Principal>,
+    /// The language of the request, which the mail and its link are in.
+    pub locale: Locale,
 }
 
 impl Command for ResendConfirmation {
@@ -88,7 +92,7 @@ impl ResendConfirmationHandler {
             return Err(ResendConfirmationError::Forbidden);
         }
         for _attempt in 0..ATTEMPTS {
-            if self.replace_token(&user).await? {
+            if self.replace_token(&user, command.locale).await? {
                 return Ok(());
             }
         }
@@ -97,7 +101,11 @@ impl ResendConfirmationHandler {
 
     /// Decides the resend against the token the user has now and stores it; `false` when another
     /// resend replaced the token meanwhile.
-    async fn replace_token(&self, user: &User) -> Result<bool, ResendConfirmationError> {
+    async fn replace_token(
+        &self,
+        user: &User,
+        locale: Locale,
+    ) -> Result<bool, ResendConfirmationError> {
         let previous = self.ports.confirmations.find_by_user(user.id()).await?;
         let secret = self.ports.tokens.generate(TOKEN_BYTES);
         let digest = self.ports.token_hash.digest(&secret);
@@ -109,7 +117,8 @@ impl ResendConfirmationHandler {
             self.ports.clock.now(),
         )
         .map_err(ResendConfirmationError::TooSoon)?;
-        let mail = self.mail(user.email(), &secret, digest);
+        let link = confirmation_link(&self.frontend_base_url, &secret, locale);
+        let mail = self.mail(user.email(), link, digest);
         let replacement = Replacement {
             previous,
             next,
@@ -118,9 +127,8 @@ impl ResendConfirmationHandler {
         Ok(self.ports.confirmations.replace(&replacement).await?)
     }
 
-    fn mail(&self, recipient: &str, secret: &str, digest: String) -> MailIntent {
-        let url = confirmation_url(&self.frontend_base_url, secret);
-        let mut intent = confirmation_intent(self.ports.ids.generate(), recipient, url, digest);
+    fn mail(&self, recipient: &str, link: MailLink, digest: String) -> MailIntent {
+        let mut intent = confirmation_intent(self.ports.ids.generate(), recipient, link, digest);
         EVENT_TYPE.clone_into(&mut intent.key.event_type);
         intent
     }

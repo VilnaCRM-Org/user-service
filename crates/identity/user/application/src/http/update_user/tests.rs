@@ -11,6 +11,7 @@ use super::doubles::{Buses, OWNER, UpdateState};
 use super::router;
 use crate::command::update_user::UpdateUserError;
 use crate::error::UserReadError;
+use crate::testing::{LANGUAGES, send_in};
 
 fn principal() -> Principal {
     Principal::new(
@@ -427,4 +428,22 @@ async fn the_command_carries_the_address_of_the_client() {
     .await;
 
     assert_eq!(buses.dispatched()[0].client_address, "");
+}
+
+#[tokio::test]
+async fn the_update_is_in_the_language_of_the_request() {
+    for (tag, locale) in LANGUAGES {
+        let buses = Arc::new(Buses::new());
+        let (router, _document) = router::<UpdateState>().split_for_parts();
+        let request = Request::patch(format!("/users/{OWNER}"))
+            .header(header::CONTENT_TYPE, "application/merge-patch+json")
+            .extension(principal())
+            .body(Body::from(json!({"initials": "New Name"}).to_string()))
+            .unwrap();
+
+        let status = send_in(router.with_state(UpdateState::over(&buses)), request, tag).await;
+
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(buses.dispatched()[0].locale, locale, "{tag}");
+    }
 }

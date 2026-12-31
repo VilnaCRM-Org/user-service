@@ -1,10 +1,10 @@
-use shared_domain::Uuid;
+use rstest::rstest;
 use shared_domain::port::mail::{MailTemplate, TokenKind};
+use shared_domain::{Locale, Uuid};
 use user_domain::email_change::{EmailChangeError, EventsFailed};
 
 use super::{
-    Addresses, EmailChangeTokenError, Tokens, completed_intent, request_intents, token_url,
-    unwritable,
+    Addresses, EmailChangeTokenError, Tokens, completed_intent, request_intents, unwritable,
 };
 
 const EVENT: &str = "8be90127-9840-4235-a6da-39b8debfb001";
@@ -23,21 +23,40 @@ fn event_id() -> Uuid {
     Uuid::parse(EVENT).unwrap()
 }
 
-#[test]
-fn the_link_is_the_page_of_the_frontend_with_the_token() {
-    assert_eq!(
-        token_url("https://app.example.com/", "/email-change/confirm", "abc"),
-        "https://app.example.com/email-change/confirm?token=abc"
+#[rstest]
+#[case::english(Locale::En, "lang=en")]
+#[case::ukrainian(Locale::Uk, "lang=uk")]
+fn every_mail_and_its_link_are_in_the_language_of_the_request(
+    #[case] locale: Locale,
+    #[case] parameter: &str,
+) {
+    let mails = request_intents(
+        event_id(),
+        "https://app.example.com",
+        ADDRESSES,
+        &TOKENS,
+        locale,
     );
+
+    assert_eq!(mails.len(), 2);
+    assert!(mails.iter().all(|mail| mail.locale == locale));
+    assert!(mails[0].variables["confirmUrl"].ends_with(parameter));
+    assert!(mails[1].variables["cancelUrl"].ends_with(parameter));
     assert_eq!(
-        token_url("https://app.example.com", "/email-change/cancel", "abc"),
-        "https://app.example.com/email-change/cancel?token=abc"
+        completed_intent(event_id(), ADDRESSES, locale).locale,
+        locale
     );
 }
 
 #[test]
 fn the_confirmation_mail_goes_to_the_new_address_with_the_confirmation_token() {
-    let mails = request_intents(event_id(), "https://app.example.com", ADDRESSES, &TOKENS);
+    let mails = request_intents(
+        event_id(),
+        "https://app.example.com",
+        ADDRESSES,
+        &TOKENS,
+        Locale::En,
+    );
     let mail = &mails[0];
 
     assert_eq!(mail.recipient, "new@example.com");
@@ -52,7 +71,7 @@ fn the_confirmation_mail_goes_to_the_new_address_with_the_confirmation_token() {
     assert_eq!(mail.variables["tokenValue"], "confirm-token");
     assert_eq!(
         mail.variables["confirmUrl"],
-        "https://app.example.com/email-change/confirm?token=confirm-token"
+        "https://app.example.com/email-change/confirm?token=confirm-token&lang=en"
     );
     let token = mail.token.as_ref().unwrap();
     assert_eq!(token.kind, TokenKind::EmailChangeConfirm);
@@ -61,7 +80,13 @@ fn the_confirmation_mail_goes_to_the_new_address_with_the_confirmation_token() {
 
 #[test]
 fn the_notice_goes_to_the_old_address_with_the_cancellation_token() {
-    let mails = request_intents(event_id(), "https://app.example.com", ADDRESSES, &TOKENS);
+    let mails = request_intents(
+        event_id(),
+        "https://app.example.com",
+        ADDRESSES,
+        &TOKENS,
+        Locale::En,
+    );
     let mail = &mails[1];
 
     assert_eq!(mails.len(), 2);
@@ -73,7 +98,7 @@ fn the_notice_goes_to_the_old_address_with_the_cancellation_token() {
     assert_eq!(mail.variables["tokenValue"], "cancel-token");
     assert_eq!(
         mail.variables["cancelUrl"],
-        "https://app.example.com/email-change/cancel?token=cancel-token"
+        "https://app.example.com/email-change/cancel?token=cancel-token&lang=en"
     );
     let token = mail.token.as_ref().unwrap();
     assert_eq!(token.kind, TokenKind::EmailChangeCancel);
@@ -82,14 +107,20 @@ fn the_notice_goes_to_the_old_address_with_the_cancellation_token() {
 
 #[test]
 fn the_two_mails_of_a_request_have_different_delivery_keys() {
-    let mails = request_intents(event_id(), "https://app.example.com", ADDRESSES, &TOKENS);
+    let mails = request_intents(
+        event_id(),
+        "https://app.example.com",
+        ADDRESSES,
+        &TOKENS,
+        Locale::En,
+    );
 
     assert_ne!(mails[0].key, mails[1].key);
 }
 
 #[test]
 fn the_completion_notice_goes_to_the_old_address_without_a_token() {
-    let mail = completed_intent(event_id(), ADDRESSES);
+    let mail = completed_intent(event_id(), ADDRESSES, Locale::En);
 
     assert_eq!(mail.recipient, "old@example.com");
     assert_eq!(mail.template, MailTemplate::Notice);

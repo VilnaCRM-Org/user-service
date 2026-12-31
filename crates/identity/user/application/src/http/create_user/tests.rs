@@ -10,6 +10,7 @@ use tower::ServiceExt as _;
 use super::router;
 use crate::command::create_user::CreateUserError;
 use crate::registration_testing::{Buses, RegistrationState};
+use crate::testing::{LANGUAGES, send_in};
 use user_domain::confirmation::{MailLimitScope, SignupMailLimitReached};
 use user_domain::user::UserRepositoryError;
 
@@ -276,4 +277,20 @@ fn the_route_is_documented_as_the_php_contract_names_it() {
             "201", "400", "406", "409", "413", "415", "422", "429", "500", "503"
         ]
     );
+}
+
+#[tokio::test]
+async fn the_account_is_registered_in_the_language_of_the_request() {
+    for (tag, locale) in LANGUAGES {
+        let buses = Buses::new(false);
+        let request = Request::post("/users")
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(valid()))
+            .unwrap();
+
+        let status = send_in(app(&buses), request, tag).await;
+
+        assert_eq!(status, StatusCode::CREATED);
+        assert_eq!(buses.dispatched.lock().unwrap()[0].locale, locale, "{tag}");
+    }
 }

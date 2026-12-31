@@ -30,6 +30,7 @@ use sha2::{Digest as _, Sha256};
 use shared_application::rate_limit::InMemoryBuckets;
 use shared_domain::Clock;
 use shared_domain::port::kv::KeyValueStore;
+use shared_domain::port::mail::RenderedMail;
 use shared_domain::port::rate_limit::TokenBucketStore;
 use shared_infrastructure::persistence::{MIGRATOR, connect_lazy};
 use sqlx::error::DatabaseError;
@@ -253,6 +254,8 @@ pub(crate) struct AppWorld {
     violation: usize,
     pub(crate) oauth: OAuthScenario,
     pub(crate) password_reset: PasswordResetScenario,
+    /// The mail that a step looked up last, until another step reads its link.
+    pub(crate) mail: Option<RenderedMail>,
     /// The authenticators of the passkey users of the scenario.
     pub(crate) passkey_registration: RegistrationScenario,
     /// The request the `Given` steps are building.

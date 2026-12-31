@@ -47,6 +47,7 @@
   "email_change.requested.text": "A change of your account email to {newEmail} was requested. Nothing changes until the new address is confirmed. If this was not you, cancel it now: {cancelUrl} . Token - {tokenValue}",
   "email_change.completed.subject": "Email address changed",
   "email_change.completed.text": "Your account email was changed to {newEmail}. This address no longer signs in to the account. If this was not you, contact our support team immediately.",
+  "notice.greeting": "Welcome1",
   "password_reset.title": "Password Reset Request",
   "password_reset.message": "You have requested a password reset. Click the button below to reset your password.",
   "password_reset.button": "Reset Password",

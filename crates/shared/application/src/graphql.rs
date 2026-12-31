@@ -9,6 +9,7 @@ pub mod error;
 pub mod finalize;
 pub mod introspection;
 pub mod iterable;
+mod locale;
 pub mod mutation_limit;
 
 pub use connection::{CursorConnection, Edge, PageInfo, Resource};
@@ -18,6 +19,7 @@ pub use error::problem_to_error;
 pub use finalize::{Finalize, MAX_COMPLEXITY, MAX_DEPTH};
 pub use introspection::ForbidIntrospection;
 pub use iterable::Iterable;
+pub use locale::request_locale;
 pub use mutation_limit::{
     DOCUMENT_TOO_LARGE, MutationLimit, REPEATED_MUTATION, TOO_MANY_MUTATIONS,
 };

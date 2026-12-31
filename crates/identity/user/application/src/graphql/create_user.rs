@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use async_graphql::{Context, Object, SimpleObject};
-use shared_application::graphql::problem_to_error;
+use shared_application::graphql::{problem_to_error, request_locale};
 use shared_domain::{CommandBus, QueryBus, UuidGenerator};
 
 use crate::graphql::get_user::User;
@@ -47,7 +47,7 @@ impl CreateUserMutation {
             password: input.password,
             accepted_privacy_version: input.accepted_privacy_version,
         };
-        let view = register(queries, commands, ids, &raw)
+        let view = register(queries, commands, ids, &raw, request_locale(ctx))
             .await
             .map_err(problem_to_error)?;
         Ok(Some(CreateUserPayload {

@@ -6,6 +6,8 @@ use shared_domain::port::mail::{DeliveryKey, MailIntent, MailTemplate, TokenKind
 use shared_domain::{Locale, Uuid};
 use user_domain::password_reset::PasswordResetEmailSent;
 
+use crate::command::mail_link::MailLink;
+
 /// The subscriber of the delivery key: the reset mail of `user.password_reset_email_sent`.
 pub const SUBSCRIBER: &str = "password_reset_email";
 
@@ -18,27 +20,24 @@ pub const SUBJECT_KEY: &str = "email.password_reset.subject";
 /// The catalogue key of the plain-text body.
 pub const TEXT_KEY: &str = "email.password_reset.text";
 
-/// The link of the mail: the frontend page that resets the password with `token`.
+/// The link of the mail: the frontend page that resets the password with `token`, in the language of
+/// the request.
 #[must_use]
-pub fn reset_url(frontend_base_url: &str, token: &str) -> String {
-    format!(
-        "{}/password-reset?token={token}",
-        frontend_base_url.trim_end_matches('/')
-    )
+pub fn reset_link(frontend_base_url: &str, token: &str, locale: Locale) -> MailLink {
+    MailLink::new(frontend_base_url, "/password-reset", token, locale)
 }
 
 /// The intent of the reset mail to `recipient`.
 ///
-/// The mail is in English: the PHP mail was built by a worker that has no request, so it always
-/// used the default locale. The token travels in the sealed payload as the `tokenValue` of the
-/// text, the `token` of the template and inside the link; the token reference holds the digest
-/// only.
+/// The mail is in the language of its `link`. The token travels in the sealed payload as the
+/// `tokenValue` of the text, the `token` of the template and inside the link; the token reference
+/// holds the digest only.
 #[must_use]
 pub fn reset_intent(
     event_id: Uuid,
     recipient: &str,
     token: &str,
-    url: String,
+    link: MailLink,
     token_hash: String,
 ) -> MailIntent {
     MailIntent {
@@ -49,14 +48,14 @@ pub fn reset_intent(
             role: ROLE.to_owned(),
         },
         recipient: recipient.to_owned(),
-        locale: Locale::En,
+        locale: link.locale,
         template: MailTemplate::PasswordReset,
         subject_key: SUBJECT_KEY.to_owned(),
         text_key: TEXT_KEY.to_owned(),
         variables: BTreeMap::from([
             ("tokenValue".to_owned(), token.to_owned()),
             ("token".to_owned(), token.to_owned()),
-            ("resetUrl".to_owned(), url),
+            ("resetUrl".to_owned(), link.url),
         ]),
         token: Some(TokenReference {
             kind: TokenKind::PasswordReset,

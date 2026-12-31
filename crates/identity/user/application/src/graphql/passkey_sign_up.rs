@@ -6,7 +6,7 @@ pub mod payload;
 use std::sync::Arc;
 
 use async_graphql::{Context, Object, Value};
-use shared_application::graphql::{Iterable, problem_to_error};
+use shared_application::graphql::{Iterable, problem_to_error, request_locale};
 use shared_application::http::{ClientDetails, Problem};
 use user_domain::session::ClientContext;
 
@@ -131,6 +131,7 @@ impl PasskeySignUpMutation {
                     ip_address: client.ip_address,
                     user_agent: client.user_agent,
                 },
+                locale: request_locale(ctx),
             })
             .await
             .map_err(|error| problem_to_error(of_passkey_sign_up(error).into_problem()))?;

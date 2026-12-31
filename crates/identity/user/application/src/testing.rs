@@ -1,12 +1,22 @@
 //! Doubles and helpers of the tests of this crate.
 
 use std::any::TypeId;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 
 use async_graphql::{EmptyMutation, EmptySubscription, Request, Response, Schema};
 use async_trait::async_trait;
-use shared_domain::{ErasedBusError, ErasedMessage, Query, QueryBus, QueryHandler as _};
+use axum::Router;
+use axum::body::Body;
+use axum::http::header::ACCEPT_LANGUAGE;
+use axum::http::{HeaderValue, StatusCode};
+use axum::middleware::from_fn;
+use shared_application::i18n::negotiate_locale;
+use shared_domain::{
+    Command, ErasedBusError, ErasedMessage, Locale, Query, QueryBus, QueryHandler as _,
+};
+use test_support::bus::FakeCommandBus;
 use test_support::users::InMemoryUsers;
+use tower::ServiceExt as _;
 use user_domain::access_token::Principal;
 
 use crate::graphql::UsersQuery;
@@ -99,4 +109,58 @@ pub(crate) fn signed_in(subject: &str) -> Principal {
         None,
         vec![user_domain::access_token::ROLE_USER.to_owned()],
     )
+}
+
+/// Values of `Accept-Language` and the language that each one gives; an unknown one gives English.
+pub(crate) const LANGUAGES: [(&str, Locale); 3] = [
+    ("uk-UA,uk;q=0.9,en;q=0.8", Locale::Uk),
+    ("en", Locale::En),
+    ("xx", Locale::En),
+];
+
+/// Sends `request` with the `Accept-Language` value `tag` to `router`, behind the middleware that
+/// chooses the language of a request, and returns the status of the answer.
+pub(crate) async fn send_in(
+    router: Router,
+    mut request: axum::http::Request<Body>,
+    tag: &'static str,
+) -> StatusCode {
+    request
+        .headers_mut()
+        .insert(ACCEPT_LANGUAGE, HeaderValue::from_static(tag));
+    router
+        .layer(from_fn(negotiate_locale))
+        .oneshot(request)
+        .await
+        .unwrap()
+        .status()
+}
+
+/// The languages of the commands that a [`language_bus`] took.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct Languages(Arc<Mutex<Vec<Locale>>>);
+
+impl Languages {
+    pub(crate) fn taken(&self) -> Vec<Locale> {
+        self.0
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+    }
+}
+
+/// A command bus that accepts every `C` and keeps the language of each.
+pub(crate) fn language_bus<C: Command>(
+    language: fn(&C) -> Locale,
+) -> (Arc<FakeCommandBus>, Languages) {
+    let languages = Languages::default();
+    let kept = languages.clone();
+    let bus = FakeCommandBus::handling(move |command: C| {
+        kept.0
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push(language(&command));
+        Ok(())
+    });
+    (Arc::new(bus), languages)
 }

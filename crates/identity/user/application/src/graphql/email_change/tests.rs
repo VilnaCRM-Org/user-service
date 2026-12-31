@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use async_graphql::{EmptySubscription, Request, Response, Schema, Variables};
 use serde_json::{Value, json};
-use shared_domain::{CommandBus, QueryBus, Uuid};
+use shared_domain::{CommandBus, Locale, QueryBus, Uuid};
 use test_support::bus::{FakeCommandBus, FakeQueryBus};
 use user_domain::email_change::EmailChangeError;
 
@@ -12,6 +12,7 @@ use crate::command::confirm_email_change::ConfirmEmailChange;
 use crate::command::email_change::EmailChangeTokenError;
 use crate::graphql::{ProfileMutation, UsersQuery};
 use crate::query::email_change_owner::EmailChangeOwner;
+use crate::testing::language_bus;
 
 const OWNER: &str = "8be90127-9840-4235-a6da-39b8debfb220";
 
@@ -39,11 +40,27 @@ fn owner() -> Result<Uuid, EmailChangeTokenError> {
 
 async fn run(answers: Answers, query: &str, input: Value) -> Response {
     let Answers { owner, settled } = answers;
+    execute(
+        Arc::new(Dispatch::answering(settled)),
+        owner,
+        query,
+        input,
+        Locale::En,
+    )
+    .await
+}
+
+async fn execute(
+    commands: Arc<dyn CommandBus>,
+    owner: fn() -> Result<Uuid, EmailChangeTokenError>,
+    query: &str,
+    input: Value,
+    locale: Locale,
+) -> Response {
     let queries: Arc<dyn QueryBus> =
         Arc::new(FakeQueryBus::answering(move |_query: EmailChangeOwner| {
             owner()
         }));
-    let commands: Arc<dyn CommandBus> = Arc::new(Dispatch::answering(settled));
     let schema = Schema::build(
         UsersQuery::default(),
         ProfileMutation::default(),
@@ -53,7 +70,11 @@ async fn run(answers: Answers, query: &str, input: Value) -> Response {
     .data(commands)
     .finish();
     schema
-        .execute(Request::new(query).variables(Variables::from_json(json!({ "input": input }))))
+        .execute(
+            Request::new(query)
+                .variables(Variables::from_json(json!({ "input": input })))
+                .data(locale),
+        )
         .await
 }
 
@@ -226,4 +247,16 @@ async fn a_failed_owner_lookup_is_the_500_problem() {
     .await;
 
     assert_eq!(code(&response), "INTERNAL_SERVER_ERROR");
+}
+
+#[tokio::test]
+async fn a_confirmation_is_in_the_language_of_the_request() {
+    for locale in Locale::ALL {
+        let (bus, languages) = language_bus(|command: &ConfirmEmailChange| command.locale);
+
+        let response = execute(bus, owner, &confirm(""), json!({"token": "abc"}), locale).await;
+
+        assert!(response.errors.is_empty(), "{:?}", response.errors);
+        assert_eq!(languages.taken(), [locale]);
+    }
 }

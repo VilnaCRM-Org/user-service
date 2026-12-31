@@ -1,6 +1,7 @@
 //! The mutation `confirmEmailChangeUser`, its input and its payload.
 
 use async_graphql::{Context, Object};
+use shared_application::graphql::request_locale;
 use user_domain::email_change::RequestKind;
 
 use crate::command::confirm_email_change::ConfirmEmailChange;
@@ -38,6 +39,7 @@ impl ConfirmEmailChangeMutation {
             RequestKind::Confirm,
             &input.token,
             ConfirmEmailChange {
+                locale: request_locale(ctx),
                 token: input.token.clone(),
             },
         )
