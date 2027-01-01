@@ -9,7 +9,7 @@ use shared_domain::port::messaging::{MessagePublisher as _, OutgoingRecord};
 use super::*;
 use crate::kafka::KrafkaPublisher;
 use crate::kafka::consumer::{KrafkaSource, SourceConfig};
-use crate::kafka::tests::{Broker, TOPIC, bounded_test};
+use crate::kafka::tests::{Broker, TOPIC, bounded_test, read};
 
 const GROUP: &str = "user-service";
 const DEAD: &str = "user.events.v1.dlq";
@@ -55,17 +55,7 @@ async fn consume(broker: &Broker, count: usize) {
             max_records: 10,
         },
     );
-    let mut records = Vec::new();
-    for _ in 0..20 {
-        records.extend(
-            bounded_test(source.poll(Duration::from_secs(1)))
-                .await
-                .unwrap(),
-        );
-        if records.len() >= count {
-            break;
-        }
-    }
+    let records = read(&source, count).await;
     bounded_test(source.commit(&records)).await.unwrap();
     drop(source);
 }
@@ -213,12 +203,7 @@ async fn records_in_one_partition_and_a_commit_for_one_are_enough() {
             max_records: 10,
         },
     );
-    let mut records = Vec::new();
-    while records.is_empty() {
-        records = bounded_test(source.poll(Duration::from_secs(1)))
-            .await
-            .unwrap();
-    }
+    let records = read(&source, 1).await;
     bounded_test(source.commit(&records)).await.unwrap();
     // One partition has a commit, the two others none.
     let one_committed = uncommitted_records(&kafka, &group).await;

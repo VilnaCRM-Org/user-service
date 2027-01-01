@@ -9,8 +9,8 @@ use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 use tokio::time::Instant;
 
 use super::{
-    IDLE_PROBE, InvalidValkeyUrl, ValkeySettings, ValkeyStore, declare_metrics, left_of, millis,
-    window_of, within,
+    IDLE_PROBE, InvalidValkeyUrl, ValkeySettings, ValkeyStore, declare_metrics, is_lost, left_of,
+    millis, needs_a_probe, window_of, within,
 };
 use crate::telemetry::PrometheusMetrics;
 use crate::telemetry::log::tests::capture;
@@ -34,6 +34,39 @@ fn settings(url: &str) -> ValkeySettings {
 #[case(Duration::MAX, i64::MAX)]
 fn the_expiry_is_whole_milliseconds_and_never_zero(#[case] duration: Duration, #[case] ms: i64) {
     assert_eq!(millis(duration), ms);
+}
+
+#[rstest]
+#[case::just_used(Duration::ZERO, false)]
+#[case::idle_for_exactly_the_limit(IDLE_PROBE, false)]
+#[case::idle_a_moment_longer(IDLE_PROBE.saturating_add(Duration::from_nanos(1)), true)]
+fn a_connection_is_checked_once_it_was_idle_for_longer_than_the_limit(
+    #[case] idle: Duration,
+    #[case] checked: bool,
+) {
+    assert_eq!(needs_a_probe(idle), checked);
+}
+
+/// An error reply keeps the connection and a late reply says nothing about it; every other failure
+/// of the socket lost it, whether or not the client knows the kind as a dropped connection.
+#[rstest]
+#[case::reset(io_error(std::io::ErrorKind::ConnectionReset), true)]
+#[case::end_of_the_stream(io_error(std::io::ErrorKind::UnexpectedEof), true)]
+#[case::unreachable_host(io_error(std::io::ErrorKind::HostUnreachable), true)]
+#[case::late(io_error(std::io::ErrorKind::TimedOut), false)]
+#[case::error_reply(
+    redis::RedisError::from((redis::ErrorKind::AuthenticationFailed, "refused")),
+    false
+)]
+fn a_connection_is_lost_when_its_socket_failed_and_not_when_the_server_was_late_or_refused(
+    #[case] error: redis::RedisError,
+    #[case] lost: bool,
+) {
+    assert_eq!(is_lost(&error), lost);
+}
+
+fn io_error(kind: std::io::ErrorKind) -> redis::RedisError {
+    redis::RedisError::from(std::io::Error::from(kind))
 }
 
 #[test]

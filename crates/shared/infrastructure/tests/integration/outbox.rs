@@ -11,6 +11,7 @@ use shared_infrastructure::persistence::outbox::{OutboxLease, PgOutboxStore, app
 use shared_infrastructure::persistence::{MIGRATOR, UnitOfWork};
 use sqlx::PgPool;
 use test_support::clock::FakeClock;
+use test_support::log::{LogLine, LogRecorder};
 use time::OffsetDateTime;
 use tokio::sync::{Notify, Semaphore};
 
@@ -83,6 +84,9 @@ fn store_at(pool: &PgPool, seconds: u64) -> PgOutboxStore {
     PgOutboxStore::new(pool.clone(), clock)
 }
 
+/// The longest a test waits for the relay to start a publish.
+const PATIENCE: Duration = Duration::from_secs(10);
+
 /// Holds every publish until the test opens the gate, and tells the test when the first one starts.
 #[derive(Debug)]
 struct Gate {
@@ -98,6 +102,14 @@ impl Gate {
             open: Semaphore::new(0),
             records: Mutex::new(Vec::new()),
         })
+    }
+
+    /// Waits until a publish has started. A relay that publishes nothing fails the test here and
+    /// does not hang it.
+    async fn entered(&self) {
+        tokio::time::timeout(PATIENCE, self.entered.notified())
+            .await
+            .expect("the relay starts a publish");
     }
 
     fn open(&self) {
@@ -125,6 +137,15 @@ impl MessagePublisher for Slow {
         tokio::time::sleep(self.0).await;
         self.1.publish(record).await
     }
+}
+
+/// The lines that the adapter wrote, without those of the database client.
+fn adapter_lines(recorder: &LogRecorder) -> Vec<LogLine> {
+    recorder
+        .lines()
+        .into_iter()
+        .filter(|line| line.target.starts_with("shared_infrastructure"))
+        .collect()
 }
 
 async fn seed(pool: &PgPool, messages: &[OutboxMessage]) {
@@ -394,7 +415,7 @@ async fn a_claimed_row_is_not_taken_by_another_relay_until_its_lease_runs_out(po
         let (store, gate) = (store(&pool), Arc::clone(&stalled));
         tokio::spawn(async move { store.relay_batch(10, gate.as_ref()).await })
     };
-    stalled.entered.notified().await;
+    stalled.entered().await;
     let second = Recorder::default();
 
     let during = store(&pool).relay_batch(10, &second).await.unwrap();
@@ -416,7 +437,7 @@ async fn a_relay_that_lost_its_lease_cannot_mark_the_rows_another_relay_claimed(
         let (store, gate) = (store_at(&pool, 1000), Arc::clone(&stalled));
         tokio::spawn(async move { store.relay_batch(10, gate.as_ref()).await })
     };
-    stalled.entered.notified().await;
+    stalled.entered().await;
     let_every_lease_run_out(&pool).await;
     let takeover = Recorder::default();
     let second = store_at(&pool, 2000)
@@ -457,7 +478,7 @@ async fn a_row_published_again_after_its_lease_ran_out_carries_the_identical_env
         let (store, gate) = (store_at(&pool, 1000), Arc::clone(&stalled));
         tokio::spawn(async move { store.relay_batch(10, gate.as_ref()).await })
     };
-    stalled.entered.notified().await;
+    stalled.entered().await;
     let_every_lease_run_out(&pool).await;
     let again = Recorder::default();
     store_at(&pool, 2000).relay_batch(10, &again).await.unwrap();
@@ -488,15 +509,17 @@ async fn a_relay_whose_lease_ran_out_but_whose_rows_nobody_took_still_marks_them
     seed(&pool, &[message(1, 0)]).await;
     let stalled = Gate::closed();
     let slow = {
+        // Room for a claim on a loaded machine: a claim that takes longer than the lease less one
+        // publish would publish nothing.
         let short = store(&pool).with_lease(OutboxLease {
-            duration: Duration::from_millis(300),
+            duration: Duration::from_secs(3),
             publish_timeout: Duration::from_millis(100),
         });
         let gate = Arc::clone(&stalled);
         tokio::spawn(async move { short.relay_batch(10, gate.as_ref()).await })
     };
-    stalled.entered.notified().await;
-    tokio::time::sleep(Duration::from_millis(400)).await;
+    stalled.entered().await;
+    tokio::time::sleep(Duration::from_millis(3_100)).await;
     let expired: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM outbox_messages WHERE claimed_until < now() AND published_at IS NULL",
     )
@@ -521,7 +544,7 @@ async fn a_claim_whose_expiry_changed_is_not_marked(pool: PgPool) {
         let (store, gate) = (store(&pool), Arc::clone(&stalled));
         tokio::spawn(async move { store.relay_batch(10, gate.as_ref()).await })
     };
-    stalled.entered.notified().await;
+    stalled.entered().await;
     sqlx::query("UPDATE outbox_messages SET claimed_until = claimed_until + interval '1 hour'")
         .execute(&pool)
         .await
@@ -590,7 +613,7 @@ async fn a_row_is_not_claimed_while_an_earlier_row_of_its_key_is_claimed_and_unp
         let (store, gate) = (store(&pool), Arc::clone(&stalled));
         tokio::spawn(async move { store.relay_batch(1, gate.as_ref()).await })
     };
-    stalled.entered.notified().await;
+    stalled.entered().await;
     let other = Recorder::default();
 
     let while_leased = store(&pool).relay_batch(10, &other).await.unwrap();
@@ -639,6 +662,7 @@ async fn concurrent_relays_never_publish_a_row_twice_within_a_lease(pool: PgPool
 async fn a_batch_stops_when_the_lease_left_no_longer_covers_a_publish_and_gives_the_rest_back(
     pool: PgPool,
 ) {
+    let (recorder, _guard) = LogRecorder::install();
     seed(
         &pool,
         &[message(1, 0), message(2, 1), message(3, 2), message(4, 3)],
@@ -660,6 +684,13 @@ async fn a_batch_stops_when_the_lease_left_no_longer_covers_a_publish_and_gives_
     assert_eq!(payloads(&slow.1), [r#"{"n":1}"#]);
     assert_eq!(count(&pool, "WHERE published_at IS NULL").await, 3);
     assert_eq!(claimed(&pool).await, 0);
+    let lines = adapter_lines(&recorder);
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    assert_eq!(lines[0].level, tracing::Level::WARN);
+    assert_eq!(
+        lines[0].message,
+        "the outbox lease is nearly spent; the rest of the batch is given back"
+    );
 }
 
 #[sqlx::test(migrator = "MIGRATOR")]
@@ -670,7 +701,7 @@ async fn the_claim_leaves_no_transaction_open_while_the_broker_is_stalled(pool: 
         let (store, gate) = (store(&pool), Arc::clone(&stalled));
         tokio::spawn(async move { store.relay_batch(10, gate.as_ref()).await })
     };
-    stalled.entered.notified().await;
+    stalled.entered().await;
 
     let idle_in_transaction: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM pg_stat_activity \
@@ -809,6 +840,7 @@ impl MessagePublisher for ClosesThePool {
 
 #[sqlx::test(migrator = "MIGRATOR")]
 async fn a_marking_that_fails_twice_is_reported_and_the_rows_wait_for_their_lease(pool: PgPool) {
+    let (recorder, _guard) = LogRecorder::install();
     seed(&pool, &[message(1, 0)]).await;
 
     let report = store(&pool)
@@ -818,6 +850,17 @@ async fn a_marking_that_fails_twice_is_reported_and_the_rows_wait_for_their_leas
 
     assert!(report.settle_failed);
     assert_eq!((report.published, report.unmarked), (0, 0));
+    let lines = adapter_lines(&recorder);
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    assert_eq!(lines[0].level, tracing::Level::WARN);
+    assert_eq!(
+        lines[0].message,
+        "the outbox relay could not mark its rows twice"
+    );
+    assert_eq!(
+        lines[0].field("error"),
+        Some(sqlx::Error::PoolClosed.to_string().as_str())
+    );
 }
 
 #[sqlx::test(migrations = false)]

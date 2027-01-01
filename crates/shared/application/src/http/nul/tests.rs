@@ -1,3 +1,5 @@
+use std::time::Duration;
+
 use rstest::rstest;
 use serde_json::json;
 
@@ -96,6 +98,7 @@ fn the_value_walk_agrees_with_the_body_walk() {
 #[case("{ a(x: \"\"\"A\\u0000B\"\"\") }", false)]
 #[case("{ a(x: \"\"\"A\\\"\"\"\\u0000B\"\"\") }", false)]
 #[case("{ a(x: \"\"\"A\"\"\", y: \"\\u0000\") }", true)]
+#[case("{ a(x: \"A\", y: \"\"\"\\u0000\"\"\") }", false)]
 #[case("{ a } # \\u0000 \"\n{ b(x: \"\\u0000\") }", true)]
 #[case("{ a } # \"\\u0000\"", false)]
 #[case("{ a(x: \"unterminated\n\\u0000 }", false)]
@@ -112,4 +115,14 @@ fn a_graphql_string_with_a_nul_escape_is_found(#[case] source: &str, #[case] exp
             .iter()
             .all(|violation| violation.property_path == "query")
     );
+}
+
+/// Each line of the document opens a block string that never closes. A scan that looked for the
+/// closing quotes from every line would read the megabyte once per line, which takes minutes.
+#[rstest]
+#[timeout(Duration::from_secs(10))]
+fn a_document_of_open_block_strings_is_read_in_the_time_of_its_length() {
+    let source = format!("\"\"\"\n{}", "\\\"\"\"\n".repeat(200_000));
+
+    assert_eq!(super::graphql_violations(&source).len(), 0);
 }

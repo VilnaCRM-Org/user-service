@@ -89,6 +89,17 @@ fn a_large_variable_may_be_used_once() {
     ));
 }
 
+/// The argument, the list and its items count as one value each.
+#[rstest]
+#[case(99_998, false)]
+#[case(99_999, true)]
+fn the_bound_of_the_values_is_inclusive(#[case] items: usize, #[case] expected: bool) {
+    assert_eq!(
+        too_large("query($v: In) { a(x: $v) }", json!({"v": vec![1; items]})),
+        expected
+    );
+}
+
 #[test]
 fn many_operations_may_not_share_a_fragment_with_many_variables() {
     let names = (0..1_000)

@@ -70,3 +70,6 @@ impl Drop for OpenConnection {
         self.limit.count(|open| open.saturating_sub(1));
     }
 }
+
+#[cfg(test)]
+mod tests;

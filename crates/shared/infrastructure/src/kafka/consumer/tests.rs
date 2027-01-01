@@ -1,11 +1,13 @@
 //! The consumer against the in-memory broker of the client.
 
+use krafka::testing::{ApiKey, Control};
 use shared_domain::port::messaging::{MessagePublisher as _, OutgoingRecord};
+use test_support::log::LogRecorder;
 
 use super::*;
 use crate::kafka::KafkaSecurity;
 use crate::kafka::KrafkaPublisher;
-use crate::kafka::tests::{Broker, TOPIC, bounded_test, settings};
+use crate::kafka::tests::{Broker, TOPIC, bounded_test, read, settings};
 
 const GROUP: &str = "user-service";
 const WAIT: Duration = Duration::from_secs(1);
@@ -34,16 +36,24 @@ async fn produce(broker: &Broker, payloads: &[&str]) {
     drop(publisher);
 }
 
-/// Polls until `count` records arrived or a limit of rounds passed.
-async fn read(source: &KrafkaSource, count: usize) -> Vec<IncomingRecord> {
-    let mut records = Vec::new();
-    for _ in 0..20 {
-        records.extend(bounded_test(source.poll(WAIT)).await.unwrap());
-        if records.len() >= count {
-            break;
-        }
-    }
-    records
+/// The connector of a broker that nothing listens for.
+fn down() -> Connector {
+    Connector::with_builder(settings(KafkaSecurity::Plaintext), || {
+        krafka::Kafka::builder("127.0.0.1:1")
+    })
+}
+
+/// The calls that `recorder` saw fail, as their operation and reason; the client logs lines too.
+fn failed_calls(recorder: &LogRecorder) -> Vec<(String, String)> {
+    let word = |line: &test_support::log::LogLine, name: &str| {
+        line.field(name).unwrap_or_default().to_owned()
+    };
+    recorder
+        .lines()
+        .iter()
+        .filter(|line| line.message == "kafka call failed")
+        .map(|line| (word(line, "operation"), word(line, "reason")))
+        .collect()
 }
 
 #[tokio::test(start_paused = true)]
@@ -92,15 +102,83 @@ async fn the_end_of_each_partition_is_the_offset_of_the_next_record() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn the_end_of_the_topic_cannot_be_read_without_a_broker() {
-    let down = Connector::with_builder(settings(KafkaSecurity::Plaintext), || {
-        krafka::Kafka::builder("127.0.0.1:1")
-    });
-    let source = KrafkaSource::on(down, config());
+async fn the_offsets_of_the_topic_cannot_be_read_without_a_broker() {
+    let (recorder, _guard) = LogRecorder::install();
+    let source = KrafkaSource::on(down(), config());
 
     let ends = bounded_test(source.end_offsets()).await;
+    let history = bounded_test(source.never_committed()).await;
 
     assert_eq!(ends, Err(MessagingError::Unavailable));
+    assert_eq!(history, Err(MessagingError::Unavailable));
+    let failed = ("offsets".to_owned(), "broker".to_owned());
+    assert_eq!(failed_calls(&recorder), [failed.clone(), failed]);
+    drop(source);
+}
+
+#[tokio::test(start_paused = true)]
+async fn only_records_without_any_commit_of_the_group_are_a_history_without_a_commit() {
+    let broker = Broker::start(&[TOPIC]);
+    let source = KrafkaSource::on(broker.connector(), config());
+
+    let empty = bounded_test(source.never_committed()).await;
+    produce(&broker, &["one"]).await;
+    let unread = bounded_test(source.never_committed()).await;
+    let records = read(&source, 1).await;
+    bounded_test(source.commit(&records)).await.unwrap();
+    let committed = bounded_test(source.never_committed()).await;
+
+    assert_eq!((empty, unread, committed), (Ok(false), Ok(true), Ok(false)));
+    drop(source);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_source_has_partitions_from_its_first_poll_until_it_is_closed() {
+    let (recorder, _guard) = LogRecorder::install();
+    let broker = Broker::start(&[TOPIC]);
+    produce(&broker, &["one"]).await;
+    let source = KrafkaSource::on(broker.connector(), config());
+
+    let without_a_consumer = source.assigned().await;
+    drop(bounded_test(source.consumer()).await.unwrap());
+    let before_a_poll = source.assigned().await;
+    read(&source, 1).await;
+    let after_a_poll = source.assigned().await;
+    bounded_test(source.close()).await;
+    let after_the_close = source.assigned().await;
+
+    assert_eq!(
+        [
+            without_a_consumer,
+            before_a_poll,
+            after_a_poll,
+            after_the_close
+        ],
+        [false, false, true, false]
+    );
+    assert_eq!(broker.fake.leave_group_members().len(), 1);
+    assert_eq!(failed_calls(&recorder), []);
+    drop(source);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_leave_that_the_broker_does_not_answer_is_logged_and_the_source_is_closed() {
+    let (recorder, _guard) = LogRecorder::install();
+    let broker = Broker::start(&[TOPIC]);
+    produce(&broker, &["one"]).await;
+    let source = KrafkaSource::on(broker.connector(), config());
+    read(&source, 1).await;
+    broker
+        .fake
+        .on(ApiKey::LeaveGroup, |_request| Control::Silence);
+
+    bounded_test(source.close()).await;
+
+    assert!(source.consumer.lock().await.is_none());
+    assert_eq!(
+        failed_calls(&recorder),
+        [("close".to_owned(), "timeout".to_owned())]
+    );
     drop(source);
 }
 
@@ -182,12 +260,7 @@ async fn a_commit_before_any_poll_is_unavailable() {
 
 #[tokio::test(start_paused = true)]
 async fn a_source_that_cannot_connect_polls_unavailable() {
-    let broker = Broker::start(&[TOPIC]);
-    let down = Connector::with_builder(settings(KafkaSecurity::Plaintext), || {
-        krafka::Kafka::builder("127.0.0.1:1")
-    });
-    drop(broker);
-    let source = KrafkaSource::on(down, config());
+    let source = KrafkaSource::on(down(), config());
 
     let outcome = bounded_test(source.poll(WAIT)).await;
 

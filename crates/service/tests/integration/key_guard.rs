@@ -38,47 +38,80 @@ fn config(two_factor_key: &str, accepted: &str) -> Config {
     Config::from_args(args).unwrap()
 }
 
-/// Whether the guard found a changed key before a run that finds none has long ended.
-async fn outcome(pool: &PgPool, config: &Config) -> Option<KeyChanged> {
+/// Runs the guard until it finds a changed key or `done` completes, for [`PATIENCE`] at most.
+async fn outcome(
+    pool: &PgPool,
+    config: &Config,
+    done: impl Future<Output = ()>,
+) -> Option<KeyChanged> {
     let guard = KeyGuard::new(pool.clone(), config).with_interval(QUICK);
-    tokio::time::timeout(Duration::from_secs(1), guard.changed())
-        .await
-        .ok()
+    tokio::time::timeout(PATIENCE, async {
+        tokio::select! {
+            changed = guard.changed() => Some(changed),
+            () = done => None,
+        }
+    })
+    .await
+    .unwrap()
+}
+
+/// Completes long after a run that finds no changed key has ended.
+fn long_enough() -> impl Future<Output = ()> {
+    tokio::time::sleep(Duration::from_secs(1))
+}
+
+/// Lets the guard record the keys of `config` in a database that knows none yet.
+async fn record(pool: &PgPool, config: &Config) {
+    let recorded = async {
+        let rows = "SELECT count(*) FROM key_fingerprints WHERE name = 'two-factor-encryption'";
+        while sqlx::query_scalar::<_, i64>(rows)
+            .fetch_one(pool)
+            .await
+            .unwrap()
+            == 0
+        {
+            tokio::time::sleep(QUICK).await;
+        }
+    };
+    assert_eq!(outcome(pool, config, recorded).await, None);
 }
 
 #[sqlx::test(migrator = "MIGRATOR")]
 async fn a_key_that_was_generated_again_is_found(pool: PgPool) {
-    let first = outcome(&pool, &config("first", "")).await;
-    let same = outcome(&pool, &config("first", "")).await;
-    let other = outcome(&pool, &config("second", "")).await;
+    record(&pool, &config("first", "")).await;
+
+    let same = outcome(&pool, &config("first", ""), long_enough()).await;
+    let other = outcome(&pool, &config("second", ""), std::future::pending()).await;
 
     assert_eq!(
-        (first, same, other),
-        (None, None, Some(KeyChanged("two-factor-encryption")))
+        (same, other),
+        (None, Some(KeyChanged("two-factor-encryption")))
     );
 }
 
 #[sqlx::test(migrator = "MIGRATOR")]
 async fn a_planned_rotation_is_accepted_and_the_new_key_is_known_from_then_on(pool: PgPool) {
-    outcome(&pool, &config("first", "")).await;
+    record(&pool, &config("first", "")).await;
     let (recorder, _guard) = LogRecorder::install();
+    let logged = async {
+        while !recorder.lines().iter().any(|line| {
+            line.message == "accepted the change of a key"
+                && line.field("key") == Some("two-factor-encryption")
+        }) {
+            tokio::time::sleep(QUICK).await;
+        }
+    };
 
-    let accepted = outcome(&pool, &config("second", "two-factor-encryption")).await;
-    let afterwards = outcome(&pool, &config("second", "")).await;
+    let accepting = config("second", "two-factor-encryption");
+    let accepted = outcome(&pool, &accepting, logged).await;
+    let afterwards = outcome(&pool, &config("second", ""), long_enough()).await;
 
     assert_eq!((accepted, afterwards), (None, None));
-    assert!(
-        recorder
-            .lines()
-            .iter()
-            .any(|line| line.message == "accepted the change of a key"
-                && line.field("key") == Some("two-factor-encryption"))
-    );
 }
 
 #[sqlx::test(migrator = "MIGRATOR")]
 async fn the_guard_waits_for_the_migration_and_says_so_once(pool: PgPool) {
-    outcome(&pool, &config("first", "")).await;
+    record(&pool, &config("first", "")).await;
     sqlx::query("ALTER TABLE key_fingerprints RENAME TO key_fingerprints_away")
         .execute(&pool)
         .await
@@ -88,21 +121,46 @@ async fn the_guard_waits_for_the_migration_and_says_so_once(pool: PgPool) {
     let guard = KeyGuard::new(pool.clone(), &settings).with_interval(QUICK);
     let mut changed = Box::pin(guard.changed());
 
-    let waited = tokio::time::timeout(Duration::from_millis(500), &mut changed).await;
+    let attempts = || -> Vec<_> {
+        recorder
+            .lines()
+            .into_iter()
+            .filter(|line| line.message == "the fingerprints of the keys could not be compared")
+            .collect()
+    };
+    let second_attempt = async {
+        while attempts().len() < 2 {
+            tokio::time::sleep(QUICK).await;
+        }
+    };
+
+    let waited = tokio::time::timeout(PATIENCE, async {
+        tokio::select! {
+            found = &mut changed => Some(found),
+            () = second_attempt => None,
+        }
+    })
+    .await;
     sqlx::query("ALTER TABLE key_fingerprints_away RENAME TO key_fingerprints")
         .execute(&pool)
         .await
         .unwrap();
     let found = tokio::time::timeout(PATIENCE, changed).await;
 
-    assert!(waited.is_err());
+    assert_eq!(waited, Ok(None));
     assert_eq!(found, Ok(KeyChanged("two-factor-encryption")));
-    let warnings = recorder
-        .lines()
-        .iter()
-        .filter(|line| line.level == tracing::Level::WARN)
-        .count();
-    assert_eq!(warnings, 1);
+    // The missing table is a warning once, and every further attempt is only a debug entry.
+    let lines = attempts();
+    assert_eq!(lines[0].level, tracing::Level::WARN);
+    for line in &lines {
+        assert!(line.field("error").unwrap().contains("key_fingerprints"));
+    }
+    assert!(
+        lines[1..]
+            .iter()
+            .all(|line| line.level == tracing::Level::DEBUG),
+        "{lines:?}"
+    );
 }
 
 #[sqlx::test(migrator = "MIGRATOR")]

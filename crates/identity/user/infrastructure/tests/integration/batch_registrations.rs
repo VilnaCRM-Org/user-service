@@ -1,5 +1,6 @@
 use shared_infrastructure::persistence::MIGRATOR;
 use sqlx::PgPool;
+use test_support::log::LogRecorder;
 use user_domain::confirmation::{MailedWriteError, Registration, RegistrationStore as _};
 use user_domain::user::{UserRepository as _, UserRepositoryError};
 use user_infrastructure::persistence::PgUserRepository;
@@ -38,7 +39,8 @@ async fn a_batch_writes_every_account_token_event_and_mail_together(pool: PgPool
 }
 
 #[sqlx::test(migrator = "MIGRATOR")]
-async fn a_failure_at_the_fifth_insert_writes_no_row(pool: PgPool) {
+async fn a_failure_at_the_fifth_insert_writes_no_row_and_logs_its_cause(pool: PgPool) {
+    let (recorder, _guard) = LogRecorder::install();
     let mut batch: Vec<Registration> = (1..=6).map(distinct).collect();
     batch[4].token.token_hash = batch[0].token.token_hash.clone();
 
@@ -46,6 +48,16 @@ async fn a_failure_at_the_fifth_insert_writes_no_row(pool: PgPool) {
 
     assert_eq!(result, Err(UserRepositoryError::Unavailable.into()));
     assert_eq!(counts(&pool).await, [0, 0, 0, 0]);
+    let lines = recorder.lines();
+    let failed: Vec<_> = lines
+        .iter()
+        .filter(|line| line.message == "a registration could not be stored")
+        .collect();
+    assert_eq!(failed.len(), 1, "{lines:?}");
+    assert_eq!(failed[0].level, tracing::Level::WARN);
+    let cause = failed[0].field("error").unwrap();
+    assert!(cause.contains("confirmation_tokens_pkey"), "{cause}");
+    assert!(!cause.contains(&batch[0].token.token_hash), "{cause}");
 }
 
 #[sqlx::test(migrator = "MIGRATOR")]

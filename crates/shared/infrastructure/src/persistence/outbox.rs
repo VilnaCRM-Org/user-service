@@ -154,6 +154,12 @@ impl OutboxLease {
         duration: Duration::from_secs(30),
         publish_timeout: Duration::from_secs(5),
     };
+
+    /// Whether a publish that starts once `spent` of the lease has passed ends before the lease
+    /// does, even when it takes the whole `publish_timeout`.
+    fn covers_a_publish(self, spent: Duration) -> bool {
+        spent.saturating_add(self.publish_timeout) < self.duration
+    }
 }
 
 /// The outbox over PostgreSQL.
@@ -303,7 +309,7 @@ impl PgOutboxStore {
         row: &Row,
         publisher: &dyn MessagePublisher,
     ) -> Step {
-        if !self.lease_covers_a_publish(claim) {
+        if !self.lease.covers_a_publish(claim.sent_at.elapsed()) {
             log_lease_nearly_spent();
             return Step::LeaseSpent;
         }
@@ -311,15 +317,6 @@ impl PgOutboxStore {
             Ok(()) => Step::Published,
             Err(error) => Step::Failed(error),
         }
-    }
-
-    /// Whether a publish that takes the longest it may still ends before the lease does.
-    fn lease_covers_a_publish(&self, claim: &Claim) -> bool {
-        claim
-            .sent_at
-            .elapsed()
-            .saturating_add(self.lease.publish_timeout)
-            < self.lease.duration
     }
 
     /// [`Self::settle`], and once more if it failed.
@@ -470,3 +467,6 @@ impl OutboxStore for PgOutboxStore {
         self.replay_range(from, to, publisher).await
     }
 }
+
+#[cfg(test)]
+mod tests;

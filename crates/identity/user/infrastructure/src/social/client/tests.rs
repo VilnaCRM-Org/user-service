@@ -2,6 +2,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use oauth2::url::form_urlencoded;
+use rstest::rstest;
 use serde_json::json;
 use test_support::provider_server::{ProviderServer, Reply};
 use user_domain::social::{
@@ -18,6 +19,10 @@ use super::{
 };
 use crate::social::http::{HttpBudget, ProviderHttp};
 use crate::social::urls::ProviderUrls;
+
+/// The longest a test of the calls may take. The provider server repeats its last reply for ever, so
+/// a call that is repeated without a bound fails its test then and does not hang it.
+const TEST_LIMIT: Duration = Duration::from_secs(10);
 
 const TOKEN_OK: &str = r#"{"access_token":"the-token","token_type":"bearer","expires_in":3600}"#;
 
@@ -65,6 +70,8 @@ fn the_authorization_url_is_built_from_the_endpoint_and_the_application() {
     assert_eq!(client.provider(), SocialProvider::Github);
 }
 
+#[rstest]
+#[timeout(TEST_LIMIT)]
 #[tokio::test]
 async fn the_code_is_exchanged_with_the_verifier_in_the_body() {
     let (server, client) = at(SocialProvider::Google);
@@ -100,6 +107,8 @@ async fn the_code_is_exchanged_with_the_verifier_in_the_body() {
     assert_eq!(request.header("accept"), Some("application/json"));
 }
 
+#[rstest]
+#[timeout(TEST_LIMIT)]
 #[tokio::test]
 async fn twitter_sends_its_credentials_in_a_basic_header_besides_the_body() {
     let (server, client) = at(SocialProvider::Twitter);
@@ -119,6 +128,8 @@ async fn twitter_sends_its_credentials_in_a_basic_header_besides_the_body() {
     );
 }
 
+#[rstest]
+#[timeout(TEST_LIMIT)]
 #[tokio::test]
 async fn a_provider_that_refuses_or_garbles_the_exchange_is_unavailable_without_its_message() {
     let (server, client) = at(SocialProvider::Github);
@@ -145,6 +156,8 @@ async fn a_provider_that_refuses_or_garbles_the_exchange_is_unavailable_without_
     }
 }
 
+#[rstest]
+#[timeout(TEST_LIMIT)]
 #[tokio::test]
 async fn a_slow_provider_makes_the_exchange_unavailable() {
     let (server, client) = at(SocialProvider::Facebook);
@@ -158,6 +171,8 @@ async fn a_slow_provider_makes_the_exchange_unavailable() {
     );
 }
 
+#[rstest]
+#[timeout(TEST_LIMIT)]
 #[tokio::test]
 async fn a_provider_that_cannot_be_reached_makes_the_exchange_unavailable() {
     let urls = ProviderUrls::under(SocialProvider::Github, "http://127.0.0.1:1");
@@ -169,6 +184,8 @@ async fn a_provider_that_cannot_be_reached_makes_the_exchange_unavailable() {
     );
 }
 
+#[rstest]
+#[timeout(TEST_LIMIT)]
 #[tokio::test]
 async fn a_server_error_of_the_exchange_is_repeated_once() {
     let (server, client) = at(SocialProvider::Google);
@@ -187,6 +204,8 @@ fn profile(id: &str, email: &str, name: &str, verified: bool) -> SocialProfile {
     }
 }
 
+#[rstest]
+#[timeout(TEST_LIMIT)]
 #[tokio::test]
 async fn google_is_read_with_a_bearer_token() {
     let (server, client) = at(SocialProvider::Google);
@@ -206,6 +225,8 @@ async fn google_is_read_with_a_bearer_token() {
     );
 }
 
+#[rstest]
+#[timeout(TEST_LIMIT)]
 #[tokio::test]
 async fn google_with_an_unverified_address_is_refused() {
     let (server, client) = at(SocialProvider::Google);
@@ -220,6 +241,8 @@ async fn google_with_an_unverified_address_is_refused() {
     );
 }
 
+#[rstest]
+#[timeout(TEST_LIMIT)]
 #[tokio::test]
 async fn github_reads_the_account_and_then_its_addresses() {
     let (server, client) = at(SocialProvider::Github);
@@ -244,6 +267,8 @@ async fn github_reads_the_account_and_then_its_addresses() {
     );
 }
 
+#[rstest]
+#[timeout(TEST_LIMIT)]
 #[tokio::test]
 async fn github_without_a_verified_primary_address_is_refused() {
     let (server, client) = at(SocialProvider::Github);
@@ -256,6 +281,8 @@ async fn github_without_a_verified_primary_address_is_refused() {
     );
 }
 
+#[rstest]
+#[timeout(TEST_LIMIT)]
 #[tokio::test]
 async fn github_needs_its_address_endpoint() {
     let server = ProviderServer::start();
@@ -271,6 +298,8 @@ async fn github_needs_its_address_endpoint() {
     );
 }
 
+#[rstest]
+#[timeout(TEST_LIMIT)]
 #[tokio::test]
 async fn facebook_sends_the_token_and_its_proof_in_the_query_and_marks_the_address_unverified() {
     let (server, client) = at(SocialProvider::Facebook);
@@ -315,6 +344,8 @@ fn the_app_secret_proof_is_the_hmac_sha256_of_the_token() {
     );
 }
 
+#[rstest]
+#[timeout(TEST_LIMIT)]
 #[tokio::test]
 async fn facebook_without_an_address_has_none() {
     let (server, client) = at(SocialProvider::Facebook);
@@ -326,6 +357,8 @@ async fn facebook_without_an_address_has_none() {
     );
 }
 
+#[rstest]
+#[timeout(TEST_LIMIT)]
 #[tokio::test]
 async fn facebook_with_an_endpoint_that_is_no_url_is_unavailable() {
     let mut urls = ProviderUrls::under(SocialProvider::Facebook, "http://127.0.0.1:1");
@@ -339,6 +372,8 @@ async fn facebook_with_an_endpoint_that_is_no_url_is_unavailable() {
     );
 }
 
+#[rstest]
+#[timeout(TEST_LIMIT)]
 #[tokio::test]
 async fn twitter_reads_the_wrapped_account_with_a_bearer_token() {
     let (server, client) = at(SocialProvider::Twitter);
@@ -357,6 +392,8 @@ async fn twitter_reads_the_wrapped_account_with_a_bearer_token() {
     );
 }
 
+#[rstest]
+#[timeout(TEST_LIMIT)]
 #[tokio::test]
 async fn only_the_identifier_is_read_when_no_address_is_needed() {
     let cases = [
@@ -377,6 +414,8 @@ async fn only_the_identifier_is_read_when_no_address_is_needed() {
     }
 }
 
+#[rstest]
+#[timeout(TEST_LIMIT)]
 #[tokio::test]
 async fn a_provider_that_fails_the_read_is_unavailable() {
     let (server, client) = at(SocialProvider::Google);
@@ -469,6 +508,8 @@ fn a_failed_exchange_is_named_by_its_kind() {
     assert_eq!(failure_kind(&other), "other");
 }
 
+#[rstest]
+#[timeout(TEST_LIMIT)]
 #[tokio::test]
 async fn a_failed_exchange_logs_its_kind_and_never_its_message() {
     let (recorder, _guard) = LogRecorder::install();

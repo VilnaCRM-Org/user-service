@@ -31,6 +31,8 @@ async fn it_is_the_store_while_valkey_answers() {
     assert!(!cache.set_if_absent("a", "2", TTL).await.unwrap());
     assert_eq!(cache.get("a").await.unwrap().as_deref(), Some("1"));
     assert_eq!(cache.expires_in("a").await.unwrap(), Some(TTL));
+    assert!(cache.set_if_absent("b", "3", TTL).await.unwrap());
+    assert_eq!(cache.get("b").await.unwrap().as_deref(), Some("3"));
     assert_eq!(
         cache.get_and_delete("a").await.unwrap().as_deref(),
         Some("1")
@@ -81,6 +83,10 @@ async fn an_entry_that_could_not_be_forgotten_is_not_read_when_valkey_is_back() 
     assert_eq!(cache.get("user").await.unwrap(), None, "it is still there");
     assert_eq!(cache.get("other").await.unwrap(), None);
 
-    tokio::time::advance(TTL).await;
+    // Every entry from before the removal is gone one lifetime after it: reads start again just then.
+    let last = Duration::from_millis(1);
+    tokio::time::advance(TTL.saturating_sub(OPEN_DURATION).saturating_sub(last)).await;
+    assert_eq!(cache.get("other").await.unwrap(), None);
+    tokio::time::advance(last).await;
     assert_eq!(cache.get("other").await.unwrap().as_deref(), Some("new"));
 }

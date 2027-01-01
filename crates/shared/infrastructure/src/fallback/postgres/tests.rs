@@ -1,9 +1,12 @@
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use shared_domain::port::kv::KeyValueError;
 use sqlx::PgPool;
+use test_support::log::LogRecorder;
 
 use super::{
-    LOG_INTERVAL, MAX_CONNECTIONS, PgFallbackStore, from_millis, hashed, seconds, standby_settings,
+    LOG_INTERVAL, MAX_CONNECTIONS, PgFallbackStore, RETRY_AFTER, from_millis, hashed, seconds,
+    standby_settings,
 };
 use crate::persistence::{PostgresSettings, pool};
 
@@ -53,11 +56,29 @@ fn a_time_that_has_passed_leaves_nothing() {
 
 #[tokio::test(start_paused = true)]
 async fn a_database_that_fails_is_logged_once_in_an_interval() {
+    let (recorder, _guard) = LogRecorder::install();
     let pool = PgPool::connect_lazy("postgres://app:unused@127.0.0.1:1/app").unwrap();
     let store = PgFallbackStore::new(pool);
+    let fail = || store.answer::<()>(Err(sqlx::Error::PoolTimedOut));
 
-    assert!(store.may_log());
-    assert!(!store.may_log());
+    let answers = [fail(), fail()];
+    let within_the_interval = recorder.lines();
     tokio::time::advance(LOG_INTERVAL).await;
-    assert!(store.may_log());
+    fail().unwrap_err();
+
+    let unavailable = KeyValueError::Unavailable {
+        retry_after: RETRY_AFTER,
+    };
+    assert_eq!(answers, [Err(unavailable), Err(unavailable)]);
+    assert_eq!(within_the_interval.len(), 1);
+    assert_eq!(within_the_interval[0].level, tracing::Level::ERROR);
+    assert_eq!(
+        within_the_interval[0].message,
+        "the standby of valkey failed"
+    );
+    assert_eq!(
+        within_the_interval[0].field("error"),
+        Some(sqlx::Error::PoolTimedOut.to_string().as_str())
+    );
+    assert_eq!(recorder.lines().len(), 2);
 }

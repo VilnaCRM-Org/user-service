@@ -232,7 +232,7 @@ async fn a_request_that_is_not_a_url_is_refused_before_it_is_sent() {
         .unwrap();
 
     assert!(matches!(
-        client(0).send(request).await,
+        bounded_send(&client(0), request).await,
         Err(ProviderHttpError::Transport(_))
     ));
 }
@@ -249,8 +249,7 @@ async fn a_document_of_exactly_one_mebibyte_is_read() {
     let server = ProviderServer::start();
     server.script_userinfo(vec![Reply::json(200, &document_of(CAP))]);
 
-    let document = client(0)
-        .get_json(&format!("{}/userinfo", server.base_url()), None)
+    let document = bounded_get(&client(0), &format!("{}/userinfo", server.base_url()), None)
         .await
         .unwrap();
 
@@ -262,8 +261,7 @@ async fn a_document_over_one_mebibyte_is_refused() {
     let server = ProviderServer::start();
     server.script_userinfo(vec![Reply::json(200, &document_of(CAP + 1))]);
 
-    let error = client(0)
-        .get_json(&format!("{}/userinfo", server.base_url()), None)
+    let error = bounded_get(&client(0), &format!("{}/userinfo", server.base_url()), None)
         .await
         .unwrap_err();
 
@@ -280,7 +278,7 @@ async fn an_answer_to_the_oauth2_crate_over_one_mebibyte_is_refused() {
         .body(b"code=abc".to_vec())
         .unwrap();
 
-    let error = client(0).send(request).await.unwrap_err();
+    let error = bounded_send(&client(0), request).await.unwrap_err();
 
     assert_eq!(error, ProviderHttpError::Document);
 }
@@ -310,7 +308,7 @@ fn endless_server() -> String {
 async fn a_body_without_a_length_is_cut_off_at_one_mebibyte() {
     let url = endless_server();
 
-    let error = client(0).get_json(&url, None).await.unwrap_err();
+    let error = bounded_get(&client(0), &url, None).await.unwrap_err();
 
     assert_eq!(error, ProviderHttpError::Document);
 }
