@@ -38,6 +38,8 @@ The language of these mails is in [the language of the mails](#the-language-of-t
 
 ## The language of the mails (issue 671)
 
+Issue 671 of 2026-12-30 asks for the language and for `lang` in the link. FR-14 and story 2.6 still hold for the English mails. They ask for the texts of PHP in both languages, "Welcome1" included, and the Ukrainian heading of a notice departs from that.
+
 | Area | PHP | Rust | Why |
 | --- | --- | --- | --- |
 | The language of a mail | The default locale (`en`) for every mail: the event subscriber runs in the worker, where there is no request. The first Rust version did the same. | The language that `Accept-Language` chose for the request that caused the mail, English for an unknown or missing one. This holds for the confirmation mail, the mail and the notice of a password reset and the mails of an e-mail change. | A person who signs up in Ukrainian got an English mail. FR-47 asks for translated e-mails. |
