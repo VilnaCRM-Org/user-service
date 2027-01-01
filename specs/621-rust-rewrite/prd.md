@@ -314,5 +314,5 @@ Requirements of this PRD that come from the issue and the inventory rather than 
 | 616 | Met: operability pack | 2.9, 15.5 |
 | 617 | Met: Valkey loss behaviour | 4.1, 13.5 |
 | 618 | Met: redrive and DLQ retention | 2.3, 13.3 |
-| 619 | Met: authentication audit events | 2.9, 13.4 |
+| 619 | Met in part: authentication audit events; the field names of the log collector and the 400-day archive are open | 2.9, 13.4 |
 | 620 | Superseded: must not be merged; the rewrite replaces it | closed after merge |

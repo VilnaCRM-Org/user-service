@@ -78,7 +78,7 @@ impl SignOutAllHandler {
             .sessions
             .sign_out_all(&user_id.to_string(), now, SIGN_OUT_ALL_REASON, &events)
             .await?;
-        // Another request can end the last session after the check above, and audits that itself.
+        // Another request can end the last session after the check above; then nothing is revoked here.
         if revoked.sessions > 0 {
             self.ports.audit.record(&audit::from_address(
                 audit_event(user_id, None, SIGN_OUT_ALL_REASON.as_str()),
