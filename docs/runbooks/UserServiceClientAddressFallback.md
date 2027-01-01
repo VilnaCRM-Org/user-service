@@ -6,12 +6,12 @@ Severity: warning. Alert defined in `deploy/chart/templates/prometheusrule.yaml.
 
 ## Meaning
 
-`user_service_client_address_fallbacks_total` grows: the service could not read the client address from the gateway headers (the peer is not in `GATEWAY_TRUSTED_CIDRS`, or an entry of the header is not an address) and used the peer address (FR-35). Two cases are not counted, and both name a gateway or edge pod in `client_ip` of the audit lines:
+`user_service_client_address_fallbacks_total` grows: the service could not read the client address from the gateway headers (the peer is not in `GATEWAY_TRUSTED_CIDRS`, or an entry of the header is not an address) and used the peer address (FR-35). Two cases are not counted, although `client_ip` of the audit lines may then not be the client:
 
-- a request without the header, whoever the peer is: `client_ip` is the address of the peer, which is outside `GATEWAY_TRUSTED_CIDRS` when the list does not cover the gateway;
-- a header that names only trusted addresses, which the gateway sends when it does not know the client itself: `client_ip` is an address inside `GATEWAY_TRUSTED_CIDRS`.
+- a request without the header: `client_ip` is the address of the peer, whoever that is. Behind the gateway it is a gateway pod, which is outside `GATEWAY_TRUSTED_CIDRS` when the list does not cover the gateway;
+- a header that names only trusted addresses, which the gateway sends when it does not know the client itself: `client_ip` is the leftmost address of the header, which is inside `GATEWAY_TRUSTED_CIDRS`.
 
-So compare `client_ip` with the real addresses of the gateway and edge pods, not only with the configured range.
+So look for both: the real addresses of the gateway and edge pods, and any other address inside the configured range.
 
 ## Impact
 

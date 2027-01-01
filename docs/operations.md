@@ -500,7 +500,7 @@ Revisit partitioning when a churn table passes about 100M rows, daily churn pass
 | --- | --- | --- |
 | `timestamp` | always | RFC 3339, UTC, microseconds |
 | `level` | always | `ERROR`, `WARN`, `INFO`, `DEBUG` or `TRACE` |
-| `message` | always | fixed text from the list below |
+| `message` | always, but for the [audit lines](#audit-lines) | fixed text from the list below |
 | `target` | always | Rust module path, or `auth_audit` for the [audit lines](#audit-lines) |
 | event fields | per message | flattened into the top level |
 | `span` | inside a request | the innermost open span: `{"name":"http.request","http.request.method":…,"http.route":…,"url.path":…,"request_id":…}`, or a span opened inside the request |
@@ -536,7 +536,7 @@ The channel `auth_audit` gets one line for each authentication event, written wh
 | `user_id` | the account, when it exists |
 | `account_ref` | for an address without an account: `sha256(APP_SECRET ":" address)`, never the address itself |
 | `session_id` | the session, when one is involved |
-| `client_ip` | the address of the client that sent the request |
+| `client_ip` | the address of the client that sent the request, when it is known |
 | `reason` | a fixed word, for example `invalid_credentials` |
 | `trace_id` | the trace of a request with a valid `traceparent` |
 
@@ -548,7 +548,7 @@ The channel `auth_audit` gets one line for each authentication event, written wh
 | `auth.token.refresh.reuse` (level `ERROR`) | a superseded refresh token came back, and its session ended |
 | `auth.2fa.success`, `auth.2fa.failure`, `auth.recovery_code.used` | a second factor was accepted or refused, a recovery code was used |
 | `auth.password_reset.requested`, `auth.password_reset.completed` | a reset was requested for an existing account, or completed |
-| `auth.session.revoked` | one or more sessions of a user were ended by a sign-out, or by a change of the password, the address or the second factor; a password reset and the deletion of an account write no such line |
+| `auth.session.revoked` | a sign-out ended one or more sessions, or a change of the password, the address or the second factor ended the sessions that it has to end, also when there was none; a password reset and the deletion of an account write no such line |
 | `auth.passkey.registered`, `auth.passkey.removed` | a passkey was added or removed |
 | `auth.account.change_refused` | a caller may not make a change of an account |
 
