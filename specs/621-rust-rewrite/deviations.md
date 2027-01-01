@@ -228,7 +228,7 @@ The GraphQL arms and the REST routes of the same operation count the same limite
 | Area | PHP and plan (FR-16, FR-21, S14.16) | Rust | Why |
 | --- | --- | --- | --- |
 | A sign-in while Valkey is lost | 503 with `Retry-After`, no session. | The lockout is read and counted in PostgreSQL, and the sign-in is answered as usual. 503 with `Retry-After` and no session when PostgreSQL does not answer either. | One lost Valkey was an outage of the whole service. |
-| A lock when Valkey comes back empty | The counters and the locks start again. | The counters start again. A lock that Valkey had set has a copy in PostgreSQL and holds until it expires or a password reset lifts it. | A loss of the cache must not unlock an account. |
+| A lock when Valkey comes back empty | The counters and the locks start again. | The counters start again. A lock that has its copy in PostgreSQL holds until it expires or a password reset lifts it. One without a copy is lost: an older release set it, or the answer of Valkey to the failure that set it was lost. | A loss of the cache must not unlock an account. |
 | `GET /api/health` and Valkey | A cache that is down fails readiness. | 204 while the standby answers. The canary checks still see every failed use of Valkey that decides a request. | All pods would leave the rotation together although they can serve. |
 
 ## Consent at sign-up and daily limits of the sign-up mails (issue 573, 2026-12-29)
