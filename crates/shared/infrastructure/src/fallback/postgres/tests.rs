@@ -78,7 +78,7 @@ async fn a_database_that_fails_is_logged_once_in_an_interval() {
     );
     assert_eq!(
         within_the_interval[0].field("error"),
-        Some("pool timed out while waiting for an open connection")
+        Some(sqlx::Error::PoolTimedOut.to_string().as_str())
     );
     assert_eq!(recorder.lines().len(), 2);
 }

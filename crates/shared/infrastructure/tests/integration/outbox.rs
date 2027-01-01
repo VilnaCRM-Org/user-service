@@ -859,7 +859,7 @@ async fn a_marking_that_fails_twice_is_reported_and_the_rows_wait_for_their_leas
     );
     assert_eq!(
         lines[0].field("error"),
-        Some("attempted to acquire a connection on a closed pool")
+        Some(sqlx::Error::PoolClosed.to_string().as_str())
     );
 }
 
