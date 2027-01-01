@@ -73,14 +73,18 @@ impl SignOutAllHandler {
             });
             Ok(vec![user_event_message(topic, &event, &data)?])
         };
-        self.ports
+        let revoked = self
+            .ports
             .sessions
             .sign_out_all(&user_id.to_string(), now, SIGN_OUT_ALL_REASON, &events)
             .await?;
-        self.ports.audit.record(&audit::from_address(
-            audit_event(user_id, None, SIGN_OUT_ALL_REASON.as_str()),
-            client_address,
-        ));
+        // Another request can end the last session after the check above, and audits that itself.
+        if revoked.sessions > 0 {
+            self.ports.audit.record(&audit::from_address(
+                audit_event(user_id, None, SIGN_OUT_ALL_REASON.as_str()),
+                client_address,
+            ));
+        }
         Ok(())
     }
 }

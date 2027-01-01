@@ -161,3 +161,26 @@ async fn a_caller_whose_session_ended_signs_nothing_out() {
         }
     }
 }
+
+#[tokio::test]
+async fn a_sign_out_of_every_session_is_audited_when_it_ended_one() {
+    for (revoked_sessions, lines) in [(0, 0), (1, 1), (3, 1)] {
+        let rig = Rig::over(FakeSignOut {
+            revoked_sessions,
+            ..FakeSignOut::default()
+        });
+
+        rig.sign_out_all
+            .sign_out_all(&caller(), CLIENT)
+            .await
+            .unwrap();
+
+        let events = rig.audit.events();
+        assert_eq!(events.len(), lines, "{revoked_sessions} sessions ended");
+        assert!(events.iter().all(|event| {
+            event.kind == AuditKind::SessionRevoked
+                && event.reason == Some("user_initiated")
+                && event.client_ip == Some(CLIENT.parse().unwrap())
+        }));
+    }
+}

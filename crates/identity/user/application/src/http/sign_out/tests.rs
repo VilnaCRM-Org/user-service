@@ -217,7 +217,10 @@ fn the_router_documents_both_operations_with_the_contract_names() {
 #[case("/signout/all")]
 #[tokio::test]
 async fn the_audit_names_the_address_of_the_request(#[case] path: &str) {
-    let app = app(FakeSignOut::default());
+    let app = app(FakeSignOut {
+        revoked_sessions: 1,
+        ..FakeSignOut::default()
+    });
 
     post(&app, path, Some(caller())).await;
 

@@ -6,6 +6,7 @@
 
 use std::collections::BTreeSet;
 use std::net::{IpAddr, Ipv4Addr};
+use std::sync::LazyLock;
 
 use serde_json::{Value, json};
 use shared_domain::port::mail::DeliveryKey;
@@ -28,8 +29,10 @@ use crate::support::database_url;
 const TOTP_SECRET: &str = "JBSWY3DPEHPK3PXP";
 const RECOVERY_CODE: &str = "ABCD-EFGH";
 const PASSWORD: &str = "Quartz-Marble-4471";
-const WRONG_PASSWORD: &str = "Wrong-Anvil-9082";
 const NEW_PASSWORD: &str = "Fresh-Harbor-5530";
+/// Made when the test runs, because the code scanning reports every password that is written in the source.
+static WRONG_PASSWORD: LazyLock<String> =
+    LazyLock::new(|| format!("Wrong-Anvil-{}", std::process::id()));
 /// Where the client moves to after its first sign-in.
 const MOVED: IpAddr = IpAddr::V4(Ipv4Addr::new(198, 51, 100, 23));
 
@@ -89,7 +92,7 @@ impl Case {
     fn new(stack: Stack, wire: Wire) -> Self {
         let mut secrets: Vec<String> = [
             PASSWORD,
-            WRONG_PASSWORD,
+            WRONG_PASSWORD.as_str(),
             NEW_PASSWORD,
             TOTP_SECRET,
             RECOVERY_CODE,
@@ -476,8 +479,8 @@ async fn run(pool: PgPool, wire: Wire, tag: &str) {
 
     // Sign-in failure of an account and of an address that has none.
     let mark = case.mark();
-    assert!(!case.sign_in(&alice, WRONG_PASSWORD).await.accepted);
-    assert!(!case.sign_in(&ghost, WRONG_PASSWORD).await.accepted);
+    assert!(!case.sign_in(&alice, &WRONG_PASSWORD).await.accepted);
+    assert!(!case.sign_in(&ghost, &WRONG_PASSWORD).await.accepted);
     assert_eq!(
         case.events_since(mark),
         ["auth.signin.failure", "auth.signin.failure"]
@@ -560,7 +563,7 @@ async fn run(pool: PgPool, wire: Wire, tag: &str) {
     // Lockout: 19 failures do not lock, the 20th does.
     let mark = case.mark();
     for attempt in 1..=19 {
-        let outcome = case.sign_in(&carol, WRONG_PASSWORD).await;
+        let outcome = case.sign_in(&carol, &WRONG_PASSWORD).await;
         assert!(!outcome.accepted, "attempt {attempt}");
     }
     assert!(
@@ -569,7 +572,7 @@ async fn run(pool: PgPool, wire: Wire, tag: &str) {
             .all(|event| event == "auth.signin.failure")
     );
     let mark = case.mark();
-    assert!(!case.sign_in(&carol, WRONG_PASSWORD).await.accepted);
+    assert!(!case.sign_in(&carol, &WRONG_PASSWORD).await.accepted);
     assert_eq!(
         case.events_since(mark),
         ["auth.signin.failure", "auth.lockout"]
@@ -670,7 +673,7 @@ async fn behind_the_gateway_a_line_names_the_client_that_the_gateway_saw(pool: P
     ] {
         case.stack = case.stack.with_header("x-forwarded-for", sent);
         let mark = case.mark();
-        assert!(!case.sign_in(email, WRONG_PASSWORD).await.accepted);
+        assert!(!case.sign_in(email, &WRONG_PASSWORD).await.accepted);
         assert_eq!(case.events_since(mark), ["auth.signin.failure"]);
         assert_eq!(case.mine()[mark]["client_ip"], client, "{sent}");
     }

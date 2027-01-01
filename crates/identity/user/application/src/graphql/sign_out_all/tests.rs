@@ -79,7 +79,10 @@ async fn a_signed_in_caller_gets_the_success_payload_and_its_session_is_revoked(
 
 #[tokio::test]
 async fn the_audit_names_the_address_of_the_request() {
-    let rig = Rig::default();
+    let rig = Rig::over(FakeSignOut {
+        revoked_sessions: 1,
+        ..FakeSignOut::default()
+    });
 
     sign_out(&rig, json!({}), Some(caller())).await;
 
