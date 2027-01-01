@@ -652,6 +652,51 @@ async fn run(pool: PgPool, wire: Wire, tag: &str) {
     }
 }
 
+/// In a cluster the peer is always a gateway pod, so only the header names the client. The left
+/// entry is what a client sent itself; the gateway appended the right one.
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn behind_the_gateway_a_line_names_the_client_that_the_gateway_saw(pool: PgPool) {
+    capture_logs();
+    let url = database_url(&pool).await;
+    let stack = Stack::new(&url).with_peer(IpAddr::V4(Ipv4Addr::LOCALHOST));
+    let mut case = Case::new(stack, Wire::Rest);
+    let email = "audit-gateway@redaction.example";
+    case.seed(&pool, email, false).await;
+
+    for (sent, client) in [
+        ("203.0.113.40", "203.0.113.40"),
+        ("198.51.100.41", "198.51.100.41"),
+        ("203.0.113.40, 198.51.100.42", "198.51.100.42"),
+    ] {
+        case.stack = case.stack.with_header("x-forwarded-for", sent);
+        let mark = case.mark();
+        assert!(!case.sign_in(email, WRONG_PASSWORD).await.accepted);
+        assert_eq!(case.events_since(mark), ["auth.signin.failure"]);
+        assert_eq!(case.mine()[mark]["client_ip"], client, "{sent}");
+    }
+}
+
+/// The reset is stored after the answer, in a task of its own.
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn a_reset_request_is_audited_with_the_trace_id_of_its_request(pool: PgPool) {
+    capture_logs();
+    let url = database_url(&pool).await;
+    let trace_id = "0af7651916cd43dd8448eb211c80319c";
+    let stack =
+        Stack::new(&url).with_header("traceparent", &format!("00-{trace_id}-b7ad6b7169203331-01"));
+    let mut case = Case::new(stack, Wire::Rest);
+    let email = "audit-trace@redaction.example";
+    case.seed(&pool, email, false).await;
+
+    assert!(case.request_reset(email).await);
+
+    assert_eq!(
+        case.events_settled(0, 1).await,
+        ["auth.password_reset.requested"]
+    );
+    assert_eq!(case.mine()[0]["trace_id"], trace_id);
+}
+
 #[sqlx::test(migrator = "MIGRATOR")]
 async fn every_event_is_audited_over_rest_without_a_secret_in_the_logs(pool: PgPool) {
     run(pool, Wire::Rest, "rest").await;

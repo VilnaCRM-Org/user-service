@@ -9,9 +9,9 @@ use user_domain::social::{
 };
 use user_domain::user::UserRecord;
 
-use super::doubles::{PROVIDER_ID, Parts, starting};
+use super::doubles::{PROVIDER_ID, Parts, completing, starting};
 use super::{RESULT_LINKED, SocialLinkError};
-use crate::command::social_sign_in::doubles::{FlowFault, Overtaken, callback};
+use crate::command::social_sign_in::doubles::{FlowFault, Overtaken};
 use crate::command::two_factor::doubles::{
     FoundSession, MemoryStore, SESSION_ID, USER_ID, caller, now, session_aged, user_record,
 };
@@ -166,7 +166,7 @@ async fn complete_refuses_an_account_that_is_not_confirmed() {
 
     let result = rig
         .handler
-        .complete(&context(), &callback("github"), "v")
+        .complete(&context(), &completing("github", "v"))
         .await
         .unwrap();
 
@@ -275,7 +275,7 @@ async fn complete_links_the_account_and_publishes_the_event() {
 
     let result = rig
         .handler
-        .complete(&context(), &callback("github"), "verifier-1")
+        .complete(&context(), &completing("github", "verifier-1"))
         .await
         .unwrap();
 
@@ -314,7 +314,7 @@ async fn complete_forgets_the_record_of_an_earlier_unlink_of_the_account() {
 
     let result = rig
         .handler
-        .complete(&context(), &callback("github"), "v")
+        .complete(&context(), &completing("github", "v"))
         .await
         .unwrap();
 
@@ -340,7 +340,7 @@ async fn complete_ends_when_the_session_that_started_the_link_has_ended() {
 
         let result = rig
             .handler
-            .complete(&context(), &callback("github"), "v")
+            .complete(&context(), &completing("github", "v"))
             .await
             .unwrap();
 
@@ -360,7 +360,7 @@ async fn complete_ends_when_the_user_is_gone() {
 
     let result = rig
         .handler
-        .complete(&context(), &callback("github"), "v")
+        .complete(&context(), &completing("github", "v"))
         .await
         .unwrap();
 
@@ -376,7 +376,7 @@ async fn complete_ends_when_the_password_changed_before_the_link_was_stored() {
 
     let result = rig
         .handler
-        .complete(&context(), &callback("github"), "v")
+        .complete(&context(), &completing("github", "v"))
         .await
         .unwrap();
 
@@ -390,7 +390,7 @@ async fn complete_refuses_an_account_that_belongs_to_another_user() {
 
     let result = rig
         .handler
-        .complete(&context(), &callback("github"), "v")
+        .complete(&context(), &completing("github", "v"))
         .await
         .unwrap();
 
@@ -405,7 +405,7 @@ async fn complete_refuses_an_account_that_is_already_linked_to_the_user() {
 
     let result = rig
         .handler
-        .complete(&context(), &callback("github"), "v")
+        .complete(&context(), &completing("github", "v"))
         .await
         .unwrap();
 
@@ -418,7 +418,7 @@ async fn complete_refuses_a_provider_that_the_user_has_linked_to_another_account
 
     let result = rig
         .handler
-        .complete(&context(), &callback("github"), "v")
+        .complete(&context(), &completing("github", "v"))
         .await
         .unwrap();
 
@@ -433,7 +433,7 @@ async fn complete_keeps_the_refusal_of_a_link_that_loses_the_race() {
     let result = parts
         .rig()
         .handler
-        .complete(&context(), &callback("github"), "v")
+        .complete(&context(), &completing("github", "v"))
         .await
         .unwrap();
 
@@ -450,7 +450,7 @@ async fn complete_tells_the_frontend_that_the_provider_is_unavailable() {
         let result = parts
             .rig()
             .handler
-            .complete(&context(), &callback("github"), "v")
+            .complete(&context(), &completing("github", "v"))
             .await
             .unwrap();
 
@@ -465,7 +465,7 @@ async fn complete_answers_the_other_failures_as_errors() {
     let error = parts
         .rig()
         .handler
-        .complete(&context(), &callback("github"), "v")
+        .complete(&context(), &completing("github", "v"))
         .await
         .unwrap_err();
     assert!(matches!(
@@ -476,7 +476,7 @@ async fn complete_answers_the_other_failures_as_errors() {
     let error = Parts::github()
         .rig()
         .handler
-        .complete(&context(), &callback("example"), "v")
+        .complete(&context(), &completing("example", "v"))
         .await
         .unwrap_err();
     assert!(matches!(
@@ -489,7 +489,7 @@ async fn complete_answers_the_other_failures_as_errors() {
     let error = parts
         .rig()
         .handler
-        .complete(&context(), &callback("github"), "v")
+        .complete(&context(), &completing("github", "v"))
         .await
         .unwrap_err();
     assert!(matches!(
@@ -502,7 +502,7 @@ async fn complete_answers_the_other_failures_as_errors() {
     let error = parts
         .rig()
         .handler
-        .complete(&context(), &callback("github"), "v")
+        .complete(&context(), &completing("github", "v"))
         .await
         .unwrap_err();
     assert!(matches!(error, SocialLinkError::Users(_)));
@@ -512,7 +512,7 @@ async fn complete_answers_the_other_failures_as_errors() {
     let error = parts
         .rig()
         .handler
-        .complete(&context(), &callback("github"), "v")
+        .complete(&context(), &completing("github", "v"))
         .await
         .unwrap_err();
     assert!(matches!(error, SocialLinkError::Sessions(_)));
@@ -522,7 +522,7 @@ async fn complete_answers_the_other_failures_as_errors() {
     let error = parts
         .rig()
         .handler
-        .complete(&context(), &callback("github"), "v")
+        .complete(&context(), &completing("github", "v"))
         .await
         .unwrap_err();
     assert!(matches!(error, SocialLinkError::Events(_)));

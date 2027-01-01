@@ -25,7 +25,6 @@ use user_domain::social::{
 use user_domain::user::{User, UserRepository, UserRepositoryError};
 
 use crate::audit;
-use crate::command::social_sign_in::SocialCallback;
 use crate::step_up::{StepUp, StepUpError};
 use events::{Change, SocialEvents};
 
@@ -141,6 +140,29 @@ impl std::fmt::Debug for StartSocialLink {
     }
 }
 
+/// What the callback of a provider brings to a link that a signed-in user started.
+#[derive(Clone, PartialEq, Eq)]
+pub struct CompleteSocialLink {
+    /// The provider named by the URL.
+    pub provider: String,
+    /// The authorization code.
+    pub code: String,
+    /// The PKCE verifier of the flow that the code belongs to.
+    pub code_verifier: String,
+    /// The address of the client as the service read it, for the audit line.
+    pub client_address: String,
+}
+
+impl std::fmt::Debug for CompleteSocialLink {
+    /// Prints the provider and leaves the code and its verifier out of the log lines.
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("CompleteSocialLink")
+            .field("provider", &self.provider)
+            .finish_non_exhaustive()
+    }
+}
+
 /// What the link reads and writes.
 #[derive(Debug, Clone)]
 pub struct SocialLinkPorts {
@@ -251,7 +273,7 @@ impl SocialLinkHandler {
             .await?)
     }
 
-    /// Completes the link of the consumed state with what the provider sent back in `callback`: the
+    /// Completes the link of the consumed state with what the provider sent back in `request`: the
     /// result code the browser carries to the frontend, [`RESULT_LINKED`] or the code of the
     /// refusal. No session is opened.
     ///
@@ -262,16 +284,15 @@ impl SocialLinkHandler {
     pub async fn complete(
         &self,
         link: &LinkContext,
-        callback: &SocialCallback,
-        code_verifier: &str,
+        request: &CompleteSocialLink,
     ) -> Result<&'static str, SocialLinkError> {
-        let linked = self.link(link, callback, code_verifier).await;
+        let linked = self.link(link, request).await;
         match linked.inspect_err(|error| {
             audit::refused_change(
                 self.ports.audit.as_ref(),
                 Some(&link.user_id),
                 Some(&link.session_id),
-                &callback.client.ip_address,
+                &request.client_address,
                 error.refusal(),
             );
         }) {
@@ -285,8 +306,7 @@ impl SocialLinkHandler {
     async fn link(
         &self,
         link: &LinkContext,
-        callback: &SocialCallback,
-        code_verifier: &str,
+        request: &CompleteSocialLink,
     ) -> Result<(), SocialLinkError> {
         // Read before the session is checked: a reset that commits later ends the session, which
         // is seen here, or changes the password, which is seen when the link is stored.
@@ -297,8 +317,10 @@ impl SocialLinkHandler {
             .await
             .map_err(SocialLinkError::Users)?;
         self.assert_session_alive(link).await?;
-        let client = self.ports.providers.get(&callback.provider)?;
-        let token = client.exchange_code(&callback.code, code_verifier).await?;
+        let client = self.ports.providers.get(&request.provider)?;
+        let token = client
+            .exchange_code(&request.code, &request.code_verifier)
+            .await?;
         let provider_id = client.fetch_provider_id(&token).await?;
         let user = user.ok_or(SocialLinkError::SessionEnded)?;
         self.link_to_user(&user, client.provider(), &provider_id)

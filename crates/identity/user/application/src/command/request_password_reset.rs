@@ -27,6 +27,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use tokio::sync::Semaphore;
+use tracing::Instrument as _;
 
 use serde_json::json;
 use shared_application::outbox::user_event_message;
@@ -185,14 +186,16 @@ impl RequestPasswordResetHandler {
             return Ok(());
         };
         let handler = self.clone();
-        tokio::spawn(async move {
+        // In the span of the request, so that its lines carry the trace id of the request.
+        let store = async move {
             let _permit = permit;
             let stored = handler.store_issue(&user, &secret, digest, &command.client_address);
             if let Err(error) = stored.await {
                 // The error names the step that failed, never the address or the token.
                 tracing::warn!(%error, "a password-reset request could not be stored");
             }
-        });
+        };
+        tokio::spawn(store.in_current_span());
         Ok(())
     }
 

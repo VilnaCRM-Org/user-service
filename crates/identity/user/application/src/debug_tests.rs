@@ -10,7 +10,7 @@ use crate::command::confirm_user::{ConfirmUser, ConfirmationFound, ConfirmationT
 use crate::command::refresh_token::RefreshTokenRequest;
 use crate::command::sign_in::SignInRequest;
 use crate::command::sign_in::session::IssuedTokens;
-use crate::command::social_link::StartSocialLink;
+use crate::command::social_link::{CompleteSocialLink, StartSocialLink};
 use crate::command::social_sign_in::{SocialCallback, SocialDenial};
 use crate::command::two_factor::issuer::IssuedCodes;
 use crate::graphql::complete_two_factor::input::CompleteTwoFactorUserInput;
@@ -167,6 +167,21 @@ fn a_start_of_a_social_link_shows_the_provider_and_hides_the_rest() {
     assert_eq!(
         format!("{request:?}"),
         "StartSocialLink { provider: \"github\", .. }"
+    );
+}
+
+#[test]
+fn a_completed_social_link_shows_the_provider_and_hides_the_rest() {
+    let request = CompleteSocialLink {
+        provider: "github".to_owned(),
+        code: SECRET.to_owned(),
+        code_verifier: SECRET.to_owned(),
+        client_address: String::new(),
+    };
+
+    assert_eq!(
+        format!("{request:?}"),
+        "CompleteSocialLink { provider: \"github\", .. }"
     );
 }
 
