@@ -90,6 +90,20 @@ fn a_probe_that_fails_opens_it_for_another_full_duration() {
 }
 
 #[test]
+fn the_duration_starts_when_the_probe_fails_and_not_when_it_was_sent() {
+    let (mut breaker, _call) = opened();
+    let slow = probe(&mut breaker, after(Duration::from_secs(5)));
+
+    assert!(!breaker.record_failure(slow, after(Duration::from_secs(7))));
+
+    assert_eq!(
+        breaker.permit(after(Duration::from_millis(11_999))),
+        Permit::Skip
+    );
+    probe(&mut breaker, after(Duration::from_secs(12)));
+}
+
+#[test]
 fn a_probe_that_was_lost_is_replaced_and_its_late_result_changes_nothing() {
     let (mut breaker, _call) = opened();
     let lost = probe(&mut breaker, after(OPEN_DURATION));

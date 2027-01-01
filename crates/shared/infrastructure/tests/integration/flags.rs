@@ -18,9 +18,18 @@ fn settings(url: String) -> FlagsSettings {
     }
 }
 
+/// The relay of the stack, with the time it needs for its first answer on a busy machine. An
+/// evaluation that runs into the timeout takes the default, which would hide what the relay said.
+fn stack() -> FlagsSettings {
+    FlagsSettings {
+        ofrep_url: Some(flags_url()),
+        timeout: Duration::from_secs(10),
+    }
+}
+
 #[tokio::test]
 async fn the_value_of_the_relay_wins_over_the_default() {
-    let flags = OfrepFlags::new(&settings(flags_url())).await;
+    let flags = OfrepFlags::new(&stack()).await;
 
     // `local-smoke` is off at the relay (scripts/compose/goff/flags.yaml): a default of `true`
     // is only replaced when the relay really answered.
@@ -29,7 +38,7 @@ async fn the_value_of_the_relay_wins_over_the_default() {
 
 #[tokio::test]
 async fn an_unknown_flag_takes_the_default() {
-    let flags = OfrepFlags::new(&settings(flags_url())).await;
+    let flags = OfrepFlags::new(&stack()).await;
 
     assert!(flags.evaluate("no-such-flag", true).await);
     assert!(!flags.evaluate("no-such-flag", false).await);

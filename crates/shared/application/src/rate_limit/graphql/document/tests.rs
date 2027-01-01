@@ -4,7 +4,7 @@ use async_graphql::Value;
 use rstest::rstest;
 use serde_json::json;
 
-use super::{Invocation, invocations, nesting};
+use super::{Invocation, invocations, is_unreadable, nesting};
 
 fn none() -> BTreeMap<String, Value> {
     BTreeMap::new()
@@ -236,4 +236,16 @@ fn a_document_that_the_schema_refuses_for_its_size_is_counted_without_its_inputs
     assert_eq!(read[0].text("email"), Some("a@b.co"));
     assert_eq!(counted.len(), 200);
     assert_eq!(counted[0].input, Value::Null);
+}
+
+#[rstest]
+#[case(128, false)]
+#[case(129, true)]
+fn a_document_is_unreadable_when_a_name_is_over_the_limit(
+    #[case] letters: usize,
+    #[case] expected: bool,
+) {
+    let query = format!("mutation {{ {} }}", "a".repeat(letters));
+
+    assert_eq!(is_unreadable(&query), expected);
 }
