@@ -501,7 +501,7 @@ Revisit partitioning when a churn table passes about 100M rows, daily churn pass
 | `timestamp` | always | RFC 3339, UTC, microseconds |
 | `level` | always | `ERROR`, `WARN`, `INFO`, `DEBUG` or `TRACE` |
 | `message` | always | fixed text from the list below |
-| `target` | always | Rust module path, or `audit` for audit entries |
+| `target` | always | Rust module path, or `auth_audit` for the [audit lines](#audit-lines) |
 | event fields | per message | flattened into the top level |
 | `span` | inside a request | the innermost open span: `{"name":"http.request","http.request.method":…,"http.route":…,"url.path":…,"request_id":…}`, or a span opened inside the request |
 | `spans` | inside a request | every open span, outermost first; the first element is always the `http.request` span with the `request_id` |
@@ -517,7 +517,6 @@ Fixed messages:
 | `panic` | ERROR | `panic` | message and location; the request gets a 500 problem and the process keeps running |
 | `health probe failed` | WARN | `dependency`, `cause` | see the health-probe runbook |
 | `event publication failed` | ERROR | `event_name`, `event_id`, `error` | one per failing subscriber, `error` is the whole error chain joined by a colon and a space; the request still succeeds |
-| `domain event` | INFO, target `audit` | `event_name`, `event_id`, `aggregate_id`, `occurred_at` | the audit subscriber |
 | `shutdown signal received` | INFO | `signal` | start of the shutdown sequence |
 | `grace period elapsed, forcing shutdown` | WARN | `grace_period` | `serve` then exits with status 1 |
 | `stopped` | INFO | none | `serve` then exits with status 0 |
@@ -525,7 +524,35 @@ Fixed messages:
 
 Lines written outside a request (start-up, shutdown) carry no request span; the HTTP and broker client libraries may write a few start-up entries at `debug` level inside spans of their own.
 
-The level filter is `LOG_LEVEL`. It takes `tracing_subscriber::EnvFilter` directives: a level such as `debug`, or per-target levels such as `info,sqlx=warn,audit=info`. An invalid directive is a configuration error. Request and response bodies, request headers other than the request id, and `DATABASE_URL` are never logged.
+The level filter is `LOG_LEVEL`. It takes `tracing_subscriber::EnvFilter` directives: a level such as `debug`, or per-target levels such as `info,sqlx=warn,auth_audit=info`. An invalid directive is a configuration error. Request and response bodies, request headers other than the request id, and `DATABASE_URL` are never logged.
+
+### Audit lines
+
+The channel `auth_audit` gets one line for each authentication event, written while the request runs (a password-reset request right after its answer). `target` and `channel` are `auth_audit`, and there is no `message`. A line holds these fields and no others besides the common keys; an empty one is left out:
+
+| Field | Content |
+| --- | --- |
+| `event` | the name of the event, see below |
+| `user_id` | the account, when it exists |
+| `account_ref` | for an address without an account: `sha256(APP_SECRET ":" address)`, never the address itself |
+| `session_id` | the session, when one is involved |
+| `client_ip` | the address of the client that sent the request |
+| `reason` | a fixed word, for example `invalid_credentials` |
+| `trace_id` | the trace of a request with a valid `traceparent` |
+
+| Event | Written when |
+| --- | --- |
+| `auth.signin.success`, `auth.signin.failure` | a sign-in succeeded or failed |
+| `auth.lockout` | a sign-in met or set the lock of an account |
+| `auth.token.refresh` | a refresh token was exchanged |
+| `auth.token.refresh.reuse` (level `ERROR`) | a superseded refresh token came back, and its session ended |
+| `auth.2fa.success`, `auth.2fa.failure`, `auth.recovery_code.used` | a second factor was accepted or refused, a recovery code was used |
+| `auth.password_reset.requested`, `auth.password_reset.completed` | a reset was requested for an existing account, or completed |
+| `auth.session.revoked` | one or more sessions of a user were ended by a sign-out, or by a change of the password, the address or the second factor; a password reset and the deletion of an account write no such line |
+| `auth.passkey.registered`, `auth.passkey.removed` | a passkey was added or removed |
+| `auth.account.change_refused` | a caller may not make a change of an account |
+
+`client_ip` of `auth.token.refresh.reuse` is the address that sent the old token. That is the thief or the owner, so do not block it before you have read the `auth.token.refresh` lines of the same `session_id`.
 
 ### Request ids
 
