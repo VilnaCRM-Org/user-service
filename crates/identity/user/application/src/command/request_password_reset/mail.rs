@@ -48,14 +48,14 @@ pub fn reset_intent(
             role: ROLE.to_owned(),
         },
         recipient: recipient.to_owned(),
-        locale: link.locale,
+        locale: link.locale(),
         template: MailTemplate::PasswordReset,
         subject_key: SUBJECT_KEY.to_owned(),
         text_key: TEXT_KEY.to_owned(),
         variables: BTreeMap::from([
             ("tokenValue".to_owned(), token.to_owned()),
             ("token".to_owned(), token.to_owned()),
-            ("resetUrl".to_owned(), link.url),
+            ("resetUrl".to_owned(), link.into_url()),
         ]),
         token: Some(TokenReference {
             kind: TokenKind::PasswordReset,

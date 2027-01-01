@@ -26,8 +26,8 @@ fn the_link_is_the_page_with_the_token_first_and_the_language_after_it(
 ) {
     let link = MailLink::new(frontend_base_url, "/page", "abc", locale);
 
-    assert_eq!(link.url, url);
-    assert_eq!(link.locale, locale);
+    assert_eq!(link.locale(), locale);
+    assert_eq!(link.into_url(), url);
 }
 
 #[test]

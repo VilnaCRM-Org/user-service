@@ -2,16 +2,15 @@ use shared_domain::port::mail::{MailTemplate, TokenKind};
 use shared_domain::{Locale, Uuid};
 
 use super::{confirmation_intent, confirmation_link};
-use crate::command::mail_link::MailLink;
 
 #[test]
 fn the_link_is_the_confirmation_page_of_the_frontend() {
+    let link = confirmation_link("https://app.example.com/", "abc", Locale::Uk);
+
+    assert_eq!(link.locale(), Locale::Uk);
     assert_eq!(
-        confirmation_link("https://app.example.com/", "abc", Locale::Uk),
-        MailLink {
-            url: "https://app.example.com/confirm-email?token=abc&lang=uk".to_owned(),
-            locale: Locale::Uk,
-        }
+        link.into_url(),
+        "https://app.example.com/confirm-email?token=abc&lang=uk"
     );
 }
 

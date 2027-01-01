@@ -10,10 +10,8 @@ use shared_domain::Locale;
 /// page share. A mail takes its own language from its link, so the two cannot differ.
 #[derive(Clone, PartialEq, Eq)]
 pub struct MailLink {
-    /// The address of the page, with the token in the clear.
-    pub url: String,
-    /// The language of the link.
-    pub locale: Locale,
+    url: String,
+    locale: Locale,
 }
 
 impl MailLink {
@@ -28,6 +26,18 @@ impl MailLink {
             ),
             locale,
         }
+    }
+
+    /// The language of the link, and so of its mail.
+    #[must_use]
+    pub const fn locale(&self) -> Locale {
+        self.locale
+    }
+
+    /// The address of the page, with the token in the clear.
+    #[must_use]
+    pub fn into_url(self) -> String {
+        self.url
     }
 }
 

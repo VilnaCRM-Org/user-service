@@ -613,7 +613,7 @@ While Valkey does not answer, the database counts the limits for one client and 
 
 A mail is in the language of the request that caused it: `Accept-Language` chooses English or Ukrainian, and an unknown, broken or missing value gives English and never fails the request. The confirmation mail of a sign-up is in the language of the sign-up, a repeated one in the language of the request that asks for it, and the notice after an e-mail change in the language of the request that confirms the change. A client that wants a mail in the language of its page sends that language in the header.
 
-Each link in a mail ends with `lang=en` or `lang=uk`, after the token, so that the page opens in the language of the mail. The service does not read this parameter, and links of older mails without it stay valid.
+Each link in a mail ends with `lang=en` or `lang=uk`, after the token, so that the frontend can open the page in the language of the mail. The service does not read this parameter, and links of older mails without it stay valid.
 
 The language is part of the sealed payload of the delivery, so a delivery that the relay tries again keeps it. During a rollout or after a rollback, the older and the newer version read the deliveries of each other.
 

@@ -93,8 +93,7 @@ async fn mail_is_ordered_in_language(
     let mail = mail_to(world, &recipient, &subject).await;
     assert!(
         mail.html.contains(&format!("lang=\"{language}\"")),
-        "the HTML names another language: {}",
-        mail.html
+        "the HTML of the mail to {recipient} does not name the language {language}"
     );
     world.mail = Some(mail);
 }
@@ -106,7 +105,7 @@ fn link_opens_the_page_in_language(world: &mut AppWorld, page: String, language:
     let (_, rest) = mail
         .text
         .split_once(&start)
-        .unwrap_or_else(|| panic!("no link to {page} in {}", mail.text));
+        .unwrap_or_else(|| panic!("the mail to {} has no link to {page}", mail.to));
     let query: String = rest
         .chars()
         .take_while(|symbol| !symbol.is_whitespace())

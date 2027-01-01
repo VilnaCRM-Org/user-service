@@ -113,13 +113,13 @@ fn confirmation_intent(
             NEW_ADDRESS_ROLE,
         ),
         recipient: addresses.new.to_owned(),
-        locale: link.locale,
+        locale: link.locale(),
         template: MailTemplate::Notice,
         subject_key: "email_change.confirm.subject".to_owned(),
         text_key: "email_change.confirm.text".to_owned(),
         variables: variables([
             ("oldEmail", addresses.old.to_owned()),
-            ("confirmUrl", link.url),
+            ("confirmUrl", link.into_url()),
             ("tokenValue", tokens.confirmation.to_owned()),
         ]),
         token: Some(TokenReference {
@@ -143,13 +143,13 @@ fn notice_intent(
             OLD_ADDRESS_ROLE,
         ),
         recipient: addresses.old.to_owned(),
-        locale: link.locale,
+        locale: link.locale(),
         template: MailTemplate::Notice,
         subject_key: "email_change.requested.subject".to_owned(),
         text_key: "email_change.requested.text".to_owned(),
         variables: variables([
             ("newEmail", addresses.new.to_owned()),
-            ("cancelUrl", link.url),
+            ("cancelUrl", link.into_url()),
             ("tokenValue", tokens.cancellation.to_owned()),
         ]),
         token: Some(TokenReference {

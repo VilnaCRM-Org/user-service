@@ -60,7 +60,9 @@ Feature: Language of the mails
     When POST request is send to "/api/users/batch"
     Then the response status code should be 201
     And a mail to "lang-batch1@test.com" with the subject "Підтвердження електронної пошти у VilnaCRM" should be ordered in language "uk"
+    And the link of the mail should open the page "/confirm-email" in language "uk"
     And a mail to "lang-batch2@test.com" with the subject "Підтвердження електронної пошти у VilnaCRM" should be ordered in language "uk"
+    And the link of the mail should open the page "/confirm-email" in language "uk"
 
   Scenario: A sign-up with a passkey gets the mail in the language of the request
     Given with language "uk"

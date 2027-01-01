@@ -45,11 +45,11 @@ pub fn confirmation_intent(
             role: ROLE.to_owned(),
         },
         recipient: recipient.to_owned(),
-        locale: link.locale,
+        locale: link.locale(),
         template: MailTemplate::EmailConfirmation,
         subject_key: SUBJECT_KEY.to_owned(),
         text_key: TEXT_KEY.to_owned(),
-        variables: BTreeMap::from([("confirmationUrl".to_owned(), link.url)]),
+        variables: BTreeMap::from([("confirmationUrl".to_owned(), link.into_url())]),
         token: Some(TokenReference {
             kind: TokenKind::Confirmation,
             hash: token_hash,
