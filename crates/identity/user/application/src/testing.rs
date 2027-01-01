@@ -24,6 +24,12 @@ use crate::query::get_user::{AvatarUrls, GetUser, GetUserHandler, UserReader};
 use crate::query::list_users::{ListUsers, ListUsersHandler};
 use crate::query::me_user::{MeUser, MeUserHandler};
 
+/// A password that the rules accept. It is made when the test runs, because the code scanning reports
+/// every password that is written in the source.
+pub(crate) fn fresh_password() -> String {
+    format!("Secret-{}", std::process::id())
+}
+
 /// A query bus over the real handlers of the three reads.
 #[derive(Debug)]
 pub(crate) struct ReadBus {

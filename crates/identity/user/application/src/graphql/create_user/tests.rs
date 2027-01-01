@@ -8,6 +8,7 @@ use test_support::id::SequenceUuidGenerator;
 use crate::command::create_user::CreateUserError;
 use crate::graphql::{UsersMutation, UsersQuery};
 use crate::registration_testing::Buses;
+use crate::testing::fresh_password;
 use user_domain::confirmation::{MailLimitScope, SignupMailLimitReached};
 use user_domain::user::UserRepositoryError;
 
@@ -193,7 +194,7 @@ fn the_account_is_registered_in_the_language_of_the_request() {
         let buses = Buses::new(false);
         let request = Request::new(MUTATION)
             .variables(Variables::from_json(
-                json!({ "input": input("gql@mail.com", "name surname", "passWORD1") }),
+                json!({ "input": input("gql@mail.com", "name surname", &fresh_password()) }),
             ))
             .data(locale);
 

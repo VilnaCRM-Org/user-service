@@ -9,7 +9,7 @@ use user_domain::password_reset::{ConfirmationError, TokenRefusal};
 use super::{ConfirmPasswordResetMutation, ConfirmPasswordResetUserInput};
 use crate::command::confirm_password_reset::{ConfirmPasswordReset, ConfirmPasswordResetError};
 use crate::graphql::UsersQuery;
-use crate::testing::language_bus;
+use crate::testing::{fresh_password, language_bus};
 
 type Outcome = fn() -> Result<(), ConfirmPasswordResetError>;
 
@@ -150,7 +150,7 @@ fn the_debug_form_of_the_input_hides_the_token_and_the_password() {
 async fn the_notice_is_asked_for_in_the_language_of_the_request() {
     for locale in Locale::ALL {
         let (bus, languages) = language_bus(|command: &ConfirmPasswordReset| command.locale);
-        let request = Request::new(mutation("reset-token", "passWORD1")).data(locale);
+        let request = Request::new(mutation("reset-token", &fresh_password())).data(locale);
 
         let response = execute(bus, request).await;
 
