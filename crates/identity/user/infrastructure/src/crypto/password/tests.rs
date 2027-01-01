@@ -1,4 +1,5 @@
 use rstest::rstest;
+use tokio::time::Instant;
 use user_domain::credential::PasswordHasher as _;
 
 use std::sync::Arc;
@@ -229,10 +230,12 @@ async fn a_closed_limit_reports_a_failure_instead_of_waiting() {
     assert!(!error.is_busy());
 }
 
-/// Counts itself in and holds its thread until `open`.
+/// Counts itself in and holds its thread until `open`, or for [`TEST_LIMIT`]: a test that failed
+/// before it opened could not end otherwise, because its runtime waits for the thread.
 fn hold_until(open: &AtomicBool, started: &AtomicUsize) {
     started.fetch_add(1, Ordering::SeqCst);
-    while !open.load(Ordering::SeqCst) {
+    let since = Instant::now();
+    while !open.load(Ordering::SeqCst) && since.elapsed() < TEST_LIMIT {
         std::thread::sleep(Duration::from_millis(1));
     }
 }
@@ -429,7 +432,6 @@ fn a_hasher_queues_sixty_four_hashes_per_cpu_unless_it_was_given_a_bound() {
 #[tokio::test]
 #[ignore = "a timing measurement, not a check"]
 async fn password_timing() {
-    use tokio::time::Instant;
     for cost in [15_u32, 12, 10] {
         let started = Instant::now();
         bcrypt::hash("Passw0rd!", cost).unwrap();

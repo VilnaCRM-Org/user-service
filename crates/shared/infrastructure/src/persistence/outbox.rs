@@ -155,8 +155,8 @@ impl OutboxLease {
         publish_timeout: Duration::from_secs(5),
     };
 
-    /// Whether a publish that takes the longest it may still ends before the lease does, when
-    /// `spent` of the lease has passed.
+    /// Whether a publish that starts once `spent` of the lease has passed ends before the lease
+    /// does, even when it takes the whole `publish_timeout`.
     fn covers_a_publish(self, spent: Duration) -> bool {
         spent.saturating_add(self.publish_timeout) < self.duration
     }
