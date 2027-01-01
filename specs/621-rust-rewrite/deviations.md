@@ -221,6 +221,16 @@ The GraphQL arms and the REST routes of the same operation count the same limite
 | --- | --- | --- | --- |
 | `GET /api/health` and the message broker | The queue service is part of readiness: a broker that is down answers 500 (`features/health_check.feature`, "Checking the health when the queue service is unavailable"). | 204 while the database, the cache and the key files are fine, whatever Kafka does. The outbox relay beats its heartbeat only once the brokers have answered it, so a release with wrong Kafka settings still fails (`docs/adr/0006-health-and-liveness.md`). | Requests only write to the outbox, so an outage of Kafka delays events and must not take the API out of rotation. |
 
+## The database stands in for Valkey (owner decision of 2026-12-30)
+
+[ADR 0014](../../docs/adr/0014-database-standby-for-valkey.md) has the design and what it costs.
+
+| Area | PHP and plan (FR-16, FR-21, S14.16) | Rust | Why |
+| --- | --- | --- | --- |
+| A sign-in while Valkey is lost | 503 with `Retry-After`, no session. | The lockout is read and counted in PostgreSQL, and the sign-in is answered as usual. 503 with `Retry-After` and no session when PostgreSQL does not answer either. | One lost Valkey was an outage of the whole service. |
+| A lock when Valkey comes back empty | The counters and the locks start again. | The counters start again. A lock that has its copy in PostgreSQL holds until it expires or a password reset lifts it. One without a copy is lost: an older release set it, or the answer of Valkey to the failure that set it was lost. | A loss of the cache must not unlock an account. |
+| `GET /api/health` and Valkey | A cache that is down fails readiness. | 204 while the standby answers. The canary checks still see every failed use of Valkey that decides a request. | All pods would leave the rotation together although they can serve. |
+
 ## Consent at sign-up and daily limits of the sign-up mails (issue 573, 2026-12-29)
 
 | Area | PHP | Rust | Why |
