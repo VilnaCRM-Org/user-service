@@ -88,22 +88,36 @@ async fn the_guard_waits_for_the_migration_and_says_so_once(pool: PgPool) {
     let guard = KeyGuard::new(pool.clone(), &settings).with_interval(QUICK);
     let mut changed = Box::pin(guard.changed());
 
-    let waited = tokio::time::timeout(Duration::from_millis(500), &mut changed).await;
+    let attempts = || -> Vec<_> {
+        recorder
+            .lines()
+            .into_iter()
+            .filter(|line| line.message == "the fingerprints of the keys could not be compared")
+            .collect()
+    };
+    let second_attempt = async {
+        while attempts().len() < 2 {
+            tokio::time::sleep(QUICK).await;
+        }
+    };
+
+    let waited = tokio::time::timeout(PATIENCE, async {
+        tokio::select! {
+            found = &mut changed => Some(found),
+            () = second_attempt => None,
+        }
+    })
+    .await;
     sqlx::query("ALTER TABLE key_fingerprints_away RENAME TO key_fingerprints")
         .execute(&pool)
         .await
         .unwrap();
     let found = tokio::time::timeout(PATIENCE, changed).await;
 
-    assert!(waited.is_err());
+    assert_eq!(waited, Ok(None));
     assert_eq!(found, Ok(KeyChanged("two-factor-encryption")));
     // The missing table is a warning once, and every further attempt is only a debug entry.
-    let lines: Vec<_> = recorder
-        .lines()
-        .into_iter()
-        .filter(|line| line.message == "the fingerprints of the keys could not be compared")
-        .collect();
-    assert!(lines.len() > 1, "{lines:?}");
+    let lines = attempts();
     assert_eq!(lines[0].level, tracing::Level::WARN);
     for line in &lines {
         assert!(line.field("error").unwrap().contains("key_fingerprints"));
