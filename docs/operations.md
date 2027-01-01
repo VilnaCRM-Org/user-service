@@ -11,6 +11,7 @@ Runbooks for operating the service and for maintaining the repository that hosts
 - [Logs and request ids](#logs-and-request-ids)
 - [Shutdown sequence](#shutdown-sequence)
 - [Sign-up: consent and the daily mail limits](#sign-up-consent-and-the-daily-mail-limits)
+- [The language of the mails](#the-language-of-the-mails)
 - [Transport security, Kafka ACLs and the gateway network](#transport-security-kafka-acls-and-the-gateway-network)
 - [OAuth clients: grants](#oauth-clients-grants)
 - [Canary release and post-deploy gate](#canary-release-and-post-deploy-gate)
@@ -607,6 +608,14 @@ The limits do not know that two spellings reach one mailbox (`ann+1@…`, dots i
 Each environment counts on its own. An environment that shares a mail plan with another one needs a smaller limit. During the rollout of the first version with the limits, the instances of the old version send mails that nobody counts. A rollback to an older version refuses a REST sign-up that sends `acceptedPrivacyVersion` (an unknown member is a `400`), so let the clients stop sending it first.
 
 While Valkey does not answer, the database counts the limits for one client and for one account, as it does for every rate limit ([Valkey lost](#valkey-lost)). Only when the database does not answer either, a sign-up, a resend and an address change get `503` with a `Retry-After`: they are refused and not let through, because a client could otherwise use up the day. The limits for all clients and for one recipient do not need Valkey and never open. The alerts [UserServiceSignupMailsNearLimit](runbooks/UserServiceSignupMailsNearLimit.md) (80 percent) and [UserServiceSignupMailsUsedUp](runbooks/UserServiceSignupMailsUsedUp.md) watch the limit for all clients.
+
+## The language of the mails
+
+A mail is in the language of the request that caused it: `Accept-Language` chooses English or Ukrainian, and an unknown, broken or missing value gives English and never fails the request. The confirmation mail of a sign-up is in the language of the sign-up, a repeated one in the language of the request that asks for it, and the notice after an e-mail change in the language of the request that confirms the change. A client that wants a mail in the language of its page sends that language in the header.
+
+Each link in a mail ends with `lang=en` or `lang=uk`, after the token, so that the frontend can open the page in the language of the mail. The service does not read this parameter, and links of older mails without it stay valid.
+
+The language is part of the sealed payload of the delivery, so a delivery that the relay tries again keeps it. During a rollout or after a rollback, the older and the newer version read the deliveries of each other.
 
 ## Transport security, Kafka ACLs and the gateway network
 

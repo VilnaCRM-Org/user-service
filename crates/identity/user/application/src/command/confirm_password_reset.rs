@@ -50,6 +50,8 @@ pub const TEXT_KEY: &str = "email.password.reset.confirmed.text";
 /// Confirms the reset that `token` stands for and sets `new_password`.
 #[derive(Clone, PartialEq, Eq)]
 pub struct ConfirmPasswordReset {
+    /// The language of the request, which the notice mail is in.
+    pub locale: Locale,
     /// The token as the client sent it; it is never logged.
     pub token: String,
     /// The new password; it is never logged.
@@ -132,7 +134,7 @@ impl ConfirmPasswordResetHandler {
             now,
             revocation: self.revocation(user.id(), now),
             outbox: self.outbox(&mut user, context)?,
-            mails: vec![notice(&context, user.email())],
+            mails: vec![notice(&context, user.email(), command.locale)],
             user,
         };
         self.ports
@@ -222,9 +224,9 @@ fn report_unlocked(error: &LockoutStoreError) {
     tracing::warn!(%error, "the failed sign-ins of a reset account could not be cleared");
 }
 
-/// The intent of the notice mail to `recipient`, in English: the PHP mail was built by a worker
-/// that has no request, so it always used the default locale. It carries no token.
-fn notice(context: &EventContext, recipient: &str) -> MailIntent {
+/// The intent of the notice mail to `recipient` in the language `locale`. It carries no token and no
+/// link.
+fn notice(context: &EventContext, recipient: &str, locale: Locale) -> MailIntent {
     MailIntent {
         key: DeliveryKey {
             event_id: context.event_id,
@@ -233,7 +235,7 @@ fn notice(context: &EventContext, recipient: &str) -> MailIntent {
             role: ROLE.to_owned(),
         },
         recipient: recipient.to_owned(),
-        locale: Locale::En,
+        locale,
         template: MailTemplate::Notice,
         subject_key: SUBJECT_KEY.to_owned(),
         text_key: TEXT_KEY.to_owned(),

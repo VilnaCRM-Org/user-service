@@ -15,7 +15,9 @@ use serde_json::json;
 use shared_application::outbox::user_event_message;
 use shared_domain::UuidGenerator;
 use shared_domain::port::outbox::OutboxMessage;
-use shared_domain::{AggregateRoot as _, Clock, Command, CommandHandler, Counter, Metrics, Uuid};
+use shared_domain::{
+    AggregateRoot as _, Clock, Command, CommandHandler, Counter, Locale, Metrics, Uuid,
+};
 use user_domain::confirmation::{ConfirmationToken, Registration, RegistrationStore, TOKEN_BYTES};
 use user_domain::credential::{PasswordHasher, TokenGenerator, TokenHash};
 use user_domain::user::{
@@ -39,10 +41,13 @@ pub struct CreateUser {
     pub password: Password,
     /// The version of the privacy text that the visitor accepted, as the client sent it.
     pub accepted_privacy_version: Option<String>,
+    /// The language of the request, which the confirmation mail and its link are in.
+    pub locale: Locale,
 }
 
 impl CreateUser {
-    /// The command for `email`, which is trimmed and lower-cased as the PHP command handler did.
+    /// The command for `email`, which is trimmed and lower-cased as the PHP command handler did; its
+    /// mail is in English until [`CreateUser::with_locale`] names another language.
     #[must_use]
     pub fn new(id: Uuid, email: &str, initials: Initials, password: Password) -> Self {
         Self {
@@ -51,7 +56,15 @@ impl CreateUser {
             initials,
             password,
             accepted_privacy_version: None,
+            locale: Locale::default(),
         }
+    }
+
+    /// The same command of a request in the language `locale`.
+    #[must_use]
+    pub const fn with_locale(mut self, locale: Locale) -> Self {
+        self.locale = locale;
+        self
     }
 
     /// The same command of a visitor who accepted the `version` of the privacy text.
@@ -164,13 +177,14 @@ impl CreateUserHandler {
         let outbox = self.outbox(&mut user)?;
         let secret = self.ports.tokens.generate(TOKEN_BYTES);
         let digest = self.ports.token_hash.digest(&secret);
-        let url = mail::confirmation_url(&self.settings.frontend_base_url, &secret);
+        let link =
+            mail::confirmation_link(&self.settings.frontend_base_url, &secret, command.locale);
         Ok(Registration {
             token: ConfirmationToken::issue(digest.clone(), command.id, command.email.clone(), now),
             mails: vec![mail::confirmation_intent(
                 context.event_id,
                 &command.email,
-                url,
+                link,
                 digest,
             )],
             outbox,

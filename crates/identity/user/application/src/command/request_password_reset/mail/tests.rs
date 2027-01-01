@@ -1,17 +1,16 @@
 use shared_domain::port::mail::{MailTemplate, TokenKind};
 use shared_domain::{Locale, Uuid};
 
-use super::{reset_intent, reset_url};
+use super::{reset_intent, reset_link};
 
 #[test]
 fn the_link_is_the_reset_page_of_the_frontend() {
+    let link = reset_link("https://app.example.com/", "abc", Locale::Uk);
+
+    assert_eq!(link.locale(), Locale::Uk);
     assert_eq!(
-        reset_url("https://app.example.com", "abc"),
-        "https://app.example.com/password-reset?token=abc"
-    );
-    assert_eq!(
-        reset_url("https://app.example.com/", "abc"),
-        "https://app.example.com/password-reset?token=abc"
+        link.into_url(),
+        "https://app.example.com/password-reset?token=abc&lang=uk"
     );
 }
 
@@ -23,7 +22,7 @@ fn the_intent_names_the_event_the_recipient_the_text_values_and_the_token_digest
         event_id,
         "a@b.co",
         "secret",
-        "https://x/password-reset?token=secret".to_owned(),
+        reset_link("https://x", "secret", Locale::Uk),
         "d".repeat(64),
     );
 
@@ -32,7 +31,7 @@ fn the_intent_names_the_event_the_recipient_the_text_values_and_the_token_digest
     assert_eq!(intent.key.subscriber, "password_reset_email");
     assert_eq!(intent.key.role, "recipient");
     assert_eq!(intent.recipient, "a@b.co");
-    assert_eq!(intent.locale, Locale::En);
+    assert_eq!(intent.locale, Locale::Uk);
     assert_eq!(intent.template, MailTemplate::PasswordReset);
     assert_eq!(intent.subject_key, "email.password_reset.subject");
     assert_eq!(intent.text_key, "email.password_reset.text");
@@ -40,7 +39,7 @@ fn the_intent_names_the_event_the_recipient_the_text_values_and_the_token_digest
     assert_eq!(&intent.variables["token"], "secret");
     assert_eq!(
         &intent.variables["resetUrl"],
-        "https://x/password-reset?token=secret"
+        "https://x/password-reset?token=secret&lang=uk"
     );
     let token = intent.token.unwrap();
     assert_eq!(token.kind, TokenKind::PasswordReset);

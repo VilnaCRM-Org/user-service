@@ -4,7 +4,7 @@
 //! The call is public: whoever holds the confirmation token that was mailed to the new address may
 //! apply the change. The cancellation token cannot confirm.
 
-use shared_domain::{Command, CommandHandler};
+use shared_domain::{Command, CommandHandler, Locale};
 use user_domain::email_change::RequestKind;
 
 use super::email_change::EmailChangeTokenError;
@@ -13,6 +13,8 @@ use super::email_change::settle::EmailChangeSettler;
 /// Confirms the e-mail change of the confirmation token `token`.
 #[derive(Clone, PartialEq, Eq)]
 pub struct ConfirmEmailChange {
+    /// The language of the request, which the notice to the old address is in.
+    pub locale: Locale,
     /// The token of the mail to the new address.
     pub token: String,
 }
@@ -49,7 +51,7 @@ impl ConfirmEmailChangeHandler {
 impl CommandHandler<ConfirmEmailChange> for ConfirmEmailChangeHandler {
     async fn handle(&self, command: ConfirmEmailChange) -> Result<(), EmailChangeTokenError> {
         self.settler
-            .settle(RequestKind::Confirm, &command.token)
+            .settle(RequestKind::Confirm, &command.token, command.locale)
             .await
     }
 }

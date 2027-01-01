@@ -3,7 +3,8 @@
 //!
 //! The templates are the Twig files of the PHP service with the Inky markup written out as the
 //! tables Inky produces; the texts come from the `messages` catalogue, so they are the PHP texts,
-//! "Welcome1" typo included.
+//! "Welcome1" typo included. Two things are not of PHP, because its mails were always in English: the
+//! greeting of a notice is a text of the catalogue, and the HTML names its language (`lang`).
 
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
@@ -20,6 +21,7 @@ use shared_domain::port::mail::{
 /// The catalogue keys that a template shows, by the name it reads them under (`t.<name>`).
 const CONFIRMATION_TEXTS: [&str; 5] = ["title", "message", "button", "link_info", "expires_info"];
 const RESET_TEXTS: [&str; 5] = ["title", "message", "button", "token_info", "expires_info"];
+const NOTICE_TEXTS: [&str; 1] = ["greeting"];
 
 /// Renders intents with the embedded templates.
 #[derive(Debug)]
@@ -83,7 +85,7 @@ impl TemplateRenderer {
                 ("email_confirmation", CONFIRMATION_TEXTS.as_slice())
             }
             MailTemplate::PasswordReset => ("password_reset", RESET_TEXTS.as_slice()),
-            MailTemplate::Notice => return BTreeMap::new(),
+            MailTemplate::Notice => ("notice", NOTICE_TEXTS.as_slice()),
         };
         names
             .iter()
@@ -104,6 +106,7 @@ impl TemplateRenderer {
             .iter()
             .map(|(name, value)| (name.clone(), Value::from(value.as_str())))
             .collect();
+        values.insert("lang".to_owned(), Value::from(intent.locale.code()));
         values.insert("subject".to_owned(), Value::from(subject));
         values.insert("content".to_owned(), Value::from(content));
         values.insert("t".to_owned(), Value::from_pairs(texts));

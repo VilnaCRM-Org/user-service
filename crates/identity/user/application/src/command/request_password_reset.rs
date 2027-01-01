@@ -33,7 +33,7 @@ use shared_application::outbox::user_event_message;
 use shared_domain::port::outbox::OutboxMessage;
 use shared_domain::{
     AuditEvent, AuditKind, AuditLog, AuditSubject, Clock, Command, CommandHandler, Counter,
-    DomainEvent, Metrics, Uuid, UuidGenerator,
+    DomainEvent, Locale, Metrics, Uuid, UuidGenerator,
 };
 use user_domain::credential::{TokenGenerator, TokenHash};
 use user_domain::password_reset::{
@@ -47,6 +47,8 @@ pub use error::RequestPasswordResetError;
 /// Requests a password reset for an address.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RequestPasswordReset {
+    /// The language of the request, which the mail and its link are in.
+    pub locale: Locale,
     /// The address, trimmed and in lower case.
     pub email: String,
 }
@@ -57,8 +59,16 @@ impl RequestPasswordReset {
     #[must_use]
     pub fn new(email: &str) -> Self {
         Self {
+            locale: Locale::default(),
             email: normalize_email(email),
         }
+    }
+
+    /// The same command of a request in the language `locale`; without it the mail is in English.
+    #[must_use]
+    pub const fn with_locale(mut self, locale: Locale) -> Self {
+        self.locale = locale;
+        self
     }
 }
 
@@ -183,7 +193,7 @@ impl RequestPasswordResetHandler {
         let handler = self.clone();
         tokio::spawn(async move {
             let _permit = permit;
-            if let Err(error) = handler.store_issue(&user, &secret, digest).await {
+            if let Err(error) = handler.store_issue(&command, &user, &secret, digest).await {
                 // The error names the step that failed, never the address or the token.
                 tracing::warn!(%error, "a password-reset request could not be stored");
             }
@@ -194,11 +204,12 @@ impl RequestPasswordResetHandler {
     /// Stores the token with its events and its mail, then counts and audits the request.
     async fn store_issue(
         &self,
+        command: &RequestPasswordReset,
         user: &User,
         secret: &str,
         digest: String,
     ) -> Result<(), RequestPasswordResetError> {
-        let issue = self.issue(user, secret, digest)?;
+        let issue = self.issue(user, secret, digest, command.locale)?;
         self.ports.store.issue(&issue).await?;
         self.ports
             .metrics
@@ -230,10 +241,11 @@ impl RequestPasswordResetHandler {
         user: &User,
         secret: &str,
         digest: String,
+        locale: Locale,
     ) -> Result<PasswordResetIssue, RequestPasswordResetError> {
         let now = self.ports.clock.now();
         let event_id = self.ports.ids.generate();
-        let url = mail::reset_url(&self.settings.frontend_base_url, secret);
+        let link = mail::reset_link(&self.settings.frontend_base_url, secret, locale);
         Ok(PasswordResetIssue {
             email: user.email().to_owned(),
             outbox: self.outbox(user.id(), event_id, now)?,
@@ -241,7 +253,7 @@ impl RequestPasswordResetHandler {
                 event_id,
                 user.email(),
                 secret,
-                url,
+                link,
                 digest.clone(),
             )],
             token: PasswordResetToken::issue(digest, user.id(), now, self.settings.token_lifetime),

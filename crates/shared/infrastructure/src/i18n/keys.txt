@@ -51,6 +51,7 @@ en/messages error.social-identity-unlinked
 en/messages error.token-not-found
 en/messages error.user-not-found
 en/messages error.user-timed-out
+en/messages notice.greeting
 en/messages password_reset.button
 en/messages password_reset.expires_info
 en/messages password_reset.message
@@ -129,6 +130,7 @@ uk/messages error.social-identity-unlinked
 uk/messages error.token-not-found
 uk/messages error.user-not-found
 uk/messages error.user-timed-out
+uk/messages notice.greeting
 uk/messages password_reset.button
 uk/messages password_reset.expires_info
 uk/messages password_reset.message

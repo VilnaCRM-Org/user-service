@@ -47,6 +47,7 @@ fn credential() -> Iterable {
 #[test]
 fn a_confirm_password_reset_hides_the_token_and_the_password() {
     let command = ConfirmPasswordReset {
+        locale: shared_domain::Locale::En,
         token: SECRET.to_owned(),
         new_password: SECRET.to_owned(),
     };

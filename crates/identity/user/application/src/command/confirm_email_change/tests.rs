@@ -1,7 +1,7 @@
 use std::sync::Arc;
 use std::time::SystemTime;
 
-use shared_domain::{CommandHandler as _, Uuid};
+use shared_domain::{CommandHandler as _, Locale, Uuid};
 use test_support::clock::FakeClock;
 use test_support::id::SequenceUuidGenerator;
 use user_domain::email_change::{RequestKind, Settlement};
@@ -25,6 +25,7 @@ fn handler(store: &Arc<FakeEmailChanges>) -> ConfirmEmailChangeHandler {
 
 fn command(token: &str) -> ConfirmEmailChange {
     ConfirmEmailChange {
+        locale: Locale::Uk,
         token: token.to_owned(),
     }
 }
@@ -40,6 +41,7 @@ async fn the_token_is_presented_as_a_confirmation_token() {
     let presented = store.only();
     assert_eq!(presented.kind, RequestKind::Confirm);
     assert_eq!(presented.token_hash, "digest:secret");
+    assert_eq!(presented.written.unwrap().mails[0].locale, Locale::Uk);
 }
 
 #[tokio::test]

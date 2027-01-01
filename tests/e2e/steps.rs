@@ -13,6 +13,7 @@ mod health_check;
 mod http;
 mod input;
 mod localization;
+mod mail_language;
 mod notifications;
 pub(crate) mod oauth;
 pub(crate) mod passkey;

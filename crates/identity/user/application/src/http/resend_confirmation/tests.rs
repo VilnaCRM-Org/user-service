@@ -17,6 +17,7 @@ use user_domain::user::UserRepositoryError;
 
 use super::{atom, check_body, of_resend, router};
 use crate::command::resend_confirmation::{ResendConfirmation, ResendConfirmationError};
+use crate::testing::{LANGUAGES, language_bus, send_in, signed_in};
 
 const OWNER: &str = "8be90127-9840-4235-a6da-39b8debfb222";
 
@@ -142,5 +143,26 @@ async fn a_used_up_mail_limit_is_a_429_with_its_code_and_retry_after() {
         assert_eq!(status, StatusCode::TOO_MANY_REQUESTS);
         assert_eq!(body["code"], code);
         assert_eq!(response.headers()[RETRY_AFTER], "90");
+    }
+}
+
+#[tokio::test]
+async fn the_mail_is_asked_for_in_the_language_of_the_request() {
+    for (tag, locale) in LANGUAGES {
+        let (bus, languages) = language_bus(|command: &ResendConfirmation| command.locale);
+        let bus: Arc<dyn CommandBus> = bus;
+        let router = router::<Arc<dyn CommandBus>>()
+            .split_for_parts()
+            .0
+            .with_state(bus);
+        let request = Request::post(format!("/users/{OWNER}/resend-confirmation-email"))
+            .extension(signed_in(OWNER))
+            .body(Body::empty())
+            .unwrap();
+
+        let status = send_in(router, request, tag).await;
+
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(languages.taken(), [locale], "{tag}");
     }
 }

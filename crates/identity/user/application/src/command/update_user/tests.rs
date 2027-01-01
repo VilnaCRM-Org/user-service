@@ -5,7 +5,7 @@ use std::time::{Duration, SystemTime};
 use async_trait::async_trait;
 use serde_json::Value;
 use shared_domain::port::outbox::OutboxMessage;
-use shared_domain::{AuditKind, CommandHandler as _, Counter};
+use shared_domain::{AuditKind, CommandHandler as _, Counter, Locale};
 use test_support::clock::FakeClock;
 use test_support::id::SequenceUuidGenerator;
 use test_support::users::{InMemoryUsers, record};
@@ -263,6 +263,7 @@ fn command() -> UpdateUser {
     UpdateUser {
         id: OWNER.to_owned(),
         caller: caller(OWNER),
+        locale: Locale::En,
         email: "owner@example.com".to_owned(),
         initials: None,
         new_password: None,
@@ -827,18 +828,41 @@ async fn a_new_address_issues_the_request_with_its_two_tokens_and_mails() {
     assert_eq!(issue.mails[0].recipient, "new@example.com");
     assert_eq!(
         issue.mails[0].variables["confirmUrl"],
-        "https://app.example.com/email-change/confirm?token=confirm-token"
+        "https://app.example.com/email-change/confirm?token=confirm-token&lang=en"
     );
     assert_eq!(issue.mails[1].recipient, "owner@example.com");
     assert_eq!(
         issue.mails[1].variables["cancelUrl"],
-        "https://app.example.com/email-change/cancel?token=cancel-token"
+        "https://app.example.com/email-change/cancel?token=cancel-token&lang=en"
     );
     assert_eq!(written.record.email, "owner@example.com");
     assert_eq!(
         written.record.pending_email.as_deref(),
         Some("new@example.com")
     );
+}
+
+#[tokio::test]
+async fn both_mails_of_a_new_address_are_in_the_language_of_the_request() {
+    let rig = setup().rig();
+
+    rig.handler
+        .handle(UpdateUser {
+            locale: Locale::Uk,
+            email: "new@example.com".to_owned(),
+            old_password: Some("Passw0rd1".to_owned()),
+            ..command()
+        })
+        .await
+        .unwrap();
+
+    let EmailChange::Replaced(issue) = rig.store.only().email_change else {
+        panic!("the request was not replaced");
+    };
+    let languages: Vec<Locale> = issue.mails.iter().map(|mail| mail.locale).collect();
+    assert_eq!(languages, [Locale::Uk, Locale::Uk]);
+    assert!(issue.mails[0].variables["confirmUrl"].ends_with("&lang=uk"));
+    assert!(issue.mails[1].variables["cancelUrl"].ends_with("&lang=uk"));
 }
 
 #[tokio::test]

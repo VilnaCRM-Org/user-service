@@ -20,8 +20,8 @@ use serde_json::{Value, json};
 use shared_application::outbox::user_event_message;
 use shared_domain::port::outbox::OutboxMessage;
 use shared_domain::{
-    AggregateRoot as _, AuditEvent, AuditKind, AuditLog, AuditSubject, Clock, Counter, Metrics,
-    Uuid, UuidGenerator,
+    AggregateRoot as _, AuditEvent, AuditKind, AuditLog, AuditSubject, Clock, Counter, Locale,
+    Metrics, Uuid, UuidGenerator,
 };
 use user_domain::confirmation::{ConfirmationToken, Registration, TOKEN_BYTES};
 use user_domain::credential::{PasswordHasher, TokenGenerator, TokenHash};
@@ -72,6 +72,8 @@ pub struct CompletePasskeySignUp {
     pub remember_me: bool,
     /// The address and the user agent of the client.
     pub client: ClientContext,
+    /// The language of the request, which the confirmation mail and its link are in.
+    pub locale: Locale,
 }
 
 impl std::fmt::Debug for CompletePasskeySignUp {
@@ -234,7 +236,7 @@ impl PasskeySignUpHandler {
             .sessions
             .prepare(&user, request.remember_me, &request.client)
             .map_err(PasskeySignUpFailure::Signing)?;
-        let registration = self.registration(user, &email, now)?;
+        let registration = self.registration(user, &email, request.locale, now)?;
         self.ports
             .store
             .complete(&PasskeySignUp {
@@ -293,16 +295,17 @@ impl PasskeySignUpHandler {
         &self,
         mut user: User,
         email: &str,
+        locale: Locale,
         now: std::time::SystemTime,
     ) -> Result<Registration, PasskeySignUpFailure> {
         let outbox = self.outbox(&mut user)?;
         let secret = self.ports.tokens.generate(TOKEN_BYTES);
         let digest = self.ports.token_hash.digest(&secret);
-        let url = mail::confirmation_url(&self.settings.frontend_base_url, &secret);
+        let link = mail::confirmation_link(&self.settings.frontend_base_url, &secret, locale);
         let event_id = self.ports.ids.generate();
         Ok(Registration {
             token: ConfirmationToken::issue(digest.clone(), user.id(), email.to_owned(), now),
-            mails: vec![mail::confirmation_intent(event_id, email, url, digest)],
+            mails: vec![mail::confirmation_intent(event_id, email, link, digest)],
             outbox,
             user,
             consent: None,

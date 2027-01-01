@@ -1,6 +1,7 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
+use rstest::rstest;
 use shared_domain::i18n::Locale;
 use shared_domain::port::mail::{DeliveryKey, MailIntent, MailRenderer as _, MailTemplate};
 use shared_domain::value_object::uuid::Uuid;
@@ -135,6 +136,91 @@ fn a_notice_keeps_the_welcome1_typo_of_the_php_template() {
             .contains("Your account email was changed to new@example.com.")
     );
     assert!(mail.text.starts_with("Welcome1 Email address changed!"));
+}
+
+const LINK: &str = "https://app.example/page?token=t0k&lang=uk";
+const LINKED: [(&str, &str); 5] = [
+    ("confirmationUrl", LINK),
+    ("resetUrl", LINK),
+    ("confirmUrl", LINK),
+    ("cancelUrl", LINK),
+    ("tokenValue", "t0k"),
+];
+
+#[rstest]
+#[case::confirmation(MailTemplate::EmailConfirmation, "email.confirm")]
+#[case::password_reset(MailTemplate::PasswordReset, "email.password_reset")]
+#[case::password_reset_notice(MailTemplate::Notice, "email.password.reset.confirmed")]
+#[case::email_change_confirmation(MailTemplate::Notice, "email_change.confirm")]
+#[case::email_change_notice(MailTemplate::Notice, "email_change.requested")]
+#[case::email_change_completed(MailTemplate::Notice, "email_change.completed")]
+fn a_mail_in_ukrainian_has_no_word_of_another_language(
+    #[case] template: MailTemplate,
+    #[case] texts: &str,
+) {
+    let mut intent = intent(
+        template,
+        Locale::Uk,
+        &format!("{texts}.subject"),
+        &format!("{texts}.text"),
+        &LINKED,
+    );
+    for address in ["oldEmail", "newEmail"] {
+        intent
+            .variables
+            .insert(address.to_owned(), "someone@example.com".to_owned());
+    }
+
+    let mail = renderer().render(&intent, "id@example.com").unwrap();
+
+    assert!(mail.html.contains(r#"lang="uk""#));
+    for part in [&mail.subject, &mail.text, &without_tags(&mail.html)] {
+        assert_eq!(latin_words(part), "", "{part}");
+        assert_ne!(part.trim(), "");
+    }
+}
+
+/// The text between the tags of `html`.
+fn without_tags(html: &str) -> String {
+    html.split('<')
+        .filter_map(|piece| piece.split_once('>').map(|(_tag, text)| text))
+        .collect()
+}
+
+/// What of `text` is written in Latin letters, without the values of the mail and the brand.
+fn latin_words(text: &str) -> String {
+    let link = LINK.replace('&', "&amp;");
+    [&link, LINK, "someone@example.com", "t0k", "VilnaCRM"]
+        .iter()
+        .fold(text.to_owned(), |left, value| left.replace(value, ""))
+        .chars()
+        .filter(char::is_ascii_alphabetic)
+        .collect()
+}
+
+#[test]
+fn a_link_with_a_language_is_whole_in_both_parts_of_a_mail() {
+    let mut linked = confirmation(Locale::Uk);
+    linked
+        .variables
+        .insert("confirmationUrl".to_owned(), LINK.to_owned());
+
+    let mail = renderer().render(&linked, "id@example.com").unwrap();
+
+    assert!(mail.text.contains(LINK));
+    assert!(
+        mail.html
+            .contains(r#"href="https://app.example/page?token=t0k&amp;lang=uk""#)
+    );
+}
+
+#[test]
+fn the_html_names_the_language_of_the_mail() {
+    let mail = renderer()
+        .render(&confirmation(Locale::En), "id@example.com")
+        .unwrap();
+
+    assert!(mail.html.contains(r#"lang="en""#));
 }
 
 #[test]

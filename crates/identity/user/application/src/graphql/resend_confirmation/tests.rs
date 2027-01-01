@@ -4,7 +4,7 @@ use std::time::{Duration, SystemTime};
 use async_graphql::{EmptySubscription, Request, Schema, Variables};
 use serde_json::json;
 use shared_application::http::problem::Problem;
-use shared_domain::{Arg, CommandBus, QueryBus};
+use shared_domain::{Arg, CommandBus, Locale, QueryBus};
 use test_support::bus::{FakeCommandBus, FakeQueryBus};
 use user_domain::access_token::Principal;
 use user_domain::confirmation::{MailLimitScope, ResendTooSoon, SignupMailLimitReached};
@@ -13,7 +13,7 @@ use crate::command::resend_confirmation::{ResendConfirmation, ResendConfirmation
 use crate::error::UserReadError;
 use crate::graphql::{UsersMutation, UsersQuery};
 use crate::query::get_user::{GetUser, UserView};
-use crate::testing::signed_in;
+use crate::testing::{language_bus, signed_in};
 
 const ID: &str = "8be90127-9840-4235-a6da-39b8debfb222";
 const MUTATION: &str = "mutation($input: resendEmailToUserInput!) { \
@@ -37,11 +37,18 @@ async fn run(
     read: Result<UserView, UserReadError>,
     id: &str,
 ) -> async_graphql::Response {
+    let commands = FakeCommandBus::handling(move |_command: ResendConfirmation| outcome.clone());
+    execute(Arc::new(commands), read, id, Locale::En).await
+}
+
+async fn execute(
+    commands: Arc<dyn CommandBus>,
+    read: Result<UserView, UserReadError>,
+    id: &str,
+    locale: Locale,
+) -> async_graphql::Response {
     let queries: Arc<dyn QueryBus> =
         Arc::new(FakeQueryBus::answering(move |_query: GetUser| read.clone()));
-    let commands: Arc<dyn CommandBus> = Arc::new(FakeCommandBus::handling(
-        move |_command: ResendConfirmation| outcome.clone(),
-    ));
     let schema = Schema::build(
         UsersQuery::default(),
         UsersMutation::default(),
@@ -53,7 +60,8 @@ async fn run(
     let input = json!({"clientMutationId": "m1", "id": id});
     let request = Request::new(MUTATION)
         .variables(Variables::from_json(json!({ "input": input })))
-        .data::<Principal>(signed_in(ID));
+        .data::<Principal>(signed_in(ID))
+        .data(locale);
     schema.execute(request).await
 }
 
@@ -156,4 +164,16 @@ async fn a_used_up_mail_limit_carries_its_code() {
 
     assert_eq!(extension(&response, "code"), "SIGNUP_DAILY_LIMIT_REACHED");
     assert_eq!(extension(&response, "status"), 429);
+}
+
+#[tokio::test]
+async fn the_mail_is_asked_for_in_the_language_of_the_request() {
+    for locale in Locale::ALL {
+        let (bus, languages) = language_bus(|command: &ResendConfirmation| command.locale);
+
+        let response = execute(bus, Ok(view()), &iri(), locale).await;
+
+        assert!(response.errors.is_empty(), "{:?}", response.errors);
+        assert_eq!(languages.taken(), [locale]);
+    }
 }

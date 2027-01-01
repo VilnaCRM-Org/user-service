@@ -34,8 +34,18 @@ does (`features/user_localization.feature`, `features/graphql_error_codes.featur
 | A token of a request that a newer request replaced | The token is simply unknown (the old request row is deleted), so the answer is the not-found one. | 409 `EMAIL_CHANGE_SUPERSEDED` ("The e-mail change request was superseded.") when the account's change sequence moved on. | The Rust request row survives until it is taken, so the cause can be told apart; no PHP test covers it. |
 | The address is taken between the check and the write | The unique index raises and the call fails with a server error. | The write is refused by the unique index of `users.email`, the settlement runs again as an address taken by another account and answers 409 `EMAIL_ALREADY_REGISTERED` with the pending address dropped. | The same answer as the check gives. |
 
-The mails of an e-mail change are rendered in the default locale (`en`), as in PHP, where the event subscriber runs in
-the worker without a request.
+The language of these mails is in [the language of the mails](#the-language-of-the-mails-issue-671).
+
+## The language of the mails (issue 671)
+
+Issue 671 of 2026-12-30 asks for the language and for `lang` in the link. FR-14 and story 2.6 still hold for the English mails. They ask for the texts of PHP in both languages, "Welcome1" included, and the Ukrainian heading of a notice departs from that.
+
+| Area | PHP | Rust | Why |
+| --- | --- | --- | --- |
+| The language of a mail | The default locale (`en`) for every mail: the event subscriber runs in the worker, where there is no request. The first Rust version did the same. | The language that `Accept-Language` chose for the request that caused the mail, English for an unknown or missing one. This holds for the confirmation mail, the mail and the notice of a password reset and the mails of an e-mail change. | A person who signs up in Ukrainian got an English mail. FR-47 asks for translated e-mails. |
+| The link in a mail | `token` only. | `token`, then `lang` with the language of the mail (`en` or `uk`). The service does not read `lang`, and a link without it stays valid. | The page that the link opens can use the language of the mail. |
+| The heading of a notice | "Welcome1", a fixed word of the template. | The catalogue text `notice.greeting`: "Welcome1" in English, "Вітаємо!" in Ukrainian. | No Ukrainian notice was ever sent, so the word had no translation. |
+| The HTML of a mail | Names no language. | The outer table carries `lang`. | A screen reader and the translation of a mail client take the language from it. |
 
 ## Story 10.3: a failed passkey sign-in counts no failure toward the lockout
 

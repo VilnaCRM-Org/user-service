@@ -19,6 +19,7 @@ use crate::command::passkey_sign_up::doubles::{
     CHALLENGE_ID, CREDENTIAL_ID, FakeVerifier, Parts, Rig, context,
 };
 use crate::http::sign_in::cookie::AuthCookie;
+use crate::testing::{LANGUAGES, send_in};
 use user_domain::passkey::PasskeyError;
 
 const COOKIE: AuthCookie = AuthCookie {
@@ -313,4 +314,17 @@ fn the_flag_off_schema_is_the_boolean_the_contract_documents() {
             "enum": [false],
         })
     );
+}
+
+#[tokio::test]
+async fn the_second_step_registers_the_account_in_the_language_of_the_request() {
+    for (tag, locale) in LANGUAGES {
+        let app = app(Parts::default(), true);
+        let request = post("/passkeys/signup/complete", &complete_body(&json!({})));
+
+        let status = send_in(app.router, request, tag).await;
+
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(app.rig.store.kept().languages, [locale], "{tag}");
+    }
 }

@@ -13,7 +13,7 @@ use std::sync::Arc;
 use shared_application::outbox::user_event_message;
 use shared_domain::port::outbox::OutboxMessage;
 use shared_domain::{
-    AggregateRoot as _, AuditEvent, AuditKind, AuditLog, AuditSubject, Clock, UuidGenerator,
+    AggregateRoot as _, AuditEvent, AuditKind, AuditLog, AuditSubject, Clock, Locale, UuidGenerator,
 };
 use user_domain::credential::TokenHash;
 use user_domain::email_change::{
@@ -55,7 +55,8 @@ impl EmailChangeSettler {
         Self { ports }
     }
 
-    /// Settles `token` as the token of `kind`.
+    /// Settles `token` as the token of `kind`. The notice of a confirmation is in the language
+    /// `locale`; a cancellation sends no mail.
     ///
     /// # Errors
     ///
@@ -65,6 +66,7 @@ impl EmailChangeSettler {
         &self,
         kind: RequestKind,
         token: &str,
+        locale: Locale,
     ) -> Result<(), EmailChangeTokenError> {
         let now = self.ports.clock.now();
         let context = EventContext {
@@ -73,7 +75,7 @@ impl EmailChangeSettler {
         };
         let token_hash = self.ports.token_hash.digest(token);
         let topic = self.ports.events_topic.as_str();
-        let writes = |applied: Applied<'_>| writes_of(applied, topic, context);
+        let writes = |applied: Applied<'_>| writes_of(applied, topic, context, locale);
         let claim = Claim {
             kind,
             token_hash: &token_hash,
@@ -111,6 +113,7 @@ fn writes_of(
     applied: Applied<'_>,
     topic: &str,
     context: EventContext,
+    locale: Locale,
 ) -> Result<Writes, EventsFailed> {
     let Applied {
         kind,
@@ -136,6 +139,7 @@ fn writes_of(
                 old: previous_email,
                 new: user.email(),
             },
+            locale,
         ));
     }
     Ok(Writes { outbox, mails })

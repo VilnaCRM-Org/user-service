@@ -13,6 +13,7 @@ use user_domain::password_reset::PasswordResetStoreError;
 
 use super::router;
 use crate::command::request_password_reset::{RequestPasswordReset, RequestPasswordResetError};
+use crate::testing::{LANGUAGES, language_bus, send_in};
 
 type Outcome = fn() -> Result<(), RequestPasswordResetError>;
 
@@ -143,4 +144,16 @@ async fn a_store_that_fails_is_a_500_problem() {
     .unwrap();
 
     assert_eq!(response.status(), StatusCode::INTERNAL_SERVER_ERROR);
+}
+
+#[tokio::test]
+async fn the_mail_is_asked_for_in_the_language_of_the_request() {
+    for (tag, locale) in LANGUAGES {
+        let (bus, languages) = language_bus(|command: &RequestPasswordReset| command.locale);
+
+        let status = send_in(app(bus), json_post(&json!({"email": "a@b.co"})), tag).await;
+
+        assert_eq!(status, StatusCode::NO_CONTENT);
+        assert_eq!(languages.taken(), [locale], "{tag}");
+    }
 }

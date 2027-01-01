@@ -4,7 +4,7 @@ use std::time::{Duration, SystemTime};
 use async_trait::async_trait;
 use serde_json::Value;
 use shared_domain::port::outbox::OutboxMessage;
-use shared_domain::{AuditKind, AuditSubject, Command as _, CommandHandler as _, Uuid};
+use shared_domain::{AuditKind, AuditSubject, Command as _, CommandHandler as _, Locale, Uuid};
 use test_support::clock::FakeClock;
 use test_support::id::SequenceUuidGenerator;
 use test_support::users::{InMemoryUsers, record};
@@ -61,6 +61,7 @@ struct Applied {
     outbox: Vec<OutboxMessage>,
     revocation: Option<OutboxMessage>,
     mails: Vec<(String, String, String, bool)>,
+    languages: Vec<Locale>,
     hooks: Vec<String>,
 }
 
@@ -156,6 +157,7 @@ impl PasswordResetConfirmer for Confirmer {
                     )
                 })
                 .collect(),
+            languages: confirmation.mails.iter().map(|mail| mail.locale).collect(),
             hooks: ran,
         });
         Ok(revoked)
@@ -247,6 +249,7 @@ impl Setup {
 
 fn command(token: &str) -> ConfirmPasswordReset {
     ConfirmPasswordReset {
+        locale: Locale::En,
         token: token.to_owned(),
         new_password: "passWORD2".to_owned(),
     }
@@ -327,6 +330,24 @@ async fn the_owner_gets_a_notice_mail_without_a_token() {
             true
         )]
     );
+}
+
+#[tokio::test]
+async fn the_notice_mail_is_in_the_language_of_the_request() {
+    for locale in Locale::ALL {
+        let fixture = Setup::new().build();
+
+        fixture
+            .handler
+            .handle(ConfirmPasswordReset {
+                locale,
+                ..command("good")
+            })
+            .await
+            .unwrap();
+
+        assert_eq!(fixture.confirmer.applied()[0].languages, [locale]);
+    }
 }
 
 #[tokio::test]

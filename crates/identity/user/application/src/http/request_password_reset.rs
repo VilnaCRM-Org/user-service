@@ -8,7 +8,8 @@ use axum::extract::{FromRef, State};
 use axum::http::StatusCode;
 use serde::Deserialize;
 use shared_application::http::{ApiJson, Problem};
-use shared_domain::CommandBus;
+use shared_application::i18n::RequestLocale;
+use shared_domain::{CommandBus, Locale};
 use utoipa::ToSchema;
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
@@ -34,7 +35,8 @@ pub struct RequestPasswordResetBody {
 
 /// Requests a password reset over the command bus.
 ///
-/// The answer does not depend on whether the address belongs to an account.
+/// The answer does not depend on whether the address belongs to an account. The mail is in the
+/// language `locale`.
 ///
 /// # Errors
 ///
@@ -44,10 +46,11 @@ pub async fn request(
     commands: &Arc<dyn CommandBus>,
     email: &str,
     max: usize,
+    locale: Locale,
 ) -> Result<(), Problem> {
     check(email, max).map_err(Problem::validation_failed)?;
     commands
-        .dispatch(RequestPasswordReset::new(email))
+        .dispatch(RequestPasswordReset::new(email).with_locale(locale))
         .await
         .map_err(of_request_password_reset)
 }
@@ -83,10 +86,11 @@ pub async fn request(
     ),
 )]
 pub async fn request_password_reset(
+    RequestLocale(locale): RequestLocale,
     State(commands): State<Arc<dyn CommandBus>>,
     ApiJson(body): ApiJson<RequestPasswordResetBody>,
 ) -> Result<StatusCode, Problem> {
-    request(&commands, &body.email, MAX_REST).await?;
+    request(&commands, &body.email, MAX_REST, locale).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 

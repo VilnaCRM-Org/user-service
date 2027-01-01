@@ -1,7 +1,7 @@
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
-use shared_domain::{Command as _, CommandHandler as _, Uuid};
+use shared_domain::{Command as _, CommandHandler as _, Locale, Uuid};
 use test_support::clock::FakeClock;
 use test_support::confirmations::InMemoryConfirmations;
 use test_support::id::SequenceUuidGenerator;
@@ -88,6 +88,7 @@ fn command(caller: Option<Principal>) -> ResendConfirmation {
     ResendConfirmation {
         id: USER.to_owned(),
         caller,
+        locale: Locale::En,
     }
 }
 
@@ -121,11 +122,31 @@ async fn a_user_without_a_token_gets_a_first_token_and_its_mail() {
     assert_eq!(
         mail.variables["confirmationUrl"],
         format!(
-            "https://app.example.com/confirm-email?token={}",
+            "https://app.example.com/confirm-email?token={}&lang=en",
             "cd".repeat(32)
         )
     );
     assert_eq!(mail.token.unwrap().hash, "digest-of-64");
+}
+
+#[tokio::test]
+async fn the_mail_and_its_link_are_in_the_language_of_the_request_that_asks_for_it() {
+    for (locale, parameter) in [(Locale::En, "&lang=en"), (Locale::Uk, "&lang=uk")] {
+        let confirmations = Arc::new(InMemoryConfirmations::new());
+        let handler = handler(users(), &confirmations, at(1_000));
+
+        handler
+            .handle(ResendConfirmation {
+                locale,
+                ..command(Some(owner()))
+            })
+            .await
+            .unwrap();
+
+        let mail = &confirmations.replacements()[0].mails[0];
+        assert_eq!(mail.locale, locale);
+        assert!(mail.variables["confirmationUrl"].ends_with(parameter));
+    }
 }
 
 #[tokio::test]

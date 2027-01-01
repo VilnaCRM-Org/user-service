@@ -4,7 +4,7 @@ use std::time::{Duration, SystemTime};
 use async_trait::async_trait;
 use shared_domain::{
     AuditEvent, AuditKind, AuditLog, AuditSubject, Command as _, CommandHandler as _, Counter,
-    Gauge, Label, Metrics, Uuid,
+    Gauge, Label, Locale, Metrics, Uuid,
 };
 use test_support::clock::FakeClock;
 use test_support::id::SequenceUuidGenerator;
@@ -40,6 +40,7 @@ struct Kept {
     used: bool,
     outbox: Vec<(String, String, String, String)>,
     mails: Vec<(String, String, String, String)>,
+    languages: Vec<Locale>,
 }
 
 #[derive(Debug)]
@@ -117,6 +118,7 @@ impl PasswordResetStore for Store {
                 )
             })
             .collect();
+        kept.languages = issue.mails.iter().map(|mail| mail.locale).collect();
         drop(kept);
         Ok(())
     }
@@ -301,6 +303,25 @@ fn the_command_has_its_bus_name_and_a_trimmed_lower_case_address() {
 }
 
 #[tokio::test]
+async fn the_mail_and_its_link_are_in_the_language_of_the_command_and_in_english_without_one() {
+    let plain = || RequestPasswordReset::new("owner@example.com");
+    for (command, locale, parameter) in [
+        (plain(), Locale::En, "&lang=en"),
+        (plain().with_locale(Locale::En), Locale::En, "&lang=en"),
+        (plain().with_locale(Locale::Uk), Locale::Uk, "&lang=uk"),
+    ] {
+        let fixture = Setup::new().build();
+
+        fixture.handler.handle(command).await.unwrap();
+        settle().await;
+
+        let kept = fixture.store.kept();
+        assert_eq!(kept.languages, [locale]);
+        assert!(kept.mails[0].1.ends_with(parameter));
+    }
+}
+
+#[tokio::test]
 async fn a_known_address_stores_the_token_the_events_and_the_mail_together() {
     let fixture = Setup::new().build();
 
@@ -324,7 +345,7 @@ async fn a_known_address_stores_the_token_the_events_and_the_mail_together() {
         kept.mails,
         vec![(
             "Owner@Example.com".to_owned(),
-            format!("https://app.example.com/password-reset?token={secret}"),
+            format!("https://app.example.com/password-reset?token={secret}&lang=en"),
             secret.clone(),
             "digest-of-64".to_owned()
         )]

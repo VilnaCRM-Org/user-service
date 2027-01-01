@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use async_graphql::{Context, ID, Object, SimpleObject};
-use shared_application::graphql::problem_to_error;
+use shared_application::graphql::{problem_to_error, request_locale};
 use shared_application::http::ClientDetails;
 use shared_domain::{CommandBus, QueryBus};
 use user_domain::access_token::Principal;
@@ -99,6 +99,7 @@ impl UpdateUserMutation {
             queries: Arc::clone(queries),
             commands: Arc::clone(commands),
             client: ctx.data_opt::<ClientDetails>().cloned().unwrap_or_default(),
+            locale: request_locale(ctx),
         };
         let resolved = validated(queries, &target, Mode::Mutation, input.sent(), None)
             .await

@@ -4,7 +4,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, SystemTime};
 
 use async_trait::async_trait;
-use shared_domain::{Counter, Label, Metrics, Uuid};
+use shared_domain::{Counter, Label, Locale, Metrics, Uuid};
 use test_support::clock::FakeClock;
 use test_support::id::SequenceUuidGenerator;
 use test_support::users::InMemoryUsers;
@@ -237,6 +237,7 @@ pub(crate) struct Kept {
     pub(crate) token_email: String,
     pub(crate) token_expires_at: Option<SystemTime>,
     pub(crate) mails: Vec<(String, String, String)>,
+    pub(crate) languages: Vec<Locale>,
     pub(crate) outbox: Vec<(String, String, String)>,
     pub(crate) credential_id: String,
     pub(crate) credential_user: String,
@@ -295,6 +296,7 @@ fn describe(registration: &Registration) -> Kept {
                 )
             })
             .collect(),
+        languages: registration.mails.iter().map(|mail| mail.locale).collect(),
         outbox: registration
             .outbox
             .iter()
@@ -498,5 +500,6 @@ pub(crate) fn complete(remember_me: bool, label: &str) -> CompletePasskeySignUp 
             ip_address: "203.0.113.7".to_owned(),
             user_agent: "tests".to_owned(),
         },
+        locale: Locale::En,
     }
 }

@@ -2,13 +2,14 @@ use std::sync::Arc;
 
 use async_graphql::{EmptySubscription, Request, Response, Schema};
 use serde_json::{Value, json};
-use shared_domain::CommandBus;
+use shared_domain::{CommandBus, Locale};
 use test_support::bus::FakeCommandBus;
 use user_domain::password_reset::PasswordResetStoreError;
 
 use super::RequestPasswordResetMutation;
 use crate::command::request_password_reset::{RequestPasswordReset, RequestPasswordResetError};
 use crate::graphql::UsersQuery;
+use crate::testing::language_bus;
 
 type Outcome = fn() -> Result<(), RequestPasswordResetError>;
 
@@ -19,6 +20,10 @@ fn answering(outcome: Outcome) -> Arc<FakeCommandBus> {
 }
 
 async fn run(bus: Arc<FakeCommandBus>, query: &str) -> Response {
+    execute(bus, Request::new(query)).await
+}
+
+async fn execute(bus: Arc<FakeCommandBus>, request: Request) -> Response {
     let commands: Arc<dyn CommandBus> = bus;
     Schema::build(
         UsersQuery::default(),
@@ -27,7 +32,7 @@ async fn run(bus: Arc<FakeCommandBus>, query: &str) -> Response {
     )
     .data(commands)
     .finish()
-    .execute(Request::new(query))
+    .execute(request)
     .await
 }
 
@@ -101,4 +106,16 @@ async fn a_store_that_fails_is_an_internal_error() {
         error_of(&response)["extensions"]["code"],
         "PASSWORD_RESET_RATE_LIMITED"
     );
+}
+
+#[tokio::test]
+async fn the_mail_is_asked_for_in_the_language_of_the_request() {
+    for locale in Locale::ALL {
+        let (bus, languages) = language_bus(|command: &RequestPasswordReset| command.locale);
+
+        let response = execute(bus, Request::new(mutation("a@b.co")).data(locale)).await;
+
+        assert!(response.errors.is_empty(), "{:?}", response.errors);
+        assert_eq!(languages.taken(), [locale]);
+    }
 }

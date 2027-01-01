@@ -3,8 +3,8 @@
 use std::sync::Arc;
 
 use async_graphql::{Context, ID, Object, SimpleObject};
-use shared_application::graphql::problem_to_error;
-use shared_domain::{BusError, CommandBus, QueryBus};
+use shared_application::graphql::{problem_to_error, request_locale};
+use shared_domain::{BusError, CommandBus, Locale, QueryBus};
 use user_domain::access_token::Principal;
 
 use crate::command::resend_confirmation::{ResendConfirmation, ResendConfirmationError};
@@ -96,7 +96,7 @@ impl ResendEmailToUserMutation {
         let Some(id) = identifier(iri) else {
             return Err(problem_to_error(missing_item(iri)));
         };
-        resend_checked(commands, caller.clone(), id, iri).await?;
+        resend_checked(commands, caller.clone(), id, iri, request_locale(ctx)).await?;
         let view = queries
             .ask(GetUser {
                 id: id.to_owned(),
@@ -116,11 +116,13 @@ async fn resend_checked(
     caller: Option<Principal>,
     id: &str,
     iri: &str,
+    locale: Locale,
 ) -> async_graphql::Result<()> {
     commands
         .dispatch(ResendConfirmation {
             id: id.to_owned(),
             caller,
+            locale,
         })
         .await
         .map_err(|error| error_of(error, iri))

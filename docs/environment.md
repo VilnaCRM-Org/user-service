@@ -45,7 +45,7 @@ Every variable below is optional: an unset or blank value takes the default of t
 | --- | --- | --- |
 | `APP_SECRET` | empty | Application secret; a non-development value is required in prod |
 | `API_BASE_URL` | `https://localhost` | Public base URL of this service, which the social sign-in callbacks are built on |
-| `FRONTEND_BASE_URL` | empty | Origin of the frontend, which every link in a mail is built on; an https origin without a path, required in prod (dev and test fall back to `http://localhost:3000`) |
+| `FRONTEND_BASE_URL` | empty | Origin of the frontend, which every link in a mail is built on ([language of a link](operations.md#the-language-of-the-mails)); an https origin without a path, required in prod (dev and test fall back to `http://localhost:3000`) |
 | `CORS_ALLOW_ORIGIN` | `(?!)` | Regular expression of the origins that CORS allows; the default matches nothing |
 | `COMMIT_SHA` | empty | Commit that the image was built from, which /version.json answers; the build sets it |
 | `PRIVACY_POLICY_VERSIONS` | empty | Versions of the privacy text that a sign-up may accept (`acceptedPrivacyVersion`), separated by commas: up to 64 letters, digits, dots, underscores or hyphens each. A sign-up that names another version is refused, so the default refuses every version, and a sign-up that names none is always taken. Keep an old version in the list as long as a client may still send it ([operations.md](operations.md#sign-up-consent-and-the-daily-mail-limits)) |

@@ -13,6 +13,7 @@ use user_domain::password_reset::{ConfirmationError, TokenRefusal};
 
 use super::router;
 use crate::command::confirm_password_reset::{ConfirmPasswordReset, ConfirmPasswordResetError};
+use crate::testing::{LANGUAGES, language_bus, send_in};
 
 type Outcome = fn() -> Result<(), ConfirmPasswordResetError>;
 
@@ -194,4 +195,16 @@ async fn a_store_that_fails_is_a_500_problem() {
     .unwrap();
 
     assert_eq!(response.status(), StatusCode::INTERNAL_SERVER_ERROR);
+}
+
+#[tokio::test]
+async fn the_notice_is_asked_for_in_the_language_of_the_request() {
+    for (tag, locale) in LANGUAGES {
+        let (bus, languages) = language_bus(|command: &ConfirmPasswordReset| command.locale);
+
+        let status = send_in(app(bus), json_post(&valid()), tag).await;
+
+        assert_eq!(status, StatusCode::NO_CONTENT);
+        assert_eq!(languages.taken(), [locale], "{tag}");
+    }
 }

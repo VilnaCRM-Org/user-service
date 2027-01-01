@@ -19,7 +19,8 @@ use axum::response::Response;
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use shared_application::http::{ApiPath, ClientDetails, Problem, ValidationProblem, nul};
-use shared_domain::{CommandBus, QueryBus};
+use shared_application::i18n::RequestLocale;
+use shared_domain::{CommandBus, Locale, QueryBus};
 use std::convert::Infallible;
 use user_domain::access_token::Principal;
 use utoipa::ToSchema;
@@ -45,6 +46,8 @@ pub struct UpdateBuses {
     pub commands: Arc<dyn CommandBus>,
     /// The client of the request, whose network the lockout of a wrong current password counts.
     pub client: ClientDetails,
+    /// The language of the request, which the mails of an address change are in.
+    pub locale: Locale,
 }
 
 impl<S> FromRequestParts<S> for UpdateBuses
@@ -61,13 +64,14 @@ where
     ) -> impl Future<Output = Result<Self, Self::Rejection>> {
         let queries = FromRef::from_ref(state);
         let commands = FromRef::from_ref(state);
-        let client = ClientDetails::from_request_parts(parts, state);
         async move {
-            let Ok(client) = client.await;
+            let Ok(client) = ClientDetails::from_request_parts(parts, state).await;
+            let Ok(RequestLocale(locale)) = RequestLocale::from_request_parts(parts, state).await;
             Ok(Self {
                 queries,
                 commands,
                 client,
+                locale,
             })
         }
     }
@@ -227,6 +231,7 @@ pub async fn apply(
     let command = UpdateUser {
         id: target.id.clone(),
         caller: caller.clone(),
+        locale: buses.locale,
         email: resolved.email.unwrap_or_else(|| target.email.clone()),
         initials: resolved.initials,
         new_password: resolved.new_password,

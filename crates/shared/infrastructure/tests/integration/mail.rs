@@ -202,6 +202,25 @@ async fn a_claim_is_exclusive_until_its_lease_runs_out_and_the_stale_holder_is_f
 }
 
 #[sqlx::test(migrator = "MIGRATOR")]
+async fn a_delivery_that_is_tried_again_keeps_its_language(pool: PgPool) {
+    let clock = clock();
+    let store = store(&pool, &clock);
+    let ukrainian = MailIntent {
+        locale: Locale::Uk,
+        ..intent(1, "primary", true)
+    };
+    write(&pool, &clock, &[ukrainian]).await;
+
+    let first = store.claim(TERMS).await.unwrap().unwrap();
+    clock.advance(PAST_LEASE);
+    let second = store.claim(TERMS).await.unwrap().unwrap();
+
+    assert_eq!((first.attempts, second.attempts), (1, 2));
+    assert_eq!(first.intent.locale, Locale::Uk);
+    assert_eq!(second.intent, first.intent);
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
 async fn a_claim_carries_the_token_of_its_row_and_none_for_a_notice(pool: PgPool) {
     let clock = clock();
     let store = store(&pool, &clock);
