@@ -26,6 +26,20 @@ async fn an_account_without_two_factor_authentication_is_a_403() {
 }
 
 #[tokio::test]
+async fn the_audit_of_a_refusal_names_the_address_of_the_request() {
+    let mut parts = Parts::enabled();
+    parts.sessions.session = None;
+    let app = app(parts);
+
+    let answer = post_as_user(&app, URI, "").await;
+
+    assert_eq!(answer.status, StatusCode::FORBIDDEN);
+    let events = app.rig.audit.events();
+    assert_eq!(events.len(), 1);
+    assert_eq!(events[0].client_ip, Some("198.51.100.4".parse().unwrap()));
+}
+
+#[tokio::test]
 async fn no_token_is_a_401_with_the_bearer_challenge() {
     let app = app(Parts::enabled());
 

@@ -32,6 +32,8 @@ const REFRESH_SECRET_BYTES: usize = 32;
 pub struct RefreshTokenRequest {
     /// The refresh token as the client holds it; it is never logged.
     pub refresh_token: String,
+    /// The address of the client as the service read it, for the audit line.
+    pub client_address: String,
 }
 
 impl std::fmt::Debug for RefreshTokenRequest {
@@ -94,11 +96,13 @@ impl From<IssueFailed> for RefreshError {
     }
 }
 
-/// The token, session and owner that a presented secret leads to.
+/// The token, session and owner that a presented secret leads to, and the address of the client
+/// that presents it.
 struct Context {
     token: RefreshToken,
     session: Session,
     user: User,
+    client_address: String,
 }
 
 /// Exchanges refresh tokens for new tokens.
@@ -140,7 +144,7 @@ impl RefreshTokenHandler {
         request: &RefreshTokenRequest,
     ) -> Result<IssuedTokens, RefreshError> {
         let now = self.ports.clock.now();
-        let context = self.resolve(&request.refresh_token, now).await?;
+        let context = self.resolve(request, now).await?;
         if context.token.is_rotated() {
             self.settle_rotated(&context, now).await
         } else {
@@ -148,13 +152,18 @@ impl RefreshTokenHandler {
         }
     }
 
-    /// The token of `secret`, its session and its owner, each of which must still be usable.
+    /// The token of `request`, its session and its owner, each of which must still be usable.
     /// The token and its session are read in one round trip.
-    async fn resolve(&self, secret: &str, now: SystemTime) -> Result<Context, RefreshError> {
+    async fn resolve(
+        &self,
+        request: &RefreshTokenRequest,
+        now: SystemTime,
+    ) -> Result<Context, RefreshError> {
+        let digest = self.ports.hashes.digest(&request.refresh_token);
         let (token, session) = self
             .ports
             .sessions
-            .find_refresh_token_with_session(&self.ports.hashes.digest(secret), now)
+            .find_refresh_token_with_session(&digest, now)
             .await?
             .filter(|(token, session)| !token.is_revoked() && session.is_active(now))
             .ok_or(RefreshError::Invalid)?;
@@ -167,6 +176,7 @@ impl RefreshTokenHandler {
             token,
             session,
             user,
+            client_address: request.client_address.clone(),
         })
     }
 
@@ -185,7 +195,7 @@ impl RefreshTokenHandler {
             .rotate_refresh_token(&context.token.token_hash, &successor, now)
             .await?;
         if rotated {
-            return self.answer(&context.user, &context.session, secret);
+            return self.answer(&context, secret);
         }
         let token = self.reload(&context.token.token_hash, now).await?;
         self.settle_rotated(&Context { token, ..context }, now)
@@ -252,7 +262,7 @@ impl RefreshTokenHandler {
             )
             .await?;
         if spent {
-            self.answer(&context.user, &context.session, secret)
+            self.answer(context, secret)
         } else {
             Err(self
                 .revoke_for_theft(context, RevocationReason::DoubleGraceUse, now)
@@ -276,11 +286,7 @@ impl RefreshTokenHandler {
         {
             return error.into();
         }
-        let event = audit_event(
-            AuditKind::TokenRefreshReuse,
-            &context.user,
-            &context.session,
-        );
+        let event = audit_event(AuditKind::TokenRefreshReuse, context);
         self.audit.record(&event.with_reason(reason.as_str()));
         RefreshError::Invalid
     }
@@ -300,18 +306,13 @@ impl RefreshTokenHandler {
     }
 
     /// Signs the access token for the stored successor and records the refresh.
-    fn answer(
-        &self,
-        user: &User,
-        session: &Session,
-        secret: String,
-    ) -> Result<IssuedTokens, RefreshError> {
+    fn answer(&self, context: &Context, secret: String) -> Result<IssuedTokens, RefreshError> {
         let access_token = self
             .ports
             .access_tokens
-            .issue(&user.id().to_string(), &session.id)?;
+            .issue(&context.user.id().to_string(), &context.session.id)?;
         self.audit
-            .record(&audit_event(AuditKind::TokenRefresh, user, session));
+            .record(&audit_event(AuditKind::TokenRefresh, context));
         Ok(IssuedTokens {
             access_token,
             refresh_token: secret,
@@ -319,14 +320,15 @@ impl RefreshTokenHandler {
     }
 }
 
-/// The event of `kind` about the session, from the address the session was opened from.
-fn audit_event(kind: AuditKind, user: &User, session: &Session) -> AuditEvent {
-    let event = AuditEvent::new(kind, AuditSubject::User(user.id()));
-    let event = match Uuid::parse(&session.id) {
+/// The event of `kind` about the session, from the address of the client that presents the token:
+/// the session may have been opened from another one.
+fn audit_event(kind: AuditKind, context: &Context) -> AuditEvent {
+    let event = AuditEvent::new(kind, AuditSubject::User(context.user.id()));
+    let event = match Uuid::parse(&context.session.id) {
         Ok(id) => event.with_session(id),
         Err(_not_a_uuid) => event,
     };
-    audit::from_address(event, &session.ip_address)
+    audit::from_address(event, &context.client_address)
 }
 
 #[cfg(test)]

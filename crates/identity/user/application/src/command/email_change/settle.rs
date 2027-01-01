@@ -23,6 +23,7 @@ use user_domain::session::RevocationReason;
 use user_domain::user::{AllSessionsRevoked, EventContext};
 
 use super::{Addresses, EmailChangeTokenError, completed_intent, unwritable};
+use crate::audit;
 use crate::command::update_user::event_data;
 
 /// What the settlement needs from the outside.
@@ -55,7 +56,8 @@ impl EmailChangeSettler {
         Self { ports }
     }
 
-    /// Settles `token` as the token of `kind`.
+    /// Settles `token` as the token of `kind`. The audit line of a confirmation names
+    /// `client_address`, the client that presents the token; a cancellation writes none.
     ///
     /// # Errors
     ///
@@ -65,6 +67,7 @@ impl EmailChangeSettler {
         &self,
         kind: RequestKind,
         token: &str,
+        client_address: &str,
     ) -> Result<(), EmailChangeTokenError> {
         let now = self.ports.clock.now();
         let context = EventContext {
@@ -93,10 +96,11 @@ impl EmailChangeSettler {
             Settlement::Taken => Err(EmailChangeTokenError::DuplicateEmail),
             Settlement::Cancelled => Ok(()),
             Settlement::Confirmed(user_id) => {
-                self.ports.audit.record(
-                    &AuditEvent::new(AuditKind::SessionRevoked, AuditSubject::User(user_id))
+                self.ports.audit.record(&audit::from_address(
+                    AuditEvent::new(AuditKind::SessionRevoked, AuditSubject::User(user_id))
                         .with_reason(RevocationReason::EmailChange.as_str()),
-                );
+                    client_address,
+                ));
                 Ok(())
             }
         }

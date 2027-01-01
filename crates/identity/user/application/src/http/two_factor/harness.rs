@@ -1,5 +1,6 @@
 //! The router of the four routes over the doubles, and a way to call it.
 
+use std::net::{IpAddr, Ipv4Addr};
 use std::sync::Arc;
 
 use axum::Router;
@@ -8,6 +9,7 @@ use axum::http::header::CONTENT_TYPE;
 use axum::http::{HeaderMap, Method, Request, StatusCode};
 use http_body_util::BodyExt as _;
 use serde_json::Value;
+use shared_application::http::ClientAddress;
 use tower::ServiceExt as _;
 use user_domain::access_token::Principal;
 
@@ -52,6 +54,7 @@ pub(crate) async fn post(app: &App, uri: &str, body: &str, principal: Option<Pri
         .method(Method::POST)
         .uri(uri)
         .header(CONTENT_TYPE, "application/json")
+        .extension(ClientAddress(IpAddr::V4(Ipv4Addr::new(198, 51, 100, 4))))
         .body(Body::from(body.to_owned()))
         .unwrap();
     if let Some(principal) = principal {

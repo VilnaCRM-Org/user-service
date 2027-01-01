@@ -49,7 +49,8 @@ impl DisableTwoFactorHandler {
     }
 
     /// Turns two-factor authentication off when `code` is a valid TOTP code or recovery code. The
-    /// code is spent, whichever it is, and the other sessions stay.
+    /// code is spent, whichever it is, and the other sessions stay. The audit lines name
+    /// `client_address`, where `caller` calls from.
     ///
     /// # Errors
     ///
@@ -57,18 +58,31 @@ impl DisableTwoFactorHandler {
     /// [`TwoFactorError::NotEnabled`] when two-factor authentication is off,
     /// [`TwoFactorError::CodeInvalid`] for a wrong, replayed or used code and
     /// [`TwoFactorError::Failed`] when a dependency fails.
-    pub async fn disable(&self, caller: &Principal, code: &str) -> Result<(), TwoFactorError> {
-        self.turn_off(caller, code).await.inspect_err(|error| {
-            audit::refused_change(
-                self.ports.audit.as_ref(),
-                Some(caller.subject()),
-                caller.session_id(),
-                error.refusal(),
-            );
-        })
+    pub async fn disable(
+        &self,
+        caller: &Principal,
+        code: &str,
+        client_address: &str,
+    ) -> Result<(), TwoFactorError> {
+        self.turn_off(caller, code, client_address)
+            .await
+            .inspect_err(|error| {
+                audit::refused_change(
+                    self.ports.audit.as_ref(),
+                    Some(caller.subject()),
+                    caller.session_id(),
+                    client_address,
+                    error.refusal(),
+                );
+            })
     }
 
-    async fn turn_off(&self, caller: &Principal, code: &str) -> Result<(), TwoFactorError> {
+    async fn turn_off(
+        &self,
+        caller: &Principal,
+        code: &str,
+        client_address: &str,
+    ) -> Result<(), TwoFactorError> {
         let mut user =
             resolve_signed_in(self.ports.users.as_ref(), &self.ports.session, caller).await?;
         if !user.is_two_factor_enabled() {
@@ -79,18 +93,19 @@ impl DisableTwoFactorHandler {
             Ok(consumed) => consumed,
             // Only a code that was refused counts as a failure; a store that is down does not.
             Err(TwoFactorError::CodeInvalid) => {
-                self.ports.audit.record(
-                    &AuditEvent::new(AuditKind::TwoFactorFailure, AuditSubject::User(user_id))
+                self.ports.audit.record(&audit::from_address(
+                    AuditEvent::new(AuditKind::TwoFactorFailure, AuditSubject::User(user_id))
                         .with_reason("disable"),
-                );
+                    client_address,
+                ));
                 return Err(TwoFactorError::CodeInvalid);
             }
             Err(other) => return Err(other),
         };
         if consumed == Consumed::RecoveryCode {
-            self.ports.audit.record(&AuditEvent::new(
-                AuditKind::RecoveryCodeUsed,
-                AuditSubject::User(user_id),
+            self.ports.audit.record(&audit::from_address(
+                AuditEvent::new(AuditKind::RecoveryCodeUsed, AuditSubject::User(user_id)),
+                client_address,
             ));
         }
         user.disable_two_factor(EventContext {
@@ -99,10 +114,11 @@ impl DisableTwoFactorHandler {
         });
         let events = outbox_of(&mut user, &self.events_topic)?;
         self.ports.enrollment.disable(&user, &events).await?;
-        self.ports.audit.record(
-            &AuditEvent::new(AuditKind::TwoFactorSuccess, AuditSubject::User(user_id))
+        self.ports.audit.record(&audit::from_address(
+            AuditEvent::new(AuditKind::TwoFactorSuccess, AuditSubject::User(user_id))
                 .with_reason("disable"),
-        );
+            client_address,
+        ));
         Ok(())
     }
 }

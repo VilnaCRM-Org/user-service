@@ -1,3 +1,4 @@
+use std::net::{IpAddr, Ipv4Addr};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -8,6 +9,7 @@ use axum::http::{Method, Request, StatusCode};
 use axum::response::Response;
 use http_body_util::BodyExt as _;
 use serde_json::{Value, json};
+use shared_application::http::ClientAddress;
 use test_support::users::record;
 use tower::ServiceExt as _;
 use user_domain::access_token::Principal;
@@ -50,7 +52,8 @@ fn request(method: Method, path: &str, body: &str, caller: Option<Principal>) ->
     let mut request = Request::builder()
         .method(method)
         .uri(path)
-        .header(CONTENT_TYPE, "application/json");
+        .header(CONTENT_TYPE, "application/json")
+        .extension(ClientAddress(IpAddr::V4(Ipv4Addr::new(198, 51, 100, 4))));
     if let Some(principal) = caller {
         request = request.extension(principal);
     }
@@ -154,7 +157,9 @@ async fn the_owner_removes_a_passkey_and_gets_204_without_a_body() {
         .map(|credential| credential.id)
         .collect();
     assert_eq!(remaining, ["row-2", "row-3"]);
-    assert_eq!(app.rig.audit.events().len(), 1);
+    let events = app.rig.audit.events();
+    assert_eq!(events.len(), 1);
+    assert_eq!(events[0].client_ip, Some("198.51.100.4".parse().unwrap()));
     assert_eq!(app.rig.messages().len(), 1);
 }
 

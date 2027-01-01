@@ -1,3 +1,4 @@
+use std::net::{IpAddr, Ipv4Addr};
 use std::sync::Arc;
 
 use axum::Router;
@@ -7,6 +8,7 @@ use axum::http::header::{CONTENT_TYPE, WWW_AUTHENTICATE};
 use axum::http::{Method, Request, StatusCode};
 use http_body_util::BodyExt as _;
 use serde_json::Value;
+use shared_application::http::ClientAddress;
 use shared_domain::port::storage::StorageError;
 use shared_domain::{CommandBus, QueryBus};
 use test_support::bus::{FakeCommandBus, FakeQueryBus};
@@ -85,7 +87,8 @@ fn post(body: Vec<u8>, content_type: &str, signed_in: bool) -> Request<Body> {
     let mut builder = Request::builder()
         .method(Method::POST)
         .uri(format!("/users/{OWNER}/avatar"))
-        .header(CONTENT_TYPE, content_type);
+        .header(CONTENT_TYPE, content_type)
+        .extension(ClientAddress(IpAddr::V4(Ipv4Addr::new(198, 51, 100, 4))));
     if signed_in {
         builder = builder.extension(principal());
     }
@@ -109,6 +112,7 @@ async fn the_owner_uploads_a_file_part_and_gets_the_user_with_the_avatar_url() {
     let app = app(
         |command| {
             assert_eq!(command.id, OWNER);
+            assert_eq!(command.client_address, "198.51.100.4");
             assert_eq!(command.upload, Ok(b"bytes".to_vec()));
             Ok(())
         },

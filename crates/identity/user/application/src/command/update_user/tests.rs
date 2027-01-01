@@ -356,6 +356,7 @@ async fn a_password_change_hashes_the_password_and_revokes_the_other_sessions() 
     let audit = rig.audit.events();
     assert_eq!(audit.len(), 1);
     assert_eq!(audit[0].kind, AuditKind::SessionRevoked);
+    assert_eq!(audit[0].client_ip, Some(CLIENT.parse().unwrap()));
 }
 
 #[tokio::test]
@@ -919,8 +920,10 @@ async fn a_wrong_current_password_counts_and_the_failure_that_reaches_the_limit_
         assert!(matches!(result, Err(UpdateUserError::InvalidPassword)));
     }
     assert_eq!(rig.lockout.count(), 2);
-    let kinds: Vec<_> = rig.audit.events().iter().map(|event| event.kind).collect();
-    assert_eq!(kinds, [AuditKind::AccountChangeRefused; 2]);
+    let events = rig.audit.events();
+    let lines: Vec<_> = events.iter().map(|e| (e.kind, e.client_ip)).collect();
+    let refused = (AuditKind::AccountChangeRefused, CLIENT.parse().ok());
+    assert_eq!(lines, [refused; 2]);
 
     let result = rig.handler.handle(wrong("wrong")).await;
 

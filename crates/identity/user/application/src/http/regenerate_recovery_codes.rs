@@ -7,7 +7,7 @@ use axum::body::Bytes;
 use axum::extract::State;
 use axum::http::StatusCode;
 use axum::response::{IntoResponse as _, Response};
-use shared_application::http::Problem;
+use shared_application::http::{ClientDetails, Problem};
 
 use super::caller::Caller;
 use super::confirm_two_factor::RecoveryCodesOutput;
@@ -50,12 +50,17 @@ use body::RegenerateRecoveryCodesBody;
 pub async fn regenerate_recovery_codes_http(
     State(state): State<TwoFactorState>,
     Caller(principal): Caller,
+    client: ClientDetails,
     request_body: Bytes,
 ) -> Response {
     if let Err(problem) = assert_empty_body(&request_body) {
         return problem.into_response();
     }
-    match state.regenerate.regenerate(&principal).await {
+    match state
+        .regenerate
+        .regenerate(&principal, &client.ip_address)
+        .await
+    {
         Ok(recovery_codes) => {
             (StatusCode::OK, Json(RecoveryCodesOutput { recovery_codes })).into_response()
         }

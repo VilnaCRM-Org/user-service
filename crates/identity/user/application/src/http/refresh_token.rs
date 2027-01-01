@@ -9,7 +9,7 @@ use axum::extract::State;
 use axum::http::StatusCode;
 use axum::response::{IntoResponse as _, Response};
 use serde::Serialize;
-use shared_application::http::{Problem, ValidatedJson};
+use shared_application::http::{ClientDetails, Problem, ValidatedJson};
 
 use crate::command::refresh_token::{RefreshTokenHandler, RefreshTokenRequest};
 use crate::command::sign_in::session::IssuedTokens;
@@ -75,10 +75,12 @@ impl RefreshTokenOutput {
 )]
 pub async fn refresh_token_http(
     State(state): State<RefreshTokenState>,
+    client: ClientDetails,
     ValidatedJson(body): ValidatedJson<RefreshTokenBody>,
 ) -> Response {
     let request = RefreshTokenRequest {
         refresh_token: body.refresh_token,
+        client_address: client.ip_address,
     };
     match state.handler.refresh(&request).await {
         Ok(tokens) => (StatusCode::OK, Json(RefreshTokenOutput::of(tokens))).into_response(),

@@ -44,6 +44,8 @@ pub struct CompletePasskeyRegistration {
     pub credential: Value,
     /// The name of the credential; blank means the default.
     pub label: String,
+    /// The address of the client as the service read it, for the audit line.
+    pub client_address: String,
 }
 
 impl std::fmt::Debug for CompletePasskeyRegistration {
@@ -101,7 +103,8 @@ impl PasskeyRegistrationHandler {
         Self { ports }
     }
 
-    /// Starts a registration for `caller`: stores a challenge and answers the creation options.
+    /// Starts a registration for `caller`, who calls from `client_address`: stores a challenge and
+    /// answers the creation options.
     ///
     /// # Errors
     ///
@@ -114,12 +117,14 @@ impl PasskeyRegistrationHandler {
     pub async fn start(
         &self,
         caller: Option<&Principal>,
+        client_address: &str,
     ) -> Result<StartedPasskeyRegistration, PasskeyRegistrationError> {
         self.begin(caller).await.inspect_err(|error| {
             audit::refused_change(
                 self.ports.audit.as_ref(),
                 caller.map(Principal::subject),
                 caller.and_then(Principal::session_id),
+                client_address,
                 error.refusal(),
             );
         })
@@ -201,6 +206,7 @@ impl PasskeyRegistrationHandler {
                 self.ports.audit.as_ref(),
                 caller.map(Principal::subject),
                 caller.and_then(Principal::session_id),
+                &request.client_address,
                 error.refusal(),
             );
         })
@@ -247,7 +253,8 @@ impl PasskeyRegistrationHandler {
         );
         self.store(&credential, account.password_hash()).await?;
         self.forget(&challenge).await;
-        self.announce(account.id(), now).await?;
+        self.announce(account.id(), &request.client_address, now)
+            .await?;
         Ok(credential.record.credential_id)
     }
 
@@ -269,11 +276,12 @@ impl PasskeyRegistrationHandler {
     async fn announce(
         &self,
         owner: Uuid,
+        client_address: &str,
         now: std::time::SystemTime,
     ) -> Result<(), PasskeyRegistrationError> {
-        self.ports.audit.record(&AuditEvent::new(
-            AuditKind::PasskeyRegistered,
-            AuditSubject::User(owner),
+        self.ports.audit.record(&audit::from_address(
+            AuditEvent::new(AuditKind::PasskeyRegistered, AuditSubject::User(owner)),
+            client_address,
         ));
         let event = PasskeyRegistered {
             event_id: self.ports.ids.generate(),

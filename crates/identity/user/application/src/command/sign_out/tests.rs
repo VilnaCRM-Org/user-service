@@ -9,6 +9,8 @@ use super::{SignOutFailure, audit_event};
 use crate::command::sign_in::doubles::USER_ID;
 use crate::command::two_factor::doubles::FoundSession;
 
+const CLIENT: &str = "203.0.113.7";
+
 fn payload(rig: &Rig) -> Value {
     let Some(Call::One { outbox, .. }) = rig.calls().into_iter().next() else {
         panic!("the store was not asked to sign out");
@@ -20,7 +22,7 @@ fn payload(rig: &Rig) -> Value {
 async fn the_session_of_the_token_is_signed_out_with_its_event() {
     let rig = Rig::default();
 
-    rig.sign_out.sign_out(&caller()).await.unwrap();
+    rig.sign_out.sign_out(&caller(), CLIENT).await.unwrap();
 
     let Some(Call::One {
         session_id, outbox, ..
@@ -39,7 +41,7 @@ async fn the_session_of_the_token_is_signed_out_with_its_event() {
 async fn the_event_carries_the_user_the_session_and_the_php_reason() {
     let rig = Rig::default();
 
-    rig.sign_out.sign_out(&caller()).await.unwrap();
+    rig.sign_out.sign_out(&caller(), CLIENT).await.unwrap();
 
     assert_eq!(
         payload(&rig)["data"],
@@ -48,10 +50,10 @@ async fn the_event_carries_the_user_the_session_and_the_php_reason() {
 }
 
 #[tokio::test]
-async fn the_sign_out_is_audited_with_the_session() {
+async fn the_sign_out_is_audited_with_the_session_and_the_address() {
     let rig = Rig::default();
 
-    rig.sign_out.sign_out(&caller()).await.unwrap();
+    rig.sign_out.sign_out(&caller(), CLIENT).await.unwrap();
 
     let events = rig.audit.events();
     assert_eq!(events.len(), 1);
@@ -62,6 +64,7 @@ async fn the_sign_out_is_audited_with_the_session() {
     );
     assert_eq!(events[0].session_id, Some(Uuid::parse(SESSION_ID).unwrap()));
     assert_eq!(events[0].reason, Some("logout"));
+    assert_eq!(events[0].client_ip, Some(CLIENT.parse().unwrap()));
 }
 
 #[tokio::test]
@@ -71,7 +74,7 @@ async fn a_session_that_is_gone_is_still_a_success() {
         ..FakeSignOut::default()
     });
 
-    assert!(rig.sign_out.sign_out(&caller()).await.is_ok());
+    assert!(rig.sign_out.sign_out(&caller(), CLIENT).await.is_ok());
     assert_eq!(rig.audit.events().len(), 0);
 }
 
@@ -80,7 +83,7 @@ async fn a_token_without_a_session_is_unauthenticated() {
     let rig = Rig::default();
     let without = Principal::new(USER_ID.to_owned(), None, vec!["ROLE_USER".to_owned()]);
 
-    let error = rig.sign_out.sign_out(&without).await.unwrap_err();
+    let error = rig.sign_out.sign_out(&without, CLIENT).await.unwrap_err();
 
     assert!(matches!(error, SignOutFailure::Unauthenticated));
     assert_eq!(error.to_string(), "Authentication required.");
@@ -96,7 +99,7 @@ async fn a_subject_that_is_not_a_user_id_is_unauthenticated() {
         vec!["ROLE_USER".to_owned()],
     );
 
-    let error = rig.sign_out.sign_out(&other).await.unwrap_err();
+    let error = rig.sign_out.sign_out(&other, CLIENT).await.unwrap_err();
 
     assert!(matches!(error, SignOutFailure::Unauthenticated));
 }
@@ -108,7 +111,7 @@ async fn a_failing_store_fails_the_sign_out_and_records_no_audit() {
         ..FakeSignOut::default()
     });
 
-    let error = rig.sign_out.sign_out(&caller()).await.unwrap_err();
+    let error = rig.sign_out.sign_out(&caller(), CLIENT).await.unwrap_err();
 
     assert!(matches!(error, SignOutFailure::Failed(_)));
     assert_eq!(error.to_string(), "the sign-out failed");
@@ -143,7 +146,7 @@ async fn a_caller_whose_session_ended_signs_nothing_out() {
         };
         let rig = Rig::with_session(FakeSignOut::default(), session);
 
-        let refused = rig.sign_out_all.sign_out_all(&caller()).await;
+        let refused = rig.sign_out_all.sign_out_all(&caller(), CLIENT).await;
 
         assert_eq!(
             matches!(refused, Err(SignOutFailure::Unauthenticated)),
@@ -156,5 +159,28 @@ async fn a_caller_whose_session_ended_signs_nothing_out() {
         } else {
             assert_refused(&rig.audit, "unauthenticated");
         }
+    }
+}
+
+#[tokio::test]
+async fn a_sign_out_of_every_session_is_audited_when_it_ended_one() {
+    for (revoked_sessions, lines) in [(0, 0), (1, 1), (3, 1)] {
+        let rig = Rig::over(FakeSignOut {
+            revoked_sessions,
+            ..FakeSignOut::default()
+        });
+
+        rig.sign_out_all
+            .sign_out_all(&caller(), CLIENT)
+            .await
+            .unwrap();
+
+        let events = rig.audit.events();
+        assert_eq!(events.len(), lines, "{revoked_sessions} sessions ended");
+        assert!(events.iter().all(|event| {
+            event.kind == AuditKind::SessionRevoked
+                && event.reason == Some("user_initiated")
+                && event.client_ip == Some(CLIENT.parse().unwrap())
+        }));
     }
 }

@@ -5,7 +5,7 @@ pub mod body;
 use axum::extract::State;
 use axum::http::StatusCode;
 use axum::response::{IntoResponse as _, Response};
-use shared_application::http::{Problem, ValidatedJson};
+use shared_application::http::{ClientDetails, Problem, ValidatedJson};
 
 use super::caller::Caller;
 use super::two_factor::RetryAfterSeconds;
@@ -50,11 +50,12 @@ use body::DisableTwoFactorBody;
 pub async fn disable_two_factor_http(
     State(state): State<TwoFactorState>,
     Caller(principal): Caller,
+    client: ClientDetails,
     ValidatedJson(body): ValidatedJson<DisableTwoFactorBody>,
 ) -> Response {
     match state
         .disable
-        .disable(&principal, &body.two_factor_code)
+        .disable(&principal, &body.two_factor_code, &client.ip_address)
         .await
     {
         Ok(()) => StatusCode::NO_CONTENT.into_response(),

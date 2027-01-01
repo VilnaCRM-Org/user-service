@@ -1,3 +1,4 @@
+use std::net::{IpAddr, Ipv4Addr};
 use std::sync::Arc;
 
 use axum::Router;
@@ -7,6 +8,7 @@ use axum::http::{Method, Request, StatusCode};
 use axum::response::Response;
 use http_body_util::BodyExt as _;
 use serde_json::{Value, json};
+use shared_application::http::ClientAddress;
 use tower::ServiceExt as _;
 
 use super::RefreshTokenState;
@@ -39,6 +41,7 @@ fn post(body: &str) -> Request<Body> {
         .method(Method::POST)
         .uri("/token")
         .header(CONTENT_TYPE, "application/json")
+        .extension(ClientAddress(IpAddr::V4(Ipv4Addr::new(198, 51, 100, 4))))
         .body(Body::from(body.to_owned()))
         .unwrap()
 }
@@ -96,6 +99,17 @@ async fn a_replayed_token_answers_401_and_revokes_the_session() {
 
     assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
     assert!(app.rig.store.session(SESSION_ID).is_revoked());
+}
+
+#[tokio::test]
+async fn the_audit_names_the_address_of_the_request_and_not_the_one_of_the_session() {
+    let app = app(Parts::default());
+
+    send(&app, &token("secret-0")).await;
+
+    let events = app.rig.audit.events();
+    assert_eq!(events.len(), 1);
+    assert_eq!(events[0].client_ip, Some("198.51.100.4".parse().unwrap()));
 }
 
 #[tokio::test]

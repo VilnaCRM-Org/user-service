@@ -31,7 +31,9 @@ use user_domain::user::{User, UserRepository, UserRepositoryError, normalize_ema
 
 use crate::command::sign_in::session::SessionIssuer;
 use crate::command::sign_in::{SessionPorts, SessionSettings, SignInFailure, SignedIn};
-use crate::command::social_link::{RESULT_CANCELLED, SocialLinkError, SocialLinkHandler};
+use crate::command::social_link::{
+    CompleteSocialLink, RESULT_CANCELLED, SocialLinkError, SocialLinkHandler, StartSocialLink,
+};
 
 pub use resolve::Resolved;
 use resolve::Resolver;
@@ -230,7 +232,7 @@ impl SocialSignInHandler {
         }
     }
 
-    /// Starts the link flow of `provider` for the signed-in `caller`.
+    /// Starts the link flow of `request` for the signed-in `caller`.
     ///
     /// # Errors
     ///
@@ -238,13 +240,9 @@ impl SocialSignInHandler {
     pub async fn start_link(
         &self,
         caller: &Principal,
-        provider: &str,
-        redirect_uri: &str,
-        two_factor_code: Option<&str>,
+        request: &StartSocialLink,
     ) -> Result<StartedFlow, SocialLinkError> {
-        self.link
-            .start(caller, provider, redirect_uri, two_factor_code)
-            .await
+        self.link.start(caller, request).await
     }
 
     /// Starts a flow for `provider`; `redirect_uri` is recorded in the state.
@@ -308,15 +306,13 @@ impl SocialSignInHandler {
             .consume(&callback.provider, &callback.state, &callback.flow_binding)
             .await?;
         if let Some(link) = &flow.link {
-            let result = self
-                .link
-                .complete(
-                    link,
-                    &callback.provider,
-                    &callback.code,
-                    &flow.code_verifier,
-                )
-                .await?;
+            let request = CompleteSocialLink {
+                provider: callback.provider.clone(),
+                code: callback.code.clone(),
+                code_verifier: flow.code_verifier.clone(),
+                client_address: callback.client.ip_address.clone(),
+            };
+            let result = self.link.complete(link, &request).await?;
             return Ok(SocialOutcome::Link(result));
         }
         self.sign_in(callback, &flow.code_verifier).await

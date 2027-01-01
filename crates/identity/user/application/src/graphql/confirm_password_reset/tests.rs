@@ -2,6 +2,7 @@ use std::sync::Arc;
 
 use async_graphql::{EmptySubscription, Request, Response, Schema};
 use serde_json::{Value, json};
+use shared_application::http::ClientDetails;
 use shared_domain::CommandBus;
 use test_support::bus::FakeCommandBus;
 use user_domain::password_reset::{ConfirmationError, TokenRefusal};
@@ -20,6 +21,10 @@ fn answering(outcome: Outcome) -> Arc<FakeCommandBus> {
 
 async fn run(bus: Arc<FakeCommandBus>, query: &str) -> Response {
     let commands: Arc<dyn CommandBus> = bus;
+    let client = ClientDetails {
+        ip_address: "203.0.113.9".to_owned(),
+        user_agent: "graphql-tests".to_owned(),
+    };
     Schema::build(
         UsersQuery::default(),
         ConfirmPasswordResetMutation,
@@ -27,7 +32,7 @@ async fn run(bus: Arc<FakeCommandBus>, query: &str) -> Response {
     )
     .data(commands)
     .finish()
-    .execute(Request::new(query))
+    .execute(Request::new(query).data(client))
     .await
 }
 
@@ -46,6 +51,7 @@ async fn a_confirmation_answers_an_empty_payload_that_echoes_the_client_mutation
     let bus = Arc::new(FakeCommandBus::handling(|command: ConfirmPasswordReset| {
         assert_eq!(command.token, "reset-token");
         assert_eq!(command.new_password, "passWORD1");
+        assert_eq!(command.client_address, "203.0.113.9");
         Ok(())
     }));
 

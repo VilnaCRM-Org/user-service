@@ -32,6 +32,7 @@ use user_domain::password_reset::{
 use user_domain::session::AllSessionsRevoked;
 use user_domain::user::{EventContext, UserRepository, normalize_email};
 
+use crate::audit;
 use crate::credential_reset::CredentialResetHooks;
 pub use error::ConfirmPasswordResetError;
 
@@ -54,6 +55,8 @@ pub struct ConfirmPasswordReset {
     pub token: String,
     /// The new password; it is never logged.
     pub new_password: String,
+    /// The address of the client as the service read it, for the audit line.
+    pub client_address: String,
 }
 
 impl std::fmt::Debug for ConfirmPasswordReset {
@@ -139,7 +142,8 @@ impl ConfirmPasswordResetHandler {
             .confirmer
             .confirm(&confirmation, self.ports.hooks.all())
             .await?;
-        self.after_commit(&confirmation).await;
+        self.after_commit(&confirmation, &command.client_address)
+            .await;
         Ok(())
     }
 
@@ -196,12 +200,15 @@ impl ConfirmPasswordResetHandler {
     /// Forgets the failed sign-ins of the account and records the audit event. The password is
     /// changed and its sessions are gone by now, so a lockout store that fails is logged and does
     /// not turn the answer into an error.
-    async fn after_commit(&self, confirmation: &PasswordResetConfirmation) {
+    async fn after_commit(&self, confirmation: &PasswordResetConfirmation, client_address: &str) {
         let user = &confirmation.user;
         self.forget_failures(user.email()).await;
-        self.ports.audit.record(&AuditEvent::new(
-            AuditKind::PasswordResetCompleted,
-            AuditSubject::User(user.id()),
+        self.ports.audit.record(&audit::from_address(
+            AuditEvent::new(
+                AuditKind::PasswordResetCompleted,
+                AuditSubject::User(user.id()),
+            ),
+            client_address,
         ));
     }
 

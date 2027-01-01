@@ -17,11 +17,13 @@ pub(crate) fn from_address(event: AuditEvent, address: &str) -> AuditEvent {
 }
 
 /// Writes the line of a refused account change, when `reason` says that it was refused because
-/// the caller may not make it; a failure of another kind writes nothing.
+/// the caller, who calls from `client_address`, may not make it; a failure of another kind writes
+/// nothing.
 pub(crate) fn refused_change(
     audit: &dyn AuditLog,
     user_id: Option<&str>,
     session_id: Option<&str>,
+    client_address: &str,
     reason: Option<&'static str>,
 ) {
     let Some(reason) = reason else {
@@ -31,10 +33,11 @@ pub(crate) fn refused_change(
         .and_then(|id| Uuid::parse(id).ok())
         .map_or(AuditSubject::Anonymous, AuditSubject::User);
     let event = AuditEvent::new(AuditKind::AccountChangeRefused, subject).with_reason(reason);
-    audit.record(&match session_id.and_then(|id| Uuid::parse(id).ok()) {
+    let event = match session_id.and_then(|id| Uuid::parse(id).ok()) {
         Some(session) => event.with_session(session),
         None => event,
-    });
+    };
+    audit.record(&from_address(event, client_address));
 }
 
 #[cfg(test)]

@@ -15,10 +15,10 @@ use user_domain::social::{
 };
 
 use super::events::SocialEvents;
-use super::{SocialLinkHandler, SocialLinkPorts};
+use super::{CompleteSocialLink, SocialLinkHandler, SocialLinkPorts, StartSocialLink};
 use crate::command::social_sign_in::doubles::{Flows, MemoryIdentities, ScriptedProvider, profile};
 use crate::command::two_factor::doubles::{
-    ENCRYPTED, FoundSession, MemoryStore, TOPIC, now, session_aged, user_record,
+    CLIENT, ENCRYPTED, FoundSession, MemoryStore, TOPIC, now, session_aged, user_record,
 };
 use crate::step_up::StepUp;
 use crate::step_up::doubles::step_up;
@@ -57,6 +57,26 @@ impl RecordedEvents {
 
 /// The provider account that the callback of the tests resolves to.
 pub(crate) const PROVIDER_ID: &str = "gh-1";
+
+/// The start of the link of `provider` with the second-factor `code`.
+pub(crate) fn starting(provider: &str, code: Option<&str>) -> StartSocialLink {
+    StartSocialLink {
+        provider: provider.to_owned(),
+        redirect_uri: "https://api.test/cb".to_owned(),
+        two_factor_code: code.map(str::to_owned),
+        client_address: CLIENT.to_owned(),
+    }
+}
+
+/// What the callback of `provider` brings to a link, with the code of the flow of the tests.
+pub(crate) fn completing(provider: &str, code_verifier: &str) -> CompleteSocialLink {
+    CompleteSocialLink {
+        provider: provider.to_owned(),
+        code: "code-1".to_owned(),
+        code_verifier: code_verifier.to_owned(),
+        client_address: CLIENT.to_owned(),
+    }
+}
 
 /// The publisher over `sink`, for [`TOPIC`].
 pub(crate) fn events(sink: Arc<RecordedEvents>) -> SocialEvents {

@@ -2,6 +2,7 @@ use std::sync::Arc;
 
 use async_graphql::{EmptySubscription, Request, Response, Schema, Variables};
 use serde_json::{Value, json};
+use shared_application::http::ClientDetails;
 use user_domain::access_token::Principal;
 
 use super::SignOutMutation;
@@ -31,7 +32,13 @@ fn request(input: &Value, caller: Option<Principal>) -> Request {
 }
 
 async fn sign_out(rig: &Rig, input: Value, caller: Option<Principal>) -> Response {
-    schema(rig).execute(request(&input, caller)).await
+    let client = ClientDetails {
+        ip_address: "203.0.113.9".to_owned(),
+        user_agent: "graphql-tests".to_owned(),
+    };
+    schema(rig)
+        .execute(request(&input, caller).data(client))
+        .await
 }
 
 #[tokio::test]
@@ -68,6 +75,17 @@ async fn a_signed_in_caller_gets_the_success_payload_and_its_session_is_revoked(
         rig.calls().as_slice(),
         [Call::One { session_id, .. }] if session_id == SESSION_ID
     ));
+}
+
+#[tokio::test]
+async fn the_audit_names_the_address_of_the_request() {
+    let rig = Rig::default();
+
+    sign_out(&rig, json!({}), Some(caller())).await;
+
+    let events = rig.audit.events();
+    assert_eq!(events.len(), 1);
+    assert_eq!(events[0].client_ip, Some("203.0.113.9".parse().unwrap()));
 }
 
 #[tokio::test]

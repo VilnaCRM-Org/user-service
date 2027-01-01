@@ -6,6 +6,7 @@ use std::sync::Arc;
 
 use async_graphql::{EmptySubscription, Request, Response, Schema, Value, Variables};
 use serde_json::{Value as Json, json};
+use shared_application::http::ClientDetails;
 use user_domain::access_token::Principal;
 use user_domain::passkey::PasskeyError;
 
@@ -39,7 +40,11 @@ async fn run(rig: &Rig, mutation: &str, input: &Json, caller: Option<Principal>)
     if let Some(principal) = caller {
         request = request.data(principal);
     }
-    schema(rig).execute(request).await
+    let client = ClientDetails {
+        ip_address: "203.0.113.9".to_owned(),
+        user_agent: "graphql-tests".to_owned(),
+    };
+    schema(rig).execute(request.data(client)).await
 }
 
 fn data(response: &Response) -> Json {
@@ -109,6 +114,8 @@ async fn the_first_step_refuses_an_anonymous_caller_and_one_without_the_role() {
     )
     .await;
     assert_eq!(error(&unknown)["extensions"]["status"], 401);
+    let addresses: Vec<_> = rig.audit.events().iter().map(|e| e.client_ip).collect();
+    assert_eq!(addresses, [Some("203.0.113.9".parse().unwrap()); 3]);
 }
 
 #[tokio::test]
@@ -132,6 +139,9 @@ async fn the_second_step_answers_the_credential_id_in_the_payload() {
     assert_eq!(user["credentialId"], CREDENTIAL_ID);
     assert_eq!(user["accessToken"], Json::Null);
     assert_eq!(rig.credentials.all()[0].label, "Laptop");
+    let events = rig.audit.events();
+    assert_eq!(events.len(), 1);
+    assert_eq!(events[0].client_ip, Some("203.0.113.9".parse().unwrap()));
 }
 
 #[tokio::test]

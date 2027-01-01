@@ -41,6 +41,18 @@ async fn a_wrong_code_is_a_401() {
 }
 
 #[tokio::test]
+async fn every_audit_line_names_the_address_of_the_request() {
+    let app = app(Parts::enabled());
+    app.rig.store.put("r1", "AAAA-0001", false);
+
+    post_as_user(&app, URI, &body("000000")).await;
+    post_as_user(&app, URI, &body("AAAA-0001")).await;
+
+    let addresses: Vec<_> = app.rig.audit.events().iter().map(|e| e.client_ip).collect();
+    assert_eq!(addresses, [Some("198.51.100.4".parse().unwrap()); 3]);
+}
+
+#[tokio::test]
 async fn an_account_without_two_factor_authentication_is_a_403() {
     let app = app(Parts::started());
 

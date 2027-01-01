@@ -36,14 +36,15 @@ use crate::query::email_taken_by_other::EmailTakenByOther;
 use crate::query::get_user::{GetUser, UserView};
 use input::{Field, Mode, Resolved, Sent, check, resolve, resolve_patch};
 
-/// The two buses of the update, taken from the application state, and the client that asks.
+/// The two buses of an update, taken from the application state, and the client that asks.
 #[derive(Debug, Clone)]
 pub struct UpdateBuses {
     /// Reads the record and checks the address.
     pub queries: Arc<dyn QueryBus>,
     /// Takes the update.
     pub commands: Arc<dyn CommandBus>,
-    /// The client of the request, whose network the lockout of a wrong current password counts.
+    /// The client of the request, for the audit lines; the lockout of a wrong current password
+    /// counts its network.
     pub client: ClientDetails,
 }
 

@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use axum::extract::multipart::{Field, Multipart, MultipartError, MultipartRejection};
-use axum::extract::{FromRef, FromRequest as _, Request, State};
+use axum::extract::{FromRef, FromRequest as _, Request};
 use axum::http::header::CONTENT_TYPE;
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::Response;
@@ -17,6 +17,7 @@ use utoipa_axum::routes;
 use crate::command::upload_avatar::UploadAvatar;
 use crate::http::caller::Caller;
 use crate::http::get_user::document::{Format, UserOutput};
+use crate::http::update_user::UpdateBuses;
 use crate::problem::avatar::of_upload;
 use crate::problem::of_read;
 use crate::query::get_user::GetUser;
@@ -145,8 +146,7 @@ async fn part(
     ),
 )]
 pub async fn upload_avatar(
-    State(queries): State<Arc<dyn QueryBus>>,
-    State(commands): State<Arc<dyn CommandBus>>,
+    buses: UpdateBuses,
     Caller(principal): Caller,
     ApiPath(id): ApiPath<String>,
     request: Request,
@@ -154,15 +154,18 @@ pub async fn upload_avatar(
     let headers = request.headers().clone();
     let format = Format::negotiate(&headers)?;
     let upload = part(&headers, Multipart::from_request(request, &()).await).await?;
-    commands
+    buses
+        .commands
         .dispatch(UploadAvatar {
             id: id.clone(),
             caller: Some(principal.clone()),
             upload,
+            client_address: buses.client.ip_address,
         })
         .await
         .map_err(of_upload)?;
-    let view = queries
+    let view = buses
+        .queries
         .ask(GetUser {
             id,
             caller: Some(principal),

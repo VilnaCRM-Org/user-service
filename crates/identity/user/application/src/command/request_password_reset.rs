@@ -27,6 +27,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use tokio::sync::Semaphore;
+use tracing::Instrument as _;
 
 use serde_json::json;
 use shared_application::outbox::user_event_message;
@@ -42,6 +43,7 @@ use user_domain::password_reset::{
 };
 use user_domain::user::{User, UserRepository, normalize_email};
 
+use crate::audit;
 pub use error::RequestPasswordResetError;
 
 /// Requests a password reset for an address.
@@ -49,15 +51,18 @@ pub use error::RequestPasswordResetError;
 pub struct RequestPasswordReset {
     /// The address, trimmed and in lower case.
     pub email: String,
+    /// The address of the client as the service read it, for the audit line.
+    pub client_address: String,
 }
 
 impl RequestPasswordReset {
     /// The command for `email`, which is trimmed and lower-cased as the PHP limiter and the
-    /// lookup of the address did.
+    /// lookup of the address did, from the client `client_address`.
     #[must_use]
-    pub fn new(email: &str) -> Self {
+    pub fn new(email: &str, client_address: &str) -> Self {
         Self {
             email: normalize_email(email),
+            client_address: client_address.to_owned(),
         }
     }
 }
@@ -181,13 +186,16 @@ impl RequestPasswordResetHandler {
             return Ok(());
         };
         let handler = self.clone();
-        tokio::spawn(async move {
+        // In the span of the request, so that its lines carry the trace id of the request.
+        let store = async move {
             let _permit = permit;
-            if let Err(error) = handler.store_issue(&user, &secret, digest).await {
+            let stored = handler.store_issue(&user, &secret, digest, &command.client_address);
+            if let Err(error) = stored.await {
                 // The error names the step that failed, never the address or the token.
                 tracing::warn!(%error, "a password-reset request could not be stored");
             }
-        });
+        };
+        tokio::spawn(store.in_current_span());
         Ok(())
     }
 
@@ -197,15 +205,19 @@ impl RequestPasswordResetHandler {
         user: &User,
         secret: &str,
         digest: String,
+        client_address: &str,
     ) -> Result<(), RequestPasswordResetError> {
         let issue = self.issue(user, secret, digest)?;
         self.ports.store.issue(&issue).await?;
         self.ports
             .metrics
             .increment(Counter::PasswordResetRequests, &[]);
-        self.ports.audit.record(&AuditEvent::new(
-            AuditKind::PasswordResetRequested,
-            AuditSubject::User(user.id()),
+        self.ports.audit.record(&audit::from_address(
+            AuditEvent::new(
+                AuditKind::PasswordResetRequested,
+                AuditSubject::User(user.id()),
+            ),
+            client_address,
         ));
         Ok(())
     }

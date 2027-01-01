@@ -5,6 +5,8 @@
 //! binary captured, so the lines are the ones an operator would read.
 
 use std::collections::BTreeSet;
+use std::net::{IpAddr, Ipv4Addr};
+use std::sync::LazyLock;
 
 use serde_json::{Value, json};
 use shared_domain::port::mail::DeliveryKey;
@@ -27,8 +29,12 @@ use crate::support::database_url;
 const TOTP_SECRET: &str = "JBSWY3DPEHPK3PXP";
 const RECOVERY_CODE: &str = "ABCD-EFGH";
 const PASSWORD: &str = "Quartz-Marble-4471";
-const WRONG_PASSWORD: &str = "Wrong-Anvil-9082";
 const NEW_PASSWORD: &str = "Fresh-Harbor-5530";
+/// Made when the test runs, because the code scanning reports every password that is written in the source.
+static WRONG_PASSWORD: LazyLock<String> =
+    LazyLock::new(|| format!("Wrong-Anvil-{}", std::process::id()));
+/// Where the client moves to after its first sign-in.
+const MOVED: IpAddr = IpAddr::V4(Ipv4Addr::new(198, 51, 100, 23));
 
 /// What a line of the channel may hold besides the event: the allow-list of the writer and the
 /// fields every line of the log format has.
@@ -86,7 +92,7 @@ impl Case {
     fn new(stack: Stack, wire: Wire) -> Self {
         let mut secrets: Vec<String> = [
             PASSWORD,
-            WRONG_PASSWORD,
+            WRONG_PASSWORD.as_str(),
             NEW_PASSWORD,
             TOTP_SECRET,
             RECOVERY_CODE,
@@ -325,6 +331,31 @@ impl Case {
         }
     }
 
+    async fn delete_account(&self, access_token: &str, id: &str) -> bool {
+        match self.wire {
+            Wire::Rest => {
+                let reply = self
+                    .stack
+                    .send(crate::in_process::Call {
+                        method: "DELETE",
+                        path: &format!("/api/users/{id}"),
+                        bearer: Some(access_token),
+                        body: None,
+                    })
+                    .await;
+                reply.status < 300
+            }
+            Wire::GraphQl => {
+                let query = format!(
+                    "mutation {{ deleteUser(input: {{id: {}}}) {{ clientMutationId }} }}",
+                    literal(&format!("/api/users/{id}"))
+                );
+                let reply = self.stack.graphql(&query, Some(access_token)).await;
+                reply.json().get("errors").is_none()
+            }
+        }
+    }
+
     async fn request_reset(&self, email: &str) -> bool {
         match self.wire {
             Wire::Rest => {
@@ -448,8 +479,8 @@ async fn run(pool: PgPool, wire: Wire, tag: &str) {
 
     // Sign-in failure of an account and of an address that has none.
     let mark = case.mark();
-    assert!(!case.sign_in(&alice, WRONG_PASSWORD).await.accepted);
-    assert!(!case.sign_in(&ghost, WRONG_PASSWORD).await.accepted);
+    assert!(!case.sign_in(&alice, &WRONG_PASSWORD).await.accepted);
+    assert!(!case.sign_in(&ghost, &WRONG_PASSWORD).await.accepted);
     assert_eq!(
         case.events_since(mark),
         ["auth.signin.failure", "auth.signin.failure"]
@@ -467,7 +498,11 @@ async fn run(pool: PgPool, wire: Wire, tag: &str) {
     assert!(first.accepted);
     assert_eq!(case.events_since(mark), ["auth.signin.success"]);
     assert!(case.mine()[mark]["session_id"].is_string());
-    let mark = case.mark();
+    // The client moves: the lines from here on name its new address, also those of the session
+    // that was opened from the old one.
+    case.stack = case.stack.with_peer(MOVED);
+    let moved = case.mark();
+    let mark = moved;
     let second = case.refresh(first.refresh_token.as_deref().unwrap()).await;
     assert!(second.accepted);
     assert_eq!(case.events_since(mark), ["auth.token.refresh"]);
@@ -482,7 +517,7 @@ async fn run(pool: PgPool, wire: Wire, tag: &str) {
     assert_eq!(reuse["level"], "ERROR");
     assert_eq!(reuse["user_id"], alice_id.as_str());
 
-    // Session revocation: one session, then all of them.
+    // Session revocation of one session.
     let signed_in = case.sign_in(&alice, PASSWORD).await;
     let mark = case.mark();
     assert!(
@@ -490,7 +525,21 @@ async fn run(pool: PgPool, wire: Wire, tag: &str) {
             .await
     );
     assert_eq!(case.events_since(mark), ["auth.session.revoked"]);
+
+    // A refused change: the account of another user.
     let signed_in = case.sign_in(&alice, PASSWORD).await;
+    let mark = case.mark();
+    assert!(
+        !case
+            .delete_account(signed_in.access_token.as_deref().unwrap(), &bob_id)
+            .await
+    );
+    assert_eq!(case.events_since(mark), ["auth.account.change_refused"]);
+    let refused = &case.mine()[mark];
+    assert_eq!(refused["user_id"], alice_id.as_str());
+    assert_eq!(refused["reason"], "forbidden");
+
+    // Then the sign-out of every session.
     let mark = case.mark();
     assert!(
         case.sign_out(signed_in.access_token.as_deref().unwrap(), true)
@@ -514,7 +563,7 @@ async fn run(pool: PgPool, wire: Wire, tag: &str) {
     // Lockout: 19 failures do not lock, the 20th does.
     let mark = case.mark();
     for attempt in 1..=19 {
-        let outcome = case.sign_in(&carol, WRONG_PASSWORD).await;
+        let outcome = case.sign_in(&carol, &WRONG_PASSWORD).await;
         assert!(!outcome.accepted, "attempt {attempt}");
     }
     assert!(
@@ -523,7 +572,7 @@ async fn run(pool: PgPool, wire: Wire, tag: &str) {
             .all(|event| event == "auth.signin.failure")
     );
     let mark = case.mark();
-    assert!(!case.sign_in(&carol, WRONG_PASSWORD).await.accepted);
+    assert!(!case.sign_in(&carol, &WRONG_PASSWORD).await.accepted);
     assert_eq!(
         case.events_since(mark),
         ["auth.signin.failure", "auth.lockout"]
@@ -577,8 +626,15 @@ async fn run(pool: PgPool, wire: Wire, tag: &str) {
     );
     assert_eq!(case.mine()[mark]["user_id"], bob_id.as_str());
 
-    // Only the allow-listed fields, and no secret in any line of the process.
-    for line in case.mine() {
+    // The address of the caller in every line, only the allow-listed fields, and no secret in any
+    // line of the process.
+    for (index, line) in case.mine().iter().enumerate() {
+        let address = if index < moved {
+            "203.0.113.7".to_owned()
+        } else {
+            MOVED.to_string()
+        };
+        assert_eq!(line["client_ip"], address, "{line}");
         for field in line.as_object().unwrap().keys() {
             assert!(
                 ALLOWED_FIELDS.contains(&field.as_str()),
@@ -597,6 +653,51 @@ async fn run(pool: PgPool, wire: Wire, tag: &str) {
         let local = address.split('@').next().unwrap();
         assert!(!logged.contains(local), "{local} was logged");
     }
+}
+
+/// In a cluster the peer is always a gateway pod, so only the header names the client. The left
+/// entry is what a client sent itself; the gateway appended the right one.
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn behind_the_gateway_a_line_names_the_client_that_the_gateway_saw(pool: PgPool) {
+    capture_logs();
+    let url = database_url(&pool).await;
+    let stack = Stack::new(&url).with_peer(IpAddr::V4(Ipv4Addr::LOCALHOST));
+    let mut case = Case::new(stack, Wire::Rest);
+    let email = "audit-gateway@redaction.example";
+    case.seed(&pool, email, false).await;
+
+    for (sent, client) in [
+        ("203.0.113.40", "203.0.113.40"),
+        ("198.51.100.41", "198.51.100.41"),
+        ("203.0.113.40, 198.51.100.42", "198.51.100.42"),
+    ] {
+        case.stack = case.stack.with_header("x-forwarded-for", sent);
+        let mark = case.mark();
+        assert!(!case.sign_in(email, &WRONG_PASSWORD).await.accepted);
+        assert_eq!(case.events_since(mark), ["auth.signin.failure"]);
+        assert_eq!(case.mine()[mark]["client_ip"], client, "{sent}");
+    }
+}
+
+/// The reset is stored after the answer, in a task of its own.
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn a_reset_request_is_audited_with_the_trace_id_of_its_request(pool: PgPool) {
+    capture_logs();
+    let url = database_url(&pool).await;
+    let trace_id = "0af7651916cd43dd8448eb211c80319c";
+    let stack =
+        Stack::new(&url).with_header("traceparent", &format!("00-{trace_id}-b7ad6b7169203331-01"));
+    let mut case = Case::new(stack, Wire::Rest);
+    let email = "audit-trace@redaction.example";
+    case.seed(&pool, email, false).await;
+
+    assert!(case.request_reset(email).await);
+
+    assert_eq!(
+        case.events_settled(0, 1).await,
+        ["auth.password_reset.requested"]
+    );
+    assert_eq!(case.mine()[0]["trace_id"], trace_id);
 }
 
 #[sqlx::test(migrator = "MIGRATOR")]

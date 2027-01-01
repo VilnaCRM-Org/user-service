@@ -1,8 +1,8 @@
 # Disposition of open issues and pull requests
 
-Source: `gh api "repos/VilnaCRM-Org/user-service/issues?state=open&per_page=100&page=N"` on 2026-12-19, which lists issues and pull requests together; the rows of #573, #621 and #622 and the section on what stays open were updated on 2026-12-23. #620 (upstream template merge) is left out as instructed; there are no notification-service items in this repository. Nothing was commented on, closed or labelled.
+Source: `gh api "repos/VilnaCRM-Org/user-service/issues?state=open&per_page=100&page=N"` on 2026-12-19, which lists issues and pull requests together; the rows of #573, #621 and #622 and the section on what stays open were updated on 2026-12-23, the row of #619 on 2027-01-01. #620 (upstream template merge) is left out as instructed; there are no notification-service items in this repository. Nothing was commented on, closed or labelled.
 
-Totals: **58 rows** (53 issues and epics, 5 pull requests): 39 fixed by the rewrite, 10 obsolete with the PHP/AWS removal, 6 still apply to the Rust service, 3 out of scope.
+Totals: **58 rows** (53 issues and epics, 5 pull requests): 38 fixed by the rewrite, 10 obsolete with the PHP/AWS removal, 7 still apply to the Rust service, 3 out of scope.
 
 The table of `prd.md` has a row for each of these except #621 and #622 (the work itself). Its wording "met in part" is written here as the disposition of the met part, with the remainder named in the note.
 
@@ -63,7 +63,7 @@ The table of `prd.md` has a row for each of these except #621 and #622 (the work
 | 616 | S14.15: Operability pack for user-service | issue | fixed by the rewrite | `make observability-lint`<br>`deploy/observability/tests/user-service.rules.test.yaml` |
 | 617 | S14.16: Valkey lockout behaviour when the cache is lost | issue | fixed by the rewrite | `crates/service/tests/integration/valkey_loss.rs::password_sign_in_answers_503_with_retry_after_and_opens_no_session`<br>`crates/service/tests/integration/valkey_loss.rs::after_the_store_is_back_19_failures_do_not_lock_and_the_20th_does` |
 | 618 | S14.17: Messaging durability: redrive and dead-letter retention | issue | fixed by the rewrite | `crates/shared/application/src/consumer/redrive/tests.rs::a_dry_run_lists_the_messages_and_changes_nothing`<br>`deploy/kafka/topics.yaml` |
-| 619 | S14.18: Auth audit events | issue | fixed by the rewrite | `crates/service/tests/integration/audit_redaction.rs::every_event_is_audited_over_rest_without_a_secret_in_the_logs`<br>`crates/shared/infrastructure/src/telemetry/audit/tests.rs::identifies_an_unknown_account_by_the_hash_and_never_by_the_address` |
+| 619 | S14.18: Auth audit events | issue | still applies to the Rust service | `crates/service/tests/integration/audit_redaction.rs::every_event_is_audited_over_rest_without_a_secret_in_the_logs`<br>`crates/shared/infrastructure/src/telemetry/audit/tests.rs::identifies_an_unknown_account_by_the_hash_and_never_by_the_address`<br>The lines exist, without secrets and with the address of the client. Missing: the names that the log collector asks for, and the 400-day archive, which is off (`docs/platform.md`, item 18). Keep open. |
 | 621 | feat: rewrite user-service in Rust for the Kubernetes platform | issue | fixed by the rewrite | The issue of this work: closed (checked 2026-12-23), after #622 merged. |
 | 622 | feat(#621): rewrite user-service in Rust for the Kubernetes stack | PR | fixed by the rewrite | Merged on 2026-12-21. Its follow-up is #624. |
 
@@ -71,8 +71,8 @@ The table of `prd.md` has a row for each of these except #621 and #622 (the work
 
 - pull requests (close without merging), obsolete with the PHP/AWS removal: #341, #501, #508, #582
 - epics, fixed by the rewrite: #572
-- issues, fixed by the rewrite: #451, #453, #454, #456, #458, #459, #502, #531, #532, #533, #536, #571, #574, #587, #588, #589, #590, #593, #594, #595, #596, #597, #598, #599, #600, #604, #605, #606, #607, #609, #610, #616, #617, #618, #619, #621
+- issues, fixed by the rewrite: #451, #453, #454, #456, #458, #459, #502, #531, #532, #533, #536, #571, #574, #587, #588, #589, #590, #593, #594, #595, #596, #597, #598, #599, #600, #604, #605, #606, #607, #609, #610, #616, #617, #618, #621
 - issues, obsolete with the PHP/AWS removal: #504, #534, #535, #591, #592, #601
 - issues, out of scope: #602, #603, #612
 
-State on 2026-12-23: #622 is merged. #554, #573, #608, #611, #613, #614 and #615 stay open (platform, soak or cluster work named in their rows). The follow-up #624 works on #459, #554, #571, #608, #615, #616, #617 and #618 and closes none of them by itself: some criteria need a cluster or a decision of the owner, so check each before closing it.
+State on 2026-12-23: #622 is merged. #554, #573, #608, #611, #613, #614, #615 and #619 stay open (platform, soak or cluster work named in their rows). The follow-up #624 works on #459, #554, #571, #608, #615, #616, #617 and #618 and closes none of them by itself: some criteria need a cluster or a decision of the owner, so check each before closing it.

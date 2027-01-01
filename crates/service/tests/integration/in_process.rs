@@ -173,6 +173,8 @@ pub(crate) struct Stack {
     lockout: Arc<dyn KeyValueStore>,
     rate_limits: Option<Arc<dyn TokenBucketStore>>,
     peer: IpAddr,
+    /// What every request carries besides its own headers.
+    headers: HeaderMap,
     social: Option<SocialProviders>,
 }
 
@@ -201,6 +203,7 @@ impl Stack {
             lockout,
             rate_limits: None,
             peer: IpAddr::V4(Ipv4Addr::new(203, 0, 113, 7)),
+            headers: HeaderMap::new(),
             social: None,
         }
     }
@@ -215,6 +218,14 @@ impl Stack {
     /// The same stack seen from the client address `peer`.
     pub(crate) fn with_peer(mut self, peer: IpAddr) -> Self {
         self.peer = peer;
+        self
+    }
+
+    /// The same stack whose requests carry the header `name` with `value`, in place of an earlier
+    /// value.
+    pub(crate) fn with_header(mut self, name: &'static str, value: &str) -> Self {
+        let value = value.parse().expect("a header value");
+        self.headers.insert(name, value);
         self
     }
 
@@ -316,6 +327,7 @@ impl Stack {
     }
 
     async fn respond(&self, mut request: Request<Body>) -> Reply {
+        request.headers_mut().extend(self.headers.clone());
         request
             .extensions_mut()
             .insert(ConnectInfo(SocketAddr::new(self.peer, 54_321)));

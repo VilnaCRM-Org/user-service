@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use async_graphql::{Context, Object, Value};
 use shared_application::graphql::{Iterable, problem_to_error};
-use shared_application::http::Problem;
+use shared_application::http::{ClientDetails, Problem};
 use user_domain::access_token::Principal;
 
 use crate::command::passkey_registration::{
@@ -84,8 +84,9 @@ impl PasskeyRegistrationMutation {
         input: PasskeyRegistrationOptionsUserInput,
     ) -> async_graphql::Result<Option<PasskeyRegistrationOptionsUserPayload>> {
         let handler = ctx.data::<Arc<PasskeyRegistrationHandler>>()?;
+        let client = ctx.data_opt::<ClientDetails>().cloned().unwrap_or_default();
         let started = handler
-            .start(ctx.data_opt::<Principal>())
+            .start(ctx.data_opt::<Principal>(), &client.ip_address)
             .await
             .map_err(|error| problem_to_error(of_passkey_registration(error).into_problem()))?;
         Ok(Some(PasskeyRegistrationOptionsUserPayload {
@@ -105,6 +106,7 @@ impl PasskeyRegistrationMutation {
         input: PasskeyRegistrationCompleteUserInput,
     ) -> async_graphql::Result<Option<PasskeyRegistrationCompleteUserPayload>> {
         let handler = ctx.data::<Arc<PasskeyRegistrationHandler>>()?;
+        let client = ctx.data_opt::<ClientDetails>().cloned().unwrap_or_default();
         let credential = credential_of(input.credential.0);
         let label = input.label.unwrap_or_default();
         check_complete(&input.challenge_id, &credential, &label)
@@ -116,6 +118,7 @@ impl PasskeyRegistrationMutation {
                     challenge_id: input.challenge_id,
                     credential,
                     label,
+                    client_address: client.ip_address,
                 },
             )
             .await

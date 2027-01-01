@@ -49,7 +49,8 @@ impl RegenerateRecoveryCodesHandler {
         Self { ports }
     }
 
-    /// Replaces the recovery codes of the caller by eight new ones and returns them.
+    /// Replaces the recovery codes of `caller`, who calls from `client_address`, by eight new ones
+    /// and returns them.
     ///
     /// # Errors
     ///
@@ -57,12 +58,17 @@ impl RegenerateRecoveryCodesHandler {
     /// [`TwoFactorError::NotEnabled`] when two-factor authentication is off,
     /// [`TwoFactorError::ReauthenticationRequired`] when the session is older than
     /// [`SUDO_MODE_TTL`] or unknown and [`TwoFactorError::Failed`] when a dependency fails.
-    pub async fn regenerate(&self, caller: &Principal) -> Result<Vec<String>, TwoFactorError> {
+    pub async fn regenerate(
+        &self,
+        caller: &Principal,
+        client_address: &str,
+    ) -> Result<Vec<String>, TwoFactorError> {
         self.replace(caller).await.inspect_err(|error| {
             audit::refused_change(
                 self.ports.audit.as_ref(),
                 Some(caller.subject()),
                 caller.session_id(),
+                client_address,
                 error.refusal(),
             );
         })

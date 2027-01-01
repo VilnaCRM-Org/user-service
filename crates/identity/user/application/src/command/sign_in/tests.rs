@@ -25,6 +25,11 @@ fn tokens(signed_in: SignedIn) -> IssuedTokens {
     }
 }
 
+/// The address of the client of [`request`].
+fn client_ip() -> IpAddr {
+    "203.0.113.7".parse().unwrap()
+}
+
 fn after(time: SystemTime, seconds: u64) -> SystemTime {
     time.checked_add(Duration::from_secs(seconds)).unwrap()
 }
@@ -113,10 +118,7 @@ async fn a_success_is_audited_with_the_user_the_session_and_the_address() {
             .first()
             .map(|session| session.id.clone())
     );
-    assert_eq!(
-        event.client_ip,
-        Some("203.0.113.7".parse::<IpAddr>().unwrap())
-    );
+    assert_eq!(event.client_ip, Some(client_ip()));
 }
 
 #[tokio::test]
@@ -157,6 +159,7 @@ async fn a_wrong_password_counts_as_a_failure_and_opens_nothing() {
     assert_eq!(event.kind, AuditKind::SigninFailure);
     assert_eq!(event.subject, AuditSubject::User(user_id()));
     assert_eq!(event.reason, Some("invalid_credentials"));
+    assert_eq!(event.client_ip, Some(client_ip()));
 }
 
 #[tokio::test]
@@ -200,14 +203,19 @@ async fn the_failure_that_reaches_the_limit_answers_locked() {
         error,
         SignInError::Locked { retry_after } if retry_after == Duration::from_mins(15)
     ));
-    let kinds: Vec<AuditKind> = rig.audit.events().iter().map(|event| event.kind).collect();
+    let events = rig.audit.events();
+    let lines: Vec<_> = events
+        .iter()
+        .map(|event| (event.kind, event.client_ip))
+        .collect();
+    let client = Some(client_ip());
     assert_eq!(
-        kinds,
+        lines,
         [
-            AuditKind::SigninFailure,
-            AuditKind::SigninFailure,
-            AuditKind::SigninFailure,
-            AuditKind::Lockout
+            (AuditKind::SigninFailure, client),
+            (AuditKind::SigninFailure, client),
+            (AuditKind::SigninFailure, client),
+            (AuditKind::Lockout, client)
         ]
     );
     assert_eq!(rig.metrics.count(Counter::AccountLockouts), 1);

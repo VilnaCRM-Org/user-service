@@ -2,6 +2,7 @@ use std::sync::Arc;
 
 use async_graphql::{EmptySubscription, Request, Response, Schema, Variables};
 use serde_json::{Value, json};
+use shared_application::http::ClientDetails;
 
 use super::RefreshTokenMutation;
 use crate::command::refresh_token::doubles::{Parts, Rig, SESSION_ID};
@@ -30,7 +31,11 @@ fn request(input: &Value) -> Request {
 }
 
 async fn refresh(rig: &Rig, input: Value) -> Response {
-    schema(rig).execute(request(&input)).await
+    let client = ClientDetails {
+        ip_address: "203.0.113.9".to_owned(),
+        user_agent: "graphql-tests".to_owned(),
+    };
+    schema(rig).execute(request(&input).data(client)).await
 }
 
 fn data(response: &Response) -> Value {
@@ -99,6 +104,17 @@ async fn a_replayed_token_is_a_401_error_and_revokes_the_session() {
 
     assert_eq!(error(&response)["extensions"]["status"], 401);
     assert!(rig.store.session(SESSION_ID).is_revoked());
+}
+
+#[tokio::test]
+async fn the_audit_names_the_address_of_the_request_and_not_the_one_of_the_session() {
+    let rig = Parts::default().rig();
+
+    refresh(&rig, json!({"refreshToken": "secret-0"})).await;
+
+    let events = rig.audit.events();
+    assert_eq!(events.len(), 1);
+    assert_eq!(events[0].client_ip, Some("203.0.113.9".parse().unwrap()));
 }
 
 #[tokio::test]

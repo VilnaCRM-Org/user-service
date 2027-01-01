@@ -93,11 +93,12 @@ fn the_raw_value_is_the_input_itself() {
 }
 
 #[test]
-fn the_parts_hold_the_token_twice() {
-    let (body, request) = input().into_parts();
+fn the_parts_hold_the_token_twice_and_the_request_the_address() {
+    let (body, request) = input().into_parts("203.0.113.9".to_owned());
 
     assert_eq!(body.refresh_token, "secret-token");
     assert_eq!(request.refresh_token, "secret-token");
+    assert_eq!(request.client_address, "203.0.113.9");
 }
 
 #[test]

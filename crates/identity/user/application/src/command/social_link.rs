@@ -117,6 +117,52 @@ impl SocialLinkError {
     }
 }
 
+/// What a signed-in user sends to start the link of a provider.
+#[derive(Clone, PartialEq, Eq)]
+pub struct StartSocialLink {
+    /// The provider named by the URL.
+    pub provider: String,
+    /// The address of the callback; it is recorded in the state.
+    pub redirect_uri: String,
+    /// The second-factor code, when the client sent it.
+    pub two_factor_code: Option<String>,
+    /// The address of the client as the service read it, for the audit line.
+    pub client_address: String,
+}
+
+impl std::fmt::Debug for StartSocialLink {
+    /// Prints the provider and leaves the code out of the log lines.
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("StartSocialLink")
+            .field("provider", &self.provider)
+            .finish_non_exhaustive()
+    }
+}
+
+/// What the callback of a provider brings to a link that a signed-in user started.
+#[derive(Clone, PartialEq, Eq)]
+pub struct CompleteSocialLink {
+    /// The provider named by the URL.
+    pub provider: String,
+    /// The authorization code.
+    pub code: String,
+    /// The PKCE verifier of the flow that the code belongs to.
+    pub code_verifier: String,
+    /// The address of the client as the service read it, for the audit line.
+    pub client_address: String,
+}
+
+impl std::fmt::Debug for CompleteSocialLink {
+    /// Prints the provider and leaves the code and its verifier out of the log lines.
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("CompleteSocialLink")
+            .field("provider", &self.provider)
+            .finish_non_exhaustive()
+    }
+}
+
 /// What the link reads and writes.
 #[derive(Debug, Clone)]
 pub struct SocialLinkPorts {
@@ -157,7 +203,7 @@ impl SocialLinkHandler {
         Self { ports }
     }
 
-    /// Starts the link of `provider` for the caller; `redirect_uri` is recorded in the state.
+    /// Starts the link of the provider of `request` for `caller`.
     ///
     /// # Errors
     ///
@@ -169,28 +215,23 @@ impl SocialLinkHandler {
     pub async fn start(
         &self,
         caller: &Principal,
-        provider: &str,
-        redirect_uri: &str,
-        two_factor_code: Option<&str>,
+        request: &StartSocialLink,
     ) -> Result<StartedFlow, SocialLinkError> {
-        self.begin(caller, provider, redirect_uri, two_factor_code)
-            .await
-            .inspect_err(|error| {
-                audit::refused_change(
-                    self.ports.audit.as_ref(),
-                    Some(caller.subject()),
-                    caller.session_id(),
-                    error.refusal(),
-                );
-            })
+        self.begin(caller, request).await.inspect_err(|error| {
+            audit::refused_change(
+                self.ports.audit.as_ref(),
+                Some(caller.subject()),
+                caller.session_id(),
+                &request.client_address,
+                error.refusal(),
+            );
+        })
     }
 
     async fn begin(
         &self,
         caller: &Principal,
-        provider: &str,
-        redirect_uri: &str,
-        two_factor_code: Option<&str>,
+        request: &StartSocialLink,
     ) -> Result<StartedFlow, SocialLinkError> {
         let session_id = caller.session_id().ok_or(SocialLinkError::SessionMissing)?;
         let user = self
@@ -204,7 +245,7 @@ impl SocialLinkHandler {
             return Err(SocialLinkError::AccountUnconfirmed);
         }
         self.ports.step_up.assert_recent_sign_in(caller).await?;
-        let linked = self.ports.providers.get(provider)?.provider();
+        let linked = self.ports.providers.get(&request.provider)?.provider();
         if self
             .ports
             .identities
@@ -216,14 +257,14 @@ impl SocialLinkHandler {
         }
         self.ports
             .step_up
-            .assert_second_factor(&user, two_factor_code)
+            .assert_second_factor(&user, request.two_factor_code.as_deref())
             .await?;
         Ok(self
             .ports
             .flows
             .start(&FlowRequest {
-                provider: provider.to_owned(),
-                redirect_uri: redirect_uri.to_owned(),
+                provider: request.provider.clone(),
+                redirect_uri: request.redirect_uri.clone(),
                 link: Some(LinkContext {
                     user_id: caller.subject().to_owned(),
                     session_id: session_id.to_owned(),
@@ -232,8 +273,9 @@ impl SocialLinkHandler {
             .await?)
     }
 
-    /// Completes the link of the consumed state: the result code the browser carries to the
-    /// frontend, [`RESULT_LINKED`] or the code of the refusal. No session is opened.
+    /// Completes the link of the consumed state with what the provider sent back in `request`: the
+    /// result code the browser carries to the frontend, [`RESULT_LINKED`] or the code of the
+    /// refusal. No session is opened.
     ///
     /// # Errors
     ///
@@ -242,16 +284,15 @@ impl SocialLinkHandler {
     pub async fn complete(
         &self,
         link: &LinkContext,
-        provider: &str,
-        code: &str,
-        code_verifier: &str,
+        request: &CompleteSocialLink,
     ) -> Result<&'static str, SocialLinkError> {
-        let linked = self.link(link, provider, code, code_verifier).await;
+        let linked = self.link(link, request).await;
         match linked.inspect_err(|error| {
             audit::refused_change(
                 self.ports.audit.as_ref(),
                 Some(&link.user_id),
                 Some(&link.session_id),
+                &request.client_address,
                 error.refusal(),
             );
         }) {
@@ -265,9 +306,7 @@ impl SocialLinkHandler {
     async fn link(
         &self,
         link: &LinkContext,
-        provider: &str,
-        code: &str,
-        code_verifier: &str,
+        request: &CompleteSocialLink,
     ) -> Result<(), SocialLinkError> {
         // Read before the session is checked: a reset that commits later ends the session, which
         // is seen here, or changes the password, which is seen when the link is stored.
@@ -278,8 +317,10 @@ impl SocialLinkHandler {
             .await
             .map_err(SocialLinkError::Users)?;
         self.assert_session_alive(link).await?;
-        let client = self.ports.providers.get(provider)?;
-        let token = client.exchange_code(code, code_verifier).await?;
+        let client = self.ports.providers.get(&request.provider)?;
+        let token = client
+            .exchange_code(&request.code, &request.code_verifier)
+            .await?;
         let provider_id = client.fetch_provider_id(&token).await?;
         let user = user.ok_or(SocialLinkError::SessionEnded)?;
         self.link_to_user(&user, client.provider(), &provider_id)

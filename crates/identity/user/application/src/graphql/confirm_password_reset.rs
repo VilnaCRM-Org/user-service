@@ -4,6 +4,7 @@ use std::sync::Arc;
 
 use async_graphql::{Context, Object, SimpleObject};
 use shared_application::graphql::problem_to_error;
+use shared_application::http::ClientDetails;
 use shared_domain::CommandBus;
 
 use crate::graphql::get_user::User;
@@ -68,7 +69,8 @@ impl ConfirmPasswordResetMutation {
         input: ConfirmPasswordResetUserInput,
     ) -> async_graphql::Result<Option<ConfirmPasswordResetUserPayload>> {
         let commands = ctx.data::<Arc<dyn CommandBus>>()?;
-        confirm(commands, &input.token, &input.new_password)
+        let client = ctx.data_opt::<ClientDetails>().cloned().unwrap_or_default();
+        confirm(commands, &client, &input.token, &input.new_password)
             .await
             .map_err(problem_to_error)?;
         Ok(Some(ConfirmPasswordResetUserPayload {

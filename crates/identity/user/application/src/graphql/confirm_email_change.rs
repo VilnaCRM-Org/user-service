@@ -1,6 +1,7 @@
 //! The mutation `confirmEmailChangeUser`, its input and its payload.
 
 use async_graphql::{Context, Object};
+use shared_application::http::ClientDetails;
 use user_domain::email_change::RequestKind;
 
 use crate::command::confirm_email_change::ConfirmEmailChange;
@@ -33,12 +34,14 @@ impl ConfirmEmailChangeMutation {
         ctx: &Context<'_>,
         input: ConfirmEmailChangeUserInput,
     ) -> async_graphql::Result<Option<ConfirmEmailChangeUserPayload>> {
+        let client = ctx.data_opt::<ClientDetails>().cloned().unwrap_or_default();
         let id = settle(
             ctx,
             RequestKind::Confirm,
             &input.token,
             ConfirmEmailChange {
                 token: input.token.clone(),
+                client_address: client.ip_address,
             },
         )
         .await?;

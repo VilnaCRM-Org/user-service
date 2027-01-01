@@ -68,7 +68,8 @@ impl ConfirmTwoFactorHandler {
     }
 
     /// Turns two-factor authentication on when `code` is a valid code of the secret of the setup,
-    /// and returns the eight recovery codes, which are shown once.
+    /// and returns the eight recovery codes, which are shown once. The audit lines name
+    /// `client_address`, where `caller` calls from.
     ///
     /// # Errors
     ///
@@ -81,18 +82,27 @@ impl ConfirmTwoFactorHandler {
         &self,
         caller: &Principal,
         code: &str,
+        client_address: &str,
     ) -> Result<Vec<String>, TwoFactorError> {
-        self.turn_on(caller, code).await.inspect_err(|error| {
-            audit::refused_change(
-                self.ports.audit.as_ref(),
-                Some(caller.subject()),
-                caller.session_id(),
-                error.refusal(),
-            );
-        })
+        self.turn_on(caller, code, client_address)
+            .await
+            .inspect_err(|error| {
+                audit::refused_change(
+                    self.ports.audit.as_ref(),
+                    Some(caller.subject()),
+                    caller.session_id(),
+                    client_address,
+                    error.refusal(),
+                );
+            })
     }
 
-    async fn turn_on(&self, caller: &Principal, code: &str) -> Result<Vec<String>, TwoFactorError> {
+    async fn turn_on(
+        &self,
+        caller: &Principal,
+        code: &str,
+        client_address: &str,
+    ) -> Result<Vec<String>, TwoFactorError> {
         let mut user =
             resolve_signed_in(self.ports.users.as_ref(), &self.ports.session, caller).await?;
         if user.is_two_factor_enabled() {
@@ -101,7 +111,7 @@ impl ConfirmTwoFactorHandler {
         if user.two_factor_secret().is_none() {
             return Err(TwoFactorError::SetupNotInitiated);
         }
-        let timestep = self.checked_step(&user, code)?;
+        let timestep = self.checked_step(&user, code, client_address)?;
         user.restart_totp_watermark(timestep);
         let now = self.ports.clock.now();
         user.enable_two_factor(EventContext {
@@ -131,33 +141,41 @@ impl ConfirmTwoFactorHandler {
                 &events,
             )
             .await?;
-        self.audit_enabled(revocation.user_id);
+        self.audit_enabled(revocation.user_id, client_address);
         Ok(issued.plain)
     }
 
     /// The time step of `code`; a refusal is audited.
-    fn checked_step(&self, user: &User, code: &str) -> Result<i64, TwoFactorError> {
+    fn checked_step(
+        &self,
+        user: &User,
+        code: &str,
+        client_address: &str,
+    ) -> Result<i64, TwoFactorError> {
         self.ports
             .checker
             .verify_for_setup(user, code)
             .inspect_err(|_refused| {
                 let subject = AuditSubject::User(user.id());
-                self.ports.audit.record(
-                    &AuditEvent::new(AuditKind::TwoFactorFailure, subject).with_reason("setup"),
-                );
+                self.ports.audit.record(&audit::from_address(
+                    AuditEvent::new(AuditKind::TwoFactorFailure, subject).with_reason("setup"),
+                    client_address,
+                ));
             })
     }
 
     /// The two lines of a confirmation that succeeded.
-    fn audit_enabled(&self, user_id: Uuid) {
-        self.ports.audit.record(
-            &AuditEvent::new(AuditKind::TwoFactorSuccess, AuditSubject::User(user_id))
+    fn audit_enabled(&self, user_id: Uuid, client_address: &str) {
+        self.ports.audit.record(&audit::from_address(
+            AuditEvent::new(AuditKind::TwoFactorSuccess, AuditSubject::User(user_id))
                 .with_reason("setup"),
-        );
-        self.ports.audit.record(
-            &AuditEvent::new(AuditKind::SessionRevoked, AuditSubject::User(user_id))
+            client_address,
+        ));
+        self.ports.audit.record(&audit::from_address(
+            AuditEvent::new(AuditKind::SessionRevoked, AuditSubject::User(user_id))
                 .with_reason(RevocationReason::TwoFactorEnabled.as_str()),
-        );
+            client_address,
+        ));
     }
 }
 

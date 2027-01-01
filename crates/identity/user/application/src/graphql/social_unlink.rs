@@ -8,6 +8,7 @@ use std::sync::Arc;
 
 use async_graphql::Context;
 use shared_application::graphql::problem_to_error;
+use shared_application::http::ClientDetails;
 use shared_domain::CommandBus;
 use user_domain::access_token::Principal;
 
@@ -67,6 +68,7 @@ impl SocialUnlinkMutation {
         input: UnlinkSocialIdentityUserInput,
     ) -> async_graphql::Result<Option<UnlinkSocialIdentityUserPayload>> {
         let commands = ctx.data::<Arc<dyn CommandBus>>()?;
+        let client = ctx.data_opt::<ClientDetails>().cloned().unwrap_or_default();
         let caller = ctx
             .data_opt::<Principal>()
             .cloned()
@@ -76,6 +78,7 @@ impl SocialUnlinkMutation {
                 caller,
                 provider: input.provider,
                 two_factor_code: input.two_factor_code,
+                client_address: client.ip_address,
             })
             .await
             .map_err(|error| problem_to_error(of_unlink(error)))?;

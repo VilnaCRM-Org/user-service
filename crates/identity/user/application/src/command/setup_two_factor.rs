@@ -52,9 +52,9 @@ impl SetupTwoFactorHandler {
         Self { ports }
     }
 
-    /// Creates a secret for the caller, stores it encrypted and returns it with its `otpauth://`
-    /// URI. Two-factor authentication stays off until [`confirm`](super::confirm_two_factor) runs;
-    /// a second setup replaces the secret.
+    /// Creates a secret for `caller`, who calls from `client_address`, stores it encrypted and
+    /// returns it with its `otpauth://` URI. Two-factor authentication stays off until
+    /// [`confirm`](super::confirm_two_factor) runs; a second setup replaces the secret.
     ///
     /// # Errors
     ///
@@ -64,12 +64,17 @@ impl SetupTwoFactorHandler {
     /// [`TwoFactorError::ReauthenticationRequired`] when the session is older than
     /// [`SUDO_MODE_TTL`](super::regenerate_recovery_codes::SUDO_MODE_TTL) or unknown and
     /// [`TwoFactorError::Failed`] when a dependency fails. Nothing is stored for any of them.
-    pub async fn setup(&self, caller: &Principal) -> Result<TotpSetup, TwoFactorError> {
+    pub async fn setup(
+        &self,
+        caller: &Principal,
+        client_address: &str,
+    ) -> Result<TotpSetup, TwoFactorError> {
         self.store_secret(caller).await.inspect_err(|error| {
             audit::refused_change(
                 self.ports.audit.as_ref(),
                 Some(caller.subject()),
                 caller.session_id(),
+                client_address,
                 error.refusal(),
             );
         })

@@ -15,7 +15,7 @@ use super::{PasskeyManagementError, PasskeyManagementFailure, PasskeySummary, Re
 use crate::command::passkey_registration::doubles::{MemoryCredentials, RecordedEvents};
 use crate::command::passkey_sign_in::doubles::start;
 use crate::command::social_sign_in::doubles::MemoryIdentities;
-use crate::command::two_factor::doubles::{CODE, ENCRYPTED, MemoryStore};
+use crate::command::two_factor::doubles::{CLIENT, CODE, ENCRYPTED, MemoryStore};
 use crate::step_up::StepUpError;
 use crate::step_up::doubles::step_up;
 
@@ -23,6 +23,7 @@ fn remove(id: &str) -> RemovePasskey {
     RemovePasskey {
         id: id.to_owned(),
         two_factor_code: None,
+        client_address: CLIENT.to_owned(),
     }
 }
 
@@ -147,6 +148,7 @@ async fn a_passkey_of_the_caller_is_removed_audited_and_announced() {
     assert_eq!(audited.len(), 1);
     assert_eq!(audited[0].kind, AuditKind::PasskeyRemoved);
     assert!(matches!(&audited[0].subject, AuditSubject::User(id) if id.to_string() == USER_ID));
+    assert_eq!(audited[0].client_ip, Some(CLIENT.parse().unwrap()));
     let messages = rig.messages();
     assert_eq!(messages.len(), 1);
     assert_eq!(messages[0].topic, TOPIC);
@@ -590,8 +592,8 @@ fn the_debug_form_of_a_removal_names_the_passkey_and_leaves_the_code_out() {
     let text = format!(
         "{:?}",
         RemovePasskey {
-            id: "row-1".to_owned(),
             two_factor_code: Some("123456".to_owned()),
+            ..remove("row-1")
         }
     );
 

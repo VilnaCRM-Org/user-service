@@ -23,7 +23,7 @@ REL=user-service        # the release name
 kubectl -n $NS logs -l app.kubernetes.io/instance=$REL,app.kubernetes.io/component=web --since=30m --tail=-1 | grep -F '"auth.signin.failure"' > failures.log
 grep -oE '"client_ip":"[^"]*"' failures.log | sort | uniq -c | sort -rn | head      # one address or many
 grep -oE '"reason":"[^"]*"' failures.log | sort | uniq -c | sort -rn                # why they were refused
-grep -cE '"account_ref":"' failures.log                                            # addresses without an account
+grep -cE '"account_ref":"' failures.log                                            # mostly addresses without an account; also an unknown passkey for an existing one
 ```
 
 ## Mitigation

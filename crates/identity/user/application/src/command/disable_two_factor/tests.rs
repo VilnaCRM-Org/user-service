@@ -3,7 +3,8 @@ use test_support::users::InMemoryUsers;
 
 use crate::command::two_factor::TwoFactorError;
 use crate::command::two_factor::doubles::{
-    CODE, FakeEnrollment, MemoryGuard, MemoryStore, Parts, Rig, STEP, TOPIC, USER_ID, caller,
+    CLIENT, CODE, FakeEnrollment, MemoryGuard, MemoryStore, Parts, Rig, STEP, TOPIC, USER_ID,
+    caller,
 };
 
 fn kinds(rig: &Rig) -> Vec<(AuditKind, Option<&'static str>)> {
@@ -18,7 +19,7 @@ fn kinds(rig: &Rig) -> Vec<(AuditKind, Option<&'static str>)> {
 async fn a_totp_code_turns_two_factor_authentication_off_and_is_spent() {
     let rig = Parts::enabled().rig();
 
-    rig.disable.disable(&caller(), CODE).await.unwrap();
+    rig.disable.disable(&caller(), CODE, CLIENT).await.unwrap();
 
     let disabled = rig.enrollment.disabled.lock().unwrap().clone();
     assert_eq!(disabled.len(), 1);
@@ -46,7 +47,10 @@ async fn a_recovery_code_does_as_well_and_is_audited() {
     .rig();
     rig.store.put("r1", "AAAA-0001", false);
 
-    rig.disable.disable(&caller(), "AAAA-0001").await.unwrap();
+    rig.disable
+        .disable(&caller(), "AAAA-0001", CLIENT)
+        .await
+        .unwrap();
 
     assert!(rig.store.stored()[0].is_used());
     assert_eq!(
@@ -62,7 +66,7 @@ async fn a_recovery_code_does_as_well_and_is_audited() {
 async fn a_wrong_code_is_rejected_and_audited() {
     let rig = Parts::enabled().rig();
 
-    let result = rig.disable.disable(&caller(), "000000").await;
+    let result = rig.disable.disable(&caller(), "000000", CLIENT).await;
 
     assert!(matches!(result, Err(TwoFactorError::CodeInvalid)));
     assert!(rig.enrollment.disabled.lock().unwrap().is_empty());
@@ -83,7 +87,7 @@ async fn a_failing_code_store_is_not_audited_as_a_refused_code() {
     }
     .rig();
 
-    let result = rig.disable.disable(&caller(), CODE).await;
+    let result = rig.disable.disable(&caller(), CODE, CLIENT).await;
 
     assert!(matches!(result, Err(TwoFactorError::Failed(_))));
     assert_eq!(kinds(&rig).len(), 0);
@@ -93,7 +97,7 @@ async fn a_failing_code_store_is_not_audited_as_a_refused_code() {
 async fn an_account_without_two_factor_authentication_is_forbidden() {
     let rig = Parts::started().rig();
 
-    let result = rig.disable.disable(&caller(), CODE).await;
+    let result = rig.disable.disable(&caller(), CODE, CLIENT).await;
 
     assert!(matches!(result, Err(TwoFactorError::NotEnabled)));
     assert_eq!(rig.audit.events().len(), 0);
@@ -107,7 +111,7 @@ async fn an_account_that_is_gone_requires_authentication() {
     }
     .rig();
 
-    let result = rig.disable.disable(&caller(), CODE).await;
+    let result = rig.disable.disable(&caller(), CODE, CLIENT).await;
 
     assert!(matches!(
         result,
@@ -126,7 +130,7 @@ async fn a_store_that_fails_is_a_failure_without_a_success_line() {
     }
     .rig();
 
-    let result = rig.disable.disable(&caller(), CODE).await;
+    let result = rig.disable.disable(&caller(), CODE, CLIENT).await;
 
     assert!(matches!(result, Err(TwoFactorError::Failed(_))));
     assert_eq!(kinds(&rig).len(), 0);
@@ -140,7 +144,7 @@ async fn an_event_that_cannot_be_written_stops_the_change() {
     }
     .rig();
 
-    let result = rig.disable.disable(&caller(), CODE).await;
+    let result = rig.disable.disable(&caller(), CODE, CLIENT).await;
 
     assert!(matches!(result, Err(TwoFactorError::Failed(_))));
     assert!(rig.enrollment.disabled.lock().unwrap().is_empty());
@@ -154,9 +158,9 @@ async fn wrong_codes_lock_the_second_factor_and_a_correct_code_cannot_disable_it
     }
     .rig();
 
-    let first = rig.disable.disable(&caller(), "000000").await;
-    let locking = rig.disable.disable(&caller(), "111111").await;
-    let correct = rig.disable.disable(&caller(), CODE).await;
+    let first = rig.disable.disable(&caller(), "000000", CLIENT).await;
+    let locking = rig.disable.disable(&caller(), "111111", CLIENT).await;
+    let correct = rig.disable.disable(&caller(), CODE, CLIENT).await;
 
     assert!(matches!(first, Err(TwoFactorError::CodeInvalid)));
     assert!(matches!(
@@ -174,9 +178,10 @@ async fn wrong_codes_lock_the_second_factor_and_a_correct_code_cannot_disable_it
         .events()
         .iter()
         .filter(|event| event.reason == Some("second_factor_locked"))
-        .map(|event| event.kind)
+        .map(|event| (event.kind, event.client_ip))
         .collect();
-    assert_eq!(locked, [AuditKind::AccountChangeRefused; 2]);
+    let refused = (AuditKind::AccountChangeRefused, CLIENT.parse().ok());
+    assert_eq!(locked, [refused; 2]);
     assert_eq!(rig.queue.messages.lock().unwrap().len(), 1);
     assert!(rig.guard.is_set());
 }

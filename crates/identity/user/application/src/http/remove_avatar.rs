@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use axum::extract::{FromRef, State};
 use axum::http::StatusCode;
-use shared_application::http::{ApiPath, Problem};
+use shared_application::http::{ApiPath, ClientDetails, Problem};
 use shared_domain::CommandBus;
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
@@ -40,12 +40,14 @@ use crate::problem::avatar::of_remove;
 pub async fn remove_avatar(
     State(commands): State<Arc<dyn CommandBus>>,
     Caller(principal): Caller,
+    client: ClientDetails,
     ApiPath(id): ApiPath<String>,
 ) -> Result<StatusCode, Problem> {
     commands
         .dispatch(RemoveAvatar {
             id,
             caller: Some(principal),
+            client_address: client.ip_address,
         })
         .await
         .map_err(of_remove)?;

@@ -500,8 +500,8 @@ Revisit partitioning when a churn table passes about 100M rows, daily churn pass
 | --- | --- | --- |
 | `timestamp` | always | RFC 3339, UTC, microseconds |
 | `level` | always | `ERROR`, `WARN`, `INFO`, `DEBUG` or `TRACE` |
-| `message` | always | fixed text from the list below |
-| `target` | always | Rust module path, or `audit` for audit entries |
+| `message` | always, but for the [audit lines](#audit-lines) | fixed text from the list below |
+| `target` | always | Rust module path, or `auth_audit` for the [audit lines](#audit-lines) |
 | event fields | per message | flattened into the top level |
 | `span` | inside a request | the innermost open span: `{"name":"http.request","http.request.method":…,"http.route":…,"url.path":…,"request_id":…}`, or a span opened inside the request |
 | `spans` | inside a request | every open span, outermost first; the first element is always the `http.request` span with the `request_id` |
@@ -517,7 +517,6 @@ Fixed messages:
 | `panic` | ERROR | `panic` | message and location; the request gets a 500 problem and the process keeps running |
 | `health probe failed` | WARN | `dependency`, `cause` | see the health-probe runbook |
 | `event publication failed` | ERROR | `event_name`, `event_id`, `error` | one per failing subscriber, `error` is the whole error chain joined by a colon and a space; the request still succeeds |
-| `domain event` | INFO, target `audit` | `event_name`, `event_id`, `aggregate_id`, `occurred_at` | the audit subscriber |
 | `shutdown signal received` | INFO | `signal` | start of the shutdown sequence |
 | `grace period elapsed, forcing shutdown` | WARN | `grace_period` | `serve` then exits with status 1 |
 | `stopped` | INFO | none | `serve` then exits with status 0 |
@@ -525,7 +524,36 @@ Fixed messages:
 
 Lines written outside a request (start-up, shutdown) carry no request span; the HTTP and broker client libraries may write a few start-up entries at `debug` level inside spans of their own.
 
-The level filter is `LOG_LEVEL`. It takes `tracing_subscriber::EnvFilter` directives: a level such as `debug`, or per-target levels such as `info,sqlx=warn,audit=info`. An invalid directive is a configuration error. Request and response bodies, request headers other than the request id, and `DATABASE_URL` are never logged.
+The level filter is `LOG_LEVEL`. It takes `tracing_subscriber::EnvFilter` directives: a level such as `debug`, or per-target levels such as `info,sqlx=warn`. An invalid directive is a configuration error. The channel `auth_audit` is written at `info` whatever the directives say. A filter above `info` switches the `http.request` span off, so that no line, an audit line included, has the `trace_id` and `request_id` of its request. Request and response bodies, request headers, and `DATABASE_URL` are never logged, but for three values taken from headers: the request id, the `trace_id` of `traceparent`, and the client address in the audit lines.
+
+### Audit lines
+
+The channel `auth_audit` gets one line for each authentication event, written while the request runs (a password-reset request right after its answer). `target` and `channel` are `auth_audit`, and there is no `message`. A line holds these fields and no others besides the common keys; an empty one is left out:
+
+| Field | Content |
+| --- | --- |
+| `event` | the name of the event, see below |
+| `user_id` | the account, when it exists |
+| `account_ref` | when the line does not name an account: `sha256(APP_SECRET ":" address)`, never the address itself. Mostly no account has the address; but a password sign-in that meets a lock, and a passkey sign-in with an unknown passkey, write it for an existing account too |
+| `session_id` | the session, when one is involved |
+| `client_ip` | the address of the client that sent the request, when it is known |
+| `reason` | a fixed word, for example `invalid_credentials` |
+| `trace_id` | the trace of a request with a valid `traceparent` |
+
+| Event | Written when |
+| --- | --- |
+| `auth.signin.success` | a session was opened, also by a sign-up with a passkey |
+| `auth.signin.failure` | a sign-in with a password or a passkey failed; a refused social sign-in writes no such line |
+| `auth.lockout` | a sign-in, or the check of the current password before a change, met or set the lock of an account |
+| `auth.token.refresh` | a refresh token was exchanged |
+| `auth.token.refresh.reuse` (level `ERROR`) | a superseded refresh token came back, and its session ended |
+| `auth.2fa.success`, `auth.2fa.failure`, `auth.recovery_code.used` | a code was accepted or refused, or a recovery code used, at a sign-in or when the second factor was switched on or off. A code that confirms another change writes none of them: a wrong one gives `auth.account.change_refused`, an accepted one no line, also when it was a recovery code |
+| `auth.password_reset.requested`, `auth.password_reset.completed` | a reset was requested for an existing account, or completed |
+| `auth.session.revoked` | a sign-out ended one or more sessions, or a change of the password, the address or the second factor ended the sessions that it has to end, also when there was none; a password reset and the deletion of an account write no such line |
+| `auth.passkey.registered`, `auth.passkey.removed` | a passkey was added to an existing account, or removed |
+| `auth.account.change_refused` | a caller may not make a change of an account; `reason` says why. Not written for a lock met at the current password (`auth.lockout`), a wrong code when the second factor is switched on or off (`auth.2fa.failure`), invalid input, a limit of mails, the removal of the last way to sign in, or a user or passkey that does not exist |
+
+`client_ip` of `auth.token.refresh.reuse` is the address that sent the old token. That is the thief or the owner, so do not block it before you have read the `auth.token.refresh` lines of the same `session_id`.
 
 ### Request ids
 

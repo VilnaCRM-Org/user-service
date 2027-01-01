@@ -7,7 +7,7 @@ use axum::extract::State;
 use axum::http::StatusCode;
 use axum::response::{IntoResponse as _, Response};
 use serde::Serialize;
-use shared_application::http::{Problem, ValidatedJson};
+use shared_application::http::{ClientDetails, Problem, ValidatedJson};
 
 use super::caller::Caller;
 use super::two_factor::RetryAfterSeconds;
@@ -66,11 +66,12 @@ impl std::fmt::Debug for RecoveryCodesOutput {
 pub async fn confirm_two_factor_http(
     State(state): State<TwoFactorState>,
     Caller(principal): Caller,
+    client: ClientDetails,
     ValidatedJson(body): ValidatedJson<ConfirmTwoFactorBody>,
 ) -> Response {
     match state
         .confirm
-        .confirm(&principal, &body.two_factor_code)
+        .confirm(&principal, &body.two_factor_code, &client.ip_address)
         .await
     {
         Ok(recovery_codes) => {

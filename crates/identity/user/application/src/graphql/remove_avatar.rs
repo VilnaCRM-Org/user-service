@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use async_graphql::{Context, Object};
 use shared_application::graphql::problem_to_error;
-use shared_application::http::Problem;
+use shared_application::http::{ClientDetails, Problem};
 use shared_domain::{BusError, CommandBus, QueryBus};
 use user_domain::access_token::Principal;
 
@@ -46,10 +46,12 @@ impl RemoveAvatarMutation {
         let caller = ctx.data_opt::<Principal>().cloned();
         let commands = ctx.data::<Arc<dyn CommandBus>>()?;
         let queries = ctx.data::<Arc<dyn QueryBus>>()?;
+        let client = ctx.data_opt::<ClientDetails>().cloned().unwrap_or_default();
         commands
             .dispatch(RemoveAvatar {
                 id: id.to_owned(),
                 caller: caller.clone(),
+                client_address: client.ip_address,
             })
             .await
             .map_err(|error| problem_to_error(problem_of(error, iri)))?;

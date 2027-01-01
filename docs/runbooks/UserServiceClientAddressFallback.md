@@ -6,7 +6,12 @@ Severity: warning. Alert defined in `deploy/chart/templates/prometheusrule.yaml.
 
 ## Meaning
 
-`user_service_client_address_fallbacks_total` grows: the service could not read the client address from the gateway headers (the peer is not in `GATEWAY_TRUSTED_CIDRS`, or the header is missing) and used the peer address (FR-35).
+`user_service_client_address_fallbacks_total` grows: the service could not read the client address from the gateway headers (the peer is not in `GATEWAY_TRUSTED_CIDRS`, or an entry of the header is not an address) and used the peer address (FR-35). Two cases are not counted, although `client_ip` of the audit lines may then not be the client:
+
+- a request without the header: `client_ip` is the address of the peer, whoever that is. Behind the gateway it is a gateway pod, which is outside `GATEWAY_TRUSTED_CIDRS` when the list does not cover the gateway;
+- a header that names only trusted addresses, which the gateway sends when it does not know the client itself: `client_ip` is the leftmost address of the header, which is inside `GATEWAY_TRUSTED_CIDRS`.
+
+So look for both: the real addresses of the gateway and edge pods, and any other address inside the configured range.
 
 ## Impact
 
@@ -34,4 +39,4 @@ kubectl -n $NS exec "${WEB_POD:?}" -- /app/service healthcheck
 
 - Compare the gateway pod CIDR with `config.GATEWAY_TRUSTED_CIDRS` in the values of the environment and fix the list (a change needs a rollout: the ConfigMap checksum restarts the pods).
 - If the gateway moved nodes or its network changed, add the new range, never `0.0.0.0/0`.
-- Check that the gateway still sets the header named by `GATEWAY_CLIENT_IP_HEADER` (`x-forwarded-for` by default).
+- Check that the gateway still sets the header named by `GATEWAY_CLIENT_IP_HEADER` (`x-forwarded-for` by default), and that it reads the client itself from the header of the edge (`clientAddress` in the values of the gateway).

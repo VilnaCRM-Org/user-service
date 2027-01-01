@@ -16,8 +16,9 @@ use axum::http::header::{CACHE_CONTROL, SET_COOKIE};
 use axum::http::{HeaderMap, HeaderValue, StatusCode};
 use axum::response::{IntoResponse as _, Response};
 use serde::Serialize;
-use shared_application::http::{ApiPath, Problem, ValidationProblem};
+use shared_application::http::{ApiPath, ClientDetails, Problem, ValidationProblem};
 
+use crate::command::social_link::StartSocialLink;
 use crate::http::social_problem::SocialLinkProblem;
 use utoipa::ToSchema;
 use utoipa_axum::router::OpenApiRouter;
@@ -95,19 +96,19 @@ pub async fn social_link_start_post(
     State(state): State<SocialSignInState>,
     Caller(caller): Caller,
     ApiPath(provider): ApiPath<String>,
-    headers: HeaderMap,
+    (headers, client): (HeaderMap, ClientDetails),
     body: Bytes,
 ) -> Response {
-    let redirect_uri = format!(
-        "{}/api/auth/social/{provider}/callback",
-        scheme_and_host(&headers)
-    );
-    let code = two_factor_code(&body);
-    match state
-        .handler
-        .start_link(&caller, &provider, &redirect_uri, code.as_deref())
-        .await
-    {
+    let request = StartSocialLink {
+        redirect_uri: format!(
+            "{}/api/auth/social/{provider}/callback",
+            scheme_and_host(&headers)
+        ),
+        provider,
+        two_factor_code: two_factor_code(&body),
+        client_address: client.ip_address,
+    };
+    match state.handler.start_link(&caller, &request).await {
         Ok(started) => {
             let mut response = (
                 StatusCode::OK,

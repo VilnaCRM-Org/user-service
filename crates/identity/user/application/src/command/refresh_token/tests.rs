@@ -11,9 +11,13 @@ use super::{RefreshError, RefreshFailure, RefreshTokenRequest};
 use crate::command::sign_in::doubles::{FixedIssuer, USER_ID};
 use crate::command::sign_in::session::IssuedTokens;
 
+/// The address that refreshes; the session was opened from another one.
+const CLIENT: &str = "198.51.100.4";
+
 fn request(secret: &str) -> RefreshTokenRequest {
     RefreshTokenRequest {
         refresh_token: secret.to_owned(),
+        client_address: CLIENT.to_owned(),
     }
 }
 
@@ -88,7 +92,7 @@ async fn an_active_token_is_rotated_and_answered_with_a_new_pair() {
 }
 
 #[tokio::test]
-async fn the_rotation_is_written_to_the_audit_channel_with_the_session_and_its_address() {
+async fn the_rotation_is_written_to_the_audit_channel_with_the_session_and_the_callers_address() {
     let rig = Parts::default().rig();
 
     refresh(&rig, "secret-0").await.unwrap();
@@ -103,21 +107,21 @@ async fn the_rotation_is_written_to_the_audit_channel_with_the_session_and_its_a
         AuditSubject::User(Uuid::parse(USER_ID).unwrap())
     );
     assert_eq!(event.session_id, Some(Uuid::parse(SESSION_ID).unwrap()));
-    assert_eq!(
-        event.client_ip,
-        Some("203.0.113.7".parse::<IpAddr>().unwrap())
-    );
+    assert_eq!(event.client_ip, Some(CLIENT.parse::<IpAddr>().unwrap()));
     assert_eq!(event.reason, None);
 }
 
 #[tokio::test]
-async fn a_session_without_a_usable_id_or_address_still_leaves_an_event() {
+async fn a_session_without_a_usable_id_and_a_caller_without_an_address_still_leave_an_event() {
     let rig = Parts::default().rig();
     rig.store.sessions.lock().unwrap()[0].id = "not-a-uuid".to_owned();
-    rig.store.sessions.lock().unwrap()[0].ip_address = "unknown".to_owned();
     rig.store.tokens.lock().unwrap()[0].session_id = "not-a-uuid".to_owned();
+    let request = RefreshTokenRequest {
+        client_address: "unknown".to_owned(),
+        ..request("secret-0")
+    };
 
-    refresh(&rig, "secret-0").await.unwrap();
+    rig.handler.refresh(&request).await.unwrap();
 
     let events = rig.audit.events();
     let [event] = events.as_slice() else {
@@ -238,6 +242,7 @@ async fn a_rotated_token_after_the_grace_window_is_theft_that_revokes_everything
     assert_eq!(theft.kind, AuditKind::TokenRefreshReuse);
     assert_eq!(theft.reason, Some("grace_period_expired"));
     assert_eq!(theft.session_id, Some(Uuid::parse(SESSION_ID).unwrap()));
+    assert_eq!(theft.client_ip, Some(CLIENT.parse::<IpAddr>().unwrap()));
     assert_eq!(
         theft.subject,
         AuditSubject::User(Uuid::parse(USER_ID).unwrap())

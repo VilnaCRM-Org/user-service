@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use async_graphql::{Context, Object};
 use shared_application::graphql::problem_to_error;
-use shared_application::http::Problem;
+use shared_application::http::{ClientDetails, Problem};
 use shared_domain::{BusError, CommandBus};
 use user_domain::access_token::Principal;
 
@@ -36,10 +36,12 @@ impl DeleteUserMutation {
             return Err(problem_to_error(missing_item(iri)));
         };
         let commands = ctx.data::<Arc<dyn CommandBus>>()?;
+        let client = ctx.data_opt::<ClientDetails>().cloned().unwrap_or_default();
         let command = DeleteUser {
             id: id.to_owned(),
             caller: ctx.data_opt::<Principal>().cloned(),
             two_factor_code: input.two_factor_code,
+            client_address: client.ip_address,
         };
         commands
             .dispatch(command)

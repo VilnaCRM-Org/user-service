@@ -2,6 +2,7 @@ use std::sync::Arc;
 
 use async_graphql::{EmptySubscription, Request, Response, Schema};
 use serde_json::{Value, json};
+use shared_application::http::ClientDetails;
 use shared_domain::CommandBus;
 use test_support::bus::FakeCommandBus;
 use user_domain::access_token::Principal;
@@ -37,7 +38,11 @@ async fn run(bus: Arc<FakeCommandBus>, query: &str, caller: Option<Principal>) -
         Some(principal) => request.data(principal),
         None => request,
     };
-    schema(bus).execute(request).await
+    let client = ClientDetails {
+        ip_address: "203.0.113.9".to_owned(),
+        user_agent: "graphql-tests".to_owned(),
+    };
+    schema(bus).execute(request.data(client)).await
 }
 
 fn answering(outcome: fn() -> Result<(), UserDeletionError>) -> Arc<FakeCommandBus> {
@@ -55,6 +60,7 @@ async fn the_owner_deletes_the_account_and_gets_the_payload() {
     let bus = Arc::new(FakeCommandBus::handling(|command: DeleteUser| {
         assert_eq!(command.id, OWNER);
         assert_eq!(command.caller, Some(signed_in(OWNER)));
+        assert_eq!(command.client_address, "203.0.113.9");
         Ok(())
     }));
 

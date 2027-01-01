@@ -4,6 +4,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use async_graphql::{EmptySubscription, Request, Schema, Variables};
 use async_trait::async_trait;
 use serde_json::json;
+use shared_application::http::ClientDetails;
 use shared_domain::{CommandBus, ErasedBusError, ErasedMessage, QueryBus};
 use user_domain::access_token::Principal;
 use user_domain::user::PasswordAlreadySet;
@@ -106,7 +107,11 @@ async fn run(
     if let Some(principal) = caller {
         request = request.data(principal);
     }
-    schema.execute(request).await
+    let client = ClientDetails {
+        ip_address: "203.0.113.9".to_owned(),
+        user_agent: "graphql-tests".to_owned(),
+    };
+    schema.execute(request.data(client)).await
 }
 
 fn iri() -> String {
@@ -137,6 +142,7 @@ async fn the_owner_sets_the_first_password_and_gets_the_user_back() {
     assert_eq!(sent[0].id, OWNER);
     assert_eq!(sent[0].new_password, "Passw0rd1");
     assert_eq!(sent[0].two_factor_code.as_deref(), Some("123456"));
+    assert_eq!(sent[0].client_address, "203.0.113.9");
 }
 
 #[tokio::test]

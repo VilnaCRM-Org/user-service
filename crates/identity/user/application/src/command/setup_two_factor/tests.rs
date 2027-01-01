@@ -8,8 +8,8 @@ use user_domain::user::{UserRecord, UserRepository as _};
 use crate::command::regenerate_recovery_codes::SUDO_MODE_TTL;
 use crate::command::two_factor::TwoFactorError;
 use crate::command::two_factor::doubles::{
-    EMAIL, ENCRYPTED, FoundSession, Parts, PrefixCipher, SECRET, USER_ID, caller, session_aged,
-    user_record,
+    CLIENT, EMAIL, ENCRYPTED, FoundSession, Parts, PrefixCipher, SECRET, USER_ID, caller,
+    session_aged, user_record,
 };
 
 fn parts_with_session(session: Option<Duration>, failing: bool) -> Parts {
@@ -26,7 +26,7 @@ fn parts_with_session(session: Option<Duration>, failing: bool) -> Parts {
 async fn a_session_older_than_the_window_must_sign_in_again_and_nothing_is_stored() {
     let rig = parts_with_session(Some(SUDO_MODE_TTL + Duration::from_secs(1)), false).rig();
 
-    let result = rig.setup.setup(&caller()).await;
+    let result = rig.setup.setup(&caller(), CLIENT).await;
 
     assert!(matches!(
         result,
@@ -44,11 +44,11 @@ async fn an_unknown_session_and_a_token_without_one_must_sign_in_again() {
     let without = parts_with_session(Some(Duration::from_secs(10)), false).rig();
 
     assert!(matches!(
-        unknown.setup.setup(&caller()).await,
+        unknown.setup.setup(&caller(), CLIENT).await,
         Err(TwoFactorError::ReauthenticationRequired)
     ));
     assert!(matches!(
-        without.setup.setup(&sessionless).await,
+        without.setup.setup(&sessionless, CLIENT).await,
         Err(TwoFactorError::ReauthenticationRequired)
     ));
 }
@@ -57,14 +57,14 @@ async fn an_unknown_session_and_a_token_without_one_must_sign_in_again() {
 async fn a_session_at_the_edge_of_the_window_may_set_up() {
     let rig = parts_with_session(Some(SUDO_MODE_TTL), false).rig();
 
-    assert!(rig.setup.setup(&caller()).await.is_ok());
+    assert!(rig.setup.setup(&caller(), CLIENT).await.is_ok());
 }
 
 #[tokio::test]
 async fn a_failing_session_store_fails_the_setup() {
     let rig = parts_with_session(Some(Duration::from_secs(10)), true).rig();
 
-    let result = rig.setup.setup(&caller()).await;
+    let result = rig.setup.setup(&caller(), CLIENT).await;
 
     assert!(matches!(result, Err(TwoFactorError::Failed(_))));
 }
@@ -73,7 +73,7 @@ async fn a_failing_session_store_fails_the_setup() {
 async fn the_setup_stores_the_encrypted_secret_and_returns_it_with_the_uri() {
     let rig = Parts::of(user_record(false, None)).rig();
 
-    let setup = rig.setup.setup(&caller()).await.unwrap();
+    let setup = rig.setup.setup(&caller(), CLIENT).await.unwrap();
 
     assert_eq!(setup.secret, SECRET);
     assert_eq!(
@@ -89,7 +89,7 @@ async fn the_setup_stores_the_encrypted_secret_and_returns_it_with_the_uri() {
 async fn a_second_setup_replaces_the_secret() {
     let rig = Parts::of(user_record(false, Some("enc:OLD"))).rig();
 
-    rig.setup.setup(&caller()).await.unwrap();
+    rig.setup.setup(&caller(), CLIENT).await.unwrap();
 
     let stored = rig.users.find_by_id(USER_ID).await.unwrap().unwrap();
     assert_eq!(stored.two_factor_secret(), Some(ENCRYPTED));
@@ -99,7 +99,7 @@ async fn a_second_setup_replaces_the_secret() {
 async fn an_account_with_two_factor_authentication_is_a_conflict() {
     let rig = Parts::enabled().rig();
 
-    let result = rig.setup.setup(&caller()).await;
+    let result = rig.setup.setup(&caller(), CLIENT).await;
 
     assert!(matches!(result, Err(TwoFactorError::AlreadyEnabled)));
 }
@@ -112,7 +112,7 @@ async fn a_failing_cipher_fails_the_setup_and_stores_nothing() {
     }
     .rig();
 
-    let result = rig.setup.setup(&caller()).await;
+    let result = rig.setup.setup(&caller(), CLIENT).await;
 
     assert!(matches!(result, Err(TwoFactorError::Failed(_))));
     let stored = rig.users.find_by_id(USER_ID).await.unwrap().unwrap();
@@ -127,7 +127,7 @@ async fn a_failing_user_store_fails_the_setup() {
     }
     .rig();
 
-    let result = rig.setup.setup(&caller()).await;
+    let result = rig.setup.setup(&caller(), CLIENT).await;
 
     assert!(matches!(result, Err(TwoFactorError::Failed(_))));
 }
@@ -140,7 +140,7 @@ async fn an_account_that_is_gone_requires_authentication() {
     }
     .rig();
 
-    let result = rig.setup.setup(&caller()).await;
+    let result = rig.setup.setup(&caller(), CLIENT).await;
 
     assert!(matches!(
         result,
@@ -156,7 +156,7 @@ async fn an_unconfirmed_account_cannot_set_up_and_nothing_is_stored() {
     })
     .rig();
 
-    let result = rig.setup.setup(&caller()).await;
+    let result = rig.setup.setup(&caller(), CLIENT).await;
 
     assert!(matches!(result, Err(TwoFactorError::AccountUnconfirmed)));
     let stored = rig.users.find_by_id(USER_ID).await.unwrap().unwrap();

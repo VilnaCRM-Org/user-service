@@ -1,3 +1,4 @@
+use std::net::IpAddr;
 use std::time::Duration;
 
 use shared_domain::{AuditKind, AuditSubject, Uuid};
@@ -12,8 +13,9 @@ use super::doubles::{
 use super::{SocialDenial, SocialOutcome, SocialSignInError};
 use crate::command::sign_in::SignedIn;
 use crate::command::sign_in::doubles::{CountingLockout, Failing};
+use crate::command::social_link::doubles::starting;
 use crate::command::social_sign_in::doubles::Overtaken;
-use crate::command::two_factor::doubles::caller;
+use crate::command::two_factor::doubles::{CLIENT, caller};
 
 const SUBJECT: &str = "gh-1";
 
@@ -23,6 +25,11 @@ fn signed(outcome: SocialOutcome) -> SignedIn {
         SocialOutcome::SignedIn(signed_in) => signed_in,
         SocialOutcome::Link(result) => panic!("a link flow ended with {result}"),
     }
+}
+
+/// The address that every audit line of [`callback`] names.
+fn client_ip() -> IpAddr {
+    CLIENT.parse().unwrap()
 }
 
 fn github(email: &str, verified: bool) -> Parts {
@@ -111,6 +118,7 @@ async fn a_new_verified_address_creates_a_confirmed_account_without_a_known_pass
     assert_eq!(events.len(), 1);
     assert_eq!(events[0].kind, AuditKind::SigninSuccess);
     assert!(matches!(events[0].subject, AuditSubject::User(_)));
+    assert_eq!(events[0].client_ip, Some(client_ip()));
 }
 
 #[tokio::test]
@@ -277,6 +285,7 @@ async fn a_linked_identity_of_a_locked_account_gets_no_session() {
         events[0].subject,
         AuditSubject::User(Uuid::parse(USER_ID).unwrap())
     );
+    assert_eq!(events[0].client_ip, Some(client_ip()));
 }
 
 #[rstest::rstest]
@@ -338,6 +347,7 @@ async fn a_locked_address_gets_no_new_account_and_no_link() {
     assert_eq!(events.len(), 1);
     assert_eq!(events[0].kind, AuditKind::Lockout);
     assert_eq!(events[0].subject, AuditSubject::Anonymous);
+    assert_eq!(events[0].client_ip, Some(client_ip()));
 }
 
 #[tokio::test]
@@ -556,7 +566,7 @@ async fn a_signed_in_user_starts_a_link_through_the_handler() {
 
     let started = rig
         .handler
-        .start_link(&caller, "github", "https://api.test/cb", None)
+        .start_link(&caller, &starting("github", None))
         .await
         .unwrap();
 
@@ -764,7 +774,9 @@ async fn a_client_without_an_address_is_audited_without_one() {
         signed_in,
         SocialOutcome::SignedIn(SignedIn::Tokens(_))
     ));
-    assert_eq!(rig.audit.events().len(), 1);
+    let events = rig.audit.events();
+    assert_eq!(events.len(), 1);
+    assert_eq!(events[0].client_ip, None);
 }
 
 #[tokio::test]

@@ -8,7 +8,7 @@ use axum::extract::State;
 use axum::http::StatusCode;
 use axum::response::{IntoResponse as _, Response};
 use serde::Serialize;
-use shared_application::http::Problem;
+use shared_application::http::{ClientDetails, Problem};
 use user_domain::two_factor::TotpSetup;
 
 use super::caller::Caller;
@@ -76,12 +76,13 @@ impl SetupTwoFactorOutput {
 pub async fn setup_two_factor_http(
     State(state): State<TwoFactorState>,
     Caller(principal): Caller,
+    client: ClientDetails,
     request_body: Bytes,
 ) -> Response {
     if let Err(problem) = assert_empty_body(&request_body) {
         return problem.into_response();
     }
-    match state.setup.setup(&principal).await {
+    match state.setup.setup(&principal, &client.ip_address).await {
         Ok(setup) => (StatusCode::OK, Json(SetupTwoFactorOutput::of(setup))).into_response(),
         Err(error) => of_two_factor(&error).into_response(),
     }
